@@ -1461,7 +1461,7 @@ async fn a_month_close_is_append_only(pool: PgPool) {
         sqlstate(run("DELETE FROM finance.month_closes WHERE company_id = $1").await).as_deref(),
         Some(GUARD_MISUSE)
     );
-    let truncate = sqlx::query("TRUNCATE finance.month_closes")
+    let truncate = sqlx::query("TRUNCATE finance.month_closes, finance.month_close_marks")
         .execute(&pool)
         .await
         .map(drop);
@@ -1490,6 +1490,10 @@ async fn the_month_close_migrations_revert_and_apply_again(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let mut conn = pool.acquire().await.unwrap();
     for sql in [
+        include_str!(
+            "../../../migrations/20270129100100_add_month_close_marks_append_only.down.sql"
+        ),
+        include_str!("../../../migrations/20270129100000_add_month_close_marks.down.sql"),
         include_str!("../../../migrations/20261219100800_replace_accounts_period_guard.down.sql"),
         include_str!("../../../migrations/20261219100700_add_month_closes_append_only.down.sql"),
         include_str!("../../../migrations/20261219100600_add_month_closes.down.sql"),
@@ -1512,6 +1516,8 @@ async fn the_month_close_migrations_revert_and_apply_again(pool: PgPool) {
         include_str!("../../../migrations/20261219100600_add_month_closes.up.sql"),
         include_str!("../../../migrations/20261219100700_add_month_closes_append_only.up.sql"),
         include_str!("../../../migrations/20261219100800_replace_accounts_period_guard.up.sql"),
+        include_str!("../../../migrations/20270129100000_add_month_close_marks.up.sql"),
+        include_str!("../../../migrations/20270129100100_add_month_close_marks_append_only.up.sql"),
     ] {
         let mut tx = conn.begin().await.unwrap();
         sqlx::raw_sql(sql).execute(&mut *tx).await.unwrap();

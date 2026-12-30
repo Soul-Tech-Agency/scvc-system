@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::contract_attachment::bad_request;
 use super::reconciliation::{BalancesData, CanCloseData, ReopenedMonthsData, refused};
 use super::statement::{StatementsState, month};
+use crate::application::repositories::traits::month_close_repository::MonthMarkEntry;
 use crate::application::usecases::period_close::month::{
     CloseMonthRequest, CloseMonthUseCase, ReopenMonthRequest, ReopenMonthUseCase,
 };
@@ -229,6 +230,17 @@ pub struct MonthMarkData {
     occurred_at: DateTime<Utc>,
 }
 
+impl MonthMarkData {
+    fn of(mark: &MonthMarkEntry) -> Self {
+        Self {
+            kind: "sefaz_cancellation",
+            invoice_id: mark.invoice_id,
+            invoice_number: mark.invoice_number,
+            occurred_at: mark.occurred_at,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MonthHistoryData {
     /// `account_closed`, `account_reopened`, `month_closed`, `month_reopened` or `changed_after_close`
@@ -254,7 +266,7 @@ impl MonthHistoryData {
             by_name: entry.by_name.clone(),
             account_name: entry.account_name.clone(),
             reason: entry.reason.clone(),
-            invoice_number: None,
+            invoice_number: entry.invoice_number,
         }
     }
 }
@@ -321,7 +333,7 @@ impl MonthDetailData {
             locks: MonthLocksData {
                 stock: detail.stock_locked,
             },
-            marks: Vec::new(),
+            marks: detail.marks.iter().map(MonthMarkData::of).collect(),
             accounts: detail.accounts.iter().map(MonthAccountData::of).collect(),
             history: detail.history.iter().map(MonthHistoryData::of).collect(),
             owner_count: detail.owner_count,

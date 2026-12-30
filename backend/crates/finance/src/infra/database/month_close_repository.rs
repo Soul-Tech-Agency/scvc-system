@@ -12,7 +12,7 @@ use super::unit_of_work::company_key;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::month_close_repository::{
     AccountCloseEntry, MonthAccount, MonthCloseEntry, MonthCloseRepository, MonthCloseWrite,
-    MonthReopen, MonthReopenWrite, MonthsRecord, NewMonthClose, ReopenEntry,
+    MonthMarkEntry, MonthReopen, MonthReopenWrite, MonthsRecord, NewMonthClose, ReopenEntry,
 };
 use crate::enterprise::statement::month_close::{AccountTimeline, MonthCloseCause, open_required};
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -219,6 +219,37 @@ pub(crate) async fn month_closes(
         .collect()
 }
 
+type MonthMarkRow = (Uuid, NaiveDate, Uuid, Option<i64>, DateTime<Utc>);
+
+async fn month_marks(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    from: NaiveDate,
+) -> Result<Vec<MonthMarkEntry>, RepositoryError> {
+    let rows: Vec<MonthMarkRow> = sqlx::query_as(
+        "SELECT month_close_id, month, invoice_id, invoice_number, occurred_at
+         FROM finance.month_close_marks
+         WHERE company_id = $1 AND month >= $2
+         ORDER BY occurred_at, id",
+    )
+    .bind(company_id)
+    .bind(from)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(month_close_id, month, invoice_id, invoice_number, occurred_at)| MonthMarkEntry {
+                month_close_id,
+                month,
+                invoice_id,
+                invoice_number,
+                occurred_at,
+            },
+        )
+        .collect())
+}
+
 async fn take_keys(
     conn: &mut PgConnection,
     keys: &[String],
@@ -366,6 +397,7 @@ impl MonthCloseRepository for PgMonthCloseRepository {
             accounts: month_accounts(&mut tx, company_id).await?,
             account_closes: account_closes(&mut tx, company_id, from).await?,
             month_closes: month_closes(&mut tx, company_id, from).await?,
+            marks: month_marks(&mut tx, company_id, from).await?,
         };
         tx.commit().await?;
         Ok(record)

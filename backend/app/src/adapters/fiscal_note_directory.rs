@@ -36,6 +36,12 @@ impl finance::FiscalNoteDirectory for FiscalNoteDirectory {
             content_digest: note.signed_digest.as_deref().and_then(ContentDigest::parse),
         }))
     }
+
+    async fn sale_has_note(&self, company_id: Uuid, sale_id: Uuid) -> Result<bool, UseCaseError> {
+        let notes =
+            fiscal::active_issued_invoices_for_sales(&self.pool, company_id, &[sale_id]).await?;
+        Ok(!notes.is_empty())
+    }
 }
 
 #[cfg(test)]
@@ -67,6 +73,97 @@ mod tests {
         .await
         .unwrap();
         id
+    }
+
+    async fn seed_issued_note(pool: &PgPool, company_id: Uuid, sale_id: Uuid) -> Uuid {
+        let (profile_id, rule_id, id) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query(
+            "INSERT INTO fiscal.customer_tax_profiles (id, company_id, name, created_at)
+             VALUES ($1, $2, 'Contribuinte', now())",
+        )
+        .bind(profile_id)
+        .bind(company_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.tax_rules
+               (id, company_id, name, operation, profile_id, destination, nature, cfop, taxes,
+                created_at)
+             VALUES ($1, $2, 'Venda', 'sale', $3, 'in_state', 'Venda', '5101', '{}'::jsonb, now())",
+        )
+        .bind(rule_id)
+        .bind(company_id)
+        .bind(profile_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.tax_rule_versions
+               (id, company_id, rule_id, nature, cfop, taxes, additional_info, created_at)
+             SELECT id, company_id, id, nature, cfop, taxes, additional_info, created_at
+             FROM fiscal.tax_rules",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.invoices
+               (id, company_id, direction, kind, number, series, issuer_document, issuer_name,
+                issued_on, total, created_at, environment)
+             VALUES ($1, $2, 'issued', 'nfe', '10', '1', '11222333000181', 'Cerealista',
+                     DATE '2026-12-01', 100, now(), 'production')",
+        )
+        .bind(id)
+        .bind(company_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.issued_invoices
+               (invoice_id, sale_id, status, environment, tax_rule_id, processing_since,
+                tax_rule_version_id)
+             VALUES ($1, $2, 'processing', 'production', $3, now(), $3)",
+        )
+        .bind(id)
+        .bind(sale_id)
+        .bind(rule_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test]
+    async fn a_sale_has_a_note_while_one_is_processing_or_authorized_in_its_company(pool: PgPool) {
+        fiscal::migrate(&pool).await.unwrap();
+        let (company, sale) = (Uuid::now_v7(), Uuid::now_v7());
+        let note = seed_issued_note(&pool, company, sale).await;
+        let directory = FiscalNoteDirectory::new(pool.clone());
+
+        for (status, expected) in [
+            ("processing", true),
+            ("rejected", false),
+            ("denied", false),
+            ("canceled", false),
+            ("authorized", true),
+        ] {
+            sqlx::query("UPDATE fiscal.issued_invoices SET status = $2 WHERE invoice_id = $1")
+                .bind(note)
+                .bind(status)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let has_note = directory.sale_has_note(company, sale).await.unwrap();
+            assert_eq!(has_note, expected, "{status}");
+        }
+        assert!(!directory.sale_has_note(Uuid::now_v7(), sale).await.unwrap());
+        assert!(
+            !directory
+                .sale_has_note(company, Uuid::now_v7())
+                .await
+                .unwrap()
+        );
     }
 
     #[sqlx::test]

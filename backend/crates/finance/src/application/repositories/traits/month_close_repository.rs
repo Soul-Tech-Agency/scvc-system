@@ -48,11 +48,32 @@ pub struct MonthCloseEntry {
     pub reopen: Option<ReopenEntry>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MonthMarkEntry {
+    pub month_close_id: Uuid,
+    pub month: NaiveDate,
+    pub invoice_id: Uuid,
+    pub invoice_number: Option<i64>,
+    pub occurred_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MonthsRecord {
     pub accounts: Vec<MonthAccount>,
     pub account_closes: Vec<AccountCloseEntry>,
     pub month_closes: Vec<MonthCloseEntry>,
+    pub marks: Vec<MonthMarkEntry>,
+}
+
+impl MonthsRecord {
+    /// The marks on a month close that was not reopened.
+    pub fn live_marks(&self) -> impl Iterator<Item = &MonthMarkEntry> {
+        self.marks.iter().filter(|mark| {
+            self.month_closes
+                .iter()
+                .any(|close| close.id == mark.month_close_id && close.reopen.is_none())
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

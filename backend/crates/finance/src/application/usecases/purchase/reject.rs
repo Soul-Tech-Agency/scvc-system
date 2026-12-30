@@ -70,14 +70,13 @@ impl RejectPurchaseUseCase {
         };
         let mut books = Vec::new();
         if purchase.status() == CommercialStatus::Canceled {
-            books.extend(
-                brokerage::undo(
-                    &self.repositories,
-                    actor.company_id(),
-                    &[CommissionOrigin::Purchase(purchase.id())],
-                )
-                .await?,
-            );
+            books = brokerage::undo(
+                &self.repositories,
+                actor.company_id(),
+                &[CommissionOrigin::Purchase(purchase.id())],
+                None,
+            )
+            .await?;
         }
         for book in &mut books {
             book.reconcile()?;

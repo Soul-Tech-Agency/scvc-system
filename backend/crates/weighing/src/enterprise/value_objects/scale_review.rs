@@ -64,6 +64,8 @@ pub enum ReviewReason {
     ThirdPartyChange,
     DateOtherHarvest,
     HarvestUnknown,
+    /// Read here; the next release writes it.
+    MonthClosed,
 }
 
 text_enum!(ReviewReason, "reasons", "Motivo de revisão inválido.", {
@@ -81,6 +83,7 @@ text_enum!(ReviewReason, "reasons", "Motivo de revisão inválido.", {
     ThirdPartyChange => "third_party_change",
     DateOtherHarvest => "date_other_harvest",
     HarvestUnknown => "harvest_unknown",
+    MonthClosed => "month_closed",
 });
 
 impl ReviewReason {
@@ -417,6 +420,10 @@ mod tests {
         );
         assert_eq!(
             ReviewReason::of_refused_reversal("movement_not_found"),
+            ReviewReason::StockRejected
+        );
+        assert_eq!(
+            ReviewReason::of_refused_reversal("period_closed"),
             ReviewReason::StockRejected
         );
     }

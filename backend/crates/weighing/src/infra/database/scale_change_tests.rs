@@ -913,3 +913,25 @@ async fn a_change_born_in_review_is_due_until_its_links_are_read(pool: PgPool) {
     assert_eq!(change.status(), ScaleChangeStatus::InReview);
     assert!(change.links_checked_at().is_some());
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_review_of_a_closed_month_the_next_release_writes_is_read_back(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+    bench.run_jobs().await;
+    sqlx::query(
+        "UPDATE weighing.ticket_scale_changes SET reasons = '{month_closed}' WHERE ticket_id = $1",
+    )
+    .bind(ticket.id())
+    .execute(&bench.pg.pool)
+    .await
+    .unwrap();
+
+    let stored = bench.pg.stored(ticket.id()).await;
+
+    assert_eq!(
+        stored.pending_scale_change().unwrap().reasons(),
+        [ReviewReason::MonthClosed]
+    );
+}

@@ -145,7 +145,7 @@ test.describe("Notas", () => {
 
     await expect(page).toHaveTitle("Notas · SCVC Sistemas");
     await expect(page.getByRole("heading", { name: "Notas que precisam de você" })).toBeVisible();
-    await expect(page.getByText("1 nota foi rejeitada pela SEFAZ e espera correção.")).toBeVisible();
+    await expect(page.getByText("1 nota foi rejeitada e espera correção.")).toBeVisible();
     await expect(page.getByText("Agro Insumos Ltda").first()).toBeVisible();
     await expectAccessible(page);
   });

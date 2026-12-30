@@ -21,6 +21,8 @@ type ContractLinkData = components["schemas"]["ContractLinkData"];
 type LinkedContractData = components["schemas"]["LinkedContractData"];
 type PurchaseData = components["schemas"]["PurchaseData"];
 type SaleData = components["schemas"]["SaleData"];
+type SaleAllocationData = components["schemas"]["SaleAllocationData"];
+type SuggestionCandidateData = components["schemas"]["SuggestionCandidateData"];
 type WithdrawalData = components["schemas"]["WithdrawalData"];
 type ContractBrokerageData = components["schemas"]["ContractBrokerageData"];
 type CommissionData = components["schemas"]["CommissionData"];
@@ -913,8 +915,73 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
     created_at: "2026-03-12T12:00:00Z",
     allocations: [],
     unallocated_quantity: 0,
+    version: 1,
     ...overrides,
   };
+}
+
+export const SPLIT_CONTRACT_A = "01960000-0000-7000-8000-0000000002a3";
+export const SPLIT_CONTRACT_B = "01960000-0000-7000-8000-0000000002a4";
+
+export function aSaleAllocation(overrides: Partial<SaleAllocationData> = {}): SaleAllocationData {
+  return {
+    ...NO_TITLE,
+    id: "01960000-0000-7000-8000-0000000002f7",
+    commission: null,
+    contract_id: SPLIT_CONTRACT_A,
+    contract_number: "037/2026",
+    contract_partner_name: "Empresa B",
+    contract_price_per_sack: 12_000,
+    contract_pricing: "fixed",
+    contract_status: "open",
+    over_contract: false,
+    position: 1,
+    quantity: 19_219_800,
+    unpriced_quantity: 0,
+    value: 3_843_960,
+    ...overrides,
+  };
+}
+
+export function aSplitCandidate(overrides: Partial<SuggestionCandidateData> = {}): SuggestionCandidateData {
+  return {
+    complete: false,
+    contract_id: SPLIT_CONTRACT_A,
+    delivered: 0,
+    delivery_from: "2026-03-01",
+    has_barter: false,
+    has_brokerage: false,
+    number: "037/2026",
+    over_delivered: false,
+    partner_name: "Empresa B",
+    payment_due_on: null,
+    payment_modality: "on_delivery",
+    payment_term_days: null,
+    premium: null,
+    price_per_sack: 12_000,
+    pricing: "fixed",
+    quantity: sacks(2_000),
+    remaining: sacks(2_000),
+    status: "open",
+    ...overrides,
+  };
+}
+
+export function aTicketToSplit(overrides: Partial<SaleData> = {}): SaleData {
+  return aSale({
+    ...NO_CONTRACT,
+    ticket_id: TICKET_ID,
+    ticket_scale_code: "732",
+    sold_on: "2026-03-05",
+    quantity: 76_500_000,
+    status: "pending",
+    value: null,
+    unpriced_quantity: 76_500_000,
+    unallocated_quantity: 76_500_000,
+    items: [],
+    version: 3,
+    ...overrides,
+  });
 }
 
 export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): WithdrawalData {

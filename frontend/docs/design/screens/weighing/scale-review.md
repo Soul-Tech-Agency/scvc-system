@@ -128,6 +128,7 @@ The reasons the system stopped (`reasons[]`) as one sentence per reason, in `tex
 | `harvest_change` | "Troca de safra." | none |
 | `date_other_harvest` | "A nova data cai em outra safra." | none |
 | `harvest_unknown` | "A safra do lançamento não está registrada." | none |
+| `month_closed` | "Mês fechado no financeiro." | none |
 | `fee_charged` (not in §R17 yet; added when the fee table #98 is built, ticket-correction AC-30; shown as it comes until then) | "Taxa de secagem e limpeza já cobrada." | chip "Título da taxa" when it has a record |
 | any other code | "Motivo: {código}" in `text-muted-foreground` | none |
 

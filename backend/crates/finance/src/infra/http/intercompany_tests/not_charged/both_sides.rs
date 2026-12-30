@@ -449,6 +449,62 @@ async fn undoing_opens_both_titles_and_takes_back_both_transactions_from_either_
 }
 
 #[sqlx::test(migrations = false)]
+async fn each_company_exports_its_side_of_every_pair_and_the_other_by_name(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let api = &world.api;
+    let accounts = world.accounts().await;
+    let undone = world.paid(&accounts, 400).await;
+    let (status, answer) = world.undo(world.owner(api.grain), &undone, UNDO).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let live = world.paid(&accounts, 300).await;
+    let waived = world.register(api.grain, 100).await;
+
+    for (company_id, other_name, other_ids) in [
+        (
+            api.grain,
+            "Fazenda São Carlos",
+            [api.farm, accounts.farm, world.receivable],
+        ),
+        (
+            api.farm,
+            "Cerealista Pioneiro",
+            [api.grain, accounts.grain, world.payable],
+        ),
+    ] {
+        let path = "financeiro/acertos_entre_companhias.csv";
+        let exported = super::super::export::rows(&pool, company_id, path).await;
+        assert_eq!(exported.len(), 3);
+        for (pair, kind, amount, reversal) in [
+            (&undone, "Pagamento", "4,00", UNDO),
+            (&live, "Pagamento", "3,00", ""),
+            (&waived, "Não cobrado", "1,00", ""),
+        ] {
+            let row = super::super::export::row(&exported, id(&pair["id"]));
+            assert_eq!(row["Tipo"], kind);
+            assert_eq!(row["Outra companhia"], other_name);
+            assert_eq!(row["Valor"], amount);
+            assert_eq!(row["Motivo do estorno"], reversal);
+            assert_eq!(row["Estornado em"].is_empty(), reversal.is_empty());
+            let (table, column) = if kind == "Pagamento" {
+                ("settlements", "Id da baixa")
+            } else {
+                ("offsets", "Id da compensação")
+            };
+            let owned = format!(
+                "SELECT count(*) FROM finance.{table}
+                 WHERE id = '{}' AND company_id = '{company_id}'",
+                row[column]
+            );
+            assert_eq!(api.scalar(&owned).await, 1, "{column}");
+        }
+        let whole = super::super::export::whole(&pool, company_id).await;
+        for other_id in other_ids {
+            assert!(!whole.contains(&other_id.to_string()), "{other_name}");
+        }
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_refused_undo_leaves_both_sides_paid(pool: PgPool) {
     let world = World::new(&pool).await;
     let api = &world.api;
@@ -520,4 +576,23 @@ async fn the_screen_reads_the_other_company_s_accounts_only_with_the_permissions
     api.owners.grant(api.farm, user_id, "account:read");
     let (status, terms) = world.terms(member).await;
     assert_eq!(status, StatusCode::OK, "{terms}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_payment_is_off_in_this_release(pool: PgPool) {
+    let mut world = World::new(&pool).await;
+    let api = &world.api;
+    let accounts = world.accounts().await;
+    let body = world.payment_body(api.grain, &accounts, 400).await;
+    let (grain, before) = (api.grain, api.rows().await);
+    (world.pairs, world.titles) = World::routers(&world.api, &pool);
+
+    let (status, refused) = world.post(world.owner(grain), BOTH, None, &body).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(code(&refused), "both_sides_payment_off");
+    let (status, refused) = world.terms(world.owner(grain)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(world.title(grain).await["can_settle_both_sides"], false);
+    assert_eq!(world.api.rows().await, before);
+    assert_eq!(world.pair_rows().await, 0);
 }

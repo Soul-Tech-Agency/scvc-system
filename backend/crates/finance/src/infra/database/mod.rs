@@ -30,6 +30,7 @@ pub mod harvest_closing_repository;
 pub mod input_purchase_repository;
 pub mod installment_backfill;
 pub mod intercompany_repository;
+pub mod legacy_link;
 pub mod month_close_repository;
 pub mod monthly_withholding_repository;
 pub mod paid_by_other_repository;
@@ -59,6 +60,7 @@ pub mod transaction_repository;
 pub mod undo_hold;
 pub mod unit_of_work;
 pub mod withdrawal_repository;
+pub mod withholding_notices;
 pub mod withholding_tax_repository;
 pub mod write_idempotency_repository;
 
@@ -268,6 +270,8 @@ mod sale_allocation_read_tests;
 #[cfg(test)]
 mod sale_allocation_tests;
 #[cfg(test)]
+mod sale_split_tests;
+#[cfg(test)]
 mod scheduled_salary_intercompany_tests;
 #[cfg(test)]
 mod scheduled_salary_settled_tests;
@@ -306,7 +310,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 39] = [
+    const LATEST: [(&str, &str, &str); 44] = [
         (
             "20261202100000",
             include_str!(
@@ -575,9 +579,41 @@ pub(crate) mod testing {
             ),
         ),
         (
+            "20270110110000",
+            include_str!(
+                "../../../migrations/20270110110000_add_commissions_inactive_origin_index.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270110110000_add_commissions_inactive_origin_index.down.sql"
+            ),
+        ),
+        (
+            "20270110120000",
+            include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.up.sql"),
+            include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.down.sql"),
+        ),
+        (
             "20270119120000",
             include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.up.sql"),
             include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql"),
+        ),
+        (
+            "20270130100000",
+            include_str!(
+                "../../../migrations/20270130100000_add_commission_reversals_offset.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270130100000_add_commission_reversals_offset.down.sql"
+            ),
+        ),
+        (
+            "20270130100100",
+            include_str!(
+                "../../../migrations/20270130100100_validate_commission_reversals_offset.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270130100100_validate_commission_reversals_offset.down.sql"
+            ),
         ),
         (
             "20270203100000",
@@ -586,6 +622,15 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20270203100000_add_intercompany_settlement_payments.down.sql"
+            ),
+        ),
+        (
+            "20270207100000",
+            include_str!(
+                "../../../migrations/20270207100000_add_offsets_contract_reopened_reason.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270207100000_add_offsets_contract_reopened_reason.down.sql"
             ),
         ),
     ];

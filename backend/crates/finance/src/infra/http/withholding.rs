@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -15,6 +17,7 @@ use crate::application::repositories::traits::purchase_withholding_repository::{
 };
 use crate::application::repositories::traits::withholding_tax_repository::ProducerTax;
 use crate::application::usecases::Labels;
+use crate::application::usecases::period_close::month_text;
 use crate::application::usecases::producer_withholding::get::{
     GetProducerWithholdingsRequest, GetProducerWithholdingsUseCase,
 };
@@ -33,6 +36,7 @@ use crate::application::usecases::withholding_tax::get::{
 use crate::application::usecases::withholding_tax::list::{
     ListWithholdingTaxesRequest, ListWithholdingTaxesUseCase,
 };
+use crate::application::usecases::withholding_tax::notices::ListWithholdingNoticesUseCase;
 use crate::application::usecases::withholding_tax::register::{
     RegisterWithholdingTaxRequest, RegisterWithholdingTaxUseCase,
 };
@@ -42,6 +46,7 @@ use crate::application::usecases::withholding_tax::remove::{
 use crate::application::usecases::withholding_tax::update::{
     UpdateWithholdingTaxRequest, UpdateWithholdingTaxUseCase,
 };
+use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::competence::NoteRef;
 
@@ -254,8 +259,8 @@ pub struct WithheldAmountData {
     #[schema(required = true, example = "2026-11-01")]
     competence_pending: Option<NaiveDate>,
     /// Why the move to `competence_pending` waits: `held_leaving_settled`,
-    /// `held_entering_settled`, `emptying_settled_month`, `held_installments`, or
-    /// `awaiting_recompute`; null exactly when `competence_pending` is
+    /// `held_entering_settled`, `emptying_settled_month`, `held_installments`,
+    /// `held_period_closed`, or `awaiting_recompute`; null exactly when `competence_pending` is
     #[schema(required = true, example = "held_leaving_settled")]
     competence_pending_reason: Option<String>,
     /// The month's payable's own date: its earliest installment still open, or its last one when
@@ -522,6 +527,142 @@ pub async fn update(
             months_recalculated: response.months_recalculated,
             months_kept: response.months_kept,
         },
+    }))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithholdingNoticeData {
+    id: Uuid,
+    /// `tax_removed`, `rate_changed`, `month_moved`, `tax_stopped` or `producer_stopped`
+    #[schema(example = "month_moved")]
+    kind: &'static str,
+    /// Only in `tax_removed` and `month_moved`
+    #[schema(required = true)]
+    purchase_id: Option<Uuid>,
+    /// Only in `producer_stopped`
+    #[schema(required = true)]
+    producer_id: Option<Uuid>,
+    #[schema(required = true, example = "João da Silva")]
+    producer_name: Option<String>,
+    /// The tax, or the taxes separated by commas
+    #[schema(example = "Funrural")]
+    tax_name: String,
+    /// Personal field; null in `month_moved`
+    #[schema(required = true, example = "Produtor isento por liminar")]
+    reason: Option<String>,
+    /// Only in `rate_changed`
+    #[schema(required = true, example = "1.50")]
+    previous_rate: Option<String>,
+    #[schema(required = true, example = "1.63")]
+    rate: Option<String>,
+    /// `yyyy-MM`, only in `month_moved`
+    #[schema(required = true, example = "2026-09")]
+    previous_month: Option<String>,
+    #[schema(required = true, example = "2026-10")]
+    month: Option<String>,
+    /// Null when a key or the system made the change
+    #[schema(required = true)]
+    changed_by_name: Option<String>,
+    occurred_at: DateTime<Utc>,
+}
+
+impl WithholdingNoticeData {
+    fn new(notice: &WithholdingNotice, names: &HashMap<Uuid, String>, labels: &Labels) -> Self {
+        let data = Self {
+            id: notice.id,
+            kind: notice.change.kind(),
+            purchase_id: None,
+            producer_id: None,
+            producer_name: None,
+            tax_name: notice.tax_name.clone(),
+            reason: None,
+            previous_rate: None,
+            rate: None,
+            previous_month: None,
+            month: None,
+            changed_by_name: notice.changed_by.and_then(|id| names.get(&id)).cloned(),
+            occurred_at: notice.created_at,
+        };
+        match &notice.change {
+            WithholdingChange::TaxRemoved {
+                purchase_id,
+                reason,
+            } => Self {
+                purchase_id: Some(*purchase_id),
+                reason: Some(reason.as_str().to_string()),
+                ..data
+            },
+            WithholdingChange::RateChanged {
+                reason,
+                previous,
+                rate,
+            } => Self {
+                reason: Some(reason.as_str().to_string()),
+                previous_rate: Some(previous.as_decimal()),
+                rate: Some(rate.as_decimal()),
+                ..data
+            },
+            WithholdingChange::MonthMoved {
+                purchase_id,
+                previous,
+                month,
+            } => Self {
+                purchase_id: Some(*purchase_id),
+                previous_month: Some(month_text(*previous)),
+                month: Some(month_text(*month)),
+                ..data
+            },
+            WithholdingChange::TaxStopped { reason } => Self {
+                reason: Some(reason.as_str().to_string()),
+                ..data
+            },
+            WithholdingChange::ProducerStopped {
+                producer_id,
+                reason,
+            } => Self {
+                producer_id: Some(*producer_id),
+                producer_name: labels.partner(*producer_id).map(str::to_string),
+                reason: Some(reason.as_str().to_string()),
+                ..data
+            },
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithholdingNoticesBody {
+    /// Newest first
+    data: Vec<WithholdingNoticeData>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/withholding-notices",
+    operation_id = "finance_withholding_notices",
+    tag = "finance",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The changes of the last 7 days in what is withheld, at most the 100 newest: for an owner, the taxes taken off a purchase, the rates changed, and the taxes and producers no longer withheld, by somebody else, and the withholdings a note moved to another month; for any other member, only these. Not paged", body = WithholdingNoticesBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `title:read`, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn notices(
+    State(finance): FinanceState,
+    actor: Actor,
+) -> Result<Json<WithholdingNoticesBody>, UseCaseError> {
+    let response =
+        ListWithholdingNoticesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(&actor)
+            .await?;
+    Ok(Json(WithholdingNoticesBody {
+        data: response
+            .data
+            .iter()
+            .map(|notice| WithholdingNoticeData::new(notice, &response.names, &response.labels))
+            .collect(),
     }))
 }
 

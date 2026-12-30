@@ -84,6 +84,7 @@ use shared_kernel::storage::{UploadPrecheck, UploadPurpose};
 pub use attach_targets::attach_targets_router;
 pub use card_preview::card_preview_router;
 pub use intercompany_not_charged::{intercompany_not_charged_router, with_owner_directory};
+pub use sale::with_fiscal_notes;
 pub use sharing::sharing_router;
 #[cfg(test)]
 use sharing::sharing_router_offering_credit;
@@ -342,6 +343,11 @@ pub fn router(
         .route("/sales", get(sale::list))
         .route("/sales/{id}", get(sale::get).patch(sale::update))
         .route("/sales/{id}/cancel", post(sale::cancel))
+        .route("/sales/{id}/allocations", put(sale::set_allocations))
+        .route(
+            "/sales/{id}/allocation-suggestion",
+            get(sale::allocation_suggestion),
+        )
         .route("/withdrawals", get(withdrawal::list))
         .route(
             "/withdrawals/{id}",
@@ -402,6 +408,7 @@ pub fn router(
             get(withholding::producer_get).patch(withholding::producer_update),
         )
         .route("/purchase-withholdings", get(withholding::purchase_list))
+        .route("/withholding-notices", get(withholding::notices))
         .route(
             "/purchase-withholdings/recompute-competence",
             post(withholding::recompute_competence),
@@ -1039,6 +1046,8 @@ pub struct StatementsApiDoc;
         sale::get,
         sale::update,
         sale::cancel,
+        sale::set_allocations,
+        sale::allocation_suggestion,
         withdrawal::list,
         withdrawal::get,
         withdrawal::update,
@@ -1075,6 +1084,7 @@ pub struct StatementsApiDoc;
         withholding::list,
         withholding::get,
         withholding::update,
+        withholding::notices,
         withholding::remove,
         withholding::producer_get,
         withholding::producer_update,
@@ -1353,6 +1363,12 @@ pub struct StatementsApiDoc;
         purchase::PurchaseBody,
         purchase::PurchaseListBody,
         sale::UpdateSaleBody,
+        sale::AllocationLineBody,
+        sale::SetSaleAllocationsBody,
+        sale::SuggestionCandidateData,
+        sale::SuggestionLineData,
+        sale::AllocationSuggestionData,
+        sale::AllocationSuggestionBody,
         sale::SaleItemData,
         sale::SaleAllocationData,
         sale::SaleData,
@@ -1458,6 +1474,8 @@ pub struct StatementsApiDoc;
         withholding::WithholdingTaxData,
         withholding::WithholdingTaxBody,
         withholding::WithholdingTaxUpdateBody,
+        withholding::WithholdingNoticeData,
+        withholding::WithholdingNoticesBody,
         withholding::WithholdingTaxUpdateMeta,
         withholding::WithholdingTaxListBody,
         withholding::ProducerWithholdingTaxData,
