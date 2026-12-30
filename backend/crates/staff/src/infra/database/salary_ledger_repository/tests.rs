@@ -318,6 +318,114 @@ async fn a_change_of_kind_writes_both_records_and_keeps_the_access(pool: PgPool)
     assert!(events(&pool, "EmployeeTerminated").await.is_empty());
 }
 
+/// Carlos, with November launched, becomes a contractor from 01/11 on: the new record's
+/// November waits for the old one's cancellation.
+async fn contractor_waiting(pg: &Pg) -> (Employee, Employee) {
+    let carlos = pg.carlos().await;
+    let december = pg.launch(&carlos, "2026-12").await;
+    pg.deliver(&pg.registered(&december)).await;
+    let finance = pg.world.finance().salary_paid(
+        pg.world.company_id,
+        pg.world.carlos_partner,
+        date("2026-11-01"),
+    );
+    let contractor = ChangeEmployeeKindUseCase::new(
+        pg.employees(),
+        pg.punches(),
+        Arc::new(pg.world.partners()),
+        Arc::new(pg.world.memberships()),
+        SalaryPorts {
+            finance: Arc::new(finance),
+            ..pg.ports("2026-11-20")
+        },
+    )
+    .handle(
+        &owner(pg.world.company_id),
+        ChangeEmployeeKindRequest {
+            id: carlos.id(),
+            kind: Some("contractor".to_string()),
+            starts_on: Some(date("2026-11-01")),
+            salary: Some(300_000),
+            pay_day: Some(10),
+            salary_category_id: Some(pg.world.salary_category),
+            previous_month_paid: None,
+        },
+    )
+    .await
+    .unwrap()
+    .data;
+    let waiting = pg.launch(&contractor, "2026-12").await;
+    assert_eq!(waiting.rejection_code(), Some("waiting_cancellation"));
+    (carlos, contractor)
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_month_waits_for_the_cancellation_of_the_persons_other_record(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let (carlos, contractor) = contractor_waiting(&pg).await;
+    let old = pg.launch(&carlos, "2026-12").await;
+    assert_eq!(old.status(), SalaryLaunchStatus::Withdrawing);
+    let asked = events(&pool, "EmployeeSalaryLaunchRequested").await.len();
+
+    pg.deliver(&ScheduledSalaryCanceled {
+        company_id: pg.world.company_id,
+        launch_id: old.id(),
+    })
+    .await;
+
+    assert_eq!(
+        pg.launch(&contractor, "2026-12").await.status(),
+        SalaryLaunchStatus::Requested
+    );
+    assert_eq!(
+        events(&pool, "EmployeeSalaryLaunchRequested").await.len(),
+        asked + 1
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_daily_job_asks_a_waiting_month_whose_answer_was_missed(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let (carlos, contractor) = contractor_waiting(&pg).await;
+    let run = || {
+        LaunchSalariesUseCase::new(
+            Arc::new(pg.ledger()),
+            pg.employees(),
+            Arc::new(pg.world.finance()),
+            Arc::new(pg.world.companies()),
+            Arc::new(FixedClock(moment("2026-11-22"))),
+        )
+    };
+    run()
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap();
+    assert_eq!(
+        events(&pool, "EmployeeSalaryLaunchWithdrawn").await.len(),
+        2,
+        "the cancellation without an answer is sent again"
+    );
+    assert_eq!(
+        pg.launch(&contractor, "2026-12").await.status(),
+        SalaryLaunchStatus::Rejected
+    );
+
+    sqlx::query("UPDATE staff.salary_launches SET status = 'withdrawn' WHERE id = $1")
+        .bind(pg.launch(&carlos, "2026-12").await.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    run()
+        .handle(&Caller::system(None), LaunchSalariesRequest)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        pg.launch(&contractor, "2026-12").await.status(),
+        SalaryLaunchStatus::Requested
+    );
+}
+
 #[sqlx::test(migrations = false)]
 async fn finance_answers_are_applied_once_and_bump_the_version(pool: PgPool) {
     let pg = Pg::new(&pool).await;

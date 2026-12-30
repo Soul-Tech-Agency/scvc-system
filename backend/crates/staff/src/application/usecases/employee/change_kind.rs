@@ -233,7 +233,7 @@ impl ChangeEmployeeKindUseCase {
         Ok(ChangeEmployeeKindResponse {
             data: started,
             labels,
-            launched: launched.inserted,
+            launched: launched.launched(),
             withdrawn_months: withdrawn.withdrawn_months,
         })
     }

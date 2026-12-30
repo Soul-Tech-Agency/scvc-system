@@ -521,6 +521,26 @@ describe("EmployeePage, Salário lançado", () => {
     );
   });
 
+  it("shows a month waiting for the old record's cancellation, and where to pay one that is not launched", async () => {
+    const employee = anEmployee({ salary: 250000, salary_due_rule: "fifth_business_day", salary_category_name: "Salários" });
+    serveEmployee(employee);
+    const notAsked = { status: "failed" as const, title_id: null, employee_payment_id: null };
+    serveSalaryLaunches([
+      aLaunch({ ...notAsked, id: "l2", due_month: "2026-11", reference_month: "2026-10", failure_code: "waiting_cancellation", failure_message: "Espera o cancelamento." }),
+      aLaunch({ ...notAsked, id: "l1", failure_code: "another_salary_paid", failure_message: "Registre à mão." }),
+    ]);
+    renderPage(<EmployeePage id={employee.id} />);
+
+    const table = await screen.findByRole("table", { name: "Salário lançado de José da Silva" });
+    expect(within(table).getByText("Aguardando")).toBeInTheDocument();
+    expect(within(table).getByText("Espera o cancelamento.")).toBeInTheDocument();
+    expect(within(table).getAllByText("Não lançado")).toHaveLength(1);
+    expect(within(table).getByRole("link", { name: /^Registrar pagamento à mão de/ })).toHaveAttribute(
+      "href",
+      "/financeiro/pagamentos-a-funcionarios/novo",
+    );
+  });
+
   it("lists the launched months with their situation and an overdue summary", async () => {
     serveEmployee(anEmployee({ salary: 250000, salary_due_rule: "fifth_business_day", salary_category_name: "Salários" }));
     serveSalaryLaunches([

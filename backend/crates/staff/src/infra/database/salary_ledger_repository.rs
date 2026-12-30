@@ -147,6 +147,30 @@ pub(super) async fn lock_partner_employees(
     Ok(employees)
 }
 
+/// The months the person's other records are withdrawing, or kept because they were paid. Read
+/// without a lock: the answer that changes one asks the waiting months again (`answer_in`).
+async fn withdrawals_elsewhere(
+    conn: &mut PgConnection,
+    employee: &Employee,
+) -> Result<Vec<SalaryLaunch>, RepositoryError> {
+    launches(
+        sqlx::query_as::<_, LaunchRow>(concat!(
+            select_launches!(),
+            " WHERE company_id = $1 AND employee_id <> $2
+                AND employee_id IN (SELECT id FROM staff.employees
+                                    WHERE company_id = $1 AND partner_id = $3)
+                AND (status IN ('withdrawing', 'kept')
+                     OR (status = 'requested' AND withdrawal_requested_at IS NOT NULL))
+              ORDER BY due_month, created_at, id"
+        ))
+        .bind(employee.company_id())
+        .bind(employee.id())
+        .bind(employee.partner_id())
+        .fetch_all(&mut *conn)
+        .await?,
+    )
+}
+
 async fn insert_launch(
     conn: &mut PgConnection,
     launch: &SalaryLaunch,
@@ -344,7 +368,8 @@ pub(super) async fn run(
     origin: &Actor,
     now: DateTime<Utc>,
 ) -> Result<LedgerEffects, UseCaseError> {
-    let rows = lock_rows(conn, employee.company_id(), employee.id()).await?;
+    let mut rows = lock_rows(conn, employee.company_id(), employee.id()).await?;
+    rows.extend(withdrawals_elsewhere(conn, employee).await?);
     let history = load_history(conn, employee.company_id(), employee.id()).await?;
     let stops = load_stops(conn, employee.company_id(), employee.id()).await?;
     let effects = decide(employee, &rows, &history, &stops, command, origin, now)?;
@@ -406,7 +431,8 @@ pub(crate) async fn save_in(
     Ok(effects)
 }
 
-/// The body of [`SalaryLedgerRepository::answer`] on a transaction the caller owns.
+/// The body of [`SalaryLedgerRepository::answer`] on a transaction the caller owns. The person's
+/// records are locked in id order, then the ones with a month waiting for this answer ask again.
 pub(crate) async fn answer_in(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -421,22 +447,30 @@ pub(crate) async fn answer_in(
     let Some(launch_id) = command.launch_id() else {
         return Ok(false);
     };
-    let employee_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT employee_id FROM staff.salary_launches WHERE company_id = $1 AND id = $2",
+    let found: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT e.id, e.partner_id FROM staff.salary_launches l
+         JOIN staff.employees e ON e.id = l.employee_id AND e.company_id = l.company_id
+         WHERE l.company_id = $1 AND l.id = $2",
     )
     .bind(company_id)
     .bind(launch_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some(employee_id) = employee_id else {
+    let Some((employee_id, partner_id)) = found else {
         return Ok(false);
     };
-    let Some(employee) = lock_employee_any(conn, company_id, employee_id).await? else {
+    let records = lock_partner_employees(conn, company_id, partner_id).await?;
+    let Some(employee) = records.iter().find(|record| record.id() == employee_id) else {
         return Ok(false);
     };
-    let effects = run(conn, &employee, &[], command, origin, now)
+    let effects = run(conn, employee, &[], command, origin, now)
         .await
         .map_err(into_repository)?;
+    for record in records.iter().filter(|record| record.id() != employee_id) {
+        run(conn, record, &[], &LedgerCommand::AskWaiting, origin, now)
+            .await
+            .map_err(into_repository)?;
+    }
     Ok(!effects.is_empty())
 }
 
@@ -665,7 +699,7 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
             "SELECT company_id FROM staff.employee_salaries
              UNION
              SELECT company_id FROM staff.salary_launches
-             WHERE status IN ('requested', 'rejected')
+             WHERE status IN ('requested', 'rejected', 'withdrawing')
              ORDER BY company_id",
         )
         .fetch_all(&self.pool)
@@ -684,7 +718,7 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
                AND (e.terminated_on IS NULL OR e.terminated_on >= $2)
              UNION
              SELECT employee_id FROM staff.salary_launches
-             WHERE company_id = $1 AND status IN ('requested', 'rejected')
+             WHERE company_id = $1 AND status IN ('requested', 'rejected', 'withdrawing')
              ORDER BY 1",
         )
         .bind(company_id)

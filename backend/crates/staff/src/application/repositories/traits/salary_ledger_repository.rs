@@ -137,12 +137,12 @@ pub trait SalaryLedgerRepository: Send + Sync {
         employee_id: Uuid,
     ) -> Result<LedgerSummary, RepositoryError>;
 
-    /// Companies with a salary set, or with a month `requested` or `rejected`.
+    /// Companies with a salary set, or with a month `requested`, `rejected` or `withdrawing`.
     async fn companies(&self) -> Result<Vec<Uuid>, RepositoryError>;
 
     /// Employees of the company with a salary, not removed, not terminated before the
     /// month before `current_month` (E1-L2), and every employee with a month `requested`
-    /// or `rejected`, removed or long terminated included (DB L2, QA L-1, L-2).
+    /// `rejected` or `withdrawing`, removed or long terminated included (DB L2, QA L-1, L-2).
     async fn employees_to_launch(
         &self,
         company_id: Uuid,

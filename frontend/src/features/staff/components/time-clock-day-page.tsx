@@ -68,12 +68,13 @@ export function summaryText(rows: readonly DayEmployee[], isToday: boolean): str
 }
 
 function CheckStrip({ items, onSee }: { items: readonly DayToCheck[]; onSee: (date: string) => void }) {
+  const [all, setAll] = useState(false);
   if (items.length === 0) return null;
-  const shown = items.slice(0, STRIP_LIMIT);
+  const shown = all ? items : items.slice(0, STRIP_LIMIT);
   return (
     <Alert variant="warning" role="status">
       <TriangleAlert aria-hidden="true" />
-      <AlertTitle>Marcações para conferir</AlertTitle>
+      <AlertTitle>{`Marcações para conferir (${items.length})`}</AlertTitle>
       <AlertDescription>
         <ul className="flex w-full flex-col gap-2">
           {shown.map((item) => {
@@ -97,8 +98,19 @@ function CheckStrip({ items, onSee }: { items: readonly DayToCheck[]; onSee: (da
               </li>
             );
           })}
-          {items.length > STRIP_LIMIT ? <li>{`e mais ${items.length - STRIP_LIMIT}`}</li> : null}
         </ul>
+        {items.length > STRIP_LIMIT ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="text-foreground max-md:h-11"
+            aria-expanded={all}
+            onClick={() => setAll(!all)}
+          >
+            {all ? "Ver menos" : `Ver todas (${items.length})`}
+          </Button>
+        ) : null}
       </AlertDescription>
     </Alert>
   );
