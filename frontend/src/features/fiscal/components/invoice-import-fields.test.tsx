@@ -244,7 +244,7 @@ describe("InvoicePage: duplicatas (11.3)", () => {
     expect(screen.queryByRole("button", { name: /Criar conta/ })).not.toBeInTheDocument();
   });
 
-  it("previews the installments and creates the title with the draft hash", async () => {
+  it("previews the installments, warns of an equal bill and creates the title with the draft hash", async () => {
     const user = userEvent.setup();
     const bodies: unknown[] = [];
     serve(
@@ -279,6 +279,18 @@ describe("InvoicePage: duplicatas (11.3)", () => {
       ),
       rawHttp.post("*/titles/from-fiscal-note", async ({ request }) => {
         bodies.push(await request.json());
+        if (bodies.length === 1) {
+          return HttpResponse.json(
+            {
+              error: {
+                code: "possible_duplicate_title",
+                message: "Já existe uma conta igual a esta.",
+                duplicates: [{ id: "t1", description: "Adubo", amount: 2100000, due_on: "2026-11-14" }],
+              },
+            },
+            { status: 409 },
+          );
+        }
         server.use(
           http.get("/invoices/{id}", ({ response }) =>
             response(200).json({
@@ -314,9 +326,12 @@ describe("InvoicePage: duplicatas (11.3)", () => {
     await user.click(within(dialog).getByRole("button", { name: /Categoria/ }));
     await user.click(within(dialog).getByRole("button", { name: "Criar conta a pagar" }));
 
-    await waitFor(() =>
-      expect(bodies).toEqual([{ invoice_id: ID, category_id: "cat-1", draft_sha256: "abc" }]),
-    );
+    const warning = await screen.findByRole("alertdialog", { name: "Esta conta parece repetida" });
+    expect(within(warning).getByText(/^Adubo: /)).toBeInTheDocument();
+    await user.click(within(warning).getByRole("button", { name: "Salvar assim mesmo" }));
+
+    const body = { invoice_id: ID, category_id: "cat-1", draft_sha256: "abc" };
+    await waitFor(() => expect(bodies).toEqual([body, { ...body, confirm_duplicate: true }]));
     expect(await screen.findByRole("link", { name: "NF-e 4821" })).toHaveFocus();
   });
 });

@@ -31,8 +31,10 @@ import {
   FORECAST_GROUPS,
   FORECAST_GROUP_OPTIONS,
   lineLabel,
+  notCounted,
   overdueInBalance,
   pendingItems,
+  type CountedOverdue,
 } from "../lib/cash-forecast";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, newTitlePath } from "../lib/paths";
@@ -128,11 +130,22 @@ function OverdueRow({
   );
 }
 
-function ForecastFigures({ forecast, to, extra }: { forecast: CashForecast; to: string; extra: number }) {
+function ForecastFigures({
+  forecast,
+  to,
+  extra,
+  counted,
+}: {
+  forecast: CashForecast;
+  to: string;
+  extra: number;
+  counted: CountedOverdue;
+}) {
   const lowest = forecast.lowest_balance + extra;
   const end = (forecast.lines.at(-1)?.balance ?? forecast.balance) + extra;
   const lowestDay =
     forecast.lowest_on === forecast.today ? "Hoje" : `Em ${formatCalendarDate(forecast.lowest_on)}`;
+  const missing = notCounted(forecast, counted);
   return (
     <section aria-label={TEXTS.figures} className="flex flex-col gap-3">
       <dl className="grid gap-3 sm:grid-cols-3">
@@ -140,11 +153,21 @@ function ForecastFigures({ forecast, to, extra }: { forecast: CashForecast; to: 
         <Figure label={TEXTS.lowest} value={lowest} note={lowestDay} />
         <Figure label={TEXTS.end} value={end} note={`Em ${formatCalendarDate(to)}`} />
       </dl>
-      <p className="max-w-prose text-sm">
-        {lowest < 0
-          ? "Pelo que está lançado, vai faltar dinheiro neste prazo."
-          : "O menor saldo previsto é o quanto dá para gastar neste prazo sem faltar dinheiro, se tudo for pago e recebido na data."}
-      </p>
+      <div className="flex max-w-prose flex-col gap-2 text-sm">
+        {lowest < 0 ? <p className="font-medium">{TEXTS.short}</p> : null}
+        <p>{TEXTS.lowestMeaning}</p>
+        {counted.receivable && forecast.overdue.receivable > 0 ? <p>{TEXTS.countingReceivable}</p> : null}
+        {missing.length > 0 ? (
+          <>
+            <p>{TEXTS.notCounted}</p>
+            <ul className="list-disc pl-5">
+              {missing.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -167,10 +190,8 @@ function Forecast() {
   } else if (!forecast) {
     content = <ErrorAlert message={errorMessage(query.error)} onRetry={() => void query.refetch()} />;
   } else {
-    const extra = overdueInBalance(forecast.overdue, {
-      payable: params.atrasado_a_pagar,
-      receivable: params.atrasado_a_receber,
-    });
+    const counted = { payable: params.atrasado_a_pagar, receivable: params.atrasado_a_receber };
+    const extra = overdueInBalance(forecast.overdue, counted);
     const pending = pendingItems(forecast.pending);
     const { overdue, undone } = forecast;
     content = (
@@ -187,7 +208,7 @@ function Forecast() {
             <AlertDescription>{TEXTS.hidden}</AlertDescription>
           </Alert>
         ) : null}
-        <ForecastFigures forecast={forecast} to={to} extra={extra} />
+        <ForecastFigures forecast={forecast} to={to} extra={extra} counted={counted} />
         {overdue.payable > 0 || overdue.receivable > 0 ? (
           <Section heading={TEXTS.overdue} help={TEXTS.overdueHelp}>
             <ul className="surface divide-y">

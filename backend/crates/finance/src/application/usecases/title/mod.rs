@@ -5,6 +5,7 @@ pub mod payables;
 pub mod purge;
 pub mod register;
 pub mod remove;
+pub mod repeated;
 pub mod update;
 
 use chrono::NaiveDate;

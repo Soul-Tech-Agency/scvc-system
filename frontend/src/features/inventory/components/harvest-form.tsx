@@ -45,7 +45,7 @@ import { useHarvestClosingEntry } from "../api/harvest-closings";
 import { useHarvest, useRegisterHarvest, useUpdateHarvest } from "../api/harvests";
 import { HARVEST_SEASON_TEXTS, harvestSeasonText, optionCountText } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { useFocusAfterSubmit } from "../lib/use-focus-after-submit";
+import { useFocusAfterSubmit } from "@/lib/use-focus-after-submit";
 import { harvestNameSuggestion } from "../lib/stock-math";
 import {
   NO_SEASON,

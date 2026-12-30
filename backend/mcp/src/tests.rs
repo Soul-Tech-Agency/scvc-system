@@ -30,6 +30,7 @@ mod qa_inline_depth;
 mod qa_partner_incomplete;
 mod qa_running_balance;
 mod qa_shortfall_charges;
+mod repeated_title;
 mod running_balance;
 mod salary_settlements;
 mod salary_settlements_qa;

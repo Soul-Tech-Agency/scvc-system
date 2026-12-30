@@ -20,10 +20,12 @@ import { Money } from "@/components/shared/formatted-values";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { MoneyInput } from "@/components/shared/money-input";
 import { WarningNote } from "@/components/shared/warning-note";
+import { useNegativeBalanceConfirm } from "@/components/shared/negative-balance-confirm";
 import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
+import { isRepeatedBill, REPEATED_BILL, repeatedBillContent } from "@/components/shared/repeated-bill";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,12 +45,14 @@ import {
   ALREADY_SAVED_MESSAGE,
   REGISTER_KEY_ERRORS,
   isFirstAnswerLost,
+  isLostAnswer,
   useRegisterKey,
 } from "@/lib/api/register-key";
 import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { useFocusAfterSubmit } from "@/lib/use-focus-after-submit";
 import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { partnerKeys } from "@/lib/records/partners";
@@ -142,6 +146,7 @@ const API_ERRORS: ApiErrorOptions<TitleFormInput> = {
     period_closed: "alert",
     purchase_request_not_bought: "none",
     purchase_request_has_expense: "none",
+    [REPEATED_BILL]: "none",
     ...REGISTER_KEY_ERRORS,
   },
   fields: {
@@ -256,6 +261,11 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
   const lastAnother = useRef(false);
   const answerLost = useRef(false);
   const outcome = useRegisterOutcome();
+  const confirmedRepeat = useRef<string | null>(null);
+  const focusLater = useFocusAfterSubmit(form.control);
+  const repeatedBill = useNegativeBalanceConfirm({
+    onBack: () => focusLater(() => form.setFocus("description")),
+  });
   const focusAfterSave = useRef(false);
   const [fieldsKey, setFieldsKey] = useState(0);
   const [status, setStatus] = useState("");
@@ -339,8 +349,9 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
       return;
     }
     let created: Awaited<ReturnType<typeof register.mutateAsync>>;
-    try {
-      created = await register.mutateAsync({
+    const typed = JSON.stringify(values);
+    const save = (confirmed: boolean) =>
+      register.mutateAsync({
         answerLost: answerLost.current,
         kind,
         ...(values.partner ? { partner_id: values.partner } : {}),
@@ -349,15 +360,30 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         installments: values.installments ?? [],
         ...(withPlanting && values.planting ? { planting_id: values.planting } : {}),
         ...(preset ? { purchase_request_id: preset.requestId, purchase_request_version: preset.version } : {}),
+        ...(confirmed ? { confirm_duplicate: true } : {}),
       });
+    const saveConfirmed = () => {
+      confirmedRepeat.current = typed;
+      return save(true);
+    };
+    try {
+      created =
+        confirmedRepeat.current === typed
+          ? await saveConfirmed()
+          : await save(false).catch((refusal: unknown) => {
+              if (!isRepeatedBill(refusal) || outcome.hasLeft()) throw refusal;
+              return repeatedBill.ask(refusal, saveConfirmed, repeatedBillContent(refusal));
+            });
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (!isLostAnswer(error)) confirmedRepeat.current = null;
       handleError(error);
       if (outcome.refusedAfterLeaving(error)) return;
       await rereadIfChanged(error, preset);
       throw error;
     }
     answerLost.current = false;
+    confirmedRepeat.current = null;
     const { title, alreadySaved } = created;
     outcome.saved(alreadySaved, formTexts.done);
     if (outcome.hasLeft()) return;
@@ -644,6 +670,7 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
           }
         />
       </Form>
+      {repeatedBill.dialog}
     </div>
   );
 }

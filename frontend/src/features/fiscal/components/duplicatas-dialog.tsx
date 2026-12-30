@@ -10,6 +10,8 @@ import { useForm } from "react-hook-form";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
+import { useNegativeBalanceConfirm } from "@/components/shared/negative-balance-confirm";
+import { isRepeatedBill, repeatedBillContent } from "@/components/shared/repeated-bill";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -30,6 +32,7 @@ import { sayReadError } from "@/lib/api/say-read-error";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { invoiceKeys } from "@/lib/records/invoices";
+import { useFocusAfterSubmit } from "@/lib/use-focus-after-submit";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import {
@@ -179,6 +182,10 @@ export function DuplicatasDialog({
     defaultValues: { category_id: "", description: "" },
   });
   const create = useMutation({ mutationFn: createTitleFromNote });
+  const focusLater = useFocusAfterSubmit(form.control);
+  const repeatedBill = useNegativeBalanceConfirm({
+    onBack: () => focusLater(() => form.setFocus("description")),
+  });
   const draft = draftQuery.data;
 
   if (open !== wasOpen) {
@@ -199,12 +206,20 @@ export function DuplicatasDialog({
   async function onSubmit(values: TitleFromNoteValues) {
     if (!draft) return;
     setRefusal(null);
+    const body = {
+      invoice_id: invoice.id,
+      category_id: values.category_id,
+      ...(values.description ? { description: values.description } : {}),
+      draft_sha256: draft.draft_sha256,
+    };
     try {
-      const result = await create.mutateAsync({
-        invoice_id: invoice.id,
-        category_id: values.category_id,
-        ...(values.description ? { description: values.description } : {}),
-        draft_sha256: draft.draft_sha256,
+      const result = await create.mutateAsync(body).catch((refused: unknown) => {
+        if (!isRepeatedBill(refused)) throw refused;
+        return repeatedBill.ask(
+          refused,
+          () => create.mutateAsync({ ...body, confirm_duplicate: true }),
+          repeatedBillContent(refused),
+        );
       });
       void queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(invoice.id) });
       notify.success(result.created ? DUPLICATAS_TEXTS.created : DUPLICATAS_TEXTS.alreadyHad);
@@ -214,6 +229,7 @@ export function DuplicatasDialog({
       onOpenChange(false);
     } catch (error) {
       if (isHandledByTheShell(error)) throw error;
+      if (isRepeatedBill(error)) return;
       if (isApiError(error)) {
         switch (error.code) {
           case "fiscal_note_draft_changed":
@@ -397,6 +413,7 @@ export function DuplicatasDialog({
           </DialogDescription>
         </DialogHeader>
         {body}
+        {repeatedBill.dialog}
       </DialogContent>
     </Dialog>
   );

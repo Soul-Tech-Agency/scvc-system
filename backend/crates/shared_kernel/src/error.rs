@@ -27,6 +27,22 @@ pub struct ErrorOpenAccount {
     pub name: String,
 }
 
+/// A live title that looks like the one being saved, in `possible_duplicate_title`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "http", derive(utoipa::ToSchema))]
+pub struct ErrorDuplicateTitle {
+    /// `null` when the caller may not see the title
+    #[cfg_attr(feature = "http", schema(required = true))]
+    pub id: Option<uuid::Uuid>,
+    /// `null` when the caller may not see the title
+    #[cfg_attr(feature = "http", schema(required = true))]
+    pub description: Option<String>,
+    /// The total, in cents
+    pub amount: i64,
+    /// The first installment's due date
+    pub due_on: chrono::NaiveDate,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StockShortfall {
     pub index: usize,
@@ -84,6 +100,7 @@ pub struct Detailed {
     pub excess_mm: Option<String>,
     pub conflicting_template_id: Option<uuid::Uuid>,
     pub page_count: Option<u32>,
+    pub duplicates: Vec<ErrorDuplicateTitle>,
 }
 
 impl Detailed {
@@ -99,6 +116,7 @@ impl Detailed {
             excess_mm: None,
             conflicting_template_id: None,
             page_count: None,
+            duplicates: Vec::new(),
         }
     }
 

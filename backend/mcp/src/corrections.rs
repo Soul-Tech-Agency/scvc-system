@@ -62,6 +62,8 @@ pub struct Batch {
     purchased: HashMap<(Uuid, Uuid, Option<Uuid>), i64>,
     /// The codes of the colheitas of the batch, in lower case.
     pub ticket_codes: Vec<String>,
+    /// The kind, partner, total and first due date of the new bills of the batch.
+    pub new_titles: Vec<String>,
     pub task_lines: HashMap<String, String>,
     pub purchase_request_lines: HashMap<String, String>,
 }

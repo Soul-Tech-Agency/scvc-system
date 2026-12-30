@@ -11807,6 +11807,8 @@ export interface components {
              * @description ADR 0045 D9: the number of differences of `period_not_reconciled`; omitted otherwise.
              */
             differences?: number | null;
+            /** @description The titles found by `possible_duplicate_title`; omitted when empty. */
+            duplicates?: components["schemas"]["ErrorDuplicateTitle"][];
             /** @description ADR 0035 D4: how far `template_overflow` passes the page, in millimeters. */
             excess_mm?: string | null;
             field?: string | null;
@@ -11834,6 +11836,26 @@ export interface components {
             page_count?: number | null;
             reason?: string | null;
             scope?: components["schemas"]["PeriodScope"] | null;
+        };
+        /** @description A live title that looks like the one being saved, in `possible_duplicate_title`. */
+        ErrorDuplicateTitle: {
+            /**
+             * Format: int64
+             * @description The total, in cents
+             */
+            amount: number;
+            /** @description `null` when the caller may not see the title */
+            description: string | null;
+            /**
+             * Format: date
+             * @description The first installment's due date
+             */
+            due_on: string;
+            /**
+             * Format: uuid
+             * @description `null` when the caller may not see the title
+             */
+            id: string | null;
         };
         /** @description ADR 0045 D9: a required account still open, in `month_accounts_open`. */
         ErrorOpenAccount: {
@@ -17769,6 +17791,8 @@ export interface components {
         RegisterTitleBody: {
             /** Format: uuid */
             category_id: string;
+            /** @description `true`: the person saw the titles of `possible_duplicate_title` and wants to save anyway */
+            confirm_duplicate?: boolean;
             /** @example Energia de março */
             description: string;
             installments: components["schemas"]["InstallmentBody"][];
@@ -75107,7 +75131,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`) */
+            /** @description The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); a live title of the same kind, partner, total and first due date exists and `confirm_duplicate` was not sent (`possible_duplicate_title`, with `duplicates`; never without a partner), and nothing is saved */
             409: {
                 headers: {
                     [name: string]: unknown;

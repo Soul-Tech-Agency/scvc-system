@@ -5,10 +5,10 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use dashboard::{
     AccountBalance, AccountMonth, AccountMonths, AccountProblem, CategoryAmount, CategoryKind,
-    CategoryMonths, CategoryOpen, EvaluationSession, GrainStock, Harvest, MonthAmount, MonthWindow,
-    OpenByDue, OpenContracts, OpenSchedule, OpenSide, PartnerAmount, PlantingCost, PlantingYield,
-    Position, Product, ReceivingCapacity, SourceCall, StockOwner, ThirdPartyGrain, TitlesTotals,
-    Traded, TradesOfMonth, WeighedMonth, WithdrawnMonth,
+    CategoryMonths, CategoryOpen, EvaluationSession, GrainStock, Harvest, InterestAndDiscounts,
+    MonthAmount, MonthWindow, OpenByDue, OpenContracts, OpenSchedule, OpenSide, PartnerAmount,
+    PlantingCost, PlantingYield, Position, Product, ReceivingCapacity, SourceCall, StockOwner,
+    ThirdPartyGrain, TitlesTotals, Traded, TradesOfMonth, WeighedMonth, WithdrawnMonth,
 };
 use inventory::CurrentHarvestSeason;
 
@@ -126,6 +126,26 @@ impl dashboard::FinanceFigures for Snapshot {
 
     async fn cards_owed(&mut self, call: SourceCall) -> Result<i128, UseCaseError> {
         Ok(source_call!(self, call, finance::find_cards_owed_total)?.into())
+    }
+
+    async fn interest_and_discounts(
+        &mut self,
+        call: SourceCall,
+        window: MonthWindow,
+    ) -> Result<InterestAndDiscounts, UseCaseError> {
+        let totals = source_call!(
+            self,
+            call,
+            finance::find_interest_and_discounts,
+            window.from,
+            window.until
+        )?;
+        Ok(InterestAndDiscounts {
+            interest_paid: totals.interest_paid.into(),
+            interest_received: totals.interest_received.into(),
+            discount_obtained: totals.discount_obtained.into(),
+            discount_given: totals.discount_given.into(),
+        })
     }
 
     async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError> {

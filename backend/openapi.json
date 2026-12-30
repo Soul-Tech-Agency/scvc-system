@@ -71626,7 +71626,7 @@
             }
           },
           "409": {
-            "description": "The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)",
+            "description": "The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); a live title of the same kind, partner, total and first due date exists and `confirm_duplicate` was not sent (`possible_duplicate_title`, with `duplicates`; never without a partner), and nothing is saved",
             "content": {
               "application/json": {
                 "schema": {
@@ -88764,6 +88764,13 @@
             "format": "int64",
             "description": "ADR 0045 D9: the number of differences of `period_not_reconciled`; omitted otherwise."
           },
+          "duplicates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ErrorDuplicateTitle"
+            },
+            "description": "The titles found by `possible_duplicate_title`; omitted when empty."
+          },
           "excess_mm": {
             "type": [
               "string",
@@ -88848,6 +88855,43 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "ErrorDuplicateTitle": {
+        "type": "object",
+        "description": "A live title that looks like the one being saved, in `possible_duplicate_title`.",
+        "required": [
+          "id",
+          "description",
+          "amount",
+          "due_on"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The total, in cents"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when the caller may not see the title"
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The first installment's due date"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` when the caller may not see the title"
           }
         }
       },
@@ -106123,6 +106167,10 @@
           "category_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "confirm_duplicate": {
+            "type": "boolean",
+            "description": "`true`: the person saw the titles of `possible_duplicate_title` and wants to save anyway"
           },
           "description": {
             "type": "string",

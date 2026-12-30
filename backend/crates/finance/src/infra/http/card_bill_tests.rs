@@ -958,6 +958,48 @@ async fn a_bill_shows_its_purchases_by_installment(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_cash_forecast_counts_each_card_bill_once_on_its_due_date(pool: PgPool) {
+    let api = api(&pool).await;
+    let bank = api.paying_bank().await;
+    let card = api.credit_card(&bank, NewCard::default()).await;
+    let today = today().to_string();
+    api.bought(&card, 700, "2026-01-20", 1).await;
+    api.bought(&card, 6_000, &today, 2).await;
+    let mut balance = 1_000_000;
+    let expected: Vec<Value> = api
+        .bills(&card)
+        .await
+        .into_iter()
+        .filter(|(due_on, _, open)| *due_on >= today && *open > 0)
+        .map(|(due_on, _, open)| {
+            balance -= open;
+            json!({
+                "from": due_on, "to": due_on, "receivable": 0, "payable": open, "balance": balance
+            })
+        })
+        .collect();
+    let to = add_months(first_of_month(date(&today)), 4);
+
+    let forecast = api
+        .ok(
+            Method::GET,
+            &format!("/finance/cash-forecast?from={today}&to={to}&group=day"),
+            None,
+        )
+        .await["data"]
+        .clone();
+
+    assert_eq!(expected.len(), 2);
+    assert_eq!(forecast["lines"], json!(expected));
+    assert_eq!(forecast["balance"], 1_000_000);
+    assert_eq!(forecast["lowest_balance"], 994_000);
+    assert_eq!(
+        forecast["overdue"],
+        json!({ "receivable": 0, "payable": 700 })
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn contas_a_pagar_lists_titles_and_bills_in_one_order_with_one_total(pool: PgPool) {
     let api = api(&pool).await;
     let bank = api.paying_bank().await;

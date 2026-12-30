@@ -28,8 +28,8 @@ pub mod value_objects;
 pub use actor::{Actor, AssistantConfirmation, AssistantReach, Caller, CallerKind, Origin};
 pub use clock::now;
 pub use error::{
-    Detailed, DetailedStatus, DomainError, ErrorOpenAccount, PathMessage, PeriodScope,
-    RepositoryError, RunFailures, StockShortfall, UseCaseError,
+    Detailed, DetailedStatus, DomainError, ErrorDuplicateTitle, ErrorOpenAccount, PathMessage,
+    PeriodScope, RepositoryError, RunFailures, StockShortfall, UseCaseError,
 };
 pub use pagination::{Page, PageMeta, PageRequest};
 #[cfg(feature = "postgres")]

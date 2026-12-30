@@ -32,6 +32,7 @@ export async function createTitleFromNote(body: {
   category_id: string;
   description?: string;
   draft_sha256: string;
+  confirm_duplicate?: true;
 }): Promise<TitleFromNoteResult> {
   const response = await send("POST", "/titles/from-fiscal-note", { body });
   return json<TitleFromNoteResult>(response);

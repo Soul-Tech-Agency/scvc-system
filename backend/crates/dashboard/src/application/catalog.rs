@@ -38,6 +38,18 @@ impl Metric {
             Self::ReceivableOverdue => definition("Vencidos a receber", Brl, "title:read"),
             Self::PayableOverdue => definition("Vencidos a pagar", Brl, "title:read"),
             Self::CardsOwed => definition("Total devido nos cartões", Brl, "account:read"),
+            Self::InterestPaid => {
+                definition("Juros e multas pagos no mês", Brl, "finance_report:read")
+            }
+            Self::InterestReceived => definition(
+                "Juros e multas recebidos no mês",
+                Brl,
+                "finance_report:read",
+            ),
+            Self::DiscountObtained => {
+                definition("Descontos obtidos no mês", Brl, "finance_report:read")
+            }
+            Self::DiscountGiven => definition("Descontos dados no mês", Brl, "finance_report:read"),
             Self::Stock => definition("Estoque", Quantity, "stock_balance:read"),
             Self::NegativeCount => {
                 definition("Saldos negativos (quantidade)", Count, "stock_balance:read")
@@ -161,13 +173,17 @@ mod tests {
 
     use super::*;
 
-    const PERMISSIONS: [(Metric, &str); 18] = [
+    const PERMISSIONS: [(Metric, &str); 22] = [
         (Metric::AccountBalance, "account:read"),
         (Metric::ReceivableOpen, "title:read"),
         (Metric::PayableOpen, "title:read"),
         (Metric::ReceivableOverdue, "title:read"),
         (Metric::PayableOverdue, "title:read"),
         (Metric::CardsOwed, "account:read"),
+        (Metric::InterestPaid, "finance_report:read"),
+        (Metric::InterestReceived, "finance_report:read"),
+        (Metric::DiscountObtained, "finance_report:read"),
+        (Metric::DiscountGiven, "finance_report:read"),
         (Metric::Stock, "stock_balance:read"),
         (Metric::NegativeCount, "stock_balance:read"),
         (Metric::ContractsToDeliver, "contract:read"),

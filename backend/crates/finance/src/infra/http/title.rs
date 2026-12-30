@@ -70,6 +70,9 @@ pub struct RegisterTitleBody {
     purchase_request_id: Option<Uuid>,
     /// The version of that purchase request the caller saw; when sent, another one refuses the register
     purchase_request_version: Option<i64>,
+    /// `true`: the person saw the titles of `possible_duplicate_title` and wants to save anyway
+    #[serde(default)]
+    confirm_duplicate: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -711,7 +714,7 @@ pub struct TitleListQuery {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `title:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The partner (when sent), the category, the plantio (`planting_id`, removed or of another company), or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)", body = ErrorBody),
+        (status = 409, description = "The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); a live title of the same kind, partner, total and first due date exists and `confirm_duplicate` was not sent (`possible_duplicate_title`, with `duplicates`; never without a partner), and nothing is saved", body = ErrorBody),
         (status = 422, description = "An income category on a payable or an expense one on a receivable (`category_kind_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`), such as a plantio (`planting_id`) or a purchase request (`purchase_request_id`) on a receivable or a missing partner (`partner_id`; `partner_id` is optional only on a manual payable); the `Idempotency-Key` already saved a title with another body (`idempotency_key_reused`), or that title was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -734,6 +737,7 @@ pub async fn register(
                 retry,
                 purchase_request_id: body.purchase_request_id,
                 purchase_request_version: body.purchase_request_version,
+                confirm_duplicate: body.confirm_duplicate,
             },
         )
         .await?;

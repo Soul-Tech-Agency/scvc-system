@@ -12,8 +12,9 @@ use super::evaluation_sources::{EvaluationSession, EvaluationSources, SourceCall
 use super::field_figures::{FieldFigures, PlantingCost, PlantingYield};
 use super::finance_figures::{
     AccountBalance, AccountMonths, AccountProblem, ByHarvest, CategoryKind, CategoryMonths,
-    CategoryOpen, FinanceFigures, MonthAmount, OpenByDue, OpenContracts, OpenSide, PartnerAmount,
-    Position, ReceivingCapacity, TitlesTotals, TradesOfMonth, WithdrawnMonth,
+    CategoryOpen, FinanceFigures, InterestAndDiscounts, MonthAmount, OpenByDue, OpenContracts,
+    OpenSide, PartnerAmount, Position, ReceivingCapacity, TitlesTotals, TradesOfMonth,
+    WithdrawnMonth,
 };
 use super::harvest_calendar::{Harvest, HarvestCalendar};
 use super::partner_names::PartnerNames;
@@ -42,6 +43,7 @@ pub struct Figures {
     pub accounts: HashMap<Uuid, i128>,
     pub cards_with_bills: HashSet<Uuid>,
     pub cards_owed: i128,
+    pub interest_and_discounts: HashMap<MonthWindow, InterestAndDiscounts>,
     pub neighbour: Option<Box<Figures>>,
     pub titles: Vec<OpenTitle>,
     pub account_months: Option<AccountMonths>,
@@ -187,6 +189,21 @@ impl FinanceFigures for FakeSources {
     async fn cards_owed(&mut self, call: SourceCall) -> Result<i128, UseCaseError> {
         self.answer("cards_owed", call, |figures| figures.cards_owed)
             .await
+    }
+
+    async fn interest_and_discounts(
+        &mut self,
+        call: SourceCall,
+        window: MonthWindow,
+    ) -> Result<InterestAndDiscounts, UseCaseError> {
+        self.answer("interest_and_discounts", call, |figures| {
+            figures
+                .interest_and_discounts
+                .get(&window)
+                .copied()
+                .unwrap_or_default()
+        })
+        .await
     }
 
     async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError> {

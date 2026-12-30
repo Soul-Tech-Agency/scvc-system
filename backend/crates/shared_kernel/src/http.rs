@@ -69,6 +69,9 @@ pub struct ErrorDetail {
     /// ADR 0035 A2.11: the pages `document_too_long` would have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_count: Option<u32>,
+    /// The titles found by `possible_duplicate_title`; omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub duplicates: Vec<ErrorDuplicateTitle>,
     /// ADR 0045 D9: what a `period_closed` refusal is about; omitted otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<PeriodScope>,
@@ -91,7 +94,7 @@ pub struct ErrorDetail {
     pub difference_cents: Option<i64>,
 }
 
-pub use crate::error::{ErrorOpenAccount, PeriodScope};
+pub use crate::error::{ErrorDuplicateTitle, ErrorOpenAccount, PeriodScope};
 
 /// The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
 #[derive(ToSchema)]
@@ -312,6 +315,7 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
         excess_mm,
         conflicting_template_id,
         page_count,
+        duplicates,
     } = detailed;
     let status = match status {
         DetailedStatus::NotFound => StatusCode::NOT_FOUND,
@@ -331,6 +335,7 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
             excess_mm,
             conflicting_template_id,
             page_count,
+            duplicates,
             ..ErrorDetail::default()
         },
     };

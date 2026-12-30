@@ -20,13 +20,14 @@ export function isNegativeBalanceUnconfirmed(error: unknown): boolean {
 export type NegativeBalanceContent = {
   title: string;
   description: ReactNode;
+  confirmLabel?: string;
+  pendingLabel?: string;
 };
 
 type Pending = {
   message: string;
   content: NegativeBalanceContent | null;
-  send: () => Promise<unknown>;
-  resolve: () => void;
+  send: () => Promise<void>;
   reject: (reason: unknown) => void;
   refusal: unknown;
 };
@@ -37,16 +38,16 @@ export function useNegativeBalanceConfirm({ onBack }: { onBack: () => void }) {
   const wentBack = useRef(false);
   const settled = useRef(false);
 
-  const ask = (
+  const ask = <T,>(
     refusal: unknown,
-    send: () => Promise<unknown>,
+    send: () => Promise<T>,
     content: NegativeBalanceContent | null = null,
   ) =>
-    new Promise<void>((resolve, reject) => {
+    new Promise<T>((resolve, reject) => {
       const message = isApiError(refusal) ? refusal.message : "";
       wentBack.current = false;
       settled.current = false;
-      setPending({ message, content, send, resolve, reject, refusal });
+      setPending({ message, content, send: async () => resolve(await send()), reject, refusal });
       setOpen(true);
     });
 
@@ -55,7 +56,6 @@ export function useNegativeBalanceConfirm({ onBack }: { onBack: () => void }) {
     settled.current = true;
     try {
       await pending.send();
-      pending.resolve();
     } catch (error) {
       pending.reject(error);
     }
@@ -85,8 +85,8 @@ export function useNegativeBalanceConfirm({ onBack }: { onBack: () => void }) {
           </>
         )
       }
-      confirmLabel={CONFIRM_LABEL}
-      pendingLabel={PENDING_LABEL}
+      confirmLabel={pending?.content?.confirmLabel ?? CONFIRM_LABEL}
+      pendingLabel={pending?.content?.pendingLabel ?? PENDING_LABEL}
       cancelLabel={BACK_LABEL}
       variant="default"
       onConfirm={handleConfirm}

@@ -41,7 +41,8 @@ impl Api {
             json!({
                 "kind": "payable", "description": "Peça", "partner_id": self.supplier,
                 "category_id": self.category("Energia").await,
-                "installments": [{ "due_on": "2026-01-10", "amount": 9_000 }]
+                "installments": [{ "due_on": "2026-01-10", "amount": 9_000 }],
+                "confirm_duplicate": true
             }),
         )
         .await

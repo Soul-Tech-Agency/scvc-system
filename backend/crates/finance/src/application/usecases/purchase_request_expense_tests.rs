@@ -45,6 +45,7 @@ fn payable(kit: &Kit, request: Uuid) -> RegisterTitleRequest {
         purchase_request_id: Some(request),
         purchase_request_version: None,
         retry: None,
+        confirm_duplicate: true,
     }
 }
 

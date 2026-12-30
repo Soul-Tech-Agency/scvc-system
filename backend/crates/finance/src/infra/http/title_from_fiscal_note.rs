@@ -256,6 +256,9 @@ pub struct CreateTitleFromFiscalNoteBody {
     description: Option<String>,
     /// The `draft_sha256` of the preview the member confirmed
     draft_sha256: String,
+    /// `true`: the person saw the titles of `possible_duplicate_title` and wants to save anyway
+    #[serde(default)]
+    confirm_duplicate: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -282,7 +285,7 @@ pub struct TitleFromFiscalNoteBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not the owner and missing `title:create` or `invoice:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company or removed, or the category or the partner doesn't exist in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The draft changed since the preview (`fiscal_note_draft_changed`), or the category was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "The draft changed since the preview (`fiscal_note_draft_changed`), a live title looks the same and `confirm_duplicate` was not sent (`possible_duplicate_title`, with `duplicates`), or the category was removed at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The fiscal module did not answer (`gateway_error`)", body = ErrorBody),
@@ -301,6 +304,7 @@ pub async fn create(
                 category_id: body.category_id,
                 description: body.description,
                 draft_sha256: body.draft_sha256,
+                confirm_duplicate: body.confirm_duplicate,
             },
         )
         .await?;

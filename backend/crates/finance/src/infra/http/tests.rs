@@ -653,6 +653,35 @@ impl Api {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_repeated_bill_answers_409_with_the_found_one_until_confirmed(pool: PgPool) {
+    let api = api(&pool).await;
+    let saved = api.payable_to_the_supplier().await;
+    let mut body = json!({
+        "kind": "payable", "partner_id": api.supplier, "description": "Outra energia",
+        "category_id": api.category("Energia").await,
+        "installments": [{ "due_on": "2026-04-10", "amount": 20_000 }]
+    });
+
+    let (status, refused) = api.owner(Method::POST, "/titles", Some(body.clone())).await;
+
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["error"]["code"], "possible_duplicate_title");
+    assert_eq!(
+        refused["error"]["duplicates"],
+        json!([{
+            "id": saved["id"], "description": "Energia de março", "amount": 20_000,
+            "due_on": "2026-04-10"
+        }])
+    );
+    let list = api.ok(Method::GET, "/titles", None).await;
+    assert_eq!(list["meta"]["total"], 1);
+
+    body["confirm_duplicate"] = json!(true);
+    let confirmed = api.created("/titles", body).await;
+    assert_ne!(confirmed["id"], saved["id"]);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_titles_detail_carries_the_partners_primary_payment_account(pool: PgPool) {
     let api = api(&pool).await;
     let title = api.payable_to_the_supplier().await;
@@ -9397,7 +9426,7 @@ async fn an_expense_answers_its_purchase_request_with_the_number_and_an_update_n
     let title = |kind: &str, category: &str, request: Uuid| {
         json!({
             "kind": kind, "partner_id": api.supplier, "description": "Cimento",
-            "category_id": category, "purchase_request_id": request,
+            "category_id": category, "purchase_request_id": request, "confirm_duplicate": true,
             "installments": [{ "due_on": "2026-04-10", "amount": 50_000 }]
         })
     };
