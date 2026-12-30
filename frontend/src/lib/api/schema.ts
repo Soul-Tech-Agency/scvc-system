@@ -7079,8 +7079,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/stock-balances/dismiss-negative": {
     "/stock-balances/at-grain-merchants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_stock_balance_at_grain_merchants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/stock-balances/dismiss-negative": {
         parameters: {
             query?: never;
             header?: never;
@@ -7090,9 +7105,6 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["inventory_negative_balance_dismiss"];
-        get: operations["inventory_stock_balance_at_grain_merchants"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7123,6 +7135,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["tasks_task_list_mine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/mine/notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_task_notice"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7253,6 +7281,22 @@ export interface paths {
         get: operations["tasks_task_file_preview"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["tasks_task_seen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8709,10 +8753,13 @@ export interface components {
         };
         AreaFiguresData: {
             figures: components["schemas"]["FiguresData"];
-            /** Format: uuid */
-            id: string;
+            /**
+             * Format: uuid
+             * @description `null`, as the name, on the line of the tasks without an area.
+             */
+            id: string | null;
             /** @example Silos e Armazenagem */
-            name: string;
+            name: string | null;
         };
         AreaListBody: {
             data: components["schemas"]["AreaData"][];
@@ -14046,6 +14093,50 @@ export interface components {
         };
         /** @enum {string} */
         GrainMerchantAccessData: "ok" | "forbidden" | "partner_removed";
+        GrainMerchantBalanceData: {
+            grain_merchant: components["schemas"]["GrainMerchantSideData"];
+            harvests: components["schemas"]["GrainMerchantHarvestData"][];
+            /** Format: uuid */
+            link_id: string;
+            /**
+             * Format: int64
+             * @example 900000000
+             */
+            quantity: number | null;
+            status: components["schemas"]["GrainMerchantBalanceStatusData"];
+        };
+        /** @enum {string} */
+        GrainMerchantBalanceStatusData: "ok" | "forbidden" | "partner_removed" | "document_mismatch" | "no_matching_harvest";
+        GrainMerchantBalancesBody: {
+            data: components["schemas"]["GrainMerchantBalancesData"];
+        };
+        GrainMerchantBalancesData: {
+            lines: components["schemas"]["GrainMerchantBalanceData"][];
+            /**
+             * Format: int64
+             * @example 900000000
+             */
+            quantity: number;
+        };
+        GrainMerchantHarvestData: {
+            /** Format: date */
+            ends_on: string;
+            /** @example Soja 25/26 */
+            name: string;
+            /**
+             * Format: int64
+             * @example 900000000
+             */
+            quantity: number;
+            /** Format: date */
+            starts_on: string;
+        };
+        GrainMerchantSideData: {
+            /** Format: uuid */
+            id: string;
+            /** @example Cerealista Central */
+            name: string;
+        };
         GrainMerchantTicketData: {
             /** @example 4521 */
             code: string;
@@ -14109,49 +14200,6 @@ export interface components {
             /** @description The period has more than the 100 newest tickets listed */
             more: boolean;
             tickets: components["schemas"]["GrainMerchantTicketData"][];
-        GrainMerchantBalanceData: {
-            grain_merchant: components["schemas"]["GrainMerchantSideData"];
-            harvests: components["schemas"]["GrainMerchantHarvestData"][];
-            /** Format: uuid */
-            link_id: string;
-            /**
-             * Format: int64
-             * @example 900000000
-             */
-            quantity: number | null;
-            status: components["schemas"]["GrainMerchantBalanceStatusData"];
-        };
-        /** @enum {string} */
-        GrainMerchantBalanceStatusData: "ok" | "forbidden" | "partner_removed" | "document_mismatch" | "no_matching_harvest";
-        GrainMerchantBalancesBody: {
-            data: components["schemas"]["GrainMerchantBalancesData"];
-        };
-        GrainMerchantBalancesData: {
-            lines: components["schemas"]["GrainMerchantBalanceData"][];
-            /**
-             * Format: int64
-             * @example 900000000
-             */
-            quantity: number;
-        };
-        GrainMerchantHarvestData: {
-            /** Format: date */
-            ends_on: string;
-            /** @example Soja 25/26 */
-            name: string;
-            /**
-             * Format: int64
-             * @example 900000000
-             */
-            quantity: number;
-            /** Format: date */
-            starts_on: string;
-        };
-        GrainMerchantSideData: {
-            /** Format: uuid */
-            id: string;
-            /** @example Cerealista Central */
-            name: string;
         };
         GrainReferencePriceData: {
             /**
@@ -23089,7 +23137,7 @@ export interface components {
             text: string;
         };
         TaskData: {
-            area: components["schemas"]["RefData"];
+            area: components["schemas"]["RefData"] | null;
             caller_is_responsible: boolean;
             cancel_reason: string | null;
             /** Format: date */
@@ -23103,6 +23151,8 @@ export interface components {
             description: string | null;
             /** Format: uuid */
             id: string;
+            /** @description Someone else gave the caller this open task and he hasn't opened it (`POST /tasks/{id}/seen`). */
+            is_new: boolean;
             notes: string | null;
             /** Format: int64 */
             number: number;
@@ -23143,6 +23193,22 @@ export interface components {
         TaskListBody: {
             data: components["schemas"]["TaskData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        TaskNoticeBody: {
+            data: components["schemas"]["TaskNoticeData"];
+        };
+        TaskNoticeData: {
+            /** Format: int64 */
+            due_today: number;
+            /** Format: int64 */
+            new: number;
+            /** Format: int64 */
+            overdue: number;
+            /**
+             * Format: int64
+             * @description Each task once, even when it is new and late.
+             */
+            total: number;
         };
         TaskOriginData: {
             /** @example manual */
@@ -53891,7 +53957,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company */
+            /** @description The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -54319,7 +54385,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid */
+            /** @description The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -56534,7 +56600,6 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The company's partner contracts not removed, latest first (`created_at`, then `id`), without `loads`; `status` is `open` or `closed`; `number` finds the whole number, compared trimmed and without case (a blank one is ignored). `contract:read` does not grant it */
-            /** @description The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -56983,7 +57048,6 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Every seller of a partner contract not removed, former sócios included, by name (a partner no longer found last, with `name` `null`); `is_shareholder` is whether he is still a sócio of the settings. The list filter's source */
-            /** @description The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -77756,6 +77820,77 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    inventory_stock_balance_at_grain_merchants: {
+        parameters: {
+            query: {
+                harvest_id: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The farm's own grain at each grain merchant linked to it, one line per link, for a harvest of the farm (the active company). `status` is the first that applies: `forbidden` (the reader lacks `stock_balance:read` there), `partner_removed`, `document_mismatch` (the linked partner no longer has the farm's document), `no_matching_harvest`, or `ok`. `harvests` has the grain merchant's harvests of the same crop whose dates overlap (and of the same season when both have one), each counted whole, only when `ok`. Quantities are in grams and may be below zero; a line's `quantity` is `null` for `forbidden`, `partner_removed`, and `document_mismatch`, and 0 for `no_matching_harvest`; the top `quantity` sums the others */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainMerchantBalancesBody"];
+                };
+            };
+            /** @description Malformed query, `harvest_id` missing included (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `stock_balance:read`, or not a user, such as an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such harvest in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     inventory_negative_balance_dismiss: {
         parameters: {
             query?: never;
@@ -77849,6 +77984,7 @@ export interface operations {
                 status?: components["schemas"]["TaskStatusData"][];
                 situation?: components["schemas"]["TaskSituationData"];
                 area_id?: string;
+                without_area?: boolean;
                 sector_id?: string;
                 responsible_kind?: components["schemas"]["PersonKindData"];
                 responsible_id?: string;
@@ -77869,7 +78005,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's tasks by `number` descending; `status` repeats; `situation` is computed with today in Brasília time; `former_responsible=true` keeps the tasks with a responsible no longer a member; `from` and `to` are on the created date; `search` is the number or a part of the title */
+            /** @description The company's tasks by `number` descending; `status` repeats; `situation` is computed with today in Brasília time; `former_responsible=true` keeps the tasks with a responsible no longer a member; `without_area=true` keeps the tasks without an area; `from` and `to` are on the created date; `search` is the number or a part of the title */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -78093,6 +78229,66 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    tasks_task_notice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many of the calling user's open tasks are new (someone else gave him the task and he hasn't opened it), due today, and overdue, with today in Brasília time; `total` counts each task once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskNoticeBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An integration key has no tasks of its own (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     tasks_task_people: {
         parameters: {
             query?: {
@@ -78180,7 +78376,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The month's summary (the current month in Brasília by default) for the whole company, per responsible (by name), and per area (by name), removed areas and members who left included while they have tasks in the figures; `open`, `overdue`, and `due_today` are as of now; `on_time_percent` is `null` without tasks concluded in the month with a deadline */
+            /** @description The month's summary (the current month in Brasília by default) for the whole company, per responsible (by name), and per area (by name, the tasks without an area last, with `id` and `name` `null`), removed areas and members who left included while they have tasks in the figures; `open`, `overdue`, and `due_today` are as of now; `on_time_percent` is `null` without tasks concluded in the month with a deadline */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -78322,7 +78518,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `null` clears `description`, `notes`, `sector_id`, and `deadline`; any other field answers 400; the status changes only through `POST /tasks/{id}/status` */
+        /** @description Only the fields that change; `null` clears `description`, `notes`, `sector_id`, and `deadline`, and is refused on `area_id`; any other field answers 400; the status changes only through `POST /tasks/{id}/status` */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTaskBody"];
@@ -78383,7 +78579,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`): a new requester or responsible who isn't a member, a removed area, or a sector not active in the area */
+            /** @description Invalid data (`invalid`, with `field`): a new requester or responsible who isn't a member, a removed or `null` area, or a sector not active in the area */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -78951,78 +79147,6 @@ export interface operations {
         };
     };
     tasks_task_file_remove: {
-    inventory_stock_balance_at_grain_merchants: {
-        parameters: {
-            query: {
-                harvest_id: string;
-            };
-            header?: {
-                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
-                "X-Company-Id"?: components["parameters"]["XCompanyId"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The farm's own grain at each grain merchant linked to it, one line per link, for a harvest of the farm (the active company). `status` is the first that applies: `forbidden` (the reader lacks `stock_balance:read` there), `partner_removed`, `document_mismatch` (the linked partner no longer has the farm's document), `no_matching_harvest`, or `ok`. `harvests` has the grain merchant's harvests of the same crop whose dates overlap (and of the same season when both have one), each counted whole, only when `ok`. Quantities are in grams and may be below zero; a line's `quantity` is `null` for `forbidden`, `partner_removed`, and `document_mismatch`, and 0 for `no_matching_harvest`; the top `quantity` sums the others */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["GrainMerchantBalancesBody"];
-                };
-            };
-            /** @description Malformed query, `harvest_id` missing included (`bad_request`), or no active company (`company_required`) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not logged in (`unauthenticated`) */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Missing `stock_balance:read`, or not a user, such as an integration key (`forbidden`) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description No such harvest in the company, or it was removed (`not_found`) */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unexpected error (`internal`) */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            503: components["responses"]["Timeout"];
-        };
-    };
-    tasks_task_list: {
         parameters: {
             query?: never;
             header?: {
@@ -79167,6 +79291,76 @@ export interface operations {
             };
             /** @description The file storage failed (`gateway`) */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    tasks_task_seen: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The task's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task is no longer new to the calling user; nothing changes when it wasn't, or when he isn't responsible for it */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `task:read`, a task he isn't responsible for, or one that doesn't exist (`forbidden`); an integration key */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description With `task:read`, no such task in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
