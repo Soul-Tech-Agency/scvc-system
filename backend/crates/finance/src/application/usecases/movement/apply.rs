@@ -2671,6 +2671,7 @@ mod tests {
                     contract_id: None,
                     version: None,
                     confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await
@@ -2724,6 +2725,7 @@ mod tests {
                         contract_id: Some(contract.id()),
                         version: None,
                         confirm_end_allocations: None,
+                        confirm_over_contract: None,
                     },
                 )
                 .await
@@ -3138,6 +3140,7 @@ mod tests {
                     contract_id: Some(contract.id()),
                     version: None,
                     confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await
@@ -3510,6 +3513,7 @@ mod tests {
                             contract_id: Some(contract.id()),
                             version: None,
                             confirm_end_allocations: None,
+                            confirm_over_contract: None,
                         },
                     )
                     .await
@@ -3824,6 +3828,7 @@ mod tests {
                     contract_id: Some(contract.id()),
                     version: None,
                     confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await
@@ -3956,6 +3961,7 @@ mod tests {
                     contract_id: Some(contract.id()),
                     version: None,
                     confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await

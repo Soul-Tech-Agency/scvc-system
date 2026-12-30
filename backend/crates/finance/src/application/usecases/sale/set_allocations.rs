@@ -8,7 +8,9 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::lousa::price_if_left_behind;
-use super::reallocation::{LineRequest, MAX_LINES, Reallocated, Target, reallocate};
+use super::reallocation::{
+    LineRequest, MAX_LINES, Reallocated, Target, over_contract_json, reallocate,
+};
 use super::{label_ids, sale_json};
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::repositories::traits::unit_of_work::{Stored, UnsettledTitles};
@@ -166,7 +168,7 @@ impl SetSaleAllocationsUseCase {
             Target {
                 lines: &request.allocations,
                 remainder,
-                confirm_over_contract: Some(request.confirm_over_contract),
+                confirm_over_contract: request.confirm_over_contract,
                 paths: true,
                 change: AllocationChange {
                     reason,
@@ -233,17 +235,6 @@ impl SetSaleAllocationsUseCase {
             .collect();
         subjects.sort();
         subjects.dedup();
-        let over_contract: Vec<serde_json::Value> = done
-            .over_contract
-            .iter()
-            .map(|over| {
-                json!({
-                    "contract_id": over.contract_id,
-                    "number": over.number,
-                    "excess": over.excess,
-                })
-            })
-            .collect();
         let (action, personal) = match reason {
             EndReason::Corrected => ("finance.sale.allocations.correct", Some("/correction/note")),
             EndReason::Replaced => ("finance.sale.allocations.set", None),
@@ -256,7 +247,7 @@ impl SetSaleAllocationsUseCase {
                     "confirm_over_contract": request.confirm_over_contract,
                     "confirm_end_allocations": request.confirm_end_allocations,
                     "correction": request.correction.as_ref().map(|note| json!({ "note": note })),
-                    "over_contract": over_contract,
+                    "over_contract": over_contract_json(&done.over_contract),
                     "created_title_ids": done.created_title_ids,
                     "reversed_title_ids": done.reversed_title_ids,
                     "commissions": books_json(&books),
@@ -912,7 +903,7 @@ mod tests {
                 Target {
                     lines: &[line(&contract, sacks(60))],
                     remainder: RemainderPricing::Unpriced,
-                    confirm_over_contract: Some(false),
+                    confirm_over_contract: false,
                     paths: true,
                     change: AllocationChange::replaced(None),
                 },
