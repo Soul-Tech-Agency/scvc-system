@@ -699,6 +699,14 @@ async fn matching_operations_reads_alive_operations_of_the_partner_for_exactly_t
     let input = seed
         .input_purchase(supplier, "2026-10-20", "registered", 100_000)
         .await;
+    let with_freight = seed
+        .input_purchase(supplier, "2026-10-19", "registered", 90_000)
+        .await;
+    sqlx::query("UPDATE finance.input_purchases SET freight_value = 10000 WHERE id = $1")
+        .bind(with_freight)
+        .execute(&pool)
+        .await
+        .unwrap();
     let freight = seed.freight(supplier, Some(100_000), None, false).await;
     let informed = seed.freight(supplier, None, Some(100_000), false).await;
     let payable = seed
@@ -774,6 +782,7 @@ async fn matching_operations_reads_alive_operations_of_the_partner_for_exactly_t
         sorted(vec![
             (OperationKind::Purchase, purchase),
             (OperationKind::InputPurchase, input),
+            (OperationKind::InputPurchase, with_freight),
             (OperationKind::Freight, freight),
             (OperationKind::Freight, informed),
             (OperationKind::Title, payable),

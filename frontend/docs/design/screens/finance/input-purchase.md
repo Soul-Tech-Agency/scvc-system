@@ -90,6 +90,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Data | `purchased_on` | `purchased_on` |
 | Nota | the number; "—" when none | `invoice_number` |
 | Categoria | the category's name | `category_id`, `category_name` |
+| Frete | only with a freight: "{valor}, na mesma nota", or "{valor}, de uma transportadora" and the link "Ver o frete" (with `freight:read`) | `freight_value`, `freight_id` |
 | Pedido de compra | only when the purchase is the expense of a purchase request (slice 2 of `purchase-requests-and-quotes.md`): "Pedido 012/2026" as a link to `/comercial/compras/pedidos/{purchase_request_id}` (with `purchase_request:read`; plain text otherwise); "Pedido não encontrado" when `purchase_request_number` is `null` and the id is not | `purchase_request_id`, `purchase_request_number` |
 
 ### Itens
@@ -99,8 +100,9 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Produto | the name as a link to `/estoque/produtos/{product_id}` (with `product:read`); "Produto removido" when `product_name` is `null` | left | `items[].product_id`, `items[].product_name` |
 | Quantidade | `Quantity` in the product's own unit (`items[].product_unit`: `kilogram`, `liter`, `unit`; the quantity is in the smallest unit, so grams, milliliters, or units); a product the stock no longer finds has no unit, and the quantity then reads as the raw integer with "(unidade desconhecida)" | right, `tabular-nums` | `items[].quantity`, `items[].product_unit` |
 | Custo total | `Money` | right | `items[].cost` |
-| Custo por unidade | `Money` per unit ("R$ 6,00 / L"), cost ÷ quantity, display only | right | derived |
-| Total (last row, the `tfoot`) | the sum of the costs, from the API's total | right | `total` |
+| Custo por unidade | `Money` per unit ("R$ 6,00 / L"), the cost in the stock ÷ quantity, display only. With a freight it has the item's share, and under the table: "O custo por unidade já tem a parte do frete de cada item." | right | derived from `items[].stock_cost` |
+| Frete (in the `tfoot`, above the total) | only when it is in the same nota | right | `freight_value` |
+| Total (last row, the `tfoot`) | what the supplier is paid, from the API's total | right | `total` |
 
 ### Notas fiscais
 
@@ -135,7 +137,7 @@ As built (flat names; Q34 answered):
 
 | Part | Fields |
 |---|---|
-| Purchase | `id`, `supplier_id`, `supplier_name`, `invoice_number`, `purchase_request_id`, `purchase_request_number`, `purchased_on`, `category_id`, `category_name`, `status` (`registered`, `canceled`, `reverted`), `total`, `items[]` (`product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `quantity`, `cost`), `created_at` |
+| Purchase | `id`, `supplier_id`, `supplier_name`, `invoice_number`, `purchase_request_id`, `purchase_request_number`, `purchased_on`, `category_id`, `category_name`, `status` (`registered`, `canceled`, `reverted`), `total`, `items[]` (`product_id`, `product_name`, `product_category`, `product_subcategory`, `product_unit`, `quantity`, `cost`, `stock_cost`), `freight_value`, `freight_id`, `created_at` |
 | Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` |
 
 ## States and texts

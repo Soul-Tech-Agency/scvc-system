@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::application::ports::ticket_directory::TicketInfo;
 use crate::application::usecases::commercial::{GeneratedTitle, generated};
-use crate::application::usecases::{LabelIds, Ports, invalid};
+use crate::application::usecases::{LabelIds, Ports, Repositories, invalid, rule};
 use crate::enterprise::entities::freight::{Freight, FreightPayment, measure_of_weight};
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::calendar::{date_of, format_date};
@@ -77,6 +77,24 @@ pub fn freight_title(freight: &Freight, category_id: Uuid) -> Result<Option<Titl
             amount: payment.value(),
         }],
     })?))
+}
+
+/// The freight of an input purchase is in the cost its items entered the stock with.
+pub async fn refuse_purchase_freight(
+    repositories: &Repositories,
+    freight: &Freight,
+) -> Result<(), UseCaseError> {
+    if repositories
+        .input_purchases
+        .has_freight(freight.company_id(), freight.id())
+        .await?
+    {
+        return Err(rule(
+            "freight_of_input_purchase",
+            "Este frete já entrou no custo de uma compra de insumos e não muda mais. Se faltou algum valor, lance uma despesa ligada ao talhão. Se a compra está errada, estorne a compra.",
+        ));
+    }
+    Ok(())
 }
 
 pub fn company_pays_required() -> UseCaseError {

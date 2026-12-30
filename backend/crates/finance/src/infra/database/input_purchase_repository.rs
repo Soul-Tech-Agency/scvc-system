@@ -18,7 +18,8 @@ use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus
 macro_rules! select_input_purchases {
     () => {
         "SELECT p.id, p.company_id, p.supplier_id, p.invoice_number, p.purchased_on,
-                p.category_id, p.status, p.purchase_request_id, p.version, p.created_at
+                p.category_id, p.status, p.purchase_request_id, p.freight_value, p.freight_id,
+                p.version, p.created_at
          FROM finance.input_purchases p"
     };
 }
@@ -50,6 +51,8 @@ struct InputPurchaseRow {
     category_id: Uuid,
     status: String,
     purchase_request_id: Option<Uuid>,
+    freight_value: Option<i64>,
+    freight_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -88,6 +91,8 @@ async fn assemble(
                 items: items.remove(&row.id).unwrap_or_default(),
                 status: row.status.parse::<InputPurchaseStatus>().map_err(corrupt)?,
                 purchase_request_id: row.purchase_request_id,
+                freight_value: row.freight_value,
+                freight_id: row.freight_id,
                 version: row.version,
                 created_at: row.created_at,
             })
@@ -185,6 +190,21 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         .await?;
         let items = assemble(&mut conn, rows).await?;
         Ok(Page { items, total })
+    }
+
+    async fn has_freight(
+        &self,
+        company_id: Uuid,
+        freight_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM finance.input_purchases
+             WHERE company_id = $1 AND freight_id = $2 AND status = 'registered')",
+        )
+        .bind(company_id)
+        .bind(freight_id)
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     async fn barter_contracts(

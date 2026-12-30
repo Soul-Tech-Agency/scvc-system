@@ -1270,8 +1270,8 @@ async fn input_purchases(pool: &PgPool, s: &Ids) {
             sqlx::query(
                 "INSERT INTO finance.input_purchases
                    (id, company_id, supplier_id, invoice_number, purchased_on, category_id,
-                    status, created_at, purchase_request_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                    status, created_at, purchase_request_id, freight_value)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             )
             .bind(id)
             .bind(s.company)
@@ -1281,7 +1281,8 @@ async fn input_purchases(pool: &PgPool, s: &Ids) {
             .bind(s.energy)
             .bind(status)
             .bind(at(created_at))
-            .bind(purchase_request),
+            .bind(purchase_request)
+            .bind(purchase_request.map(|_| 15_000_i64)),
         )
         .await;
     }
@@ -1858,7 +1859,7 @@ const SERVICE_ATTACHMENTS_HEADER: &str = "Id;Id do contrato de serviço;Número 
                                           Caminho no arquivo;Tipo;Formato;Tamanho em bytes;\
                                           SHA-256;Enviado por;Enviado em;Removido por;\
                                           Removido em;Nome original";
-const INPUT_PURCHASES_HEADER: &str = "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Id do pedido de compra;Criada em";
+const INPUT_PURCHASES_HEADER: &str = "Id;Id do fornecedor;Nota;Data da compra;Id da categoria;Situação;Id do pedido de compra;Criada em;Frete;Id do frete";
 const INPUT_PURCHASE_ITEMS_HEADER: &str =
     "Id da compra de insumos;Linha;Id do produto;Quantidade (g, mL ou un);Custo";
 const BOARD_PRICES_HEADER: &str = "Id;Id do produto;Vale desde;Preço por saca;Criada em";
@@ -2323,11 +2324,11 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};{};NF 123;16/03/2026;{};Registrada;{};16/03/2026 09:00",
+                "{};{};NF 123;16/03/2026;{};Registrada;{};16/03/2026 09:00;150,00;",
                 s.supplies, s.supplier, s.energy, s.purchase_request
             ),
             format!(
-                "{};{};;17/03/2026;{};Desfeita;;17/03/2026 09:00",
+                "{};{};;17/03/2026;{};Desfeita;;17/03/2026 09:00;;",
                 s.reverted_supplies, s.supplier, s.energy
             ),
         ],

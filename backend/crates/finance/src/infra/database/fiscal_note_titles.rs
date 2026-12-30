@@ -207,7 +207,9 @@ pub async fn find_matching_operations(
              ON ip.company_id = $1 AND ip.supplier_id = q.partner_id AND q.role = 'recipient'
             AND ip.status = 'registered'
            WHERE (SELECT SUM(i.cost) FROM finance.input_purchase_items i
-                  WHERE i.input_purchase_id = ip.id) = q.total
+                  WHERE i.input_purchase_id = ip.id)
+                 + CASE WHEN ip.freight_id IS NULL THEN COALESCE(ip.freight_value, 0) ELSE 0 END
+                 = q.total
            UNION ALL
            SELECT q.query, q.issued_on, 'freight', f.id,
                   (f.created_at AT TIME ZONE 'America/Sao_Paulo')::date, NULL

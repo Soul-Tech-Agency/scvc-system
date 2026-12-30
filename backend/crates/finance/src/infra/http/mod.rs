@@ -1341,6 +1341,7 @@ pub struct StatementsApiDoc;
         withdrawal::WithdrawalWaiverAllocationData,
         withdrawal::LinkPartnerContractBody,
         withdrawal::WithdrawalListBody,
+        input_purchase::InputPurchaseFreightBody,
         input_purchase::InputPurchaseItemBody,
         input_purchase::PaidFromBody,
         input_purchase::RegisterInputPurchaseBody,

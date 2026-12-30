@@ -415,7 +415,7 @@ describe("the field Talhão of a saída", () => {
     expect(bodies[0]).toMatchObject({ direction: "out", planting_id: PLANTING_ID });
   });
 
-  it("warns with no list when the member may not read the purchases", async () => {
+  it("warns with no number and no list when the member may not read the purchases", async () => {
     farmSetup();
     server.use(
       http.get("/input-purchases/alike", ({ response }) => response(200).json({ data: { total: 1, purchases: [] } })),
@@ -426,7 +426,7 @@ describe("the field Talhão of a saída", () => {
     await choose("Safra", "Soja 2025/26");
     await choose(talhao, "Talhão A");
 
-    expect(await screen.findByText(/Nos últimos 120 dias há 1 compra de insumo do mesmo/)).toBeInTheDocument();
+    expect(await screen.findByText(/Nos últimos 120 dias há compra de insumo do mesmo/)).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Compras de insumos parecidas" })).not.toBeInTheDocument();
   });
 

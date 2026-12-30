@@ -513,6 +513,7 @@ export function anInputPurchaseItem(overrides: Partial<InputPurchaseItemData> = 
     product_unit: "liter",
     quantity: 2_000_000,
     cost: 1_200_000,
+    stock_cost: overrides.cost ?? 1_200_000,
     ...overrides,
   };
 }
@@ -528,6 +529,8 @@ export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): Inp
     category_name: "Combustível",
     status: "registered",
     total: 1_200_000,
+    freight_value: null,
+    freight_id: null,
     items: [anInputPurchaseItem()],
     created_at: "2026-10-14T12:00:00Z",
     barter_contract_id: null,

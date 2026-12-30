@@ -2438,8 +2438,8 @@ async fn write_input_purchase(
             sqlx::query(
                 "INSERT INTO finance.input_purchases
                    (id, company_id, supplier_id, invoice_number, purchased_on, category_id, status,
-                    version, created_at, purchase_request_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                    version, created_at, purchase_request_id, freight_value, freight_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
             )
             .bind(purchase.id())
             .bind(purchase.company_id())
@@ -2451,6 +2451,8 @@ async fn write_input_purchase(
             .bind(purchase.version())
             .bind(purchase.created_at())
             .bind(purchase.purchase_request_id())
+            .bind(purchase.freight_value())
+            .bind(purchase.freight_id())
             .execute(&mut *conn)
             .await?;
             let items = purchase.items();
@@ -2971,14 +2973,14 @@ impl PgUnitOfWork {
         for change in &changes.withdrawals {
             write_withdrawal(&mut tx, change).await?;
         }
+        for change in &changes.freights {
+            write_freight(&mut tx, change).await?;
+        }
         for change in &changes.input_purchases {
             write_input_purchase(&mut tx, change).await?;
         }
         for change in &changes.employee_payments {
             write_employee_payment(&mut tx, change).await?;
-        }
-        for change in &changes.freights {
-            write_freight(&mut tx, change).await?;
         }
         for change in &changes.harvest_closings {
             match change {

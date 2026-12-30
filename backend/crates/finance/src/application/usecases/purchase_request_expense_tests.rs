@@ -112,6 +112,7 @@ async fn register_purchase_with(
                 }],
                 installments: Some(installments(TOTAL)),
                 paid_from: None,
+                freight: None,
                 purchase_request_id: Some(request),
                 purchase_request_version: version,
                 retry: None,

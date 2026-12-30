@@ -1755,10 +1755,12 @@ async fn the_input_purchases_of_each_month_equal_the_list(pool: PgPool) {
             &pool,
             &format!(
                 "INSERT INTO finance.input_purchases
-                   (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
+                   (id, company_id, supplier_id, purchased_on, category_id, status, created_at,
+                    freight_value)
                  SELECT uid('{company_id}', 'input', n), '{company_id}', gen_random_uuid(),
                         '{until}'::date - n * 3, '{category}',
-                        (ARRAY['registered', 'registered', 'canceled', 'reverted'])[1 + n % 4], now()
+                        (ARRAY['registered', 'registered', 'canceled', 'reverted'])[1 + n % 4], now(),
+                        CASE WHEN n % 3 = 0 THEN 777 END
                  FROM generate_series(1, 90) n;
                  INSERT INTO finance.input_purchase_items
                    (input_purchase_id, line, product_id, quantity, cost)

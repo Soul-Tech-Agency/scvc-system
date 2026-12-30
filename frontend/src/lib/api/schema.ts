@@ -12861,6 +12861,17 @@ export interface components {
             category_name: string | null;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: uuid
+             * @description The freight paid to a carrier, `null` when it is in the supplier's nota
+             */
+            freight_id: string | null;
+            /**
+             * Format: int64
+             * @description The freight in the cost of the items, `null` without one
+             * @example 100000
+             */
+            freight_value: number | null;
             /** Format: uuid */
             id: string;
             invoice_number: string | null;
@@ -12880,8 +12891,29 @@ export interface components {
             supplier_id: string;
             /** @example Posto Estrada */
             supplier_name: string | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description What the supplier is paid: the items and the freight of the same nota
+             */
             total: number;
+        };
+        InputPurchaseFreightBody: {
+            /**
+             * Format: uuid
+             * @description Absent when the freight is in the supplier's own nota
+             */
+            carrier_id?: string | null;
+            /**
+             * Format: date
+             * @description Of the carrier's payable: required with `carrier_id`, refused without it
+             * @example 2026-04-10
+             */
+            due_on?: string | null;
+            /**
+             * Format: int64
+             * @example 100000
+             */
+            value: number;
         };
         InputPurchaseItemBody: {
             /**
@@ -12912,6 +12944,11 @@ export interface components {
             product_unit: string | null;
             /** Format: int64 */
             quantity: number;
+            /**
+             * Format: int64
+             * @description What the item enters the stock with: its cost and its share of the freight
+             */
+            stock_cost: number;
         };
         InputPurchaseListBody: {
             data: components["schemas"]["InputPurchaseData"][];
@@ -17091,6 +17128,7 @@ export interface components {
         RegisterInputPurchaseBody: {
             /** Format: uuid */
             category_id: string;
+            freight?: components["schemas"]["InputPurchaseFreightBody"] | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
             /** @example 4521 */
             invoice_number?: string | null;
@@ -41220,7 +41258,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Its payable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
+            /** @description It is in the cost of an input purchase (`freight_of_input_purchase`), or its payable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -41315,7 +41353,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Who pays would change (`freight_payer_fixed`), its payable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`) */
+            /** @description Who pays would change (`freight_payer_fixed`), it is in the cost of an input purchase (`freight_of_input_purchase`), its payable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -43297,7 +43335,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A purchase of supplies (no grain): the supplier, the items with their total costs, and either the payable's `installments` (adding up to the items' total) or `paid_from`, for one already paid (the payable is then settled on that date from that account) */
+        /** @description A purchase of supplies (no grain): the supplier, the items with their total costs, and either the payable's `installments` (adding up to the items' total, with the freight of the same nota) or `paid_from`, for one already paid (the payable is then settled on that date from that account). `freight` enters the stock's cost, shared among the items by value: without `carrier_id` it is in the supplier's nota and payable; with it, the carrier gets a payable of its own, due on `freight.due_on`, and the caller also needs `freight:create` */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterInputPurchaseBody"];
@@ -43349,7 +43387,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The card, or: The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
+            /** @description The card, or: The supplier, the carrier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -43403,7 +43441,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The purchases of supplies that may already count what an expense linked to a talhão pays: `registered`, of the last 120 days, of that supplier or of that category, latest first. `total` counts them all and `purchases` lists up to 10, none without `input_purchase:read`. Without `supplier_id` and `category_id`, none */
+            /** @description The purchases of supplies that may already count what an expense linked to a talhão pays: `registered`, of the last 120 days, of that supplier or of that category, latest first. `total` counts them all and `purchases` lists up to 10; without `input_purchase:read`, `total` is only 0 or 1 (whether there is one) and `purchases` is empty. Without `supplier_id` and `category_id`, none */
             200: {
                 headers: {
                     [name: string]: unknown;

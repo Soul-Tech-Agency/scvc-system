@@ -1505,6 +1505,8 @@ struct InputPurchaseRow {
     status: String,
     purchase_request_id: Option<Uuid>,
     created_at: DateTime<Utc>,
+    freight_value: Option<i64>,
+    freight_id: Option<Uuid>,
 }
 
 async fn input_purchases(
@@ -1520,11 +1522,13 @@ async fn input_purchases(
         "Situação",
         "Id do pedido de compra",
         "Criada em",
+        "Frete",
+        "Id do frete",
     ]);
     each_row(
         conn,
         "SELECT id, supplier_id, invoice_number, purchased_on, category_id, status,
-                purchase_request_id, created_at
+                purchase_request_id, created_at, freight_value, freight_id
          FROM finance.input_purchases
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -1545,6 +1549,8 @@ async fn input_purchases(
                     .map(CsvField::uuid)
                     .unwrap_or_default(),
                 CsvField::date_time(row.created_at),
+                row.freight_value.map(CsvField::money).unwrap_or_default(),
+                row.freight_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },

@@ -1696,7 +1696,15 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 ## 2026-12-29: an expense that may count twice in a talhão (FAZ-29, FAZ-P5)
 
 - **Warn, never refuse.** Linking a payable or an outgoing lançamento to a talhão warns when there is an input purchase of the same supplier or category in the last 120 days (a proposal). The form of an application lists the expenses the talhão already has. No figure changes.
+- **Without `input_purchase:read`, only whether there is one** (security review, 2026-12-29): no count, so nobody learns supplier by supplier what the company buys.
 - Canonical doc: `backend/crates/finance/docs/planting-expenses.md`.
+
+## 2026-12-29: the freight of an input purchase is part of its cost (FAZ-27, FAZ-P4)
+
+- **Shared by value.** The freight of a purchase, in the same nota or of a carrier, is divided among its products by value and enters the stock's cost; the last cents go to the largest item.
+- **Nothing is recalculated.** Purchases already registered keep their cost, and freights registered on their own are not linked to any purchase.
+- **It doesn't change after the register.** A missing value is an expense linked to the talhão.
+- Canonical doc: `backend/crates/finance/docs/input-purchases.md`.
 
 ## 2026-12-29: two confirmations when saving a colheita (user)
 

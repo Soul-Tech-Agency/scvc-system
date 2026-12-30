@@ -14,6 +14,7 @@ use crate::application::usecases::brokerage::{
 use crate::application::usecases::commercial::{
     sale_title, sale_title_due_on, title_of, undo_sale, undo_title, withdrawal_title,
 };
+use crate::application::usecases::freight::freight_json;
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::purchase::purchase_json;
 use crate::application::usecases::purchase_request_expense::input_purchase_changed;
@@ -24,6 +25,7 @@ use crate::application::usecases::withdrawal::withdrawal_json;
 use crate::application::usecases::{
     Ports, Repositories, product_name, require_system, rule, system_category, withholding,
 };
+use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::sale::{Sale, SaleDraft};
 use crate::enterprise::entities::service_contract::ServiceContract;
 use crate::enterprise::entities::service_ticket_link::ServiceTicketLink;
@@ -41,6 +43,7 @@ const ACTION_SALE: &str = "finance.sale.apply_movement";
 const ACTION_WITHDRAWAL: &str = "finance.withdrawal.apply_movement";
 const ACTION_PURCHASE: &str = "finance.purchase.apply_movement";
 const ACTION_INPUT_PURCHASE: &str = "finance.input_purchase.apply_movement";
+const ACTION_FREIGHT: &str = "finance.freight.apply_movement";
 
 /// The price a person typed for a sale by transfer: the movement comes from no grain-debt action
 /// and from no other origin.
@@ -833,7 +836,8 @@ impl ApplyMovementUseCase {
             TitleOrigin::InputPurchase(stored.id()),
         )
         .await?;
-        let kept = undo_title(title, changes);
+        let freight_kept = self.undo_carrier_freight(actor, &stored, changes).await?;
+        let kept = undo_title(title, changes) || freight_kept;
         let mut purchase = stored.clone();
         purchase.undo(kept);
         changes.actions.push(
@@ -857,6 +861,49 @@ impl ApplyMovementUseCase {
         }
         changes.input_purchases.push(Stored::Changed(purchase));
         Ok(MovementOutcome::InputPurchaseUndone(input_purchase_id))
+    }
+
+    /// Removes the freight a carrier was to be paid for, or tells that its payable has money and
+    /// both stay.
+    async fn undo_carrier_freight(
+        &self,
+        actor: &Actor,
+        purchase: &InputPurchase,
+        changes: &mut Changes,
+    ) -> Result<bool, UseCaseError> {
+        let Some(freight_id) = purchase.freight_id() else {
+            return Ok(false);
+        };
+        let Some(stored) = self
+            .repositories
+            .freights
+            .find(actor.company_id(), freight_id)
+            .await?
+        else {
+            return Ok(false);
+        };
+        let title = title_of(
+            &self.repositories,
+            actor.company_id(),
+            TitleOrigin::Freight(freight_id),
+        )
+        .await?;
+        if undo_title(title, changes) {
+            return Ok(true);
+        }
+        let mut freight = stored.clone();
+        freight.remove();
+        changes.actions.push(
+            ActionPerformed::new(actor, ACTION_FREIGHT, "freight", freight_id)
+                .before(freight_json(&stored))
+                .after(json!({
+                    "freight": freight_json(&freight),
+                    "input_purchase_id": purchase.id(),
+                }))
+                .subject_ids([freight.carrier_id()]),
+        );
+        changes.freights.push(Stored::Changed(freight));
+        Ok(false)
     }
 }
 
@@ -882,9 +929,7 @@ mod tests {
     use crate::application::usecases::fixtures::{Kit, date, inbox, moment, sacks};
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
     use crate::application::usecases::undo_check::{UndoTargets, check_undo};
-    use crate::enterprise::entities::input_purchase::{
-        InputPurchase, InputPurchaseDraft, InputPurchaseItem,
-    };
+    use crate::enterprise::entities::input_purchase::{InputPurchaseDraft, InputPurchaseItem};
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
@@ -2851,6 +2896,59 @@ mod tests {
             InputPurchaseStatus::Canceled
         );
         assert_eq!(again, MovementOutcome::Ignored);
+    }
+
+    async fn undo_a_purchase_with_a_carrier(paid: bool) -> Kit {
+        let kit = Kit::new();
+        let freight = kit.freight(true);
+        if paid {
+            kit.pay(&kit.store.live_titles()[0], 1);
+        }
+        let mut purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: kit.company_id,
+            supplier_id: kit.supplier,
+            invoice_number: None,
+            purchased_on: date("2026-03-10"),
+            category_id: kit.category("Combustível").id(),
+            items: vec![InputPurchaseItem::new(kit.diesel.id, 1_000, 600_000).unwrap()],
+        })
+        .unwrap();
+        purchase.add_freight(80_000).unwrap();
+        purchase.link_freight(freight.id());
+        kit.store
+            .seed(|state| state.input_purchases.push(purchase.clone()));
+        let reversal = MovementRegistered {
+            category: "fuel".to_string(),
+            product_id: kit.diesel.id,
+            input_purchase_id: Some(purchase.id()),
+            ..movement(&kit, MovementKind::Reversal, None, vec![])
+        };
+        apply(&kit, reversal).await.unwrap();
+        kit
+    }
+
+    #[tokio::test]
+    async fn undoing_an_input_purchase_removes_its_unpaid_carrier_freight() {
+        let kit = undo_a_purchase_with_a_carrier(false).await;
+
+        assert!(kit.store.live_titles().is_empty());
+        assert!(kit.store.state().freights[0].is_removed());
+        assert_eq!(
+            kit.store.state().input_purchases[0].status(),
+            InputPurchaseStatus::Canceled
+        );
+    }
+
+    #[tokio::test]
+    async fn undoing_an_input_purchase_keeps_a_paid_carrier_freight() {
+        let kit = undo_a_purchase_with_a_carrier(true).await;
+
+        assert_eq!(kit.store.live_titles().len(), 1);
+        assert!(!kit.store.state().freights[0].is_removed());
+        assert_eq!(
+            kit.store.state().input_purchases[0].status(),
+            InputPurchaseStatus::Reverted
+        );
     }
 
     #[tokio::test]

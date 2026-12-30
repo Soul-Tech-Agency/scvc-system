@@ -9,6 +9,7 @@ use super::commercial::{fixation_titles, release_fixation_items, sale_title_orig
 use super::not_charged::origin_guard::settled_refusal;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::Repositories;
+use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -29,7 +30,7 @@ pub async fn check_undo(
     targets: &UndoTargets,
 ) -> Result<(), UseCaseError> {
     let company_id = actor.company_id();
-    let origins: Vec<TitleOrigin> = targets
+    let mut origins: Vec<TitleOrigin> = targets
         .purchase_ids
         .iter()
         .copied()
@@ -42,6 +43,17 @@ pub async fn check_undo(
                 .map(TitleOrigin::InputPurchase),
         )
         .collect();
+    if !targets.input_purchase_ids.is_empty() {
+        origins.extend(
+            repositories
+                .input_purchases
+                .find_many(company_id, &targets.input_purchase_ids)
+                .await?
+                .iter()
+                .filter_map(InputPurchase::freight_id)
+                .map(TitleOrigin::Freight),
+        );
+    }
     if !origins.is_empty() {
         let titles = repositories.titles.by_origins(company_id, &origins).await?;
         if let Some(title) = titles.iter().find(|title| title.has_settlements()) {
@@ -139,6 +151,7 @@ async fn refusal(repositories: &Repositories, actor: &Actor, title: &Title) -> U
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, owner};
+    use crate::enterprise::entities::input_purchase::{InputPurchaseDraft, InputPurchaseItem};
     use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
     use crate::enterprise::value_objects::title_kind::TitleKind;
 
@@ -231,6 +244,36 @@ mod tests {
             &payable,
             UndoTargets {
                 input_purchase_ids: vec![id],
+                ..UndoTargets::default()
+            },
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_input_purchase_is_undone_only_without_a_payment_of_its_carrier_freight() {
+        let kit = Kit::new();
+        let mut purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: kit.company_id,
+            supplier_id: kit.supplier,
+            invoice_number: None,
+            purchased_on: date("2026-03-10"),
+            category_id: kit.expense().id(),
+            items: vec![InputPurchaseItem::new(kit.diesel.id, 1, 600_000).unwrap()],
+        })
+        .unwrap();
+        let freight_id = Uuid::now_v7();
+        purchase.add_freight(60_000).unwrap();
+        purchase.link_freight(freight_id);
+        kit.store
+            .seed(|state| state.input_purchases.push(purchase.clone()));
+        let payable = title(&kit, TitleKind::Payable, TitleOrigin::Freight(freight_id));
+
+        refused_only_while_paid(
+            &kit,
+            &payable,
+            UndoTargets {
+                input_purchase_ids: vec![purchase.id()],
                 ..UndoTargets::default()
             },
         )

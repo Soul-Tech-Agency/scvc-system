@@ -8,8 +8,9 @@ import { alikeInputPurchasesQueryOptions } from "../api/input-purchases";
 
 export const DOUBLE_COUNT_TITLE = "Esta despesa pode contar duas vezes no custo do talhão";
 
-function doubleCountText(total: number): string {
-  const found = total === 1 ? "há 1 compra de insumo" : `há ${total} compras de insumo`;
+function doubleCountText(total: number, listed: boolean): string {
+  const counted = total === 1 ? "há 1 compra de insumo" : `há ${total} compras de insumo`;
+  const found = listed ? counted : "há compra de insumo";
   return `Nos últimos 120 dias ${found} do mesmo fornecedor ou da mesma categoria. Se for o mesmo gasto, ele já entra no custo quando o produto é aplicado. Você pode registrar mesmo assim.`;
 }
 
@@ -31,7 +32,7 @@ export function DoubleCountWarning({
       <TriangleAlert aria-hidden="true" />
       <AlertTitle>{DOUBLE_COUNT_TITLE}</AlertTitle>
       <AlertDescription>
-        <p>{doubleCountText(data.total)}</p>
+        <p>{doubleCountText(data.total, data.purchases.length > 0)}</p>
         {data.purchases.length > 0 ? (
           <ul aria-label="Compras de insumos parecidas" className="list-disc pl-5">
             {data.purchases.map((purchase) => (

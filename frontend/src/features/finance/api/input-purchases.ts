@@ -16,6 +16,7 @@ import {
   cardBillKeys,
   cardKeys,
   financeAccountKeys,
+  freightKeys,
   inputPurchaseKeys,
   titleKeys,
   transactionKeys,
@@ -86,6 +87,7 @@ function refreshAfterInputPurchase(queryClient: QueryClient) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.lists() }),
     queryClient.invalidateQueries({ queryKey: titleKeys.all }),
+    queryClient.invalidateQueries({ queryKey: freightKeys.all }),
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
     queryClient.invalidateQueries({ queryKey: financeAccountKeys.all }),
     queryClient.invalidateQueries({ queryKey: movementKeys.all }),
