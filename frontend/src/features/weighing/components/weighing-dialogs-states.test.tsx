@@ -294,6 +294,7 @@ describe("TicketStatusBlock waiting", () => {
     onRevert: vi.fn(),
     onDoNotPost: vi.fn(),
     onUndoMark: vi.fn(),
+    onDecide: vi.fn(),
     onRefresh: vi.fn(),
   });
 

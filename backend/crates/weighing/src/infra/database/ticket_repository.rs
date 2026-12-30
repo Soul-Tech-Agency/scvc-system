@@ -29,8 +29,8 @@ use super::ticket_links::{links_from_json, links_json};
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AdmitManual, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice,
-    CoveringExit, Decide, DecideMark, DueRemoval, Duplicates, ExitChoice, ManualChoices,
+    Admission, Admit, AdmitManual, AlertBatch, ApprovalFilter, AutoReversalDigest, AwaitingScale,
+    CapNotice, CoveringExit, Decide, DecideMark, DueRemoval, Duplicates, ExitChoice, ManualChoices,
     ManualSlot, NearestExits, PossibleDuplicate, PresenceVerdict, Recorded, RedoView, RedoWrite,
     ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
     TicketKey, TicketRepository,
@@ -235,7 +235,12 @@ macro_rules! filter_tickets {
                   AND t.gross_weight_kg >= $35
                   AND t.weight_checked_kg IS DISTINCT FROM t.gross_weight_kg
                   AND EXISTS (SELECT 1 FROM weighing.scales s
-                              WHERE s.id = t.scale_id AND s.kind = 'scale')) = $34)"
+                              WHERE s.id = t.scale_id AND s.kind = 'scale')) = $34)
+            AND ($37::text IS NULL OR CASE
+                  WHEN k.stock_status <> 'rejected' THEN 'none'
+                  WHEN k.stock_rejection = 'awaiting_approval' THEN 'waiting'
+                  WHEN k.stock_rejection = 'approval_refused' THEN 'refused'
+                  ELSE 'none' END = $37)"
         )
     };
 }
@@ -2212,6 +2217,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(filter.weight_check_waiting)
             .bind(MANUAL_GROSS_CONFIRM_FROM_KG)
             .bind(&filter.discounted_product_ids)
+            .bind(filter.manual_approval.map(ApprovalFilter::as_str))
             .fetch_all(&mut *conn)
             .await?;
         let total: i64 = sqlx::query_scalar(count_sql)
@@ -2251,6 +2257,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(filter.weight_check_waiting)
             .bind(MANUAL_GROSS_CONFIRM_FROM_KG)
             .bind(&filter.discounted_product_ids)
+            .bind(filter.manual_approval.map(ApprovalFilter::as_str))
             .fetch_one(&mut *conn)
             .await?;
         let items = hydrate(&mut conn, company_id, rows).await?;
@@ -2865,13 +2872,22 @@ impl TicketRepository for PgTicketRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let (awaiting_links, rejected, possible_duplicates): (i64, i64, i64) = sqlx::query_as(
+        let (awaiting_links, rejected, possible_duplicates, awaiting_approval): (
+            i64,
+            i64,
+            i64,
+            i64,
+        ) = sqlx::query_as(
             "SELECT count(*) FILTER (WHERE k.stock_status = 'awaiting_links'),
                     count(*) FILTER (WHERE k.stock_status = 'rejected'
                       AND k.stock_rejection IS DISTINCT FROM 'possible_duplicate'
-                      AND k.stock_rejection IS DISTINCT FROM 'period_closed'),
+                      AND k.stock_rejection IS DISTINCT FROM 'period_closed'
+                      AND k.stock_rejection IS DISTINCT FROM 'awaiting_approval'
+                      AND k.stock_rejection IS DISTINCT FROM 'approval_refused'),
                     count(*) FILTER (WHERE k.stock_status = 'rejected'
-                      AND k.stock_rejection = 'possible_duplicate')
+                      AND k.stock_rejection = 'possible_duplicate'),
+                    count(*) FILTER (WHERE k.stock_status = 'rejected'
+                      AND k.stock_rejection = 'awaiting_approval')
              FROM weighing.ticket_stock k
              JOIN weighing.tickets t ON t.id = k.ticket_id
              WHERE t.company_id = $1 AND t.deleted_at IS NULL
@@ -2888,6 +2904,7 @@ impl TicketRepository for PgTicketRepository {
             awaiting_links,
             rejected,
             possible_duplicates,
+            awaiting_approval,
         })
     }
 
@@ -4154,6 +4171,51 @@ mod race_tests {
         assert_eq!(stored.corrections()[0].fields(), ["scale_code"]);
         assert_eq!(stored.tractor_plate().unwrap().as_str(), "ABC1D23");
         assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_approvals_at_once_ask_for_the_stock_once_and_refuse_the_other(pool: PgPool) {
+        use crate::application::usecases::fixtures::owner;
+        use crate::application::usecases::ticket::decide_manual::{
+            DecideManualTicketRequest, DecideManualTicketUseCase, ManualTicketDecision,
+        };
+        use crate::infra::database::manual_ticket_tests::{create_waiting, manual};
+
+        let pg = PgWorld::new(pool.clone()).await;
+        let ticket = create_waiting(&pg, manual(&pg)).await;
+        let request = |ticket: &Ticket| DecideManualTicketRequest {
+            id: ticket.id(),
+            version: ticket.version(),
+            decision: ManualTicketDecision::Approve,
+        };
+        let rival = {
+            let (tickets, sources, actor, request) = (
+                pg.tickets(),
+                pg.sources(),
+                owner(pg.company_id()),
+                request(&ticket),
+            );
+            async move {
+                DecideManualTicketUseCase::new(tickets, sources)
+                    .handle(&actor, request)
+                    .await
+                    .unwrap();
+            }
+        };
+
+        let refused =
+            DecideManualTicketUseCase::new(RacingTickets::new(pg.tickets(), rival), pg.sources())
+                .handle(&owner(pg.company_id()), request(&ticket))
+                .await;
+
+        assert!(is_conflict(&refused));
+        assert_eq!(published::<TicketStockRequested>(&pool).await.len(), 1);
+        assert_eq!(
+            actions(&pool, "weighing.ticket.manual_approved")
+                .await
+                .len(),
+            1
+        );
     }
 
     #[sqlx::test(migrations = false)]

@@ -55,6 +55,7 @@ use crate::application::usecases::ticket::approve_single_discount::ApproveSingle
 use crate::application::usecases::ticket::check_duplicates::CheckManualDuplicatesUseCase;
 use crate::application::usecases::ticket::check_weight::CheckWeightUseCase;
 use crate::application::usecases::ticket::covering_exits::ListCoveringExitsUseCase;
+use crate::application::usecases::ticket::decide_manual::DecideManualTicketUseCase;
 use crate::application::usecases::ticket::decide_scale_change::{
     DecideScaleChangeUseCase, ScaleChangeDecision,
 };
@@ -335,9 +336,8 @@ pub fn router(
         .with_state(Arc::new(usecases))
 }
 
-/// The manual tickets' routes (ADR 0049): `POST /manual-tickets` and
-/// `POST /manual-tickets/duplicate-check`, on their own router because they
-/// need the `ClosedHarvests` port.
+/// The manual tickets' routes (ADR 0049): creating, checking the duplicates, approving and
+/// refusing, on their own router because they need the `ClosedHarvests` port.
 pub fn manual_ticket_router(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
@@ -358,8 +358,9 @@ pub fn manual_ticket_router(
     );
     let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool));
     let usecases = manual_ticket::ManualTicketUseCases {
-        register: RegisterManualTicketUseCase::new(tickets.clone(), sources),
-        check_duplicates: CheckManualDuplicatesUseCase::new(tickets),
+        register: RegisterManualTicketUseCase::new(tickets.clone(), sources.clone()),
+        check_duplicates: CheckManualDuplicatesUseCase::new(tickets.clone()),
+        decide: DecideManualTicketUseCase::new(tickets, sources),
     };
     Router::new()
         .route("/manual-tickets", post(manual_ticket::register))
@@ -367,6 +368,8 @@ pub fn manual_ticket_router(
             "/manual-tickets/duplicate-check",
             post(manual_ticket::check_duplicates),
         )
+        .route("/manual-tickets/{id}/approve", post(manual_ticket::approve))
+        .route("/manual-tickets/{id}/refuse", post(manual_ticket::refuse))
         .with_state(Arc::new(usecases))
 }
 
@@ -425,6 +428,8 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         discount_alias::update,
         manual_ticket::register,
         manual_ticket::check_duplicates,
+        manual_ticket::approve,
+        manual_ticket::refuse,
     ),
     components(schemas(
         manual_ticket::ManualPartnersBody,
@@ -434,8 +439,12 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         manual_ticket::DuplicateMatchData,
         manual_ticket::DuplicateCheckData,
         manual_ticket::DuplicateCheckBodyData,
+        manual_ticket::ApproveManualTicketBody,
+        manual_ticket::RefuseManualTicketBody,
         ticket::TicketOriginData,
         ticket::ManualReasonData,
+        ticket::ManualApprovalStatusData,
+        ticket::ManualApprovalData,
         ticket::TicketManualData,
         shared_kernel::value_objects::PartnerType,
         scale::RegisterScaleBody,
@@ -4725,6 +4734,92 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK, "{cleared}");
         assert!(cleared["data"]["manual"]["source_document"].is_null());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_manual_ticket_waits_is_refused_and_approved_over_http(pool: PgPool) {
+        const APPROVER: As = As::Member(&["manual_ticket:manage", "ticket:read"]);
+        let api = api(&pool).await;
+        let id = manual_ticket_id(&api).await;
+        let uri = format!("/tickets/{id}");
+        let (_, before) = api.owner(Method::GET, &uri, None).await;
+        assert!(before["data"]["manual"].get("approval").is_none());
+        for change in [
+            "UPDATE weighing.manual_tickets SET approval_required = true",
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'rejected', stock_rejection = 'awaiting_approval'",
+        ] {
+            sqlx::query(change).execute(&pool).await.unwrap();
+        }
+
+        let (_, waiting) = api.owner(Method::GET, &uri, None).await;
+        let approval = &waiting["data"]["manual"]["approval"];
+        assert_eq!(approval["status"], "waiting");
+        assert!(approval["decided_at"].is_null());
+        let (_, summary) = api.owner(Method::GET, "/scale-reviews/summary", None).await;
+        assert_eq!(summary["data"]["awaiting_approval"], 1);
+        assert_eq!(summary["data"]["rejected"], 0);
+
+        let refuse = format!("/manual-tickets/{id}/refuse");
+        let approve = format!("/manual-tickets/{id}/approve");
+        let version = json!({ "version": approval["version"] });
+        for who in [
+            As::Member(&["manual_ticket:create", "ticket:update", "ticket:read"]),
+            As::Key(&["manual_ticket:manage", "ticket:read"]),
+        ] {
+            let (status, _) = api
+                .call(who, Method::POST, &approve, Some(version.clone()))
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+        }
+        let (status, _) = api
+            .call(As::Stranger, Method::POST, &approve, Some(version.clone()))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, body) = api
+            .owner(
+                Method::POST,
+                &refuse,
+                Some(json!({ "version": approval["version"], "reason": "" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["field"], "reason");
+
+        let (status, refused) = api
+            .call(
+                APPROVER,
+                Method::POST,
+                &refuse,
+                Some(json!({ "version": approval["version"], "reason": "Peso não confere" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{refused}");
+        let approval = &refused["data"]["manual"]["approval"];
+        assert_eq!(approval["status"], "refused");
+        assert_eq!(approval["reason"], "Peso não confere");
+        assert_eq!(approval["decided_by_user_id"], json!(api.user_id));
+
+        let (status, body) = api.owner(Method::POST, &approve, Some(version)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body["error"]["code"], "conflict");
+        let (status, approved) = api
+            .call(
+                APPROVER,
+                Method::POST,
+                &approve,
+                Some(json!({ "version": approval["version"] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{approved}");
+        assert_eq!(approved["data"]["stock_status"], "requested");
+        assert_eq!(approved["data"]["manual"]["approval"]["status"], "approved");
+        let (_, summary) = api.owner(Method::GET, "/scale-reviews/summary", None).await;
+        assert!(summary["data"].get("awaiting_approval").is_none());
+        let (status, _) = api
+            .owner(Method::GET, "/tickets?manual_approval=other", None)
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
 
     #[sqlx::test(migrations = false)]

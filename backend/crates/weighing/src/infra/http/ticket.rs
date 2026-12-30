@@ -61,7 +61,9 @@ use crate::enterprise::value_objects::awaiting_alert::valid_catch_up_id;
 use crate::enterprise::value_objects::deletion_reason::{DeletionReason, DeletionReasonCode};
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::do_not_post::{CoveringExitKind, DoNotPost};
-use crate::enterprise::value_objects::manual_ticket::{ManualReason, ManualTicketData};
+use crate::enterprise::value_objects::manual_ticket::{
+    ManualApproval, ManualReason, ManualTicketData,
+};
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::scale_review::{
     EventActor, EventActorKind, RemovalEventKind, RemovalOrigin, RemovalOutcome, ReviewReason,
@@ -1233,6 +1235,53 @@ impl From<&ManualReason> for ManualReasonData {
     }
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ManualApprovalStatusData {
+    Waiting,
+    Approved,
+    Refused,
+}
+
+/// Where a manual ticket is in the approval by a responsible person.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ManualApprovalData {
+    status: ManualApprovalStatusData,
+    /// What the approval or the refusal sends back: who decides answers for what they read
+    #[schema(example = 3)]
+    version: i32,
+    #[schema(required = true)]
+    decided_at: Option<DateTime<Utc>>,
+    #[schema(required = true)]
+    decided_by_user_id: Option<Uuid>,
+    #[schema(required = true, example = "Ana Souza")]
+    decided_by_name: Option<String>,
+    /// Why it was refused
+    #[schema(required = true, example = "O peso não confere com o papel")]
+    reason: Option<String>,
+}
+
+impl ManualApprovalData {
+    fn new(approval: &ManualApproval, version: i32, labels: &TicketLabels) -> Option<Self> {
+        let decision = approval.decision();
+        Some(Self {
+            status: match approval {
+                ManualApproval::NotRequired => return None,
+                ManualApproval::Waiting => ManualApprovalStatusData::Waiting,
+                ManualApproval::Approved(_) => ManualApprovalStatusData::Approved,
+                ManualApproval::Refused(..) => ManualApprovalStatusData::Refused,
+            },
+            version,
+            decided_at: decision.map(|decision| decision.at),
+            decided_by_user_id: decision.map(|decision| decision.user_id),
+            decided_by_name: decision
+                .and_then(|decision| labels.user_name(decision.user_id))
+                .map(str::to_string),
+            reason: approval.refusal_reason().map(str::to_string),
+        })
+    }
+}
+
 /// The manual data of a manual ticket. The list carries only `number`,
 /// `reason`, and `source_document`; the answers of one ticket carry every
 /// field.
@@ -1255,10 +1304,14 @@ pub struct TicketManualData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     via_assistant: Option<bool>,
+    /// Absent on a ticket typed before the approval existed, which counts as approved
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    approval: Option<ManualApprovalData>,
 }
 
 impl TicketManualData {
-    fn new(manual: &ManualTicketData, labels: &TicketLabels, detail: bool) -> Self {
+    fn new(manual: &ManualTicketData, version: i32, labels: &TicketLabels, detail: bool) -> Self {
         Self {
             number: manual.number,
             reason: (&manual.reason).into(),
@@ -1274,6 +1327,9 @@ impl TicketManualData {
                     .map(str::to_string)
             }),
             via_assistant: detail.then_some(manual.via_assistant),
+            approval: detail
+                .then(|| ManualApprovalData::new(&manual.approval, version, labels))
+                .flatten(),
         }
     }
 }
@@ -1621,7 +1677,9 @@ impl TicketData {
                 Some(_) => TicketOriginData::Manual,
                 None => TicketOriginData::Scale,
             },
-            manual: manual.map(|manual| TicketManualData::new(manual, labels, with_history)),
+            manual: manual.map(|manual| {
+                TicketManualData::new(manual, ticket.version(), labels, with_history)
+            }),
         }
     }
 }
@@ -1723,6 +1781,8 @@ pub struct TicketListQuery {
     #[param(example = "manual")]
     origin: Option<String>,
     possible_duplicate: Option<bool>,
+    #[param(example = "waiting")]
+    manual_approval: Option<String>,
     awaiting_month: Option<bool>,
     do_not_post: Option<bool>,
     /// `true`: only the tickets with one kind of discount, or none, that nobody approved yet
@@ -1924,6 +1984,7 @@ pub async fn list(
                 scale_redo_target: query.scale_redo_target,
                 origin: query.origin,
                 possible_duplicate: query.possible_duplicate,
+                manual_approval: query.manual_approval,
                 awaiting_month: query.awaiting_month,
                 do_not_post: query.do_not_post,
                 single_discount_waiting: query.single_discount_waiting,
@@ -2954,6 +3015,10 @@ pub struct ScaleReviewSummaryData {
     rejected: i64,
     #[schema(example = 1)]
     possible_duplicates: i64,
+    /// Absent without any
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, example = 1)]
+    awaiting_approval: Option<i64>,
     can_decide: bool,
 }
 
@@ -2973,6 +3038,7 @@ impl ScaleReviewSummaryBody {
                 awaiting_links: summary.awaiting_links,
                 rejected: summary.rejected,
                 possible_duplicates: summary.possible_duplicates,
+                awaiting_approval: Some(summary.awaiting_approval).filter(|count| *count > 0),
                 can_decide,
             },
         }
@@ -2986,7 +3052,7 @@ impl ScaleReviewSummaryBody {
     tag = "weighing",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the ones in `months_closed` and the possible duplicates (`stock_status=rejected&possible_duplicate=false&awaiting_month=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide`: the caller is a user who can decide them (owner or `ticket:update`)", body = ScaleReviewSummaryBody),
+        (status = 200, description = "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without closed months, possible duplicates and manual tickets not approved (`stock_status=rejected&possible_duplicate=false&awaiting_month=false&manual_approval=none`); `possible_duplicates` (`possible_duplicate=true`) and `awaiting_approval` (`manual_approval=waiting`) count those, whatever `can_decide` says; `can_decide`: the caller is a user who can decide them (owner or `ticket:update`)", body = ScaleReviewSummaryBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),

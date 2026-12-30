@@ -164,6 +164,7 @@ The connection comes from `GET /assistant-connections?view=own`, asked only when
 | 4 | Tickets | "Recusados pelo estoque" | the same | the same |
 | 5 | Tickets | "Esperando o mês reabrir" | the same | the same |
 | 6 | Tickets | "Possíveis tickets repetidos" ("Possível ticket repetido"), "Confira antes de lançar": tickets that wait for a check because another of the same load is marked "Não lançar" | the same as 3 | `screens/weighing/ticket-do-not-post.md` |
+| 6a | Tickets | "Esperando aprovação", "Ticket manual que só entra no estoque se você aprovar" ("Tickets manuais que só entram no estoque se você aprovar"); opens the list on that situation | owner, or `ticket:read` with `manual_ticket:manage`, grain merchant companies | `screens/weighing/ticket-manual.md` |
 | 6b | Tickets | "Tickets com desconto para conferir" ("Ticket com desconto para conferir"; one discount or none), "Confira se não faltou algum": no toast and no sound | the same as 3 | `screens/weighing/ticket.md` |
 | 7 | Estoque | "Saldos negativos" ("Saldo negativo"), "Há saldo abaixo de zero": without the closed harvests nor what the person hid; opens the list of negative balances, the hidden ones included; with "Estou ciente" | owner or `stock_balance:read`, every company | `screens/inventory/negative-balance.md` |
 | 8 | Notas fiscais | "Certificado digital vencendo"; in its last 7 days right under the urgent ones, with the date in bold; first of all, and urgent, once expired | the owners of the company | `screens/fiscal/certificate-expiry-notice.md` |

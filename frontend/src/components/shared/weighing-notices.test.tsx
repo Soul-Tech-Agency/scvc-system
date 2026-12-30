@@ -28,6 +28,7 @@ type Summary = {
   awaiting_links?: number;
   rejected?: number;
   possible_duplicates?: number;
+  awaiting_approval?: number;
   can_decide?: boolean;
 };
 
@@ -128,6 +129,29 @@ describe("the scale notices in the bell", () => {
     await openBell("Avisos: 2");
     expect(screen.getByText("Exclusão para revisar")).toBeInTheDocument();
     expect(screen.getByText("1 ticket espera o motivo")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the owner", OWNER],
+    ["who has the permission", { role: "restricted", permissions: ["ticket:read", "manual_ticket:manage"] }],
+  ] satisfies [string, Membership][])("tells %s that manual tickets wait for approval", async (_who, membership) => {
+    serveSummary({ awaiting_approval: 2 });
+    renderBell(membership);
+
+    await openBell("Avisos: 1");
+    expect(screen.getByRole("link", { name: /Esperando aprovação, 2\. ?Tickets manuais/ })).toHaveAttribute(
+      "href",
+      "/balanca/tickets?situacao=esperando_aprovacao&periodo=todos",
+    );
+  });
+
+  it("does not ask for an approval from who cannot give it", async () => {
+    const calls = serveSummary({ awaiting_approval: 2 });
+    renderBell(CLERK);
+
+    await vi.waitFor(() => expect(calls()).toBe(1));
+    await openBell("Avisos");
+    expect(await screen.findByText("Nenhum aviso.")).toBeInTheDocument();
   });
 
   it("makes no call for a member who cannot read tickets or a farm", async () => {

@@ -46,6 +46,15 @@ export const MANUAL_TICKET_PERMISSION: OwnerGrantedPermission = {
   label: MANUAL_TICKET_CREATE_LABEL,
 };
 
+export const MANUAL_TICKET_APPROVE = "manual_ticket:manage";
+
+export const MANUAL_TICKET_APPROVE_PERMISSION: OwnerGrantedPermission = {
+  code: MANUAL_TICKET_APPROVE,
+  label: "Aprovar ticket manual",
+  description:
+    "Aprova ou recusa os tickets digitados à mão, inclusive os próprios. Só depois disso eles entram no estoque. Exige também Ver em Tickets.",
+};
+
 export const PAYROLL_GUIDE_MANAGE = "payroll_guide:manage";
 
 export const PAYROLL_GUIDE_PERMISSION: OwnerGrantedPermission = {
@@ -100,6 +109,7 @@ export function isOwnerGrantedPermission(code: string): boolean {
   return (
     code === SHARED_ACCOUNT_USE ||
     code === MANUAL_TICKET_CREATE ||
+    code === MANUAL_TICKET_APPROVE ||
     code === PAYROLL_GUIDE_MANAGE ||
     SHAREHOLDER_PERMISSIONS.some((permission) => permission.code === code)
   );
@@ -264,6 +274,7 @@ export function permissionLabel(code: string): string {
   if (extra) return extra.label;
   if (code === SHARED_ACCOUNT_USE) return SHARED_ACCOUNT_USE_LABEL;
   if (code === MANUAL_TICKET_CREATE) return MANUAL_TICKET_CREATE_LABEL;
+  if (code === MANUAL_TICKET_APPROVE) return MANUAL_TICKET_APPROVE_PERMISSION.label;
   if (code === PAYROLL_GUIDE_MANAGE) return PAYROLL_GUIDE_PERMISSION.label;
   const shareholder = SHAREHOLDER_PERMISSIONS.find((permission) => permission.code === code);
   if (shareholder) return shareholder.label;
@@ -323,7 +334,9 @@ export function permissionLines(permissions: readonly string[]): string[] {
       `${resourceLabel(resource)}: ${actions.map((action) => actionLabel(resource, action)).join(", ")}`,
   );
   const extras = EXTRA_PERMISSIONS.filter((extra) => permissions.includes(extra.code)).map((extra) => extra.label);
-  const manual = permissions.includes(MANUAL_TICKET_CREATE) ? [MANUAL_TICKET_CREATE_LABEL] : [];
+  const manual = [MANUAL_TICKET_PERMISSION, MANUAL_TICKET_APPROVE_PERMISSION]
+    .filter((permission) => permissions.includes(permission.code))
+    .map((permission) => permission.label);
   const guides = permissions.includes(PAYROLL_GUIDE_MANAGE) ? [PAYROLL_GUIDE_PERMISSION.label] : [];
   const shared = permissions.includes(SHARED_ACCOUNT_USE) ? [SHARED_ACCOUNT_USE_LABEL] : [];
   const shareholder = SHAREHOLDER_PERMISSIONS.filter((permission) => permissions.includes(permission.code)).map(

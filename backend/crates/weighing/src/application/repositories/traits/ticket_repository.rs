@@ -185,6 +185,7 @@ pub struct ScaleReviewSummary {
     pub awaiting_links: i64,
     pub rejected: i64,
     pub possible_duplicates: i64,
+    pub awaiting_approval: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -363,6 +364,25 @@ impl TicketSearch {
     }
 }
 
+/// Where a ticket is in the approval of the tickets typed by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalFilter {
+    Waiting,
+    Refused,
+    /// Neither of the two: every other ticket.
+    Clear,
+}
+
+impl ApprovalFilter {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Waiting => "waiting",
+            Self::Refused => "refused",
+            Self::Clear => "none",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TicketFilter {
     pub scale_id: Option<Uuid>,
@@ -386,6 +406,7 @@ pub struct TicketFilter {
     pub scale_redo_target: Option<bool>,
     pub origin: Option<OriginFilter>,
     pub possible_duplicate: Option<bool>,
+    pub manual_approval: Option<ApprovalFilter>,
     /// `Some(true)`: only the tickets refused because their month is closed; `Some(false)`: only
     /// the others.
     pub awaiting_month: Option<bool>,

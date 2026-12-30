@@ -12,6 +12,7 @@ import {
   TriangleAlert,
   Truck,
   Undo2,
+  UserCheck,
   XCircle,
   type LucideIcon,
 } from "lucide-react";
@@ -47,6 +48,8 @@ export const SITUATION_LOOK: Readonly<Record<Situation, { variant: StatusBadgeVa
   reverted: { variant: "secondary", icon: Undo2 },
   conferir_duplicado: { variant: "warning", icon: Copy },
   nao_lancado: { variant: "outline", icon: Ban },
+  esperando_aprovacao: { variant: "warning", icon: UserCheck },
+  aprovacao_recusada: { variant: "destructive", icon: XCircle },
 };
 
 export function DirectionBadge({ direction }: { direction: Direction }) {

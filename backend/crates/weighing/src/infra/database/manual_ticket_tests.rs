@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
-use shared_kernel::events::InboxEntry;
+use shared_kernel::events::{InboxEntry, TicketStockRequested};
 use shared_kernel::export::ExportEntry;
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, PageRequest, UseCaseError};
@@ -18,11 +18,15 @@ use crate::application::repositories::traits::product_alias_repository::{
 };
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    ManualChoices, OriginFilter, PartnerFilter, TicketFilter, TicketRepository, TicketSearch,
+    ApprovalFilter, ManualChoices, OriginFilter, PartnerFilter, TicketFilter, TicketRepository,
+    TicketSearch,
 };
 use crate::application::usecases::fixtures::{World, integration, member, owner, system};
 use crate::application::usecases::ticket::check_duplicates::{
     CheckManualDuplicatesRequest, CheckManualDuplicatesUseCase,
+};
+use crate::application::usecases::ticket::decide_manual::{
+    DecideManualTicketRequest, DecideManualTicketUseCase, ManualTicketDecision,
 };
 use crate::application::usecases::ticket::get::{GetTicketRequest, GetTicketUseCase};
 use crate::application::usecases::ticket::list::{ListTicketsRequest, ListTicketsUseCase};
@@ -40,6 +44,7 @@ use crate::application::usecases::ticket::repost_surplus::{
 };
 use crate::enterprise::entities::scale::{Scale, ScaleKind};
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::manual_ticket::ManualApproval;
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::period::Period;
 use crate::enterprise::value_objects::scale_review::ScaleReview;
@@ -52,7 +57,7 @@ use crate::infra::database::queries::{
     find_inbound_totals, find_refused_own_stock_exits, find_service_tickets, find_tickets,
 };
 use crate::infra::database::scale_repository::PgScaleRepository;
-use crate::infra::database::testing::{PgWorld, action, migrate};
+use crate::infra::database::testing::{PgWorld, action, migrate, published};
 
 const MANUAL_VERSION: i64 = 20261216120000;
 const WEIGHED_AT: &str = "2026-10-13T09:20:00-03:00";
@@ -115,6 +120,17 @@ pub(super) async fn create(pg: &PgWorld, request: RegisterManualTicketRequest) -
         .await
         .unwrap()
         .data
+}
+
+/// A ticket typed with the approval on, as the database keeps it.
+pub(super) async fn create_waiting(pg: &PgWorld, request: RegisterManualTicketRequest) -> Ticket {
+    let ticket = usecase(pg)
+        .with_approval()
+        .handle(&creator(pg), request)
+        .await
+        .unwrap()
+        .data;
+    pg.stored(ticket.id()).await
 }
 
 async fn manual_scale(pg: &PgWorld) -> Scale {
@@ -1262,13 +1278,13 @@ async fn the_export_carries_the_origin_and_keeps_the_manual_scale_out_of_the_sca
         .unwrap();
     assert!(manual_line.contains(&format!("{};;", ticket.id())));
     assert!(manual_line.ends_with(&format!(
-        "Manual;M-1;Outro: Balança da filial parada;NF 000.123/A;{};;;;;;;;;;;;;Não;;",
+        "Manual;M-1;Outro: Balança da filial parada;NF 000.123/A;{};;;;;;;;;;;;;Não;;;;;",
         ticket.manual().unwrap().created_by_user_id
     )));
     assert!(
         lines
             .iter()
-            .any(|line| line.ends_with("Balança;;;;;;;;;;;;;;;;;Não;;"))
+            .any(|line| line.ends_with("Balança;;;;;;;;;;;;;;;;;Não;;;;;"))
     );
     let codes = file(&files, "balanca/codigos_da_balanca.csv");
     assert!(codes.contains(";Ticket manual;"));
@@ -1964,4 +1980,106 @@ async fn a_manual_ticket_is_stored_with_no_third_party_mark_and_no_name_copy(poo
     assert!(!third_party);
     assert_eq!(last_sent, None);
     assert_eq!(names, 0);
+}
+
+async fn decide(pg: &PgWorld, ticket: &Ticket, decision: ManualTicketDecision) -> Ticket {
+    DecideManualTicketUseCase::new(pg.tickets(), pg.sources())
+        .handle(
+            &owner(pg.company_id()),
+            DecideManualTicketRequest {
+                id: ticket.id(),
+                version: ticket.version(),
+                decision,
+            },
+        )
+        .await
+        .unwrap()
+        .data
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_waiting_ticket_is_stored_counted_listed_and_only_the_approval_asks_for_the_stock(
+    pool: PgPool,
+) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let waiting = create_waiting(&pg, manual(&pg)).await;
+    let refused = create_waiting(&pg, manual(&pg)).await;
+    let before_the_rule = create(&pg, manual(&pg)).await;
+    assert!(waiting.waits_for_approval());
+    assert_eq!(requests(&pool).await, 1);
+
+    let refused = decide(
+        &pg,
+        &refused,
+        ManualTicketDecision::Refuse {
+            reason: "Peso não confere".to_string(),
+        },
+    )
+    .await;
+    assert_eq!(pg.stored(refused.id()).await, refused);
+    assert_eq!(
+        refused.manual().unwrap().approval.refusal_reason(),
+        Some("Peso não confere")
+    );
+    assert_eq!(
+        pg.stored(before_the_rule.id())
+            .await
+            .manual()
+            .unwrap()
+            .approval,
+        ManualApproval::NotRequired
+    );
+
+    let summary = pg
+        .tickets()
+        .scale_review_summary(pg.company_id())
+        .await
+        .unwrap();
+    assert_eq!((summary.awaiting_approval, summary.rejected), (1, 0));
+    for (filter, code) in [
+        (ApprovalFilter::Waiting, "M-1"),
+        (ApprovalFilter::Refused, "M-2"),
+        (ApprovalFilter::Clear, "M-3"),
+    ] {
+        let filter = TicketFilter {
+            manual_approval: Some(filter),
+            ..TicketFilter::default()
+        };
+        assert_eq!(
+            listed_and_counted(&pg, &filter).await,
+            (vec![code.to_string()], 1)
+        );
+        assert_eq!(listed_and_counted(&another(&pool), &filter).await.1, 0);
+    }
+
+    let approved = decide(&pg, &waiting, ManualTicketDecision::Approve).await;
+    assert_eq!(pg.stored(waiting.id()).await, approved);
+    assert_eq!(approved.stock().status(), StockStatus::Requested);
+    assert_eq!(requests(&pool).await, 2);
+}
+
+async fn requests(pool: &PgPool) -> usize {
+    published::<TicketStockRequested>(pool).await.len()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_table_refuses_a_decision_out_of_shape(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    create(&pg, manual(&pg)).await;
+    for change in [
+        "approval_required = true, approval_decided_at = now()",
+        "approval_decided_at = now(), approval_decided_by_user_id = created_by_user_id",
+        "approval_required = true, approval_refusal_reason = 'Peso errado'",
+    ] {
+        let result = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE weighing.manual_tickets SET {change}"
+        )))
+        .execute(&pool)
+        .await;
+        assert_eq!(
+            constraint(result),
+            "manual_tickets_approval_check",
+            "{change}"
+        );
+    }
 }

@@ -227,6 +227,25 @@ function SituationNotice({
         </Alert>
       );
     }
+    case "esperando_aprovacao":
+    case "aprovacao_recusada": {
+      const reason = manualOf(ticket)?.approval?.reason;
+      return (
+        <Alert variant="info" role="status">
+          <Info aria-hidden="true" />
+          <AlertDescription className="flex flex-col gap-1 [&_p:not(:last-child)]:mb-0">
+            {situation === "aprovacao_recusada" ? (
+              <>
+                <p>Um responsável recusou este ticket. Ao salvar a correção, ele volta a esperar aprovação.</p>
+                {reason ? <p className="wrap-anywhere">{`Motivo da recusa: ${reason}`}</p> : null}
+              </>
+            ) : (
+              <p>Este ticket está esperando a aprovação de um responsável, que verá os dados já corrigidos.</p>
+            )}
+          </AlertDescription>
+        </Alert>
+      );
+    }
     case "rejected": {
       const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
       return (
@@ -960,11 +979,12 @@ function CorrectionForm({
     }
     const send = (confirmed: boolean) =>
       update.mutateAsync({ id: ticket.id, body: confirmed ? { ...body, weight_confirmed: true } : body });
+    let corrected: Ticket;
     try {
       let ask = gross !== undefined && gross >= MANUAL_GROSS_CONFIRM_FROM_KG;
       for (;;) {
         try {
-          await (ask && gross !== undefined ? weight.ask(gross, () => send(true)) : send(false));
+          corrected = await (ask && gross !== undefined ? weight.ask(gross, () => send(true)) : send(false));
           break;
         } catch (error) {
           if (gross !== undefined && isWeightConfirmationRequired(error)) {
@@ -1000,12 +1020,14 @@ function CorrectionForm({
       }
       throw error;
     }
-    if (relaunch.current) {
+    if (situationOf(corrected) === "esperando_aprovacao") {
+      notify.success(`Ticket corrigido. ${settledText("esperando_aprovacao")}`);
+    } else if (relaunch.current) {
       try {
         const sent = await repost.mutateAsync({ id: ticket.id, body: {} });
         const situation = situationOf(sent);
         notify.success(
-          situation === "conferir_duplicado"
+          situation === "conferir_duplicado" || situation === "esperando_aprovacao"
             ? `Ticket corrigido. ${settledText(situation)}`
             : "Ticket corrigido e enviado ao estoque.",
         );

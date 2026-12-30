@@ -2,7 +2,7 @@ import { noticeSource, type AppNotice, type NoticeSignal, type NoticeSource } fr
 import { formatCount } from "@/lib/formatters";
 import type { CompanyKind } from "@/lib/navigation";
 import { useNoticeSoundOn } from "@/lib/notice-sound-setting";
-import { hasPermission, type Membership } from "@/lib/permissions";
+import { MANUAL_TICKET_APPROVE, hasPermission, type Membership } from "@/lib/permissions";
 import {
   SCALE_REVIEW_HREF,
   canSeeScaleReviewCounter,
@@ -17,6 +17,11 @@ const LINKS_NOTICE = "tickets-awaiting-links";
 const REJECTED_NOTICE = "tickets-rejected";
 const MONTH_NOTICE = "tickets-awaiting-month";
 const DUPLICATES_NOTICE = "tickets-possible-duplicates";
+const APPROVAL_NOTICE = "tickets-awaiting-approval";
+
+function approvalsToDecide(summary: ScaleReviewSummary, membership: Membership): number {
+  return hasPermission(membership, MANUAL_TICKET_APPROVE) ? (summary.awaiting_approval ?? 0) : 0;
+}
 
 function counted(count: number, one: string, many: string): string {
   return `${formatCount(count)} ${count === 1 ? one : many}`;
@@ -111,10 +116,24 @@ function ticketNotices(summary: ScaleReviewSummary, membership: Membership): App
       href: `${TICKETS_PATH}?situacao=conferir_duplicado&periodo=todos`,
     });
   }
+  const approvals = approvalsToDecide(summary, membership);
+  if (approvals > 0) {
+    notices.push({
+      id: APPROVAL_NOTICE,
+      category: "tickets",
+      title: "Esperando aprovação",
+      detail:
+        approvals === 1
+          ? "Ticket manual que só entra no estoque se você aprovar"
+          : "Tickets manuais que só entram no estoque se você aprovar",
+      count: approvals,
+      href: `${TICKETS_PATH}?situacao=esperando_aprovacao&periodo=todos`,
+    });
+  }
   return notices;
 }
 
-function weighingSignals(summary: ScaleReviewSummary, readAt: number): NoticeSignal[] {
+function weighingSignals(summary: ScaleReviewSummary, readAt: number, membership: Membership): NoticeSignal[] {
   const reviews: NoticeSignal[] = summary.can_decide
     ? [
         { id: "scale-removals", count: summary.removals, tone: "notice", readAt, toastFor: REVIEW_NOTICE },
@@ -152,6 +171,13 @@ function weighingSignals(summary: ScaleReviewSummary, readAt: number): NoticeSig
       readAt,
       toastFor: DUPLICATES_NOTICE,
     },
+    {
+      id: APPROVAL_NOTICE,
+      count: approvalsToDecide(summary, membership) > 0 ? 1 : 0,
+      tone: "notice",
+      readAt,
+      toastFor: APPROVAL_NOTICE,
+    },
   ];
 }
 
@@ -163,6 +189,6 @@ export function useWeighingNotices(kind: CompanyKind, membership: Membership): N
     summary,
     allowed,
     (data) => [...scaleNotices(data), ...ticketNotices(data, membership)],
-    weighingSignals,
+    (data, readAt) => weighingSignals(data, readAt, membership),
   );
 }

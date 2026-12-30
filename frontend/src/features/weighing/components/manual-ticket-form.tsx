@@ -65,6 +65,7 @@ import {
   NEW_MANUAL_TICKET_LABEL,
   TICKETS_PATH,
   manualReasonText,
+  situationOf,
   ticketHref,
 } from "../lib/labels";
 import { manualDiscountsText } from "../lib/manual-discounts";
@@ -639,7 +640,8 @@ function ManualTicketForm() {
     answerLost.current = false;
     confirmed.current = null;
     const { ticket, alreadySaved } = saved;
-    const done = alreadySaved ? ALREADY_SAVED_MESSAGE : `Ticket manual ${ticket.scale_code} registrado.`;
+    const waits = situationOf(ticket) === "esperando_aprovacao" ? " Ele espera a aprovação de um responsável." : "";
+    const done = alreadySaved ? ALREADY_SAVED_MESSAGE : `Ticket manual ${ticket.scale_code} registrado.${waits}`;
     const say = alreadySaved ? notify.info : notify.success;
     const activeCompanyId = getActiveCompanyId();
     const companyChanged = Boolean(activeCompanyId) && activeCompanyId !== companyId;

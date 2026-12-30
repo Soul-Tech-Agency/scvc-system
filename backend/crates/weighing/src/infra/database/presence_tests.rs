@@ -622,6 +622,7 @@ async fn the_list_filters_find_each_scale_state_once_and_the_review_oldest_first
             awaiting_links: 5,
             rejected: 0,
             possible_duplicates: 0,
+            awaiting_approval: 0,
         }
     );
     assert!(
