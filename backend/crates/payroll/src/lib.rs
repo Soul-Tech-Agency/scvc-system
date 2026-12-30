@@ -9,6 +9,7 @@ mod farm_2026_10;
 use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
+use application::repositories::traits::cost_center_repository::CostCenterRepository;
 use application::usecases::charges::ChargeSources;
 use enterprise::value_objects::competence::Competence;
 use infra::database::open_month::ReadsOnly;
@@ -119,6 +120,19 @@ pub async fn net_pay(
     )
     .net_pay(actor, partner_id, run_employee_id, purpose)
     .await
+}
+
+/// Whether the company has this cost center, not removed: the sector of an employee, for `staff`
+/// through `app`.
+pub async fn cost_center_exists(
+    pool: &sqlx::PgPool,
+    company_id: uuid::Uuid,
+    cost_center_id: uuid::Uuid,
+) -> Result<bool, shared_kernel::RepositoryError> {
+    Ok(PgCostCenterRepository::new(pool.clone())
+        .find(company_id, cost_center_id)
+        .await?
+        .is_some())
 }
 
 /// The employer cost of each talhão with one, month by month, from `from` to `to`, both the first

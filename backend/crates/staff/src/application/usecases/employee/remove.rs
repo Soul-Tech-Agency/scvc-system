@@ -268,6 +268,7 @@ mod tests {
                 salary_category_id: Some(world.salary_category),
                 previous_month_paid: Some(true),
                 expected_to_punch: None,
+                cost_center_id: None,
             },
         )
         .await;

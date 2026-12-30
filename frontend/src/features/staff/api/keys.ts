@@ -35,6 +35,10 @@ export const salaryKeys = {
   categories: () => [...salaryKeys.all, "categories"] as const,
 };
 
+export const costCenterKeys = {
+  list: () => [...ROOT, "cost-centers"] as const,
+};
+
 export const memberKeys = {
   all: [...ROOT, "members"] as const,
 };

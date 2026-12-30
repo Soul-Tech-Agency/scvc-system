@@ -48,7 +48,7 @@ payroll:create  payroll:read  payroll:update  payroll_guide:manage  payroll_summ
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `CompanyDirectory` | `kind(company_id)` | `party` company kind |
-| `EmployeeDirectory` | `find_many(company_id, ids)`, `all(company_id)` → id, partner id, registered, job title, admission, termination (not removed); `count_with_cost_center` (0 until P8) | `staff` employee query |
+| `EmployeeDirectory` | `find_many(company_id, ids)`, `all(company_id)` → id, partner id, registered, job title, admission, termination (not removed); the sector (`cost_center_id`); `count_with_cost_center` | `staff` employee query |
 | `PartnerDirectory` | `find_by_documents(company_id, cpfs)` → id, document, name; `names(ids)`; `company_names(ids)`, only partners with a CNPJ | `party` partners |
 | `FarmingDirectory` | `find_field(company_id, field_id)` → id, name | `farming` fields |
 | `FinanceDirectory` | `titles_by_ids` (total, `is_payroll` category, payee, due date, removed); `employee_payments(partners, months)` (kind, reference month, amount, paid, canceled, adjustment origin); `unlinked_payroll_titles(partners, window)`; `payroll_payables(window)`, the bills a guide can be, never an employee's pay | `finance` titles and employee payments (partner ids, never staff ids) |
@@ -57,6 +57,8 @@ payroll:create  payroll:read  payroll:update  payroll_guide:manage  payroll_summ
 | `StagedUploads` | the kernel's staging area: `claim`, `settle`, `release` (passed to `router_with_uploads`) | `app`'s upload sessions (ADR 0029 S1-A) |
 
 ## Public queries
+
+`cost_center_exists(pool, company_id, cost_center_id)` → whether the company has it, not removed: `staff` checks an employee's sector with it, through `app`.
 
 `find_field_costs(pool, employees, finance, company_id, from, to)` → for each talhão with a cost center and each month between the two, both included (each the first day of a month): `field_id`, `month`, `amount` (the employer cost of everyone together, with the center's removed ones) and `single_person`. A person hired twice in the month is one person, and who has no cost there isn't counted. With `single_person` the amount is that person's pay: whoever shows it hides it from who lacks `payroll:read`. It names no employee, `FieldCost` has no `Debug` so an amount never reaches a log, it only reads, and it checks no permission. It reads one month at a time. Nothing uses it yet: it is for `farming` (FAZ F8), through `app`.
 

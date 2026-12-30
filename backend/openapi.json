@@ -19729,7 +19729,7 @@
             }
           },
           "404": {
-            "description": "No such partner in the company, or removed, or a `user_id` that is no account (`not_found`)",
+            "description": "No such partner or cost center in the company, or removed, or a `user_id` that is no account (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20451,7 +20451,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary or an earlier `admitted_on`), `expected_to_punch` (`null` follows the kind), and the `version` read; any other field, `kind` included, answers 400",
+          "description": "Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary or an earlier `admitted_on`), `expected_to_punch` (`null` follows the kind), `cost_center_id` (`null` leaves no sector), and the `version` read; any other field, `kind` included, answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -20503,7 +20503,7 @@
             }
           },
           "404": {
-            "description": "No such employee in the company, or removed, or a `user_id` that is no account (`not_found`)",
+            "description": "No such employee or cost center in the company, or removed, or a `user_id` that is no account (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -94564,6 +94564,7 @@
           "user_rehired",
           "notes",
           "expected_to_punch",
+          "cost_center_id",
           "salary",
           "pay_day",
           "salary_due_rule",
@@ -94599,6 +94600,14 @@
               "type": "string"
             },
             "description": "In the answer of `terminate`: the months (`yyyy-mm`, due month) whose withdrawal\nstarted (`null` without `employee_payment:read`)."
+          },
+          "cost_center_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "His sector, a cost center of payroll; `null` without one."
           },
           "created_at": {
             "type": "string",
@@ -112359,6 +112368,14 @@
             "format": "date",
             "example": "2024-03-01"
           },
+          "cost_center_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "His sector: a cost center of payroll, where his cost goes from the next month recorded."
+          },
           "expected_to_punch": {
             "type": [
               "boolean",
@@ -128436,6 +128453,14 @@
               "null"
             ],
             "format": "date"
+          },
+          "cost_center_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "As in the register; `null` leaves him without a sector."
           },
           "expected_to_punch": {
             "type": [

@@ -1,5 +1,6 @@
 pub mod clock;
 pub mod company_directory;
+pub mod cost_center_directory;
 #[cfg(test)]
 pub(crate) mod fakes;
 pub mod finance_directory;

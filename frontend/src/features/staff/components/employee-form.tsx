@@ -90,6 +90,7 @@ import {
   changesAdmissionMonth,
   startsDate,
 } from "../lib/salary-change";
+import { CostCenterField } from "./cost-center-field";
 import { ExpectedToPunchField } from "./expected-to-punch-field";
 import { PaidMonthsDialog, type PaidMonthsResult } from "./paid-months-dialog";
 import { PreviousMonthField } from "./previous-month-field";
@@ -155,6 +156,7 @@ const EMPTY: EmployeeInput = {
   salary_category_id: "",
   previous_month_paid: "paid",
   expected_to_punch: null,
+  cost_center_id: null,
 };
 
 function previousMonthOf(month: string): string {
@@ -438,7 +440,7 @@ function EmployeeCreate() {
     {
       id: "trabalho",
       title: "O trabalho",
-      fields: ["kind", "job_title", "admitted_on", "expected_to_punch", "notes"],
+      fields: ["kind", "job_title", "admitted_on", "expected_to_punch", "cost_center_id", "notes"],
       render: () => (
         <div className="flex flex-col gap-4">
           {withSalary ? null : earlierRecord}
@@ -515,6 +517,7 @@ function EmployeeCreate() {
             />
           </div>
           <ExpectedToPunchField control={form.control} kind={kind} />
+          {dayLaborer ? null : <CostCenterField control={form.control} />}
           <FormField control={form.control} name="notes" label="Observações" optional render={NotesControl} />
           <Alert variant="info" role="status">
             <Info aria-hidden="true" />
@@ -612,6 +615,7 @@ function EmployeeCreate() {
         admitted_on: values.admitted_on,
         notes: values.notes,
         ...(values.expected_to_punch !== null ? { expected_to_punch: values.expected_to_punch } : {}),
+        ...(values.cost_center_id && !dayLaborer ? { cost_center_id: values.cost_center_id } : {}),
         ...(withSalary && values.salary !== null
           ? {
               salary: values.salary,
@@ -653,7 +657,7 @@ function EmployeeCreate() {
         steps={steps}
         mode="steps"
         formId="funcionario"
-        draftVersion={2}
+        draftVersion={3}
         filledByForm={["salary_category_id"]}
         submitLabel={TITLE}
         pendingLabel="Cadastrando…"
@@ -681,6 +685,7 @@ function editDefaults(employee: Employee): EmployeeEditInput {
     starts_month: todayIn().slice(0, 7),
     previous_month_paid: "paid",
     expected_to_punch: employee.expected_to_punch ?? null,
+    cost_center_id: employee.cost_center_id ?? null,
   };
 }
 
@@ -826,6 +831,7 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
       ...(values.admitted_on !== employee.admitted_on ? { admitted_on: values.admitted_on } : {}),
       ...(values.notes !== employee.notes ? { notes: values.notes } : {}),
       ...(values.expected_to_punch !== (employee.expected_to_punch ?? null) ? { expected_to_punch: values.expected_to_punch } : {}),
+      ...(values.cost_center_id !== (employee.cost_center_id ?? null) ? { cost_center_id: values.cost_center_id } : {}),
       ...(salaryEditable && values.salary !== null && values.salary !== employee.salary ? { salary: values.salary } : {}),
       ...(salaryChanged ? { salary_starts_reference_month: startsDate(values.starts_month) } : {}),
       ...(salaryEditable && values.pay_day !== null && values.pay_day !== employee.pay_day ? { pay_day: values.pay_day } : {}),
@@ -946,6 +952,7 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
           />
         </div>
         <ExpectedToPunchField control={form.control} kind={employee.kind} />
+        {employee.kind === "day_laborer" ? null : <CostCenterField control={form.control} />}
         <FormField control={form.control} name="notes" label="Observações" optional render={NotesControl} />
       </section>
       {showSalary ? <SalarySection

@@ -217,6 +217,7 @@ mod tests {
                 salary_category_id: None,
                 previous_month_paid: None,
                 expected_to_punch: None,
+                cost_center_id: None,
             },
         )
         .await

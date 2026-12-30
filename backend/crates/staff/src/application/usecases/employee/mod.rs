@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use super::{conflict, rule, unique};
 use crate::application::ports::clock::Clock;
+use crate::application::ports::cost_center_directory::CostCenterDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::membership_directory::{DirectoryMember, MembershipDirectory};
 use crate::application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
@@ -199,6 +200,7 @@ pub fn employee_json(employee: &Employee) -> Value {
         "terminated_on": employee.terminated_on(),
         "notes": employee.notes(),
         "expected_to_punch": employee.expected_to_punch(),
+        "cost_center_id": employee.cost_center_id(),
         "deleted_at": employee.deleted_at(),
     })
 }
@@ -214,6 +216,22 @@ pub(crate) async fn punch_span(
             first: date_of(span.first),
             last: date_of(span.last),
         }))
+}
+
+pub(crate) async fn check_cost_center(
+    cost_centers: Option<&dyn CostCenterDirectory>,
+    company_id: Uuid,
+    cost_center_id: Uuid,
+) -> Result<(), UseCaseError> {
+    let exists = match cost_centers {
+        Some(directory) => directory.exists(company_id, cost_center_id).await?,
+        None => false,
+    };
+    if exists {
+        Ok(())
+    } else {
+        Err(UseCaseError::NotFound("cost_center"))
+    }
 }
 
 pub(crate) fn employee_exists() -> UseCaseError {

@@ -20,11 +20,11 @@ use crate::enterprise::value_objects::salary::{SalaryTerms, SalaryTermsRecord};
 macro_rules! select_employees {
     () => {
         "SELECT id, company_id, partner_id, kind, user_id, job_title, admitted_on, terminated_on,
-                notes, expected_to_punch, version, created_at, deleted_at, salary_amount,
+                notes, expected_to_punch, cost_center_id, version, created_at, deleted_at, salary_amount,
                 salary_due_rule, salary_pay_day, salary_category_id, salary_starts_month,
                 salary_informed_paid_month
          FROM (SELECT e.id, e.company_id, e.partner_id, e.kind, e.user_id, e.job_title,
-                      e.admitted_on, e.terminated_on, e.notes, e.expected_to_punch, e.version,
+                      e.admitted_on, e.terminated_on, e.notes, e.expected_to_punch, e.cost_center_id, e.version,
                       e.created_at, e.deleted_at, s.amount AS salary_amount,
                       s.due_rule AS salary_due_rule, s.pay_day AS salary_pay_day,
                       s.category_id AS salary_category_id, s.starts_month AS salary_starts_month,
@@ -41,7 +41,7 @@ macro_rules! select_employees {
 /// receives finance's answers (N1).
 pub(super) const LOCK_EMPLOYEE: &str =
     "SELECT e.id, e.company_id, e.partner_id, e.kind, e.user_id, e.job_title, e.admitted_on,
-        e.terminated_on, e.notes, e.expected_to_punch, e.version, e.created_at, e.deleted_at,
+        e.terminated_on, e.notes, e.expected_to_punch, e.cost_center_id, e.version, e.created_at, e.deleted_at,
         s.amount AS salary_amount, s.due_rule AS salary_due_rule, s.pay_day AS salary_pay_day,
         s.category_id AS salary_category_id, s.starts_month AS salary_starts_month,
         s.informed_paid_month AS salary_informed_paid_month
@@ -73,6 +73,7 @@ pub(super) struct EmployeeRow {
     terminated_on: Option<NaiveDate>,
     notes: Option<String>,
     expected_to_punch: Option<bool>,
+    cost_center_id: Option<Uuid>,
     version: i64,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
@@ -119,6 +120,7 @@ impl EmployeeRow {
             terminated_on: self.terminated_on,
             notes: self.notes,
             expected_to_punch: self.expected_to_punch,
+            cost_center_id: self.cost_center_id,
             salary,
             version: self.version,
             created_at: self.created_at,
@@ -436,8 +438,9 @@ pub(super) async fn insert_employee(
     sqlx::query(
         "INSERT INTO staff.employees
            (id, company_id, partner_id, kind, user_id, job_title, admitted_on, terminated_on,
-            notes, version, created_at, deleted_at, expected_to_punch)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+            notes, version, created_at, deleted_at, expected_to_punch,
+            cost_center_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
     )
     .bind(employee.id())
     .bind(employee.company_id())
@@ -452,6 +455,7 @@ pub(super) async fn insert_employee(
     .bind(employee.created_at())
     .bind(employee.deleted_at())
     .bind(employee.expected_to_punch())
+    .bind(employee.cost_center_id())
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -467,7 +471,8 @@ pub(super) async fn update_employee(
     let updated = sqlx::query(
         "UPDATE staff.employees
          SET user_id = $3, job_title = $4, admitted_on = $5, terminated_on = $6, notes = $7,
-             deleted_at = $8, expected_to_punch = $10, version = version + 1,
+             deleted_at = $8, expected_to_punch = $10, cost_center_id = $11,
+             version = version + 1,
              termination_published_at = CASE WHEN terminated_on IS NOT DISTINCT FROM $6
                                              THEN termination_published_at END
          WHERE id = $1 AND company_id = $2 AND version = $9",
@@ -482,6 +487,7 @@ pub(super) async fn update_employee(
     .bind(employee.deleted_at())
     .bind(employee.version())
     .bind(employee.expected_to_punch())
+    .bind(employee.cost_center_id())
     .execute(&mut *conn)
     .await
     .map_err(RepositoryError::from)?;
@@ -627,6 +633,27 @@ mod tests {
             repository.save(&maria, &action(maria.id())).await.unwrap();
             maria = read().await;
             assert_eq!(maria.expected_to_punch(), choice);
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_sector_is_empty_until_set_and_is_kept_and_cleared(pool: PgPool) {
+        let (repository, world) = stored(&pool).await;
+        let read = || async {
+            repository
+                .find_by_id(world.company_id, world.maria.id())
+                .await
+                .unwrap()
+                .unwrap()
+        };
+
+        let mut maria = read().await;
+        assert_eq!(maria.cost_center_id(), None);
+        for sector in [Some(Uuid::now_v7()), None] {
+            maria.change_cost_center(sector);
+            repository.save(&maria, &action(maria.id())).await.unwrap();
+            maria = read().await;
+            assert_eq!(maria.cost_center_id(), sector);
         }
     }
 

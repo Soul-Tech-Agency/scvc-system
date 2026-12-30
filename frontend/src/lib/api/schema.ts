@@ -12550,6 +12550,11 @@ export interface components {
              *     started (`null` without `employee_payment:read`).
              */
             canceled_months?: string[] | null;
+            /**
+             * Format: uuid
+             * @description His sector, a cost center of payroll; `null` without one.
+             */
+            cost_center_id: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -18644,6 +18649,11 @@ export interface components {
              */
             admitted_on?: string | null;
             /**
+             * Format: uuid
+             * @description His sector: a cost center of payroll, where his cost goes from the next month recorded.
+             */
+            cost_center_id?: string | null;
+            /**
              * @description Whether he appears on the day view even without a punch; absent or `null` follows his
              *     kind (only `registered` appears).
              */
@@ -24181,6 +24191,11 @@ export interface components {
         UpdateEmployeeBody: {
             /** Format: date */
             admitted_on?: string | null;
+            /**
+             * Format: uuid
+             * @description As in the register; `null` leaves him without a sector.
+             */
+            cost_center_id?: string | null;
             /** @description As in the register; `null` follows his kind again. */
             expected_to_punch?: boolean | null;
             job_title?: string | null;
@@ -40156,7 +40171,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such partner in the company, or removed, or a `user_id` that is no account (`not_found`) */
+            /** @description No such partner or cost center in the company, or removed, or a `user_id` that is no account (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -40674,7 +40689,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary or an earlier `admitted_on`), `expected_to_punch` (`null` follows the kind), and the `version` read; any other field, `kind` included, answers 400 */
+        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary or an earlier `admitted_on`), `expected_to_punch` (`null` follows the kind), `cost_center_id` (`null` leaves no sector), and the `version` read; any other field, `kind` included, answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateEmployeeBody"];
@@ -40717,7 +40732,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such employee in the company, or removed, or a `user_id` that is no account (`not_found`) */
+            /** @description No such employee or cost center in the company, or removed, or a `user_id` that is no account (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;

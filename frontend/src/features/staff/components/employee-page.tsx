@@ -30,6 +30,7 @@ import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 
+import { useCostCenters } from "../api/cost-centers";
 import {
   useEmployee,
   useMembers,
@@ -59,6 +60,7 @@ import {
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { useReadAfterTermination } from "../lib/read-after-termination";
 import { stillHasAccess, stillHasAccessText, undoText } from "../lib/termination";
+import { REMOVED_SECTOR } from "./cost-center-field";
 import { EmployeeAccessDialog, type AccessMode } from "./employee-access-dialog";
 import { EmployeeChangeKindDialog, kindsToChange } from "./employee-change-kind-dialog";
 import { EmployeeTerminateDialog } from "./employee-terminate-dialog";
@@ -78,6 +80,13 @@ type Open =
   | { kind: "undo" }
   | { kind: "remove" }
   | { kind: "unlink" };
+
+function Sector({ id }: { id: string | null }) {
+  const centers = useCostCenters({ enabled: id !== null });
+  if (id === null) return <EmptyValue />;
+  if (!centers.data) return centers.isError ? "Não foi possível carregar o setor." : "Carregando…";
+  return centers.data.find((center) => center.id === id)?.name ?? REMOVED_SECTOR;
+}
 
 function usePermissions() {
   const isOwner = useIsOwner();
@@ -365,6 +374,7 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
             label="Ponto do dia"
             value={showsWithoutPunches(employee) ? "Aparece mesmo sem marcação" : "Aparece só quando bate o ponto"}
           />
+          {dayLaborer ? null : <LabeledValue label="Setor" value={<Sector id={employee.cost_center_id ?? null} />} />}
           <LabeledValue label="Observações" value={employee.notes || <EmptyValue />} />
         </LabeledValueList>
       </Section>
