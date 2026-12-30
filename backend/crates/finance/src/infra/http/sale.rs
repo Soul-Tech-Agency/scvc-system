@@ -189,6 +189,9 @@ pub struct SaleItemData {
     /// The fixation's receivable is closed with no money, only by an encontro de contas
     #[schema(required = false)]
     fixation_receivable_offset_only: bool,
+    /// What an encontro de contas settled of the fixation's receivable
+    #[schema(required = false)]
+    fixation_receivable_encontro_amount: i64,
     #[schema(required = true)]
     board_price_id: Option<Uuid>,
     #[schema(required = true)]
@@ -213,6 +216,8 @@ impl SaleItemData {
                 .map(|title| title.amount() - labels.reversed_share(title.id(), None)),
             fixation_receivable_status: receivable
                 .map(|title| fixation_title_status(title, labels).to_string()),
+            fixation_receivable_encontro_amount: receivable
+                .map_or(0, |title| labels.encontro_share(title.id(), None)),
             fixation_receivable_offset_only: receivable
                 .is_some_and(|title| fixation_offset_only(title, labels)),
             board_price_id: item.board_price_id(),

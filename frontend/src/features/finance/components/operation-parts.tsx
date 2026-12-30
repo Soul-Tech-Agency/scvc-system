@@ -67,6 +67,7 @@ export type TitleSummaryFields = {
   title_amount: number | null;
   title_status: string | null;
   title_offset_only?: boolean;
+  title_encontro_amount?: number;
   title_overdue: boolean | null;
   title_next_due_on: string | null;
   title_installments_count: number | null;
@@ -114,6 +115,7 @@ export function TitleSummary({
           kind={kind}
           status={record.title_status}
           offsetOnly={record.title_offset_only}
+          offsetAmount={record.title_encontro_amount}
           overdue={record.title_overdue ?? false}
           reverted={reverted}
         />

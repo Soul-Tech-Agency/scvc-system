@@ -8,7 +8,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import type { TitleDetail } from "../api/titles";
+import type { EncontroCandidate } from "../api/encontros";
 import { TITLE_ID, aSettlement, aTitle, anInstallment } from "../test/factories";
 import { renderPage, serveTitle } from "../test/helpers";
 import { TitlePage } from "./title-page";
@@ -28,7 +28,7 @@ const anEncontro = {
   partner_purged: false,
 };
 
-const aCandidate = {
+const aCandidate: EncontroCandidate = {
   title_id: OTHER_ID,
   kind: "receivable",
   description: "Venda de milho",
@@ -40,8 +40,8 @@ const aCandidate = {
   owner_reason: null,
 };
 
-function open(fields: object, membership?: ReturnType<typeof restrictedTo>) {
-  serveTitle(() => ({ ...aTitle(), ...fields }) as TitleDetail);
+function open(fields: Parameters<typeof aTitle>[0], membership?: ReturnType<typeof restrictedTo>) {
+  serveTitle(() => aTitle(fields));
   return renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership });
 }
 
@@ -107,7 +107,7 @@ describe("encontro de contas on a title", () => {
     await within(dialog).findByText("Conta a receber");
   }
 
-  async function openDialog(candidates: object[] = [aCandidate]) {
+  async function openDialog(candidates: EncontroCandidate[] = [aCandidate]) {
     server.use(
       http.get("/titles/{id}/encontro-candidates", ({ response }) => response(200).json(pageOf(candidates))),
     );
@@ -129,7 +129,7 @@ describe("encontro de contas on a title", () => {
       }),
     );
     const { user, dialog } = await openDialog();
-    serveTitle(() => ({ ...aTitle(), version: 9, can_encontro: false }) as TitleDetail);
+    serveTitle(() => aTitle({ version: 9, can_encontro: false }));
 
     await review(dialog, user);
     await user.click(within(dialog).getByRole("button", { name: "Registrar encontro" }));

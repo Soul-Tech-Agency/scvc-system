@@ -50,6 +50,9 @@ pub struct FixationData {
     /// The receivable is closed with no money, only by an encontro de contas
     #[schema(required = false)]
     receivable_offset_only: bool,
+    /// What an encontro de contas settled of the receivable
+    #[schema(required = false)]
+    receivable_encontro_amount: i64,
     created_at: DateTime<Utc>,
 }
 
@@ -70,6 +73,8 @@ impl FixationData {
                 .map(|title| title.amount() - labels.reversed_share(title.id(), None)),
             receivable_status: receivable
                 .map(|title| fixation_title_status(title, labels).to_string()),
+            receivable_encontro_amount: receivable
+                .map_or(0, |title| labels.encontro_share(title.id(), None)),
             receivable_offset_only: receivable
                 .is_some_and(|title| fixation_offset_only(title, labels)),
             created_at: fixation.created_at(),

@@ -200,7 +200,7 @@ export function saleMissingPrice(sale: Pick<Sale, "items" | "price_per_sack" | "
   return pricedItems(sale).length === 0 && sale.price_per_sack === null;
 }
 
-export type FixationReceivable = { id: string; amount: number | null; status: string | null; offsetOnly?: boolean; fixedOn: string | null };
+export type FixationReceivable = { id: string; amount: number | null; status: string | null; offsetOnly?: boolean; offsetAmount?: number; fixedOn: string | null };
 
 export function fixationReceivables(sale: Pick<Sale, "items">): FixationReceivable[] {
   const seen = new Map<string, FixationReceivable>();
@@ -211,6 +211,7 @@ export function fixationReceivables(sale: Pick<Sale, "items">): FixationReceivab
       amount: item.fixation_receivable_amount,
       status: item.fixation_receivable_status,
       offsetOnly: item.fixation_receivable_offset_only,
+      offsetAmount: item.fixation_receivable_encontro_amount,
       fixedOn: item.fixation_fixed_on,
     });
   }

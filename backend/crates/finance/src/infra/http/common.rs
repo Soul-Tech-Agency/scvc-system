@@ -74,6 +74,9 @@ pub struct TitleSummaryData {
     /// Closed with no money: everything settled on it came from an encontro de contas
     #[schema(required = false)]
     pub title_offset_only: bool,
+    /// What an encontro de contas settled of it
+    #[schema(required = false)]
+    pub title_encontro_amount: i64,
 }
 
 impl TitleSummaryData {
@@ -92,6 +95,7 @@ impl TitleSummaryData {
             title_has_settlements: title.map(Title::has_settlements),
             title_offset_only: title
                 .is_some_and(|title| offset_only(title, live_not_charged, reversed, encontro)),
+            title_encontro_amount: encontro,
         }
     }
 

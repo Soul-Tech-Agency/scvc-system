@@ -74,6 +74,19 @@ macro_rules! reversed_shares {
     };
 }
 
+/// What the company's encontros de contas settled of each installment: part of `settled`, and no
+/// money.
+macro_rules! encontro_shares {
+    () => {
+        "(SELECT s.title_id, s.installment_number, SUM(s.amount) AS amount
+          FROM finance.offsets o
+          JOIN finance.settlements s ON s.offset_id = o.id AND s.company_id = o.company_id
+          WHERE o.company_id = $1 AND o.purpose = 'encontro'
+            AND o.deleted_at IS NULL AND s.deleted_at IS NULL
+          GROUP BY s.title_id, s.installment_number)"
+    };
+}
+
 macro_rules! is_payroll_title {
     () => {
         "(t.origin = 'employee_payment' OR c.is_payroll)"
@@ -168,8 +181,8 @@ macro_rules! left_value {
 }
 
 pub(super) use {
-    account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
-    is_charged, is_open, is_outside, is_own_category, is_past_due, is_payroll_title, left_value,
-    manual_entries_by_category, open_amount, open_titles_by_category, reversed_shares,
-    settled_amount, settlements_by_category,
+    account_balance, counted_accounts, counted_purchases, counted_sales, encontro_shares,
+    is_card_with_bills, is_charged, is_open, is_outside, is_own_category, is_past_due,
+    is_payroll_title, left_value, manual_entries_by_category, open_amount, open_titles_by_category,
+    reversed_shares, settled_amount, settlements_by_category,
 };

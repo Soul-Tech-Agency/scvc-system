@@ -6,10 +6,105 @@ use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::settlement_repository::{
-    ForgivenPayables, NotChargedOfTitles, NotChargedShare, SettlementFilter, SettlementRepository,
+    EncontroFilter, EncontroLine, EncontroLineSide, EncontroStatus, ForgivenPayables,
+    NotChargedOfTitles, NotChargedShare, SettlementFilter, SettlementRepository,
 };
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::settlement::{Settlement, SettlementRecord};
+
+macro_rules! encontro_from {
+    () => {
+        " FROM finance.offsets o
+          JOIN finance.settlements ps ON ps.offset_id = o.id AND ps.company_id = o.company_id
+          JOIN finance.titles p ON p.id = ps.title_id AND p.company_id = o.company_id
+            AND p.kind = 'payable'
+          JOIN finance.settlements rs ON rs.offset_id = o.id AND rs.company_id = o.company_id
+          JOIN finance.titles r ON r.id = rs.title_id AND r.company_id = o.company_id
+            AND r.kind = 'receivable'"
+    };
+}
+
+macro_rules! filter_encontros {
+    () => {
+        " WHERE o.company_id = $1 AND o.purpose = 'encontro'
+            AND ($2::date IS NULL OR o.settled_on >= $2)
+            AND ($3::date IS NULL OR o.settled_on <= $3)
+            AND ($4::uuid IS NULL OR p.partner_id = $4)
+            AND ($5::uuid IS NULL OR o.created_by = $5)
+            AND ($6::uuid IS NULL OR p.created_by = $6)
+            AND ($7::text IS NULL OR CASE $7::text
+                  WHEN 'same' THEN COALESCE(p.created_by = o.created_by, false)
+                  WHEN 'different' THEN p.created_by IS NOT NULL
+                    AND p.created_by IS DISTINCT FROM o.created_by
+                  WHEN 'unknown' THEN p.created_by_kind IS NULL
+                  ELSE p.created_by_kind IS NOT DISTINCT FROM $7::text END)
+            AND ($8::boolean IS NULL OR (o.deleted_at IS NULL) = $8)
+            AND (NOT $9 OR NOT EXISTS (
+                  SELECT 1 FROM finance.payroll_titles y
+                  WHERE y.company_id = $1 AND y.title_id IN (p.id, r.id)))"
+    };
+}
+
+#[derive(sqlx::FromRow)]
+struct EncontroRow {
+    id: Uuid,
+    settled_on: NaiveDate,
+    amount: i64,
+    reason: Option<String>,
+    partner_id: Option<Uuid>,
+    payable_id: Uuid,
+    payable_description: String,
+    payable_installment: i16,
+    receivable_id: Uuid,
+    receivable_description: String,
+    receivable_installment: i16,
+    created_by: Option<Uuid>,
+    created_at: DateTime<Utc>,
+    created_by_kind: Option<String>,
+    payable_created_by: Option<Uuid>,
+    payable_created_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+    reversed_by: Option<Uuid>,
+    reversal_reason: Option<String>,
+}
+
+fn live_only(status: EncontroStatus) -> Option<bool> {
+    match status {
+        EncontroStatus::Live => Some(true),
+        EncontroStatus::Reversed => Some(false),
+        EncontroStatus::All => None,
+    }
+}
+
+impl From<EncontroRow> for EncontroLine {
+    fn from(row: EncontroRow) -> Self {
+        Self {
+            offset_id: row.id,
+            settled_on: row.settled_on,
+            amount: row.amount,
+            reason: row.reason,
+            partner_id: row.partner_id,
+            payable: EncontroLineSide {
+                title_id: row.payable_id,
+                description: row.payable_description,
+                installment_number: row.payable_installment,
+            },
+            receivable: EncontroLineSide {
+                title_id: row.receivable_id,
+                description: row.receivable_description,
+                installment_number: row.receivable_installment,
+            },
+            created_by: row.created_by,
+            created_at: row.created_at,
+            payable_created_by_kind: row.created_by_kind,
+            payable_created_by: row.payable_created_by,
+            payable_created_at: row.payable_created_at,
+            reversed_at: row.deleted_at,
+            reversed_by: row.reversed_by,
+            reversal_reason: row.reversal_reason,
+        }
+    }
+}
 
 macro_rules! select_settlements {
     () => {
@@ -482,6 +577,91 @@ impl SettlementRepository for PgSettlementRepository {
         .into_iter()
         .map(OffsetRow::into_offset)
         .collect()
+    }
+
+    async fn encontros(
+        &self,
+        company_id: Uuid,
+        filter: &EncontroFilter,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<EncontroLine>, RepositoryError> {
+        let rows = sqlx::query_as::<_, EncontroRow>(concat!(
+            "SELECT o.id, o.settled_on, o.amount, o.reason, p.partner_id,
+                    p.id AS payable_id, p.description AS payable_description,
+                    ps.installment_number AS payable_installment,
+                    r.id AS receivable_id, r.description AS receivable_description,
+                    rs.installment_number AS receivable_installment,
+                    o.created_by, o.created_at, p.created_by_kind,
+                    p.created_by AS payable_created_by, p.created_at AS payable_created_at,
+                    o.deleted_at, o.reversed_by, o.reversal_reason",
+            encontro_from!(),
+            filter_encontros!(),
+            " ORDER BY o.settled_on DESC, o.created_at DESC, o.id LIMIT $10 OFFSET $11"
+        ))
+        .bind(company_id)
+        .bind(filter.period.from())
+        .bind(filter.period.to())
+        .bind(filter.partner_id)
+        .bind(filter.created_by)
+        .bind(filter.payable_created_by)
+        .bind(filter.payable_author.map(|author| author.as_str()))
+        .bind(live_only(filter.status))
+        .bind(filter.hide_payroll)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(EncontroLine::from).collect())
+    }
+
+    async fn count_encontros(
+        &self,
+        company_id: Uuid,
+        filter: &EncontroFilter,
+    ) -> Result<i64, RepositoryError> {
+        Ok(sqlx::query_scalar(concat!(
+            "SELECT count(*)",
+            encontro_from!(),
+            filter_encontros!()
+        ))
+        .bind(company_id)
+        .bind(filter.period.from())
+        .bind(filter.period.to())
+        .bind(filter.partner_id)
+        .bind(filter.created_by)
+        .bind(filter.payable_created_by)
+        .bind(filter.payable_author.map(|author| author.as_str()))
+        .bind(live_only(filter.status))
+        .bind(filter.hide_payroll)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn encontro_authors(
+        &self,
+        company_id: Uuid,
+        hide_payroll: bool,
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        let every = EncontroFilter::default();
+        Ok(sqlx::query_scalar(concat!(
+            "SELECT DISTINCT a.id",
+            encontro_from!(),
+            " CROSS JOIN LATERAL (VALUES (o.created_by), (p.created_by)) AS a(id)",
+            filter_encontros!(),
+            " AND a.id IS NOT NULL"
+        ))
+        .bind(company_id)
+        .bind(every.period.from())
+        .bind(every.period.to())
+        .bind(every.partner_id)
+        .bind(every.created_by)
+        .bind(every.payable_created_by)
+        .bind(None::<&str>)
+        .bind(None::<bool>)
+        .bind(hide_payroll)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     async fn offsets_of_contract(

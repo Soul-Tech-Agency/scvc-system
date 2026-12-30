@@ -186,6 +186,8 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     not_charged: [],
     purchase_request_id: null,
     purchase_request_number: null,
+    can_encontro: false,
+    encontros: [],
     ...overrides,
   };
 }

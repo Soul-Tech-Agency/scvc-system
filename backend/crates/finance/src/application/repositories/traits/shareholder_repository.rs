@@ -41,6 +41,8 @@ pub struct TitleLine {
     pub amount: i128,
     /// Without what a reversal took back, which is `reversed_amount`.
     pub settled_amount: i128,
+    /// The part of `settled_amount` settled by an encontro de contas.
+    pub encontro_amount: i128,
     pub reversed_amount: i128,
     pub open_amount: i128,
     pub purchase: Option<PurchaseBreakdown>,

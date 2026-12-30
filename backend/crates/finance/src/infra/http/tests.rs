@@ -9170,6 +9170,7 @@ async fn a_shareholders_withdrawal_is_fee_free_listed_by_its_mark_and_by_shareho
     assert_eq!(exempt["data"][0]["title_id"], Value::Null);
     assert_eq!(none_with_fee["meta"]["total"], 0);
     assert_eq!(all["meta"]["total"], 2);
+    assert_eq!(integration["meta"]["total"], 0);
     assert!(
         all["data"]
             .as_array()
@@ -10861,4 +10862,185 @@ async fn a_whole_load_past_its_contract_answers_the_excess_and_is_saved_with_the
         .await;
     assert_eq!(saved["data"]["contract_id"], contract["id"]);
     assert_eq!(saved["data"]["allocations"][0]["over_contract"], true);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_commission_offset_in_part_in_full_and_reversed_says_what_was_money(pool: PgPool) {
+    let api = api(&pool).await;
+    let broker = Uuid::now_v7();
+    api.partners.set(api.company_id, broker, "Valdemar");
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        800 * SACK,
+    );
+    let contract = api
+        .created(
+            "/contracts",
+            json!({
+                "kind": "purchase", "partner_id": api.producer, "product_id": api.soybean,
+                "harvest_id": api.harvest, "quantity": 1_000 * SACK, "pricing": "fixed",
+                "price_per_sack": 6_000, "payment_modality": "on_delivery",
+                "delivery_from": "2026-01-01", "delivery_until": "2026-06-30",
+                "brokerage": {
+                    "broker_id": broker, "rate": { "kind": "per_sack", "value": 10 },
+                    "due_on": "2026-06-30"
+                }
+            }),
+        )
+        .await;
+    api.created(
+        "/purchases",
+        json!({
+            "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+            "quantity": 500 * SACK, "purchased_on": "2026-03-10", "withholding_tax_ids": [],
+            "contract": { "contract_id": contract["id"] }
+        }),
+    )
+    .await;
+    let income = api
+        .created(
+            "/categories",
+            json!({ "name": "Adiantamento", "kind": "income" }),
+        )
+        .await;
+    let receivable = api
+        .created(
+            "/titles",
+            json!({
+                "kind": "receivable", "partner_id": broker, "description": "Adiantamento",
+                "category_id": income["id"],
+                "installments": [{ "due_on": "2999-05-10", "amount": 5_000 }]
+            }),
+        )
+        .await;
+    let owed = api
+        .ok(Method::GET, &format!("/contracts/{}", id(&contract)), None)
+        .await;
+    let payable = owed["data"]["brokerage"]["title_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let today = crate::enterprise::value_objects::calendar::today();
+    let version = async |title: &str| {
+        api.ok(Method::GET, &format!("/titles/{title}"), None).await["data"]["version"].clone()
+    };
+    let offset = async |amount: i64| {
+        let body = json!({
+            "purpose": "encontro",
+            "payable": {
+                "title_id": payable, "installment_number": 1, "version": version(&payable).await
+            },
+            "receivable": {
+                "title_id": receivable["id"], "installment_number": 1,
+                "version": version(&id(&receivable)).await
+            },
+            "amount": amount, "settled_on": today, "reason": "Acordo com o corretor"
+        });
+        api.created("/offsets", body).await
+    };
+    let listed = async |period: &str| {
+        api.ok(Method::GET, &format!("/commissions?{period}"), None)
+            .await
+    };
+
+    offset(2_000).await;
+    let inside = listed("from=2026-03-01&to=2026-03-31").await;
+    let outside = listed("from=2026-04-01&to=2026-04-30").await;
+
+    assert_eq!(inside["meta"]["totals"]["settled"], 2_000);
+    assert_eq!(inside["meta"]["totals"]["settled_by_encontro"], 2_000);
+    assert_eq!(outside["meta"]["totals"]["settled_by_encontro"], 0);
+    assert_eq!(inside["data"][0]["title_offset_only"], false);
+    assert_eq!(inside["data"][0]["title_encontro_amount"], 2_000);
+
+    let rest = offset(3_000).await;
+    let closed = listed("").await;
+
+    assert_eq!(closed["data"][0]["title_status"], "settled");
+    assert_eq!(closed["data"][0]["title_offset_only"], true);
+
+    let (status, body) = api
+        .owner(
+            Method::POST,
+            &format!("/offsets/{}/reverse", id(&rest)),
+            Some(json!({
+                "reason": "Acordo desfeito pelo corretor",
+                "title_id": payable, "version": version(&payable).await
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let reversed = listed("").await;
+
+    assert_eq!(reversed["data"][0]["title_offset_only"], false);
+    assert_eq!(reversed["meta"]["totals"]["settled_by_encontro"], 2_000);
+
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": payable, "version": version(&payable).await, "installment_number": 1,
+            "account_id": cash["id"], "amount": 3_000, "settled_on": today
+        }),
+    )
+    .await;
+    let mixed = listed("").await;
+
+    assert_eq!(mixed["data"][0]["title_status"], "settled");
+    assert_eq!(mixed["data"][0]["title_offset_only"], false);
+    assert_eq!(mixed["meta"]["totals"]["settled"], 5_000);
+    assert_eq!(mixed["meta"]["totals"]["settled_by_encontro"], 2_000);
+
+    let all = api.ok(Method::GET, "/offsets?purpose=encontro", None).await;
+    let live = api
+        .ok(Method::GET, "/offsets?purpose=encontro&status=live", None)
+        .await;
+    let gone = api
+        .ok(
+            Method::GET,
+            "/offsets?purpose=encontro&status=reversed",
+            None,
+        )
+        .await;
+    let integration = api
+        .ok(
+            Method::GET,
+            "/offsets?purpose=encontro&payable_author=integration",
+            None,
+        )
+        .await;
+    let (export, _) = api
+        .owner(Method::GET, "/offsets/export.csv?purpose=encontro", None)
+        .await;
+    let (authors, _) = api
+        .owner(Method::GET, "/offsets/encontro-authors", None)
+        .await;
+    let (refused, _) = api
+        .call(
+            Some(&["settlement:read"]),
+            Method::GET,
+            "/offsets?purpose=encontro",
+            None,
+        )
+        .await;
+
+    assert_eq!(all["meta"]["total"], 2);
+    assert_eq!(integration["meta"]["total"], 0);
+    assert_eq!(live["meta"]["total"], 1);
+    assert_eq!(live["data"][0]["amount"], 2_000);
+    assert_eq!(live["data"][0]["payable"]["title_id"], payable.as_str());
+    assert_eq!(
+        gone["data"][0]["reversed"]["reason"],
+        "Acordo desfeito pelo corretor"
+    );
+    assert_eq!((export, authors), (StatusCode::OK, StatusCode::OK));
+    assert_eq!(refused, StatusCode::FORBIDDEN);
 }

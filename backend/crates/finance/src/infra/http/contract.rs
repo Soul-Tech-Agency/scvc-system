@@ -325,6 +325,9 @@ pub struct ContractBrokerageData {
     /// The payable is closed with no money, only by an encontro de contas
     #[schema(required = false)]
     title_offset_only: bool,
+    /// What an encontro de contas settled of the payable
+    #[schema(required = false)]
+    title_encontro_amount: i64,
 }
 
 impl ContractBrokerageData {
@@ -350,6 +353,7 @@ impl ContractBrokerageData {
                 .to_string()
             }),
             title_amount: payable.map(|title| title.amount()),
+            title_encontro_amount: owed.map_or(0, |owed| owed.payable_encontro),
             title_offset_only: payable.is_some_and(|title| {
                 offset_only(
                     title,

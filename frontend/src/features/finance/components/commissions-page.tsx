@@ -207,8 +207,10 @@ export function NoDateMark() {
 function PaymentLine({ commission, today }: { commission: Commission; today: string }) {
   if (commission.status === "canceled" || commission.status === "reversed") return null;
   if (commission.title_status === "settled") {
-    const word = commission.title_offset_only ? COMMISSIONS_TEXTS.offset : COMMISSIONS_TEXTS.paid;
-    return <span className="text-sm">{word}</span>;
+    if (commission.title_offset_only) return <span className="text-sm">{COMMISSIONS_TEXTS.offset}</span>;
+    const offset = commission.title_encontro_amount;
+    const text = offset ? `${COMMISSIONS_TEXTS.paid} · ${byEncontro(offset)}` : COMMISSIONS_TEXTS.paid;
+    return <span className="text-sm">{text}</span>;
   }
   if (!commission.due_on) return <NoDateMark />;
   const overdue = commission.due_on < today && commission.title_status !== null;

@@ -59,6 +59,9 @@ pub struct CommissionData {
     /// The payable is closed with no money, only by an encontro de contas
     #[schema(required = false)]
     title_offset_only: bool,
+    /// What an encontro de contas settled of the payable, not of this commission alone
+    #[schema(required = false)]
+    title_encontro_amount: i64,
 }
 
 impl CommissionData {
@@ -101,6 +104,7 @@ impl CommissionData {
             status: commission.status().as_str().to_string(),
             due_on: brokerage.due_on(),
             title_id: title.map(|title| title.id()),
+            title_encontro_amount: title.map_or(0, |title| labels.encontro_share(title.id(), None)),
             title_offset_only: title.is_some_and(|title| {
                 offset_only(
                     title,

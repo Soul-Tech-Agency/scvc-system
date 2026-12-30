@@ -35,6 +35,7 @@ import {
   CONTRACT_STATUS_TEXTS,
   TO_BE_FIXED_LABEL,
   kindOfContract,
+import { byEncontro } from "../lib/encontro-texts";
 } from "../lib/contracts";
 import { ALLOCATION_STATUS_TEXTS, type AllocationStatus } from "../lib/sale-split";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
@@ -92,6 +93,19 @@ export function TitleKindBadge({ kind }: { kind: TitleKind }) {
 }
 
 export function TitleStatusBadge({
+  offsetAmount = 0,
+  ...props
+}: Parameters<typeof StatusOfTitle>[0] & { offsetAmount?: number }) {
+  if (props.offsetOnly || !offsetAmount) return <StatusOfTitle {...props} />;
+  return (
+    <>
+      <StatusOfTitle {...props} />
+      <span className="text-xs text-muted-foreground tabular-nums">{byEncontro(offsetAmount)}</span>
+    </>
+  );
+}
+
+function StatusOfTitle({
   status,
   kind,
   origin,
@@ -162,6 +176,7 @@ export function TitleBadges({
   notChargedAmount = 0,
   origin,
   offsetOnly,
+  offsetAmount,
 }: {
   status: string;
   overdue: boolean;
@@ -170,10 +185,17 @@ export function TitleBadges({
   notChargedAmount?: number;
   origin?: string;
   offsetOnly?: boolean;
+  offsetAmount?: number;
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <TitleStatusBadge status={status} kind={kind} origin={origin} offsetOnly={offsetOnly} />
+      <TitleStatusBadge
+        status={status}
+        kind={kind}
+        origin={origin}
+        offsetOnly={offsetOnly}
+        offsetAmount={offsetAmount}
+      />
       {notChargedAmount > 0 && status !== "not_charged" ? (
         <StatusBadge
           variant="secondary"

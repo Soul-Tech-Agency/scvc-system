@@ -2810,6 +2810,15 @@ struct OffsetRow {
     reversed_by: Option<Uuid>,
     reversal_reason: Option<String>,
     reason_code: Option<String>,
+    payable_id: Option<Uuid>,
+    payable_description: Option<String>,
+    payable_installment: Option<i16>,
+    payable_created_by_kind: Option<String>,
+    payable_created_by: Option<Uuid>,
+    payable_created_at: Option<DateTime<Utc>>,
+    receivable_id: Option<Uuid>,
+    receivable_description: Option<String>,
+    receivable_installment: Option<i16>,
 }
 
 async fn offsets(
@@ -2830,14 +2839,42 @@ async fn offsets(
         "Estornada por",
         "Motivo do estorno",
         "Código do motivo",
+        "Id da conta a pagar",
+        "Conta a pagar",
+        "Parcela a pagar",
+        "Id da conta a receber",
+        "Conta a receber",
+        "Parcela a receber",
+        "Conta a pagar lançada por",
+        "Conta a pagar lançada em",
     ]);
     each_row(
         conn,
-        "SELECT id, contract_id, sale_id, amount, settled_on, created_at, deleted_at, purpose,
-                reason, created_by, reversed_by, reversal_reason, reason_code
-         FROM finance.offsets
-         WHERE company_id = $1 AND id > $2
-         ORDER BY id
+        "SELECT o.id, o.contract_id, o.sale_id, o.amount, o.settled_on, o.created_at,
+                o.deleted_at, o.purpose, o.reason, o.created_by, o.reversed_by,
+                o.reversal_reason, o.reason_code,
+                p.title_id AS payable_id, p.description AS payable_description,
+                p.installment_number AS payable_installment,
+                p.created_by_kind AS payable_created_by_kind,
+                p.created_by AS payable_created_by, p.created_at AS payable_created_at,
+                r.title_id AS receivable_id, r.description AS receivable_description,
+                r.installment_number AS receivable_installment
+         FROM finance.offsets o
+         LEFT JOIN LATERAL (
+           SELECT s.title_id, s.installment_number, t.description, t.created_by_kind,
+                  t.created_by, t.created_at
+           FROM finance.settlements s
+           JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
+           WHERE o.purpose = 'encontro' AND s.offset_id = o.id AND s.company_id = o.company_id
+             AND t.kind = 'payable') p ON true
+         LEFT JOIN LATERAL (
+           SELECT s.title_id, s.installment_number, t.description
+           FROM finance.settlements s
+           JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
+           WHERE o.purpose = 'encontro' AND s.offset_id = o.id AND s.company_id = o.company_id
+             AND t.kind = 'receivable') r ON true
+         WHERE o.company_id = $1 AND o.id > $2
+         ORDER BY o.id
          LIMIT $3",
         company_id,
         Uuid::nil(),
@@ -2857,6 +2894,34 @@ async fn offsets(
                 row.reversed_by.map(CsvField::uuid).unwrap_or_default(),
                 row.reversal_reason.map(CsvField::text).unwrap_or_default(),
                 row.reason_code.map(CsvField::text).unwrap_or_default(),
+                row.payable_id.map(CsvField::uuid).unwrap_or_default(),
+                row.payable_description
+                    .map(CsvField::text)
+                    .unwrap_or_default(),
+                row.payable_installment
+                    .map(|number| CsvField::integer(i64::from(number)))
+                    .unwrap_or_default(),
+                row.receivable_id.map(CsvField::uuid).unwrap_or_default(),
+                row.receivable_description
+                    .map(CsvField::text)
+                    .unwrap_or_default(),
+                row.receivable_installment
+                    .map(|number| CsvField::integer(i64::from(number)))
+                    .unwrap_or_default(),
+                match (
+                    row.payable_id,
+                    row.payable_created_by_kind.as_deref(),
+                    row.payable_created_by,
+                ) {
+                    (None, ..) => CsvField::empty(),
+                    (_, None, _) => CsvField::text("Autor desconhecido"),
+                    (_, Some("system"), _) => CsvField::text("Sistema"),
+                    (_, Some("integration"), _) => CsvField::text("Integração"),
+                    (_, Some(_), user) => user.map(CsvField::uuid).unwrap_or_default(),
+                },
+                row.payable_created_at
+                    .map(CsvField::date_time)
+                    .unwrap_or_default(),
             ]);
             Ok(())
         },

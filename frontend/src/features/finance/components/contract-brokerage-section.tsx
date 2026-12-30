@@ -69,7 +69,7 @@ function PayableValue({ brokerage }: { brokerage: ContractBrokerage }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       {canReadTitles ? <TextLink href={titleHref(brokerage.title_id, "payable")}>{amount}</TextLink> : amount}
-      {brokerage.title_status ? <TitleStatusBadge status={brokerage.title_status} kind="payable" offsetOnly={brokerage.title_offset_only} /> : null}
+      {brokerage.title_status ? <TitleStatusBadge status={brokerage.title_status} kind="payable" offsetOnly={brokerage.title_offset_only} offsetAmount={brokerage.title_encontro_amount} /> : null}
     </span>
   );
 }

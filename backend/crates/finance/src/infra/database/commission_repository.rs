@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::brokerage_repository::rate_of;
 use super::corrupt;
-use super::figure_rules::reversed_shares;
+use super::figure_rules::{encontro_shares, reversed_shares};
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
@@ -244,13 +244,9 @@ impl CommissionRepository for PgCommissionRepository {
                    LEFT JOIN ",
                 reversed_shares!(),
                 " r ON r.title_id = i.title_id AND r.installment_number = i.number
-                   LEFT JOIN (SELECT s.title_id, s.installment_number, SUM(s.amount) AS amount
-                              FROM finance.offsets o
-                              JOIN finance.settlements s
-                                ON s.offset_id = o.id AND s.company_id = o.company_id
-                              WHERE o.company_id = $1 AND o.purpose = 'encontro'
-                                AND o.deleted_at IS NULL AND s.deleted_at IS NULL
-                              GROUP BY s.title_id, s.installment_number) x
+                   LEFT JOIN ",
+                encontro_shares!(),
+                " x
                      ON x.title_id = i.title_id AND x.installment_number = i.number
                    WHERE t.company_id = $1 AND t.origin = 'brokerage' AND t.deleted_at IS NULL
                    GROUP BY t.origin_id

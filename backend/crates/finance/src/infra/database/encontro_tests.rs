@@ -429,6 +429,17 @@ async fn candidates_leave_each_refused_kind_out_and_go_on_to_a_second_page(pool:
     .execute(&pool)
     .await
     .unwrap();
+    let reimbursed = insert_receivable(&pool, &receivable, "manual", None).await;
+    sqlx::query(
+        "INSERT INTO finance.title_reimbursements
+             (id, company_id, title_id, installment_number, partner_id, paid_on, created_at)
+         SELECT gen_random_uuid(), company_id, id, 1, partner_id, CURRENT_DATE, now()
+         FROM finance.titles WHERE id = $1",
+    )
+    .bind(reimbursed)
+    .execute(&pool)
+    .await
+    .unwrap();
     let candidates = EncontroCandidatesUseCase::new(repositories.clone(), kit.ports.clone());
 
     let mut found = Vec::new();
@@ -471,8 +482,9 @@ async fn insert_receivable(
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
-         SELECT $2, number, due_on, amount, 0 FROM finance.installments WHERE title_id = $1",
+        "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+         SELECT $2, company_id, number, due_on, amount, 0
+         FROM finance.installments WHERE title_id = $1",
     )
     .bind(like.id())
     .bind(id)

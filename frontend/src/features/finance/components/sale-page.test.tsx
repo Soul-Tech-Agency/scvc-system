@@ -139,6 +139,15 @@ describe("SalePage", () => {
     expect(screen.queryByRole("link", { name: "Registrar fixação no contrato" })).not.toBeInTheDocument();
   });
 
+  it("reads Compensada when only an encontro de contas closed the receivable", async () => {
+    serveNoInvoices();
+    serveSale(() => ({ ...partly, title_status: "settled", title_offset_only: true, title_encontro_amount: 1_315_000 }));
+    renderPage(<SalePage id={SALE_ID} />);
+
+    expect(await screen.findByText("Compensada")).toBeInTheDocument();
+    expect(screen.queryByText("Recebida")).not.toBeInTheDocument();
+  });
+
   it("shows a sale of a contract a fixar partly priced by a fixation", async () => {
     serveNoInvoices();
     serveSale(() => partly);
