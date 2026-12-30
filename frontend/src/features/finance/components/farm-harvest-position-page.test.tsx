@@ -97,6 +97,9 @@ function serve({ report = AC9_REPORT, contracts = AC9_CONTRACTS }: { report?: Re
   serveHarvests([aHarvest()]);
   const reads = { report: [] as URLSearchParams[], contracts: [] as URLSearchParams[] };
   server.use(
+    http.get("/stock-balances/at-grain-merchants", ({ response }) =>
+      response(200).json({ data: { lines: [], quantity: 0 } }),
+    ),
     http.get("/farming/reports/harvest", ({ request, response }) => {
       reads.report.push(new URL(request.url).searchParams);
       return response(200).json({ data: report });

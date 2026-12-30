@@ -251,6 +251,7 @@ impl ReverseMovementUseCase {
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
             self.partner_directory.as_ref(),
+            None,
             company_id,
             std::slice::from_ref(&movement),
         )

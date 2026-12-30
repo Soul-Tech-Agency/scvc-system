@@ -153,7 +153,13 @@ pub struct MovementLineData {
     #[schema(example = 1)]
     line: u8,
     company_id: Uuid,
-    product_id: Uuid,
+    /// The other company's name, on the line of another company; `null` on the active company's
+    /// lines and when that company was removed.
+    #[schema(required = true, example = "Cerealista Filial")]
+    company_name: Option<String>,
+    /// `null` on the line of another company, like `owner_id` and `harvest_id`.
+    #[schema(required = true)]
+    product_id: Option<Uuid>,
     #[schema(required = true, example = "Diesel S10")]
     product_name: Option<String>,
     #[schema(required = true, example = "fuel")]
@@ -203,26 +209,34 @@ pub struct MovementData {
     lines: Vec<MovementLineData>,
 }
 
-fn line_data(number: u8, line: &MovementLine, labels: &Labels) -> MovementLineData {
-    let product = labels.product(line.product_id());
+fn line_data(
+    number: u8,
+    line: &MovementLine,
+    labels: &Labels,
+    company_id: Uuid,
+) -> MovementLineData {
+    let own = line.company_id() == company_id;
+    let product_id = own.then(|| line.product_id());
+    let owner_id = line.owner_id().filter(|_| own);
+    let harvest_id = line.harvest_id().filter(|_| own);
+    let product = product_id.and_then(|id| labels.product(id));
     MovementLineData {
         line: number,
         company_id: line.company_id(),
-        product_id: line.product_id(),
+        company_name: labels.company(line.company_id()).map(str::to_string),
+        product_id,
         product_name: product.map(|product| product.name().to_string()),
         category: product.map(|product| product.category().category().to_string()),
         subcategory: product
             .and_then(|product| product.category().subcategory())
             .map(str::to_string),
         unit: product.map(|product| product.unit().as_str().to_string()),
-        owner_id: line.owner_id(),
-        owner_name: line
-            .owner_id()
+        owner_id,
+        owner_name: owner_id
             .and_then(|id| labels.partner(id))
             .map(str::to_string),
-        harvest_id: line.harvest_id(),
-        harvest_name: line
-            .harvest_id()
+        harvest_id,
+        harvest_name: harvest_id
             .and_then(|id| labels.harvest(id))
             .map(|harvest| harvest.name().to_string()),
         quantity: line.quantity(),
@@ -231,31 +245,32 @@ fn line_data(number: u8, line: &MovementLine, labels: &Labels) -> MovementLineDa
 }
 
 impl MovementData {
-    fn new(movement: &Movement, labels: &Labels) -> Self {
+    fn new(movement: &Movement, labels: &Labels, company_id: Uuid) -> Self {
+        let own = movement.company_id() == company_id;
+        let counterparty_id = movement.counterparty_id().filter(|_| own);
+        let used_in_harvest_id = movement.used_in_harvest_id().filter(|_| own);
         Self {
             id: movement.id(),
             company_id: movement.company_id(),
             kind: movement.kind(),
             origin: movement.origin().kind().into(),
-            origin_id: movement.origin().id(),
+            origin_id: movement.origin().id().filter(|_| own),
             transfer_purpose: movement.transfer_purpose(),
             reason: movement.reason().map(str::to_string),
-            counterparty_id: movement.counterparty_id(),
-            counterparty_name: movement
-                .counterparty_id()
+            counterparty_id,
+            counterparty_name: counterparty_id
                 .and_then(|id| labels.partner(id))
                 .map(str::to_string),
-            used_in_harvest_id: movement.used_in_harvest_id(),
-            used_in_harvest_name: movement
-                .used_in_harvest_id()
+            used_in_harvest_id,
+            used_in_harvest_name: used_in_harvest_id
                 .and_then(|id| labels.harvest(id))
                 .map(|harvest| harvest.name().to_string()),
             occurred_at: movement.occurred_at(),
             created_at: movement.created_at(),
-            reversed_by_id: movement.reversed_by_id(),
+            reversed_by_id: movement.reversed_by_id().filter(|_| own),
             lines: (1..)
                 .zip(movement.lines())
-                .map(|(number, line)| line_data(number, line, labels))
+                .map(|(number, line)| line_data(number, line, labels, company_id))
                 .collect(),
         }
     }
@@ -532,7 +547,7 @@ pub async fn register(
     Ok((
         status,
         Json(RegisteredMovementBody {
-            data: MovementData::new(&response.data, &response.labels),
+            data: MovementData::new(&response.data, &response.labels, actor.company_id()),
             negative_balances: negative_balances_data(
                 &response.negative_balances,
                 response.shows_balances,
@@ -582,7 +597,7 @@ pub async fn register_batch(
             data: response
                 .data
                 .iter()
-                .map(|movement| MovementData::new(movement, &response.labels))
+                .map(|movement| MovementData::new(movement, &response.labels, actor.company_id()))
                 .collect(),
             negative_balances: response
                 .negative_balances
@@ -640,7 +655,7 @@ pub async fn preview_batch(
     security(("session" = []), ("integration_key" = [])),
     params(MovementListQuery),
     responses(
-        (status = 200, description = "The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company", body = MovementListBody),
+        (status = 200, description = "The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name", body = MovementListBody),
         (status = 400, description = "Malformed query, such as a time without its offset or an unknown kind (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:read` (`forbidden`)", body = ErrorBody),
@@ -678,7 +693,7 @@ pub async fn list(
         data: response
             .data
             .iter()
-            .map(|movement| MovementData::new(movement, &response.labels))
+            .map(|movement| MovementData::new(movement, &response.labels, actor.company_id()))
             .collect(),
         meta: response.meta,
     }))
@@ -760,7 +775,7 @@ pub async fn changes(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The movement's id")),
     responses(
-        (status = 200, description = "The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid", body = MovementBody),
+        (status = 200, description = "The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name", body = MovementBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:read` (`forbidden`)", body = ErrorBody),
@@ -778,7 +793,7 @@ pub async fn get(
         .handle(&actor, GetMovementRequest { id })
         .await?;
     Ok(Json(MovementBody {
-        data: MovementData::new(&response.data, &response.labels),
+        data: MovementData::new(&response.data, &response.labels, actor.company_id()),
     }))
 }
 
@@ -826,7 +841,7 @@ pub async fn reverse(
         )
         .await?;
     Ok(Json(RegisteredMovementBody {
-        data: MovementData::new(&response.data, &response.labels),
+        data: MovementData::new(&response.data, &response.labels, actor.company_id()),
         negative_balances: negative_balances_data(
             &response.negative_balances,
             response.shows_balances,
@@ -837,6 +852,52 @@ pub async fn reverse(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::enterprise::entities::movement::MovementDraft;
+    use crate::enterprise::value_objects::movement::line_cost::LineCost;
+    use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+
+    #[test]
+    fn a_movement_of_another_company_carries_none_of_its_record_ids() {
+        let (company_id, other) = (Uuid::now_v7(), Uuid::now_v7());
+        let hidden: [Uuid; 7] = std::array::from_fn(|_| Uuid::now_v7());
+        let [ticket, buyer, used_in, reversal, product, owner, harvest] = hidden;
+        let mut movement = Movement::new(MovementDraft {
+            company_id: other,
+            kind: MovementKind::Exit,
+            origin: MovementOrigin::Ticket(ticket),
+            transfer_purpose: None,
+            reason: None,
+            counterparty_id: Some(buyer),
+            used_in_harvest_id: Some(used_in),
+            occurred_at: Utc::now(),
+            lines: vec![MovementLine::new(
+                other,
+                product,
+                Some(owner),
+                Some(harvest),
+                -10,
+                LineCost::Known(-5),
+            )],
+        })
+        .unwrap();
+        movement.mark_reversed_by(reversal);
+        let shown = |company_id| {
+            serde_json::to_string(&MovementData::new(
+                &movement,
+                &Labels::default(),
+                company_id,
+            ))
+            .unwrap()
+        };
+
+        let (own, foreign) = (shown(other), shown(company_id));
+
+        for id in hidden {
+            assert!(own.contains(&id.to_string()), "{own}");
+            assert!(!foreign.contains(&id.to_string()), "{foreign}");
+        }
+        assert!(foreign.contains(&other.to_string()));
+    }
 
     #[test]
     fn the_register_body_reads_the_lines_and_the_optional_fields() {

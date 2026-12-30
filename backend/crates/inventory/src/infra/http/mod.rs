@@ -1,3 +1,4 @@
+mod at_grain_merchants;
 mod grain_debt;
 #[cfg(test)]
 mod grain_debt_retry_tests;
@@ -20,6 +21,7 @@ use utoipa::{Modify, OpenApi};
 use crate::application::ports::board_price_directory::BoardPriceDirectory;
 use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::company_link_directory::CompanyLinkDirectory;
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -61,6 +63,7 @@ use crate::application::usecases::product::update::UpdateProductUseCase;
 use crate::application::usecases::residue_setting::get::GetResidueSettingsUseCase;
 use crate::application::usecases::residue_setting::update::UpdateResidueSettingsUseCase;
 use crate::application::usecases::stock_balance::dismiss_negative::DismissNegativeBalancesUseCase;
+use crate::application::usecases::stock_balance::at_grain_merchants::BalancesAtGrainMerchantsUseCase;
 use crate::application::usecases::stock_balance::list::ListStockBalancesUseCase;
 use crate::infra::database::covered_tickets::CoveredTickets;
 use crate::infra::database::grain_debt_repository::PgGrainDebtRepository;
@@ -167,7 +170,7 @@ pub fn router(
             harvests.clone(),
             partners.clone(),
             memberships,
-            companies,
+            companies.clone(),
             harvest_closings.clone(),
         )
         .with_limits(limits),
@@ -176,12 +179,14 @@ pub fn router(
             products.clone(),
             harvests.clone(),
             partners.clone(),
+            companies.clone(),
         ),
         get_movement: GetMovementUseCase::new(
             movements.clone(),
             products.clone(),
             harvests.clone(),
             partners.clone(),
+            companies,
         ),
         list_stock_changes: ListStockChangesUseCase::new(
             stock_changes,
@@ -308,6 +313,25 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         }))
 }
 
+/// Apart from `router` because it is the only route that reads another company through a link.
+pub fn grain_merchant_balances_router(
+    pool: PgPool,
+    memberships: Arc<dyn MembershipDirectory>,
+    company_links: Arc<dyn CompanyLinkDirectory>,
+) -> Router {
+    Router::new()
+        .route(
+            "/stock-balances/at-grain-merchants",
+            get(at_grain_merchants::list),
+        )
+        .with_state(Arc::new(BalancesAtGrainMerchantsUseCase::new(
+            Arc::new(PgHarvestRepository::new(pool.clone())),
+            Arc::new(PgStockBalanceRepository::new(pool)),
+            memberships,
+            company_links,
+        )))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -333,6 +357,7 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         movement::reverse,
         stock_balance::list,
         stock_balance::dismiss_negative,
+        at_grain_merchants::list,
         grain_debt::list,
         grain_debt::summary,
         grain_debt::history,
@@ -385,6 +410,12 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         stock_balance::DismissNegativeBalancesBody,
         stock_balance::NegativeBalanceDismissalData,
         stock_balance::NegativeBalanceDismissalBody,
+        at_grain_merchants::GrainMerchantBalanceStatusData,
+        at_grain_merchants::GrainMerchantSideData,
+        at_grain_merchants::GrainMerchantHarvestData,
+        at_grain_merchants::GrainMerchantBalanceData,
+        at_grain_merchants::GrainMerchantBalancesData,
+        at_grain_merchants::GrainMerchantBalancesBody,
         grain_debt::GrainDebtStatusData,
         grain_debt::GrainDebtActionsData,
         grain_debt::GrainDebtOffsetSourceData,
@@ -1526,6 +1557,128 @@ mod tests {
             )
             .await;
         assert_eq!(forbidden, StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_line_of_the_other_company_hides_its_ids_and_shows_its_name(pool: PgPool) {
+        migrate(&pool).await;
+        let (matriz, filial) = (Uuid::now_v7(), Uuid::now_v7());
+        let (of_matriz, of_filial) = (Uuid::now_v7(), Uuid::now_v7());
+        let member_of_both = Uuid::now_v7();
+        let router = router(
+            pool.clone(),
+            Arc::new(
+                FakePartnerDirectory::default()
+                    .with(matriz, of_matriz, "João da Silva")
+                    .with(filial, of_filial, "Maria Souza"),
+            ),
+            Arc::new(
+                FakeMembershipDirectory::default()
+                    .allowing(matriz, member_of_both, "movement:create")
+                    .allowing(filial, member_of_both, "movement:create"),
+            ),
+            Arc::new(
+                FakeCompanyDirectory::default()
+                    .with(matriz, "11222333000181")
+                    .with(filial, "11222333000262")
+                    .named(matriz, "Cerealista Matriz")
+                    .named(filial, "Cerealista Filial"),
+            ),
+            Arc::new(FakeHarvestClosingDirectory::default()),
+            BatchLimits::default(),
+            grain_debt_directories(),
+        );
+        let api = |company_id, user_id| Api {
+            router: router.clone(),
+            company_id,
+            user_id,
+            joao: of_matriz,
+        };
+        let mut ids = Vec::new();
+        for (company_id, owner_id) in [(matriz, of_matriz), (filial, of_filial)] {
+            let api = api(company_id, member_of_both);
+            let product = api
+                .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+                .await;
+            let harvest = api
+                .created("/harvests", json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" }))
+                .await;
+            let line = json!({ "product_id": product["id"], "owner_id": owner_id, "harvest_id": harvest["id"], "quantity": 1_000 });
+            api.created("/movements", json!({ "kind": "entry", "lines": [line] }))
+                .await;
+            ids.push([
+                product["id"].as_str().unwrap().to_string(),
+                owner_id.to_string(),
+                harvest["id"].as_str().unwrap().to_string(),
+            ]);
+        }
+        let line = |company_id: Uuid, ids: &[String; 3]| json!({ "company_id": company_id, "product_id": ids[0], "owner_id": ids[1], "harvest_id": ids[2], "quantity": 400 });
+        let names = ["Cerealista Matriz", "Cerealista Filial"];
+        let companies = [matriz, filial];
+
+        for (origin, destination) in [(0, 1), (1, 0)] {
+            let sender = api(companies[origin], member_of_both);
+            let transfer = json!({
+                "kind": "transfer",
+                "lines": [
+                    line(companies[origin], &ids[origin]),
+                    line(companies[destination], &ids[destination])
+                ]
+            });
+            let single = sender.created("/movements", transfer.clone()).await;
+            let (status, batch) = sender
+                .owner(
+                    Method::POST,
+                    "/movements/batch",
+                    Some(json!({ "movements": [transfer] })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CREATED, "{batch}");
+            let uri = format!("/movements/{}", single["id"].as_str().unwrap());
+            let mut answers = vec![(origin, single), (origin, batch["data"][0].clone())];
+            for viewer in [origin, destination] {
+                for user_id in [member_of_both, Uuid::now_v7()] {
+                    let reader = api(companies[viewer], user_id);
+                    let read: Option<&[&str]> = Some(&["movement:read"]);
+                    let (_, found) = reader.call(read, Method::GET, &uri, None).await;
+                    let (_, listed) = reader
+                        .call(read, Method::GET, "/movements?kind=transfer", None)
+                        .await;
+                    answers.push((viewer, found["data"].clone()));
+                    let listed = listed["data"].as_array().unwrap().clone();
+                    assert!(!listed.is_empty());
+                    answers.extend(listed.into_iter().map(|movement| (viewer, movement)));
+                }
+            }
+
+            for (viewer, movement) in answers {
+                let other = 1 - viewer;
+                let text = movement.to_string();
+                for id in &ids[other] {
+                    assert!(!text.contains(id.as_str()), "{movement}");
+                }
+                let lines = movement["lines"].as_array().unwrap();
+                let of = |index: usize| {
+                    lines
+                        .iter()
+                        .find(|line| line["company_id"] == companies[index].to_string())
+                        .unwrap()
+                };
+                let (own, foreign) = (of(viewer), of(other));
+                for (field, id) in ["product_id", "owner_id", "harvest_id"]
+                    .into_iter()
+                    .zip(&ids[viewer])
+                {
+                    assert_eq!(own[field], id.as_str(), "{movement}");
+                    assert_eq!(foreign[field], Value::Null, "{movement}");
+                }
+                assert_eq!(own["company_name"], Value::Null);
+                assert_eq!(foreign["company_name"], names[other]);
+                assert_eq!(foreign["product_name"], Value::Null);
+                assert_eq!(foreign["owner_name"], Value::Null);
+                assert_eq!(foreign["harvest_name"], Value::Null);
+            }
+        }
     }
 
     #[sqlx::test(migrations = false)]

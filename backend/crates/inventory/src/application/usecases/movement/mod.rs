@@ -21,6 +21,7 @@ use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, DomainError, PeriodScope, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::undo_check::UndoneOperations;
@@ -29,8 +30,8 @@ use crate::application::repositories::traits::movement_repository::{
     ClosedMonth, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
-use crate::application::usecases::{LabelIds, Labels, load_labels, rule};
-use crate::enterprise::entities::movement::Movement;
+use crate::application::usecases::{LabelIds, Labels, load_labels, rule, unique};
+use crate::enterprise::entities::movement::{Movement, MovementLine};
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
 pub const PRODUCT_NOT_FOUND: &str = "product_not_found";
@@ -383,6 +384,7 @@ async fn movement_labels(
     products: &dyn ProductRepository,
     harvests: &dyn HarvestRepository,
     partners: &dyn PartnerDirectory,
+    companies: Option<&dyn CompanyDirectory>,
     company_id: Uuid,
     movements: &[Movement],
 ) -> Result<Labels, UseCaseError> {
@@ -406,7 +408,21 @@ async fn movement_labels(
             ids.partners.extend(movement.counterparty_id());
         }
     }
-    load_labels(products, harvests, Some(partners), company_id, ids).await
+    let mut labels = load_labels(products, harvests, Some(partners), company_id, ids).await?;
+    let others = unique(
+        movements
+            .iter()
+            .flat_map(Movement::lines)
+            .map(MovementLine::company_id)
+            .filter(|id| *id != company_id)
+            .collect(),
+    );
+    if let Some(companies) = companies
+        && !others.is_empty()
+    {
+        labels.companies = companies.names(&others).await?;
+    }
+    Ok(labels)
 }
 
 #[cfg(test)]

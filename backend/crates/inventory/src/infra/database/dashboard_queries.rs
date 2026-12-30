@@ -432,6 +432,7 @@ mod tests {
     use sqlx::{Connection, PgPool};
 
     use super::*;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -1663,6 +1664,7 @@ mod tests {
                 Arc::new(PgProductRepository::new(pool.clone())),
                 Arc::new(PgHarvestRepository::new(pool.clone())),
                 Arc::new(FakePartnerDirectory::default()),
+                Arc::new(FakeCompanyDirectory::default()),
             )
             .handle(
                 &member(seed.company_id, &["movement:read"]),

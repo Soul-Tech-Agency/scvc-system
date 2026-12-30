@@ -62,7 +62,7 @@ Example: the company buys 2,000 L of diesel for R$ 12.000,00, then 1,000 L for R
 
 ## Routes
 
-- Stock responses embed what the screens show: each movement line and each balance carries its product's `product_name`, `category`, `subcategory`, and `unit`, the owner's `owner_name` (`PartnerDirectory.names`), and the `harvest_name`; a movement also carries `counterparty_name` and `used_in_harvest_name`. Names come only for the lines of the active company: a line in another company carries only its ids. The API keeps those ids for now, while the data export leaves out the other company's product, owner, and harvest ids (see `export_company` in Public queries in `docs/integration.md`); hiding them in the API too is an open question (see Pending in `CLAUDE.md`). A removed product or harvest keeps its name; a partner `party` no longer finds has `owner_name` `null`.
+- Stock responses embed what the screens show: each movement line and each balance carries its product's `product_name`, `category`, `subcategory`, and `unit`, the owner's `owner_name` (`PartnerDirectory.names`), and the `harvest_name`; a movement also carries `counterparty_name` and `used_in_harvest_name`. Names come only for the lines of the active company: a line in another company carries that company's `company_id` and `company_name`, and its product, owner, and harvest ids are `null` (see Transfer between companies in `docs/transfers-and-reversals.md`). A removed product or harvest keeps its name; a partner `party` no longer finds has `owner_name` `null`.
 - Balances at zero are hidden unless `include_zero=true`; negative balances always show. `negative=true` keeps only the balances below zero (with `company_stock=true`, the company's own); each balance carries `negative` (`quantity < 0`). `exclude_closed_harvests=true` leaves out the balances of a harvest with a closing in force (see Closed harvests raise no warnings); without it every harvest is listed, as always. A balance shows whatever the removal of its product or harvest (e.g., the stock an input purchase puts into a product removed since), with their names. Each balance has its `value` in cents and its `average_cost` in cents per kilogram, liter, or unit (rounded half up), `null` for grain and for an empty or negative balance. They are ordered by product name, then product, owner, and harvest (`None` first).
 
 The filters `GET /stock-balances` shares with `GET /movements` (`company_stock`, `without_harvest`) are in Routes in `docs/movements.md`.
@@ -110,12 +110,19 @@ Confirmed by the Architect (ADR 0046 R14, items 3a to 3d): every `actions` flag 
 
 ## Balance at a linked cerealista
 
-Backlog #61 slice 2, accepted in `docs/adr/0002-company-links.md` (at the repository root), not built: a farm reads its partner record's grain balance in each cerealista linked to it (see `crates/party/docs/company-links.md`).
+Backlog #61 slice 2, accepted in `docs/adr/0002-company-links.md` (at the repository root): a farm reads its partner record's grain balance in each cerealista linked to it (see `crates/party/docs/company-links.md`).
 
-- `GET /stock-balances/at-grain-merchants?harvest_id=` (a harvest of the active company, the farm; `NotFound` otherwise), owner or `stock_balance:read` in the farm (user, 2026-10-27). Read only: nothing is written and no `ActionPerformed` is recorded.
-- The links come from the `CompanyLinkDirectory` port. Per link, the line's `status` is the first that applies: `forbidden` (the caller isn't a user, or `MembershipDirectory.allows(cerealista, user, "stock_balance:read")` is false; nothing else read), `partner_removed`, `no_matching_harvest` (no harvest of the cerealista, not removed, of the farm harvest's crop, with overlapping dates, and the same season when both have one), or `ok`.
+- `GET /stock-balances/at-grain-merchants?harvest_id=` (a harvest of the active company, the farm; `NotFound` otherwise), owner or `stock_balance:read` in the farm (user, 2026-10-27), and a user: an integration key or `System` gets 403 `forbidden`, as in the list of links (user, 2026-11-27, `crates/party/docs/company-links.md`). Read only: nothing is written and no `ActionPerformed` is recorded.
+- The links come from the `CompanyLinkDirectory` port. Per link, the line's `status` is the first that applies: `forbidden` (`MembershipDirectory.allows(cerealista, user, "stock_balance:read")` is false; nothing else read), `partner_removed`, `document_mismatch` (proposal, below), `no_matching_harvest` (no harvest of the cerealista, not removed, of the farm harvest's crop, with overlapping dates, and the same season when both have one), or `ok`.
 - For `ok`, after the membership check, from this module's own tables with the cerealista's `company_id` and the link's `partner_id` as `owner_id` (never one from the request): per matching harvest, the sum of the partner's balances of the cerealista's `Grain` products of that crop.
-- A line carries only `link_id`, the cerealista's `id` and `name` (from the link), its matching harvests' `id`, `name`, and `quantity`, and its `quantity` (grams; `null` unless `ok`); the answer's `quantity` sums the `ok` lines. No product, movement, ticket, value, or other partner of the cerealista.
+- A line carries only `link_id`, the cerealista's `id` and `name` (from the link), its matching harvests' `name` (unique in the cerealista; never the id), `starts_on`, `ends_on` (proposal, below), and `quantity`, and its `quantity` (grams; `null` for `forbidden`, `partner_removed`, and `document_mismatch`, 0 for `no_matching_harvest`); the answer's `quantity` sums the `ok` lines. No product, movement, ticket, value, or other partner of the cerealista.
+
+Proposals, built this way until the user answers:
+
+- The partner's document is compared with the farm's on every read (`CompanyLinkDirectory.partner_is_the_farm`), after the two checks above and before any harvest or balance of the cerealista is read. When they differ, or the partner has no document, the line has only the status `document_mismatch`.
+- A balance below zero (what the farm owes the cerealista) is shown and summed as negative.
+- A matching harvest counts whole, even when the dates overlap in part; `starts_on` and `ends_on` let the reader see it.
+- The operation is `closed` to the assistant (`backend/assistant-operations.txt`), because a connection may cover the farm and not the cerealista.
 
 ## Tables
 

@@ -25,11 +25,12 @@ use crate::adapters::{
     FinanceSalaryDirectory, FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryManualExits,
     InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
-    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
-    PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
-    PayrollCostCenterDirectory, ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory,
-    StaffPayrollEmployeeDirectory, TasksTaskDirectory, WeighingCoveredTickets,
-    WeighingTicketDirectory, fiscal_ports, partner_purge_guard, printable_forms_ports,
+    PartyAuthActorDirectory, PartyCompanyDirectory, PartyCompanyLinkDirectory,
+    PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount, PartyOwnerDirectory,
+    PartyPartnerDirectory, PartyUserDirectory, PayrollCostCenterDirectory,
+    ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
+    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, fiscal_ports,
+    partner_purge_guard, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -391,6 +392,14 @@ fn api_routes(
                     board_prices: grain_debt_finance,
                 },
                 Arc::new(AuditStockChanges::new(pool.clone())),
+            ),
+            inventory::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            inventory::grain_merchant_balances_router(
+                pool.clone(),
+                memberships.clone(),
+                Arc::new(PartyCompanyLinkDirectory::new(pool.clone())),
             ),
             inventory::COMPANY_KINDS,
         ))
@@ -790,6 +799,7 @@ mod tests {
     mod documents_app_integration;
     mod documents_in_parts;
     mod e2e_nfe_approval;
+    mod farm_balance_at_grain_merchant;
     mod fix_invoice_detail_matching;
     mod int84_flags;
     mod partner_incomplete;

@@ -101,10 +101,11 @@ Events don't arrive in order, so a record about a person can arrive after that p
 Some records hold data more sensitive than the audit itself, which only the members with the subject's own read permission may see (a partner's PIX keys, bank accounts, and holders' documents; later, salaries or biometric photos). Their `ActionPerformed` names that permission in `read_permission` (see `backend/docs/gateways-and-audit.md`).
 
 - `get` and `list` show such a record to a reader without that permission (`Actor::has`, so the owner always has it) with every value at its `personal_fields`, in `before` and in `after`, replaced by the text `"[restricted]"`. Everything else in the record stays: the action, the entity, the ids, who did it, the other fields of `before` and `after`. A `null` at a marked path stays `null`, and a path missing from a state is skipped, as in Anonymization.
-- Only the answer changes: the stored record is never rewritten. A reader with the permission, and the owner, see it as stored (anonymized values included).
+- Only the answer changes: the stored record is never rewritten. A reader with the permission, and the owner, see it as stored (anonymized values included), but for the other company's line of a movement (below).
 - The employee-payment register and cancel records are protected by `employee_payment:read` whenever they were written (see the exception in Records are never edited or deleted).
-- A record without `read_permission` (every record registered before it existed: the column is `NULL`) shows as stored to anyone with `change_record:read`, as before.
+- A record without `read_permission` (every record registered before it existed: the column is `NULL`) shows as stored to anyone with `change_record:read`, as before, but for the other company's line of a movement (below).
 - **Through an assistant connection** (`Caller::assistant_connection_id`), a record whose `read_permission` starts with `partner_contract:` always has its personal values `"[restricted]"`, whatever the member's permissions, the owner included (ADR 0019 D2-2: a sócio's sale is not the assistant's business). Every other protected record follows the member's permissions, as on a screen.
+- **The other company's line of a movement (backlog #92):** `get` and `list` show every `inventory.movement.*` record, old ones included and to every reader (the owner too), with the `product_id`, `owner_id`, and `harvest_id` of each of its `lines` whose `company_id` isn't the record's company replaced by `"[restricted]"`, in `before` and in `after`. A `null` stays `null`; a line without a readable `company_id` counts as another company's.
 - The company's data export (`export_company`) goes to its owner, so it keeps `before` and `after` as stored.
 
 ## This module's permissions
@@ -131,7 +132,7 @@ change_record:read
 | Usecase | Who can | Rules |
 |---|---|---|
 | register | `System` only | called by the `ActionPerformed` subscriber; idempotent by event id; see Records that arrive late |
-| get / list | owner or `change_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `action`, `entity`, `entity_id`, `request_id`; a record whose `read_permission` the reader lacks has its personal values as `"[restricted]"` (see Protected values) |
+| get / list | owner or `change_record:read` | only records of the actor's company; `list` ordered by `occurred_at DESC, id DESC`; filters: a period, `actor_id`, `action`, `entity`, `entity_id`, `request_id`; a record whose `read_permission` the reader lacks has its personal values as `"[restricted]"`, and a movement's line of another company its ids (see Protected values) |
 | update / remove / purge | — | not exposed; only anonymization changes a record |
 
 Records without a company are for the platform's admins only, never for a company's members; the platform admin is approved but not built, so they aren't exposed by the API yet (see Records without a company). Reading the audit is audited too, like any other request.

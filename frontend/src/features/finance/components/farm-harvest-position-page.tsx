@@ -24,12 +24,18 @@ import { harvestListQueryOptions } from "@/lib/records/harvests";
 import { formatHundredths, gramsToSacaHundredths } from "@/lib/units";
 import { useQuery } from "@tanstack/react-query";
 
-import { useFarmProduction, useFarmSaleContracts, type FarmSaleContract } from "../api/farm-position";
+import {
+  useFarmProduction,
+  useFarmSaleContracts,
+  useGrainMerchantBalances,
+  type FarmSaleContract,
+} from "../api/farm-position";
 import { toDeliverOf } from "../lib/contracts";
 import { BY_VALUE_TEXTS, valueLeftText } from "../lib/contracts-by-value";
 import { farmFigures, fixedOf, isClosed } from "../lib/farm-position";
 import { isForbidden } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, contractPath } from "../lib/paths";
+import { FarmGrainMerchantBalance } from "./farm-grain-merchant-balance";
 import { ContractStatusBadge } from "./finance-badges";
 
 export const FARM_POSITION_TEXTS = {
@@ -222,6 +228,7 @@ function ContractsTable({ contracts, canOpen }: { contracts: readonly FarmSaleCo
 function FarmPosition() {
   const canReadProduction = useCan("field_cost:read");
   const canReadContracts = useCan("contract:read");
+  const canReadBalance = useCan("stock_balance:read");
   const canReadHarvests = useCan("harvest:read");
   const canCreateHarvest = useCan("harvest:create");
   const canCreateContract = useCan("contract:create");
@@ -231,18 +238,23 @@ function FarmPosition() {
   const harvests = useQuery({ ...harvestListQueryOptions({ per_page: 100 }), enabled: canReadHarvests });
   const production = useFarmProduction(harvestId, canReadProduction);
   const contracts = useFarmSaleContracts(harvestId, canReadContracts);
+  const balance = useGrainMerchantBalances(harvestId, canReadBalance);
 
   if (isForbidden(production.error) && isForbidden(contracts.error)) return <ForbiddenState />;
 
   const figures = farmFigures(production.data, contracts.data);
   const fetching = production.isFetching || contracts.isFetching;
   const loaded = (production.data ?? contracts.data) !== undefined;
-  const updatedAt = Math.max(production.dataUpdatedAt, contracts.dataUpdatedAt);
+  const shown = [production, contracts, ...(balance.error ? [] : [balance])].filter((read) => read.data !== undefined);
+  const updatedAt = shown.some((read) => read.isPlaceholderData)
+    ? null
+    : Math.min(...shown.map((read) => read.dataUpdatedAt));
   const refresh = async () => {
     setAnnounce(true);
     await Promise.all([
       canReadProduction ? production.refetch() : null,
       canReadContracts ? contracts.refetch() : null,
+      canReadBalance ? balance.refetch() : null,
     ]);
   };
 
@@ -285,7 +297,7 @@ function FarmPosition() {
     content = (
       <div className="flex flex-col gap-8" aria-busy={fetching || undefined}>
         {waiting ? (
-          <FiguresSkeleton />
+          <CardsSkeleton />
         ) : (
           <>
             <div className="flex flex-col gap-3">
@@ -329,40 +341,43 @@ function FarmPosition() {
             {canReadProduction && production.error && !production.data ? (
               <ErrorAlert message={FARM_POSITION_TEXTS.productionError} onRetry={() => void production.refetch()} />
             ) : null}
-            {canReadContracts ? (
-              <section aria-labelledby="farm-contracts" className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 id="farm-contracts" className="text-lg font-semibold">
-                    {FARM_POSITION_TEXTS.tableTitle}
-                  </h2>
-                  <Button asChild variant="outline">
-                    <Link href={`${COMMERCIAL_PATHS.contracts}?safra=${harvestId}`}>Ver contratos</Link>
-                  </Button>
-                </div>
-                {figures.excess > 0 ? (
-                  <Alert variant="warning" role="status">
-                    <TriangleAlert aria-hidden="true" />
-                    <AlertDescription>{excessText(figures.excess)}</AlertDescription>
-                  </Alert>
-                ) : null}
-                {contracts.error && !contracts.data ? (
-                  <ErrorAlert message={FARM_POSITION_TEXTS.contractsError} onRetry={() => void contracts.refetch()} />
-                ) : contracts.data && contracts.data.length === 0 ? (
-                  <div className="flex flex-col items-start gap-3 surface p-4">
-                    <p>{FARM_POSITION_TEXTS.noContracts}</p>
-                    {canCreateContract ? (
-                      <Button asChild>
-                        <Link href={COMMERCIAL_PATHS.newContract}>Novo contrato</Link>
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : contracts.data ? (
-                  <ContractsTable contracts={contracts.data} canOpen />
-                ) : null}
-              </section>
-            ) : null}
           </>
         )}
+        <FarmGrainMerchantBalance balance={balance} canRead={canReadBalance} />
+        {waiting ? (
+          <TableSkeleton />
+        ) : canReadContracts ? (
+          <section aria-labelledby="farm-contracts" className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 id="farm-contracts" className="text-lg font-semibold">
+                {FARM_POSITION_TEXTS.tableTitle}
+              </h2>
+              <Button asChild variant="outline">
+                <Link href={`${COMMERCIAL_PATHS.contracts}?safra=${harvestId}`}>Ver contratos</Link>
+              </Button>
+            </div>
+            {figures.excess > 0 ? (
+              <Alert variant="warning" role="status">
+                <TriangleAlert aria-hidden="true" />
+                <AlertDescription>{excessText(figures.excess)}</AlertDescription>
+              </Alert>
+            ) : null}
+            {contracts.error && !contracts.data ? (
+              <ErrorAlert message={FARM_POSITION_TEXTS.contractsError} onRetry={() => void contracts.refetch()} />
+            ) : contracts.data && contracts.data.length === 0 ? (
+              <div className="flex flex-col items-start gap-3 surface p-4">
+                <p>{FARM_POSITION_TEXTS.noContracts}</p>
+                {canCreateContract ? (
+                  <Button asChild>
+                    <Link href={COMMERCIAL_PATHS.newContract}>Novo contrato</Link>
+                  </Button>
+                ) : null}
+              </div>
+            ) : contracts.data ? (
+              <ContractsTable contracts={contracts.data} canOpen />
+            ) : null}
+          </section>
+        ) : null}
       </div>
     );
   }
@@ -371,7 +386,7 @@ function FarmPosition() {
     <div className="mx-auto flex w-full max-w-5xl flex-col">
       <PageHeader title={FARM_POSITION_TEXTS.title} description={FARM_POSITION_TEXTS.description} />
       <p role="status" className="sr-only">
-        {announce && loaded && !fetching ? FARM_POSITION_TEXTS.updated : ""}
+        {announce && loaded && !fetching && !balance.isFetching ? FARM_POSITION_TEXTS.updated : ""}
       </p>
       <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         {harvestId === null && !canReadHarvests ? (
@@ -391,7 +406,9 @@ function FarmPosition() {
         )}
         {loaded ? (
           <div className="flex items-center gap-3">
-            <span className="text-sm text-muted-foreground">{`Atualizado às ${formatTime(new Date(updatedAt).toISOString())}`}</span>
+            {updatedAt === null ? null : (
+              <span className="text-sm text-muted-foreground">{`Atualizado às ${formatTime(new Date(updatedAt).toISOString())}`}</span>
+            )}
             <PendingButton
               type="button"
               variant="outline"
@@ -411,15 +428,25 @@ function FarmPosition() {
 
 function FiguresSkeleton() {
   return (
-    <div className="flex flex-col gap-8" aria-hidden="true">
-      <div className={FIGURES_GRID}>
-        {[0, 1, 2, 3, 4, 5].map((index) => (
-          <Skeleton key={index} className="h-24 rounded-lg" />
-        ))}
-      </div>
-      <Skeleton className="h-40 rounded-lg" />
+    <div className="flex flex-col gap-8">
+      <CardsSkeleton />
+      <TableSkeleton />
     </div>
   );
+}
+
+function CardsSkeleton() {
+  return (
+    <div className={FIGURES_GRID} aria-hidden="true">
+      {[0, 1, 2, 3, 4, 5].map((index) => (
+        <Skeleton key={index} className="h-24 rounded-lg" />
+      ))}
+    </div>
+  );
+}
+
+function TableSkeleton() {
+  return <Skeleton aria-hidden="true" className="h-40 rounded-lg" />;
 }
 
 export function FarmHarvestPositionPage() {

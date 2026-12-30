@@ -211,6 +211,31 @@ impl ChangeRecord {
         self.replace_personal_values(RESTRICTED);
     }
 
+    /// The ids of another company in a movement's `lines`. A line that doesn't say its company is
+    /// taken as another's.
+    pub fn restrict_other_companies_lines(&mut self) {
+        let lines = [&mut self.before, &mut self.after]
+            .into_iter()
+            .flatten()
+            .filter_map(|state| state.get_mut("lines")?.as_array_mut())
+            .flatten()
+            .filter_map(Value::as_object_mut);
+        for line in lines {
+            let company_id = line
+                .get("company_id")
+                .and_then(Value::as_str)
+                .and_then(|id| id.parse::<Uuid>().ok());
+            if company_id.is_some() && company_id == self.company_id {
+                continue;
+            }
+            for field in ["product_id", "owner_id", "harvest_id"] {
+                if let Some(value) = line.get_mut(field).filter(|value| !value.is_null()) {
+                    *value = Value::String(RESTRICTED.to_string());
+                }
+            }
+        }
+    }
+
     fn replace_personal_values(&mut self, marker: &str) {
         for path in &self.personal_fields {
             for state in [&mut self.before, &mut self.after].into_iter().flatten() {
