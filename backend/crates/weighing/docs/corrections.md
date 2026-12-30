@@ -27,7 +27,7 @@ A user's correction of a ticket. Exists only inside a `Ticket`; never changed or
 |---|---|---|
 | corrected_at | `DateTime<Utc>` | set in `new` |
 | user_id | `Option<Uuid>` | the user who corrected it; none for the scale's resend, whose reason is "Corrigido pela balança" |
-| reason | `String` | required, 3 to 500 characters after trimming (`DomainError::Invalid` with field `reason`); one already saved is read up to 10.000 characters, the ceiling of the other reasons (BAL-32). The 500 goes up only in the release after the one that reads the longer text, so going back one version never leaves a ticket unreadable |
+| reason | `String` | required, 3 to 10.000 characters after trimming (`DomainError::Invalid` with field `reason`)|
 | fields | `Vec<String>` | the names of the fields it changed (e.g., `gross_weight_kg`, `participants.producer`) |
 | source | `CorrectionSource` | `user`, `scale` ("Corrigido pela balança"), `scale_transport` (a scale resend whose only changes fill empty transport fields, driver, carrier or plates: reason "Transporte completado pela balança", no "Corrigido" mark, ADR 0008 §R10), `scale_redo` (the automatic redo of a change at the scale); rows written before B3 read `user` or `scale` from `user_id` |
 | changes | `Option<Vec<FieldChange>>` | each field before and after (ADR 0008 §R7); a participant is stored as its alias only (no copy of the name), plates as text; `None` for rows written before B3 |

@@ -425,7 +425,7 @@ mod tests {
         };
 
         let too_long = usecase(&world)
-            .handle(&world.owner(), cancel("a".repeat(2_001)))
+            .handle(&world.owner(), cancel("a".repeat(10_001)))
             .await;
         let at_the_limit = usecase(&world)
             .handle(&world.owner(), cancel("a".repeat(2_000)))

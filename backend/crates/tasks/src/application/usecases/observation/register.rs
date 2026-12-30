@@ -747,7 +747,7 @@ mod tests {
         };
 
         let long_text = usecase(&world)
-            .handle(&world.owner(), with("t".repeat(2_001), None))
+            .handle(&world.owner(), with("t".repeat(10_001), None))
             .await;
         let long_point = usecase(&world)
             .handle(

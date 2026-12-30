@@ -67,7 +67,7 @@ A `Dialog` (it has a field), owner or `task:update` only.
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Motivo do cancelamento | `Textarea`, 3 rows, up to 2,000 characters, autofocus | yes | empty | "Informe o motivo do cancelamento." · "Use até 2.000 caracteres." | `reason` |
+| Motivo do cancelamento | `Textarea`, 3 rows, no limit shown (10.000 at most), autofocus | yes | empty | "Informe o motivo do cancelamento." · "Use até 10.000 caracteres." | `reason` |
 
 Call `POST /tasks/{id}/status` with `{ status: "canceled", reason }`. The confirm button is `destructive` ("Cancelar tarefa"; pending "Cancelando…"). Success: toast "Tarefa cancelada."; the task keeps its number and stays in the history. A 422 `task_concluded` (the task was concluded by someone else meanwhile) shows its message in an `Alert` inside the dialog, "Uma tarefa concluída não pode ser cancelada. Reabra a tarefa antes.", with the button "Fechar"; the page reads the task again.
 

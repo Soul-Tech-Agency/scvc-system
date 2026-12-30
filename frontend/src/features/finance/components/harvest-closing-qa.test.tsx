@@ -240,7 +240,7 @@ describe("Reabrir safra (QA)", () => {
     const dialog = await openReopen(user);
     const reason = within(dialog).getByLabelText("Motivo da reabertura");
     await user.click(reason);
-    await user.paste("a".repeat(501));
+    await user.paste("a".repeat(10_001));
     await user.click(within(dialog).getByRole("button", { name: "Reabrir safra" }));
     expect(await within(dialog).findByText("O motivo é longo demais. Resuma o texto.")).toBeInTheDocument();
   });

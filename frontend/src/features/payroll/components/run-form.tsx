@@ -32,7 +32,6 @@ import { PAYROLL_PATH, runPath } from "../lib/paths";
 import { blankEmployee, employeeBody, sumTotals, totalsOf } from "../lib/run-form";
 import {
   LABELLED_TYPES,
-  REASON_MAX,
   RUN_MESSAGES,
   runSchema,
   type RunFormInput,
@@ -426,12 +425,7 @@ export function RunForm({
             label="Motivo da correção"
             description={RUN_FORM_TEXTS.reasonHelp}
             render={({ field, controlProps }) => (
-              <div className="flex flex-col gap-1">
-                <Textarea {...controlProps} {...field} rows={2} maxLength={REASON_MAX} />
-                <span className="self-end text-sm text-muted-foreground tabular-nums" aria-hidden="true">
-                  {field.value.length}/{REASON_MAX}
-                </span>
-              </div>
+              <Textarea {...controlProps} {...field} rows={2} />
             )}
           />
         ) : null}

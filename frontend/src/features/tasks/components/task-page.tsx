@@ -121,7 +121,7 @@ function TaskHeadline({ task }: { task: Task }) {
       <LabeledValue label="Prazo" value={task.deadline ? formatCalendarDate(task.deadline) : TASK_PAGE_TEXTS.noDeadline} />
       {task.status === "done" ? <LabeledValue label="Concluída em" value={formatCalendarDate(task.concluded_on)} /> : null}
       {task.status === "canceled" ? (
-        <LabeledValue label="Motivo do cancelamento" value={<span className="whitespace-pre-line">{task.cancel_reason}</span>} />
+        <LabeledValue label="Motivo do cancelamento" value={<span className="whitespace-pre-line wrap-anywhere">{task.cancel_reason}</span>} />
       ) : null}
       <LabeledValue label="Responsáveis" value={responsiblesText(task.responsibles)} />
       <LabeledValue label="Descrição" value={task.description ? <LinkedText text={task.description} /> : null} />

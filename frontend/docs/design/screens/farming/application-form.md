@@ -147,7 +147,7 @@ Phone (360 px), step 2: the context line (talhão and safra, and the area with "
 | Operação (opcional) | `Select`: "Não informar", Plantio, Adubação, Pulverização, Abastecimento, Outra | no | "Não informar" | none | `operation` (`planting`, `fertilizing`, `spraying`, `fueling`, `other`) |
 | Máquina (opcional) | `Select`: "Não informar" and the active machines by name, hidden while the farm has none. Help: "Só para consulta. O custo do talhão não muda." | no | "Não informar" | from the API, for one deactivated meanwhile | `machine_id` |
 | Área por bomba (opcional) | `AreaInput` | no | empty | "A área deve ser maior que zero." · the decimal messages | `area_per_pump_m2` |
-| Observações (opcional) | `Textarea`, 2 rows, up to 200 characters | no | empty | "Use no máximo 200 caracteres." | `notes` |
+| Observações (opcional) | `Textarea`, 2 rows, no limit shown (10.000 at most) | no | empty | "Use no máximo 10.000 caracteres." | `notes` |
 
 - "Área por bomba" is the sheet's "Q/bomba" ("alqueires por bomba"): the area one load of the sprayer covers. It is optional and only informs: with it, step 2 shows the dose per bomba and the number of bombas.
 - Before sending, the notes' runs of line breaks or other control characters become one space, repeated spaces collapse, the text is trimmed, and an empty text is not sent (the same as the reason of `movement-form.md`).

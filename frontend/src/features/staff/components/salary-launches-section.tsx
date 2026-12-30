@@ -52,7 +52,7 @@ function Situation({ launch, today, partnerId }: { launch: SalaryLaunch; today: 
     <span className="flex flex-col items-start gap-1">
       <StatusBadge variant={badge.variant} icon={badge.icon} label={badge.label} />
       {situation.kind === "canceled" && situation.reason ? (
-        <span className="text-sm text-muted-foreground">{situation.reason}</span>
+        <span className="text-sm wrap-anywhere text-muted-foreground">{situation.reason}</span>
       ) : null}
       {situation.kind === "failed" || situation.kind === "waiting" ? <span className="text-sm text-muted-foreground">{situation.message}</span> : null}
       {situation.kind === "failed" && launch.failure_code === "salary_deductions_exceed" && canRead && canWrite ? (

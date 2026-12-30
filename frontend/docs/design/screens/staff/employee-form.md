@@ -130,7 +130,7 @@ flowchart TD
 | Função | text, max 200 | none | yes | empty; placeholder "Operador de secador" (a diarista: "Colheita") | "Informe a função." · "A função deve ter no máximo 200 caracteres." | `job_title` |
 | Admissão (a diarista: **Início**) | `DateInput` (7.5) | `dd/mm/aaaa` | yes | today | "Informe a data de admissão." (a diarista: "Informe a data de início.") · "Data inválida. Use dd/mm/aaaa." · from the API on a rehire: "A admissão deve ser depois do último desligamento desta pessoa." | `admitted_on` (`yyyy-MM-dd`) |
 | Aparece no ponto do dia mesmo sem marcação | `Checkbox`; helper "Marque para quem precisa bater o ponto: no dia em que faltar, ele aparece sem marcação. Quem bate o ponto sempre aparece." | none | no | checked for Registrado, unchecked for PJ and Diarista, until someone changes it | | `expected_to_punch` (sent only when changed) |
-| Observações (opcional) | `Textarea`, 3 rows, counter "0/200" | none | no | empty | "Use no máximo 200 caracteres." | `notes` (`null` when empty) |
+| Observações (opcional) | `Textarea`, 3 rows, no counter | none | no | empty | "Use no máximo 10.000 caracteres." | `notes` (`null` when empty) |
 
 **The search by CPF (step 1).** When the CPF is complete and valid (on the 11th or 14th character, and on blur), the screen asks `GET /partners?search={cpf}&per_page=5` (needs `partner:read`) and takes the item whose `document` is exactly the CPF. A polite status says "Procurando cadastro com este documento…" and then the result. While it runs, `Continuar` waits. If the member has no `partner:read`, the search is skipped without a word and the API's `partner_document_in_use` is the net below.
 

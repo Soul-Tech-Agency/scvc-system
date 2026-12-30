@@ -826,7 +826,7 @@ function SettlementForm({
                   label={SETTLEMENT_TEXTS.reason}
                   className="sm:col-span-2"
                   render={({ field, controlProps }) => (
-                    <Input {...controlProps} {...field} value={field.value ?? ""} maxLength={500} autoComplete="off" />
+                    <Input {...controlProps} {...field} value={field.value ?? ""} autoComplete="off" />
                   )}
                 />
               ) : null}

@@ -29,10 +29,8 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import { addPunchPath, useAddPunch, useChangePunch, useCheckRole, useDisregardPunch, type TimePunch } from "../api/time-clock";
 import { brasiliaInstant, instantDate, todayIn } from "../lib/time";
 import {
-  TEXT_MAX_LENGTH,
   disregardSchema,
   punchSchema,
-  textLength,
   type PunchInput,
   type PunchValues,
 } from "../schemas/staff-schemas";
@@ -59,9 +57,6 @@ function ReasonField({ control, autoFocus }: { control: Control<PunchInput, unkn
       render={({ field, controlProps }) => (
         <>
           <Textarea {...controlProps} {...field} rows={2} autoFocus={autoFocus} className="max-md:text-base" />
-          <p aria-hidden="true" className="text-right text-sm text-muted-foreground tabular-nums">
-            {`${textLength(field.value)}/${TEXT_MAX_LENGTH}`}
-          </p>
         </>
       )}
     />

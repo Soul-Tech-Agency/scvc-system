@@ -353,10 +353,10 @@ describe("TicketCorrectionPage fields and messages", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Código do ticket" }), "9");
     const reason = screen.getByRole("textbox", { name: "Motivo da correção" });
     await userEvent.click(reason);
-    await userEvent.paste("x".repeat(501));
+    await userEvent.paste("x".repeat(10_001));
     await save();
 
-    expect(await screen.findByText("Use no máximo 500 caracteres.")).toBeInTheDocument();
+    expect(await screen.findByText("Use no máximo 10.000 caracteres.")).toBeInTheDocument();
   });
 
   it("does not send the plate when only its case or hyphens differ, and clears it with null", async () => {

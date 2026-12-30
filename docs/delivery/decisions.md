@@ -1795,3 +1795,9 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - "A guide already paid, in full or in part, is never changed or reversed automatically": the payment stays, the difference is shown, no credit or offset is created. Existing guides are not rewritten.
 - Replaces the 2026-11-27 rule (Q-8, Q-6.1) that let purchases leave a partly paid guide while what was left covered the payment: now the recompute without force, a direct call included, and the live moves hold them; undoing a purchase or taking a tax off it leaves the guide as it is.
 - Canonical doc: `backend/crates/finance/docs/withholdings.md`.
+
+## 2026-12-29: no visible limit on reasons and notes (user, BAL-32)
+
+- No text a person writes shows a character limit; the server keeps a ceiling of 10,000 with a pt-BR message. This wins over the 200 or 500 still written in module docs and screen specs for the fields below.
+- Raised now (the column takes long text and the release before reads it): ticket correction reason; harvest closing reopening; interest or discount reason; payroll version, reversal and import reasons, charge profile notes; staff reasons and employee notes; farming application and colheita notes; drying shift notes; procurement notes and reasons; tasks description, notes, cancel reason, observation and "o que olhar". Broker leftover: the screen no longer stops at 500.
+- Not yet: notes and descriptions the release before refuses when it loads the row (contracts, partner and service contracts, salary payments, bills, entries, stock movement reason, party payment account) need a release that only reads longer text first. Fields the database limits need a widening migration first.

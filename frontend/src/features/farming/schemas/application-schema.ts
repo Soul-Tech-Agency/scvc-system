@@ -14,7 +14,7 @@ export const APPLICATION_MESSAGES = {
   area: "Informe a área aplicada.",
   areaPositive: "A área deve ser maior que zero.",
   areaAbovePlanted: "A área aplicada não pode passar da área plantada.",
-  notes: "Use no máximo 200 caracteres.",
+  notes: "Use no máximo 10.000 caracteres.",
   product: "Escolha o produto.",
   duplicate: "Este produto já está na aplicação.",
   dose: "Informe a dose.",
@@ -23,7 +23,7 @@ export const APPLICATION_MESSAGES = {
   quantityPositive: "A quantidade deve ser maior que zero.",
 };
 
-export const NOTES_MAX_LENGTH = 200;
+export const NOTES_MAX_LENGTH = 10_000;
 export const MAX_ITEMS = 50;
 
 export type ApplicationItemInput = {

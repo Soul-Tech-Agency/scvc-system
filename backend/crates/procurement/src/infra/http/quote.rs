@@ -87,7 +87,7 @@ pub struct QuotePath {
     ),
     request_body(
         content = RegisterQuoteBody,
-        description = "One store's prices for the request, in cents per unit of the request: `product_unit_price` and `service_unit_price` (the labor), both 0 or more and not both 0. Optional: `link` (an `http` or `https` address without user or password, stored normalized, up to 2,000 characters), `model` (up to 200 characters), `quantity` (a decimal string above 0 with up to 3 places; without it, the request's), `freight` (cents for the whole quote, 0 when absent), and `notes` (up to 2,000 characters, line breaks allowed). Any number of stores; the first quote moves `waiting` to `quoting`"
+        description = "One store's prices for the request, in cents per unit of the request: `product_unit_price` and `service_unit_price` (the labor), both 0 or more and not both 0. Optional: `link` (an `http` or `https` address without user or password, stored normalized, up to 2,000 characters), `model` (up to 200 characters), `quantity` (a decimal string above 0 with up to 3 places; without it, the request's), `freight` (cents for the whole quote, 0 when absent), and `notes` (up to 10,000 characters, line breaks allowed). Any number of stores; the first quote moves `waiting` to `quoting`"
     ),
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the whole request as it is now, with the quote the first request saved; nothing is saved", body = PurchaseRequestBody),

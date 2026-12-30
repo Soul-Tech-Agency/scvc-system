@@ -1,6 +1,7 @@
 use shared_kernel::DomainError;
 
 const LIMIT: usize = 200;
+const LONG_LENGTH: usize = 10_000;
 
 pub struct TextRules {
     pub field: &'static str,
@@ -34,7 +35,7 @@ pub const NOTES: TextRules = TextRules {
     field: "notes",
     missing: "Informe a observação.",
     invalid: "A observação tem caracteres inválidos.",
-    too_long: "A observação deve ter no máximo 200 caracteres.",
+    too_long: "A observação deve ter no máximo 10.000 caracteres.",
 };
 
 pub const TICKET_CODE: TextRules = TextRules {
@@ -80,7 +81,12 @@ impl TextRules {
         if text.chars().any(char::is_control) {
             return Err(self.error(self.invalid));
         }
-        if text.chars().count() > LIMIT {
+        let max = if self.field == "notes" {
+            LONG_LENGTH
+        } else {
+            LIMIT
+        };
+        if text.chars().count() > max {
             return Err(self.error(self.too_long));
         }
         Ok(Some(text.to_string()))

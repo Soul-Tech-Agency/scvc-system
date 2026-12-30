@@ -79,7 +79,7 @@ export function BrokerLeftoverDialog({
             {reduces ? (
               <Field>
                 <FieldLabel htmlFor={id}>{LEFTOVER_TEXTS.reason}</FieldLabel>
-                <Input id={id} value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} />
+                <Input id={id} value={reason} onChange={(event) => setReason(event.target.value)} />
               </Field>
             ) : null}
           </div>

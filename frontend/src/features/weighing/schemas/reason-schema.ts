@@ -1,12 +1,12 @@
 import { z } from "zod";
 
 export const REASON_MIN_LENGTH = 3;
-export const REASON_MAX_LENGTH = 500;
+export const REASON_MAX_LENGTH = 10_000;
 
 export const REASON_MESSAGES = {
   required: "Informe o motivo da correção.",
   tooShort: "Use pelo menos 3 caracteres.",
-  tooLong: "Use no máximo 500 caracteres.",
+  tooLong: "Use no máximo 10.000 caracteres.",
 };
 
 export function reasonLength(text: string): number {

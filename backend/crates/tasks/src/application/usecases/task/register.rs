@@ -442,7 +442,7 @@ mod tests {
                     .handle(
                         &world.owner(),
                         RegisterTaskRequest {
-                            description: Some("a".repeat(2_001)),
+                            description: Some("a".repeat(10_001)),
                             ..request(area.id(), vec![world.joao])
                         }
                     )
@@ -450,7 +450,7 @@ mod tests {
             ),
             (
                 "description",
-                "A descrição deve ter no máximo 2.000 caracteres.".to_string()
+                "A descrição deve ter no máximo 10.000 caracteres.".to_string()
             )
         );
         assert!(world.store.tasks().is_empty());

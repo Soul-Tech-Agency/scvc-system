@@ -913,7 +913,7 @@ mod tests {
             .handle(
                 &actor,
                 RegisterEmployeeRequest {
-                    notes: Some("x".repeat(201)),
+                    notes: Some("x".repeat(10_001)),
                     ..request(world.carlos_partner)
                 },
             )

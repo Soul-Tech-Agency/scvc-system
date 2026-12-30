@@ -262,7 +262,7 @@ function SheetView({ id }: { id: string }) {
                 <p>{toCheck.length === 1 ? "1 dia para conferir:" : `${toCheck.length} dias para conferir:`}</p>
                 <ul className="flex flex-col gap-1">
                   {toCheck.map((item) => (
-                    <li key={item.date} className="flex flex-wrap items-center gap-2">
+                    <li key={item.date} className="flex flex-wrap items-center gap-2 wrap-anywhere">
                       {`${formatCalendarDate(item.date)} (${item.reason})`}
                       <Button
                         type="button"

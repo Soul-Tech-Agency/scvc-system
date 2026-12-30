@@ -106,10 +106,8 @@ import {
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { todayIn } from "../lib/time";
 import {
-  TEXT_MAX_LENGTH,
   employeeEditSchema,
   employeeSchema,
-  textLength,
   type EmployeeEditInput,
   type EmployeeEditValues,
   type EmployeeInput,
@@ -223,9 +221,6 @@ function NotesControl({
   return (
     <>
       <Textarea {...controlProps} {...field} rows={3} className="max-md:text-base" />
-      <p aria-hidden="true" className="text-right text-sm text-muted-foreground tabular-nums">
-        {`${textLength(String(field.value ?? ""))}/${TEXT_MAX_LENGTH}`}
-      </p>
     </>
   );
 }

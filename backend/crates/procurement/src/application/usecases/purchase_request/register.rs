@@ -589,7 +589,7 @@ mod tests {
             ),
             (
                 "quote.notes",
-                details(|details| details.notes = Some("a".repeat(2_001))),
+                details(|details| details.notes = Some("a".repeat(10_001))),
             ),
         ];
 

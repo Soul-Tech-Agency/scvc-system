@@ -50,7 +50,7 @@ Phone: full width at the bottom, with rounded top corners, the footer stacked wi
 
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| Observação (opcional) | `Textarea`, 2 rows, max 200 characters (trimmed) | no | empty | "Use no máximo 200 caracteres." | `note` |
+| Observação (opcional) | `Textarea`, 2 rows, no limit shown (10.000 at most) (trimmed) | no | empty | "Use no máximo 10.000 caracteres." | `note` |
 
 ## Actions
 

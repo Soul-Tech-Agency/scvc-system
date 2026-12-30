@@ -38,7 +38,7 @@ The settings are read when a store is chosen or bought. A request already in `Aw
 
 ## The mark
 
-A quote can be marked "Escolhida" before the purchase, with an optional `reason` (up to 200 characters), also above the lowest total. The mark changes no status, locks nothing, and commits nothing: the reason is asked at the choice or the purchase, by the rule in Choosing the store.
+A quote can be marked "Escolhida" before the purchase, with an optional `reason` (no limit shown (10.000 at most)), also above the lowest total. The mark changes no status, locks nothing, and commits nothing: the reason is asked at the choice or the purchase, by the rule in Choosing the store.
 
 - `Mark`: `quote_id` (one of the request's quotes), `reason` (`Option<String>`), `marked_by` (`Option<Uuid>`: `None` for a caller without a user), and `marked_at`. A request has at most one; the last one wins.
 - **`mark`** and **`unmark`**, for who has `quote:update` or is the task's responsible (see `docs/requests-and-quotes.md`), in `Quoting` or `Rejected` (a `Waiting` request has no quote to mark). A quote that isn't the request's answers 404 `not_found`; another status answers the codes of a quote change. The same quote with the same reason, and `unmark` without a mark, write nothing.

@@ -67,6 +67,6 @@ describe("harvestRecordFormSchema", () => {
 
   it("refuses a ticket code or notes above 200 characters", () => {
     expect(messages({ ticketCode: "a".repeat(201) })).toEqual({ ticketCode: "Use no máximo 200 caracteres." });
-    expect(messages({ notes: "a".repeat(201) })).toEqual({ notes: "Use no máximo 200 caracteres." });
+    expect(messages({ notes: "a".repeat(10_001) })).toEqual({ notes: "Use no máximo 10.000 caracteres." });
   });
 });

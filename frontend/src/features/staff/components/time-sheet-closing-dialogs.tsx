@@ -28,10 +28,8 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import { useCloseTimeSheet, useReopenTimeSheet, type Closing, type SheetDay } from "../api/time-clock";
 import { closingChecks, pairText, todayIn, type ClosingChecks } from "../lib/time";
 import {
-  TEXT_MAX_LENGTH,
   closeSchema,
   reopenSchema,
-  textLength,
   type CloseInput,
   type CloseValues,
   type ReopenInput,
@@ -316,9 +314,6 @@ function ReopenForm({ employeeId, month, closing, onOpenChange, onReload }: Omit
           render={({ field, controlProps }) => (
             <>
               <Textarea {...controlProps} {...field} rows={3} autoFocus className="max-md:text-base" />
-              <p aria-hidden="true" className="text-right text-sm text-muted-foreground tabular-nums">
-                {`${textLength(field.value)}/${TEXT_MAX_LENGTH}`}
-              </p>
             </>
           )}
         />

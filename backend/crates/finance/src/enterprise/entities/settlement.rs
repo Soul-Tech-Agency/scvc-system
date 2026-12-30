@@ -45,7 +45,7 @@ pub const REVERSAL_REASON_MISSING: &str = "Informe o motivo do estorno.";
 const REVERSAL_REASON_CEILING: usize = 5_000;
 
 /// Why a payment carries interest or a discount: optional, and only when it has one of them.
-const ADJUSTMENT_REASON_MAX: usize = 500;
+const ADJUSTMENT_REASON_MAX: usize = 10_000;
 
 /// Why a person reverses a payment: any text, with line breaks, trimmed.
 pub fn reversal_reason(input: &str) -> Result<String, DomainError> {
@@ -351,7 +351,7 @@ impl Settlement {
             return refused("O motivo tem caracteres inválidos.");
         }
         if text.chars().count() > ADJUSTMENT_REASON_MAX {
-            return refused("O motivo pode ter até 500 caracteres.");
+            return refused("O motivo pode ter até 10.000 caracteres.");
         }
         self.adjustment_reason = Some(text.to_string());
         Ok(())
@@ -419,7 +419,7 @@ mod tests {
         let mut with = Settlement::new(draft(10)).unwrap();
         with.explain("  Peso do comprador ").unwrap();
         assert_eq!(with.adjustment_reason(), Some("Peso do comprador"));
-        assert!(with.explain(&"a".repeat(501)).is_err());
+        assert!(with.explain(&"a".repeat(10_001)).is_err());
         assert!(Settlement::new(draft(0)).unwrap().explain("x").is_err());
     }
 

@@ -496,7 +496,7 @@ mod tests {
             .handle(
                 &world.owner(),
                 UpdateTaskRequest {
-                    notes: Some(Some("n".repeat(2_001))),
+                    notes: Some(Some("n".repeat(10_001))),
                     ..change(task.id())
                 },
             )
