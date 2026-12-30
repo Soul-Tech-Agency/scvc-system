@@ -239,10 +239,10 @@ impl ServiceContract {
             payment,
             delivery_from: record.delivery_from,
             delivery_until: record.delivery_until,
-            notes: record.notes.as_deref(),
+            notes: None,
             lines: record.lines.clone(),
         };
-        let checked = check(&terms)?;
+        check(&terms)?;
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
@@ -255,7 +255,7 @@ impl ServiceContract {
             payment,
             delivery_from: record.delivery_from,
             delivery_until: record.delivery_until,
-            notes: checked.notes,
+            notes: NOTES.stored(record.notes.as_deref())?,
             lines: record.lines,
             closed_at: record.closed_at,
             version: record.version,
@@ -629,5 +629,41 @@ mod tests {
         let removed_at = contract.deleted_at();
         contract.remove();
         assert_eq!(contract.deleted_at(), removed_at);
+    }
+
+    #[test]
+    fn restores_long_notes_it_would_not_write() {
+        let saved = ServiceContract::new(Uuid::now_v7(), number(), terms()).unwrap();
+        let long = "é".repeat(10_000);
+
+        let mut restored = ServiceContract::restore(ServiceContractRecord {
+            id: saved.id,
+            company_id: saved.company_id,
+            number: "001/2026".to_string(),
+            partner_id: saved.partner_id,
+            product_id: saved.product_id,
+            harvest_id: saved.harvest_id,
+            estimated_quantity: saved.estimated_quantity,
+            billing_basis: saved.billing_basis,
+            payment_modality: PaymentModality::OnDelivery,
+            payment_term_days: None,
+            payment_due_on: None,
+            delivery_from: saved.delivery_from,
+            delivery_until: saved.delivery_until,
+            notes: Some(long.clone()),
+            lines: saved.lines.clone(),
+            closed_at: None,
+            version: saved.version,
+            created_at: saved.created_at,
+            deleted_at: None,
+        })
+        .unwrap();
+
+        assert_eq!(restored.notes(), Some(long.as_str()));
+        let written = ServiceContractTerms {
+            notes: Some(&long),
+            ..terms()
+        };
+        assert!(restored.amend(written).is_err());
     }
 }

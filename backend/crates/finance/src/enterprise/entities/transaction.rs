@@ -84,7 +84,13 @@ impl Transaction {
             direction: draft.direction,
             amount: draft.amount,
             occurred_on: draft.occurred_on,
-            description: DESCRIPTION.required(draft.description)?,
+            // Only these two are typed; the others copy a saved title or expense.
+            description: match draft.origin {
+                TransactionOrigin::Manual(_) | TransactionOrigin::Transfer(_) => {
+                    DESCRIPTION.required(draft.description)?
+                }
+                _ => DESCRIPTION.stored_required(draft.description)?,
+            },
             origin: draft.origin,
             planting_id: None,
             version: 0,
@@ -111,7 +117,7 @@ impl Transaction {
             direction: record.direction,
             amount: record.amount,
             occurred_on: record.occurred_on,
-            description: DESCRIPTION.required(&record.description)?,
+            description: DESCRIPTION.stored_required(&record.description)?,
             origin: record.origin,
             planting_id: record.planting_id,
             version: record.version,
@@ -432,5 +438,36 @@ mod tests {
             ));
             transaction.plant(None).unwrap();
         }
+    }
+
+    #[test]
+    fn a_saved_long_description_is_read_and_copied_but_not_typed() {
+        let saved = Transaction::new(draft(1, "Luz")).unwrap();
+        let long = "é".repeat(10_000);
+
+        let restored = Transaction::restore(TransactionRecord {
+            id: saved.id,
+            company_id: saved.company_id,
+            account_id: saved.account_id,
+            direction: saved.direction,
+            amount: saved.amount,
+            occurred_on: saved.occurred_on,
+            description: long.clone(),
+            origin: saved.origin,
+            planting_id: saved.planting_id,
+            version: saved.version,
+            created_at: saved.created_at,
+            deleted_at: saved.deleted_at,
+        })
+        .unwrap();
+        let copied = Transaction::new(TransactionDraft {
+            origin: TransactionOrigin::Settlement(Uuid::now_v7()),
+            ..draft(1, &long)
+        })
+        .unwrap();
+
+        assert_eq!(restored.description(), long);
+        assert_eq!(copied.description(), long);
+        assert!(Transaction::new(draft(1, &"a".repeat(201))).is_err());
     }
 }

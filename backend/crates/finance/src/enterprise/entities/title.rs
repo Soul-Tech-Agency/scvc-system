@@ -342,7 +342,7 @@ impl Title {
             company_id: record.company_id,
             kind: record.kind,
             partner_id: record.partner_id,
-            description: DESCRIPTION.required(&record.description)?,
+            description: DESCRIPTION.stored_required(&record.description)?,
             category_id: record.category_id,
             origin: record.origin,
             planting_id: record.planting_id,
@@ -2131,5 +2131,34 @@ mod tests {
         let planned = title.reverse(draft).unwrap();
 
         assert_eq!(planned.offset.reason(), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn restores_a_long_description_it_would_not_write() {
+        let saved = title(TitleOrigin::Manual, vec![installment("2026-04-10", 200)]);
+        let long = "é".repeat(10_000);
+
+        let restored = Title::restore(TitleRecord {
+            id: saved.id,
+            company_id: saved.company_id,
+            kind: saved.kind,
+            partner_id: saved.partner_id,
+            description: long.clone(),
+            category_id: saved.category_id,
+            origin: saved.origin,
+            planting_id: saved.planting_id,
+            purchase_request_id: saved.purchase_request_id,
+            fiscal_invoice_id: saved.fiscal_invoice_id,
+            installments: saved.installments.clone(),
+            version: saved.version,
+            created_at: saved.created_at,
+            deleted_at: saved.deleted_at,
+            origin_seq: saved.origin_seq,
+            reversed_by_offset_id: saved.reversed_by_offset_id,
+        })
+        .unwrap();
+
+        assert_eq!(restored.description(), long);
+        assert!(DESCRIPTION.required(&"a".repeat(201)).is_err());
     }
 }

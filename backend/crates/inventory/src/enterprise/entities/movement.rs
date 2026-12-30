@@ -224,7 +224,7 @@ impl Movement {
             kind: record.kind,
             origin: record.origin,
             transfer_purpose: record.transfer_purpose,
-            reason: REASON.optional(record.reason.as_deref())?,
+            reason: REASON.stored(record.reason.as_deref())?,
             counterparty_id: record.counterparty_id,
             used_in_harvest_id: record.used_in_harvest_id,
             occurred_at: record.occurred_at,
@@ -1854,5 +1854,30 @@ mod tests {
         let line_harvest = exit.lines()[0].harvest_id().unwrap();
 
         assert_eq!(exit.touched_harvests(), vec![used_in, line_harvest]);
+    }
+
+    #[test]
+    fn restores_a_long_reason_it_would_not_write() {
+        let saved = entry(Uuid::now_v7(), Uuid::now_v7(), 1_000, 100);
+        let long = "é".repeat(10_000);
+
+        let restored = Movement::restore(MovementRecord {
+            id: saved.id,
+            company_id: saved.company_id,
+            kind: saved.kind,
+            origin: saved.origin,
+            transfer_purpose: saved.transfer_purpose,
+            reason: Some(long.clone()),
+            counterparty_id: saved.counterparty_id,
+            used_in_harvest_id: saved.used_in_harvest_id,
+            occurred_at: saved.occurred_at,
+            created_at: saved.created_at,
+            lines: saved.lines.clone(),
+            reversed_by_id: saved.reversed_by_id,
+        })
+        .unwrap();
+
+        assert_eq!(restored.reason.as_deref(), Some(long.as_str()));
+        assert!(REASON.optional(Some(&long)).is_err());
     }
 }

@@ -1,6 +1,8 @@
 use shared_kernel::DomainError;
 
 const MAX_LENGTH: usize = 200;
+/// What a saved text may hold, longer than what can be written today.
+const STORED_LENGTH: usize = 10_000;
 
 pub use shared_kernel::text::is_hidden;
 
@@ -90,13 +92,22 @@ impl TextRules {
     }
 
     pub fn optional(&self, input: Option<&str>) -> Result<Option<String>, DomainError> {
+        self.bounded(input, MAX_LENGTH)
+    }
+
+    /// Reads a saved text, also one a newer version wrote.
+    pub fn stored(&self, input: Option<&str>) -> Result<Option<String>, DomainError> {
+        self.bounded(input, STORED_LENGTH)
+    }
+
+    fn bounded(&self, input: Option<&str>, max: usize) -> Result<Option<String>, DomainError> {
         let Some(text) = input.map(str::trim).filter(|text| !text.is_empty()) else {
             return Ok(None);
         };
         if text.chars().any(char::is_control) {
             return Err(self.invalid(self.invalid));
         }
-        if text.chars().count() > MAX_LENGTH {
+        if text.chars().count() > max {
             return Err(self.invalid(self.too_long));
         }
         Ok(Some(text.to_string()))
@@ -104,6 +115,11 @@ impl TextRules {
 
     pub fn required(&self, input: &str) -> Result<String, DomainError> {
         self.optional(Some(input))?
+            .ok_or_else(|| self.invalid(self.missing))
+    }
+
+    pub fn stored_required(&self, input: &str) -> Result<String, DomainError> {
+        self.stored(Some(input))?
             .ok_or_else(|| self.invalid(self.missing))
     }
 }

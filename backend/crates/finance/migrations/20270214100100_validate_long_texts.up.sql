@@ -1,0 +1,10 @@
+SET LOCAL lock_timeout = '5s';
+
+ALTER TABLE finance.offsets VALIDATE CONSTRAINT offsets_reason_check;
+ALTER TABLE finance.offsets VALIDATE CONSTRAINT offsets_reversal_reason_check;
+ALTER TABLE finance.shareholder_bill_marks VALIDATE CONSTRAINT shareholder_bill_marks_reason_check;
+ALTER TABLE finance.waiver_shortfall_charges VALIDATE CONSTRAINT waiver_shortfall_charges_reason_check;
+ALTER TABLE finance.sale_allocations VALIDATE CONSTRAINT sale_allocations_note_length_check;
+ALTER TABLE finance.withdrawal_waiver_allocations VALIDATE CONSTRAINT withdrawal_waiver_allocations_note_length_check;
+ALTER TABLE finance.commission_reversals VALIDATE CONSTRAINT commission_reversals_reason_check;
+ALTER TABLE finance.documents VALIDATE CONSTRAINT documents_description_check;
