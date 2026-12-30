@@ -87,6 +87,7 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "finance.settlement.remove": "Estorno de baixa",
   "finance.settlement.update": "Correção de baixa",
   "finance.transaction.update": "Correção de lançamento",
+  "finance.transaction.remove": "Estorno de lançamento",
   "finance.transfer.update": "Correção de transferência",
   "finance.account.restore": "Conta restaurada",
   "finance.account.transfer": "Transferência entre contas",

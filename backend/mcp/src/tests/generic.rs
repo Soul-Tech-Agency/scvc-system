@@ -914,6 +914,15 @@ async fn full_with_settlement() -> (super::Server, Shared) {
                     } }))
                 }),
             )
+            .route(
+                "/transactions/{id}",
+                get(|Path(id): Path<String>| async move {
+                    Json(json!({ "data": {
+                        "id": id, "account_name": "Banco A", "direction": "out", "amount": 300,
+                        "occurred_on": "2026-10-20", "description": "Luz", "origin": "manual",
+                    } }))
+                }),
+            )
     })
     .await;
     (server, ledger)
@@ -998,6 +1007,64 @@ async fn an_estorno_reason_cannot_pass_for_a_line_of_the_system_and_shows_whole(
             format!("Motivo (continuação): {}”", "a".repeat(200)),
         ]
     );
+}
+
+#[tokio::test]
+async fn an_estorno_typed_by_mistake_says_what_the_member_states() {
+    let (server, _) = full_with_settlement().await;
+    let stated = crate::enrichers::NO_MONEY_MOVED;
+    let mut item = estorno();
+    item["body"] = json!({ "reason": "Digitei na conta errada.", "no_money_moved": true });
+
+    let (error, answer) = preview(&server, FULL, json!([item.clone()])).await;
+
+    assert!(!error, "{answer}");
+    let write = &answer["apply"]["items"][0];
+    assert_eq!(write["body"]["no_money_moved"], true);
+    for shown in [&answer["items"][0]["lines"], &write["summary"]] {
+        assert!(shown.to_string().contains(stated), "{shown}");
+    }
+    item["body"]["reason"] = json!("engano");
+    let (error, answer) = preview(&server, FULL, json!([item])).await;
+    assert!(error, "{answer}");
+    let (error, answer) = preview(&server, FULL, json!([estorno()])).await;
+    assert!(!error, "{answer}");
+    assert!(!answer.to_string().contains(stated), "{answer}");
+}
+
+#[tokio::test]
+async fn an_entry_is_reversed_only_with_a_reason() {
+    let (server, _) = full_with_settlement().await;
+    let remove = |body: Value| {
+        json!([{
+            "operation_id": "finance_transaction_remove",
+            "path_params": { "id": TITLE },
+            "body": body,
+        }])
+    };
+
+    let (error, answer) = preview(
+        &server,
+        FULL,
+        remove(json!({ "reason": "Lancei duas vezes." })),
+    )
+    .await;
+
+    assert!(!error, "{answer}");
+    let write = &answer["apply"]["items"][0];
+    assert_eq!(write["body"]["reason"], "Lancei duas vezes.");
+    let lines = answer["items"][0]["lines"].to_string();
+    for shown in [
+        crate::enrichers::ENTRY_REVERSED,
+        "Motivo: “Lancei duas vezes.”",
+    ] {
+        assert!(lines.contains(shown), "{lines}");
+    }
+    assert!(!lines.contains("não volta para as telas"), "{lines}");
+    for body in [json!({}), json!({ "reason": "engano" })] {
+        let (error, answer) = preview(&server, FULL, remove(body)).await;
+        assert!(error, "{answer}");
+    }
 }
 
 #[tokio::test]

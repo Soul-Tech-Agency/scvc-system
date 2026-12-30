@@ -245,6 +245,14 @@ pub fn attempt_of(
         .transpose()
 }
 
+/// Whether a typed reason is shown to the caller: only to who could already read it in the audit, a
+/// user with `change_record:read`, not through the assistant.
+pub fn reads_reasons(actor: &Actor) -> bool {
+    actor.has("change_record:read")
+        && actor.user_id().is_some()
+        && actor.caller().assistant_connection_id().is_none()
+}
+
 pub fn conflict(code: &'static str, message: &str) -> UseCaseError {
     UseCaseError::Conflict {
         code,

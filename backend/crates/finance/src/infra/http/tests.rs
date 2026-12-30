@@ -551,6 +551,97 @@ async fn accounts_transactions_and_transfers_keep_the_balance(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_reversed_entry_stays_in_the_statement_with_its_reason_and_counts_as_zero(pool: PgPool) {
+    let api = api(&pool).await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 1_000, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    let energy = api.category("Energia").await;
+    let spend = async |amount: i64| {
+        api.created(
+            "/transactions",
+            json!({ "account_id": cash["id"], "direction": "out", "amount": amount, "occurred_on": "2026-03-10", "description": "Luz", "category_id": energy }),
+        )
+        .await
+    };
+    let first = spend(100).await;
+    let second = spend(200).await;
+    spend(400).await;
+    let uri = |entry: &Value| format!("/transactions/{}", id(entry));
+
+    for (reason, refused) in [
+        (
+            json!({ "reason": "engano" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            json!({ "motivo": "Lancei duas vezes." }),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let (status, body) = api.owner(Method::DELETE, &uri(&first), Some(reason)).await;
+        assert_eq!(status, refused, "{body}");
+    }
+    api.ok(
+        Method::DELETE,
+        &uri(&first),
+        Some(json!({ "reason": "Lancei duas vezes." })),
+    )
+    .await;
+    api.ok(Method::DELETE, &uri(&second), None).await;
+
+    let live = api.ok(Method::GET, "/transactions", None).await;
+    assert_eq!(live["meta"]["total"], 1);
+    let every = "/transactions?include_reversed=true";
+    let all = api.ok(Method::GET, every, None).await;
+    let rows: Vec<(i64, i64, bool, Option<&str>)> = all["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["amount"].as_i64().unwrap(),
+                entry["balance_after"].as_i64().unwrap(),
+                entry["deleted_at"].is_string(),
+                entry["reversal_reason"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (400, 600, false, None),
+            (200, 1_000, true, None),
+            (100, 1_000, true, Some("Lancei duas vezes.")),
+        ]
+    );
+    let (_, clerk) = api
+        .call(Some(&["transaction:read"]), Method::GET, every, None)
+        .await;
+    assert_eq!(clerk["meta"]["total"], 3);
+    assert!(clerk["data"][2].get("reversal_reason").is_none(), "{clerk}");
+    let accounts = api.ok(Method::GET, "/accounts", None).await;
+    assert_eq!(accounts["data"][0]["balance"], 600);
+    let report = api
+        .ok(
+            Method::GET,
+            "/finance/reports/categories?from=2026-03-01&to=2026-03-31",
+            None,
+        )
+        .await;
+    let line = report["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|line| line["category_name"] == "Energia")
+        .unwrap();
+    assert_eq!(line["done"], 400);
+}
+
+#[sqlx::test(migrations = false)]
 async fn money_inputs_take_up_to_one_hundred_billion_reais(pool: PgPool) {
     let api = api(&pool).await;
     let cap: i64 = 10_000_000_000_000;
@@ -677,6 +768,26 @@ async fn a_title_is_settled_listed_with_totals_and_its_estorno_reopens_it(pool: 
     let removed = api.ok(Method::GET, "/transactions", None).await;
     assert_eq!(reopened["data"]["status"], "open");
     assert_eq!(removed["meta"]["total"], 0);
+    assert!(detail["data"].get("reversed_payments").is_none());
+    let shown = &reopened["data"]["reversed_payments"][0];
+    assert_eq!(shown["id"], settlement["id"]);
+    assert_eq!(shown["account_name"], "Caixa");
+    assert_eq!(shown["net"], 5_100);
+    assert_eq!(shown["settled_on"], "2026-04-12");
+    assert_eq!(shown["reason"], "Lançada em duplicidade.");
+    assert_eq!(shown["no_money_moved"], false);
+    let (_, clerk) = api
+        .call(
+            Some(&["title:read"]),
+            Method::GET,
+            &format!("/titles/{}", id(&title)),
+            None,
+        )
+        .await;
+    assert!(
+        clerk["data"]["reversed_payments"][0]["reason"].is_null(),
+        "{clerk}"
+    );
     let gone = api
         .ok(Method::DELETE, &format!("/titles/{}", id(&title)), None)
         .await;

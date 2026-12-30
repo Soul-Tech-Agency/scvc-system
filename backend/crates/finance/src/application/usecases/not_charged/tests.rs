@@ -1821,6 +1821,7 @@ async fn a_title_whose_only_offset_history_is_a_reversed_barter_can_still_be_pur
         created_at: Utc::now(),
         deleted_at: removed_at,
         reversal_reason: None,
+        no_money_moved: false,
         adjustment_reason: None,
     })
     .unwrap();

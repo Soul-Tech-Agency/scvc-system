@@ -350,7 +350,7 @@ finance_title_update                       write_pt   -        Atualizar título
 finance_transaction_get                    read       -        Consultar lançamento
 finance_transaction_list                   read       -        Listar lançamentos
 finance_transaction_register               write      -        Cadastrar lançamento
-finance_transaction_remove                 write      soft     Remover lançamento
+finance_transaction_remove                 write      soft     Estornar lançamento
 finance_transaction_update                 closed     -        Corrigir lançamento
 finance_waiver_shortfall_charge_approve    write      -        Aprovar cobrança de isenção excedida
 finance_waiver_shortfall_charge_dismiss    write      -        Dispensar cobrança de isenção excedida

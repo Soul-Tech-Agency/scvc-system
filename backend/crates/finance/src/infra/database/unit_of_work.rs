@@ -412,7 +412,8 @@ async fn write_transaction(
             let updated = sqlx::query(
                 "UPDATE finance.transactions
                  SET account_id = $3, amount = $4, occurred_on = $5, description = $6,
-                     category_id = $7, planting_id = $8, deleted_at = $9, version = version + 1
+                     category_id = $7, planting_id = $8, deleted_at = $9, reversal_reason = $11,
+                     version = version + 1
                  WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL AND version = $10",
             )
             .bind(transaction.id())
@@ -425,6 +426,7 @@ async fn write_transaction(
             .bind(transaction.planting_id())
             .bind(transaction.deleted_at())
             .bind(transaction.version())
+            .bind(transaction.reversal_reason())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -1171,7 +1173,8 @@ async fn write_settlement(
             let updated = sqlx::query(
                 "UPDATE finance.settlements
                  SET deleted_at = $3, account_id = $4, amount = $5, interest = $6, discount = $7,
-                     settled_on = $8, reversal_reason = $9, adjustment_reason = $10
+                     settled_on = $8, reversal_reason = $9, adjustment_reason = $10,
+                     no_money_moved = $11
                  WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
             )
             .bind(settlement.id())
@@ -1184,6 +1187,7 @@ async fn write_settlement(
             .bind(settlement.settled_on())
             .bind(settlement.reversal_reason())
             .bind(settlement.adjustment_reason())
+            .bind(settlement.no_money_moved())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;

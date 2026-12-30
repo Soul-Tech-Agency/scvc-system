@@ -166,6 +166,14 @@ pub trait SettlementRepository: Send + Sync {
         title_id: Uuid,
     ) -> Result<Vec<Settlement>, RepositoryError>;
 
+    /// The title's payments reversed since, the first reversed first. An offset has no money to
+    /// go back.
+    async fn reversed_payments(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError>;
+
     async fn of_offset(
         &self,
         company_id: Uuid,

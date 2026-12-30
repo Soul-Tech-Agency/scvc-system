@@ -291,6 +291,27 @@ impl SettlementRepository for FakeFinance {
         Ok(settlements)
     }
 
+    async fn reversed_payments(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError> {
+        let mut settlements: Vec<Settlement> = self
+            .state()
+            .settlements
+            .iter()
+            .filter(|settlement| {
+                settlement.company_id() == company_id
+                    && settlement.title_id() == title_id
+                    && settlement.offset_id().is_none()
+                    && settlement.is_removed()
+            })
+            .cloned()
+            .collect();
+        settlements.sort_by_key(|settlement| (settlement.deleted_at(), settlement.id()));
+        Ok(settlements)
+    }
+
     async fn of_offset(
         &self,
         company_id: Uuid,
