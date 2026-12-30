@@ -738,7 +738,8 @@ async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_
     let tickets = "SELECT (to_jsonb(t) - 'discount_weight_kg' - 'last_presence_observed_at'
                            - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason'])::text
+                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
+                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
                    FROM weighing.tickets t ORDER BY id";
     let corrections = "SELECT (to_jsonb(c) - 'source' - 'changes' - 'scale_change_id')::text
                        FROM weighing.ticket_corrections c ORDER BY corrected_at";
@@ -1382,7 +1383,8 @@ async fn the_scale_removals_go_up_down_and_up_again_and_leave_every_ticket_and_s
     let tickets = "SELECT (to_jsonb(t) - 'last_presence_observed_at' - 'removal_reason'
                            - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason'])::text
+                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
+                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
                    FROM weighing.tickets t ORDER BY id";
     let scales = "SELECT (to_jsonb(s) - 'auto_resolve_since' - 'auto_resolve_enabled_by_user_id'
                           - 'presence_first_accepted_at' - 'auto_cap_notified_at' - 'kind'
@@ -1700,7 +1702,8 @@ async fn the_automatic_reversal_columns_are_additive_and_leave_every_episode_and
                   FROM weighing.scales s ORDER BY id";
     let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason'])::text
+                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
+                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
                    FROM weighing.tickets t ORDER BY id";
     let before = (
         rows(&pool, episodes).await,
@@ -1795,11 +1798,12 @@ async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_corre
     let stock = "SELECT (to_jsonb(k) - 'posted_harvest_id' - 'posted_harvest_known'
                          - 'not_posted_at' - 'not_posted_by_user_id' - 'not_posted_reason'
                          - 'covered_by' - 'covered_by_id' - 'covered_quantity_grams'
-                         - 'posted_anyway_for' - 'ever_posted' - 'stock_rejection_title_id')::text
+                         - 'posted_anyway_for' - 'ever_posted' - 'stock_rejection_title_id' - 'without_harvest')::text
                  FROM weighing.ticket_stock k ORDER BY ticket_id";
     let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason'])::text
+                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
+                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
                    FROM weighing.tickets t ORDER BY id";
     let before = (
         rows(&pool, corrections).await,
@@ -1969,7 +1973,8 @@ async fn the_removal_reason_is_additive_and_a_ticket_removed_before_it_has_none(
         .unwrap();
     let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason'])::text
+                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
+                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
                    FROM weighing.tickets t ORDER BY id";
     let before = rows(&pool, tickets).await;
 
@@ -2000,7 +2005,8 @@ async fn a_ticket_registered_before_the_single_discount_warning_is_never_warned_
     assert!(pg.stored(ticket.id()).await.single_discount_waits());
     let tickets = "SELECT (to_jsonb(t) - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason'])::text
+                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
+                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
                    FROM weighing.tickets t ORDER BY id";
     let before = rows(&pool, tickets).await;
 
@@ -2025,7 +2031,9 @@ async fn the_open_tickets_table_is_additive_and_leaves_with_its_migration(pool: 
 
     let pg = PgWorld::new(pool.clone()).await;
     pg.import(pg.request()).await;
-    let tickets = "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id";
+    let tickets = "SELECT (to_jsonb(t) - ARRAY['warns_heavy_weight', 'weight_checked_at',
+                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
+                   FROM weighing.tickets t ORDER BY id";
     let scales = "SELECT to_jsonb(s)::text FROM weighing.scales s ORDER BY id";
     let before = (rows(&pool, tickets).await, rows(&pool, scales).await);
     let table = "SELECT coalesce(to_regclass('weighing.open_tickets')::text, 'none')";
