@@ -202,7 +202,7 @@ fn initial(purchase: &PlanPurchase, mode: PlanMode) -> (Option<Outcome>, Option<
             || stored.warnings() != resolution.warnings.as_slice();
         return (None, differs.then_some(refreshed), false);
     }
-    if purchase.reverted {
+    if purchase.reverted && purchase.counted.is_empty() {
         return (None, None, false);
     }
     if purchase.canceled || purchase.counted.is_empty() {
@@ -219,6 +219,13 @@ fn initial(purchase: &PlanPurchase, mode: PlanMode) -> (Option<Outcome>, Option<
         return (
             Some(Outcome::AwaitingRecompute),
             held(purchase, Outcome::AwaitingRecompute),
+            false,
+        );
+    }
+    if purchase.reverted {
+        return (
+            Some(Outcome::HeldLeavingSettled),
+            held(purchase, Outcome::HeldLeavingSettled),
             false,
         );
     }
@@ -1285,6 +1292,35 @@ mod tests {
 
             assert_eq!(outcomes(&plan), [None]);
             assert!(plan.changed().next().is_none());
+        }
+    }
+
+    #[test]
+    fn a_live_purchase_with_one_tax_reverted_holds_the_other_in_sight_in_every_mode() {
+        let tax = Uuid::now_v7();
+        let mut purchase = purchase(tax, "2026-09-10", 60, to(oct()));
+        purchase.reverted = true;
+        for mode in EVERY_MODE {
+            let plan = plan(
+                std::slice::from_ref(&purchase),
+                &[month(tax, sep(), 60, 0)],
+                mode,
+            );
+
+            assert_eq!(
+                outcomes(&plan),
+                [Some(Outcome::HeldLeavingSettled)],
+                "{mode:?}"
+            );
+            let after = plan.items[0].after.as_ref().unwrap();
+            let pending = after.pending().unwrap();
+            assert_eq!(
+                (after.month(), pending.month(), pending.reason()),
+                (sep(), oct(), PendingReason::HeldLeavingSettled)
+            );
+            let september = figures(&plan, tax, sep());
+            assert_eq!((september.delta, september.held_difference), (0, -60));
+            assert_eq!(figures(&plan, tax, oct()).held_difference, 60);
         }
     }
 
