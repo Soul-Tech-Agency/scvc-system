@@ -50,8 +50,9 @@ Desktop, a cerealista, Soja 2025/26, with the example of AC-1 (two refused loads
 | 01/09/2025 a 30/04/2026                                                      |
 |                                                                              |
 | (i) O fechamento guarda a posição da safra como ela está agora. Depois dele, |
-|     compras, vendas, retiradas e tickets continuam sendo aceitos, mas o que  |
-|     foi guardado não muda.                                                   |
+|     vendas e tickets da balança continuam sendo aceitos, mas o que foi       |
+|     guardado não muda. Compras e retiradas digitadas à mão são recusadas até |
+|     um dono reabrir a safra.                                                 |
 |                                                                              |
 | (!) Há 300,00 sc vendidas sem preço: o resultado fica parcial.               |
 |     Ver vendas sem preço                                                     |
@@ -106,6 +107,8 @@ Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and
 
 **Tickets left out by a review.** When the preview's `tickets_in_review` is above 0, one `Alert` warning line comes after the unpriced one, before the products: "{n} tickets ficaram de fora: podem ser os refeitos de tickets excluídos na balança que ainda não foram revisados." (one: "1 ticket ficou de fora: pode ser o refeito de um ticket excluído na balança que ainda não foi revisado."), with the link "Ver os tickets" ("Ver o ticket"), in a new tab, to `/balanca/revisao?aba=mes-fechado`, for who has `ticket:read`.
 
+**Manual tickets waiting for approval.** When `tickets_awaiting_approval` is above 0, the same kind of line follows: "{n} tickets manuais desta safra esperam aprovação. Se você fechar agora, eles ficam fora do fechamento." (one: "1 ticket manual desta safra espera aprovação. Se você fechar agora, ele fica fora do fechamento."), with the same link words, to `/balanca/tickets?situacao=esperando_aprovacao&periodo=todos` (every harvest's: the list has no harvest filter). It blocks nothing.
+
 ## The confirmation
 
 `ConfirmDialog` (`simple`, an `AlertDialog`: it closes only by its buttons and Esc) opens from "Fechar safra". Its title and its list depend on the case; the buttons are always "Cancelar" and "Fechar safra" (`default`, not destructive: nothing is removed), pending "Fechando…" with both disabled.
@@ -120,8 +123,9 @@ Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and
 | • Os tickets 1201 e 1202 voltam para o estoque e viram       |
 |   vendas para os compradores.                                |
 | • O resultado fica parcial: há 300,00 sc vendidas sem preço. |
-| • Compras, vendas, retiradas e tickets da safra continuam    |
-|   sendo aceitos depois.                                      |
+| • Depois de fechar, compras e retiradas digitadas à mão são  |
+|   recusadas até um dono reabrir a safra. Vendas e tickets    |
+|   da balança continuam sendo aceitos.                        |
 | • Por enquanto, um fechamento não pode ser desfeito. O ajuste|
 |   da sobra não tem estorno; se estiver errado, corrija com   |
 |   outro ajuste.                                              |
@@ -140,7 +144,7 @@ The list, with each line shown only when it applies:
 - **Sobra above 0, per product:** "O estoque da companhia ganha {346,65 sc} de {Soja} (sobra técnica)."
 - **Tickets taken** (included, whatever the sobra): "Os tickets {1201 e 1202} voltam para o estoque e viram vendas para os compradores." (up to three codes, then "e mais {n}"; one ticket: "O ticket 1201 volta para o estoque e vira venda para o comprador."). With tickets and a sobra of 0 (the company's balance covers them): "Os tickets {1201 e 1202} são lançados de novo e viram vendas: o estoque da companhia já cobre essas cargas." (one ticket: "O ticket 1201 é lançado de novo e vira venda: o estoque da companhia já cobre essa carga."; same cut at three codes, then "e mais {n}") These lines are absent when no load is included.
 - **Unpriced** (AC-15): "O resultado fica parcial: há {300,00 sc} vendidas sem preço." and/or "…há {200,00 sc} compradas sem preço." When the closing has more than one product, each line names its product: "O resultado fica parcial: há {300,00 sc} de {Soja} vendidas sem preço." (one product: no name, the title already says it)
-- **Always:** "Compras, vendas, retiradas e tickets da safra continuam sendo aceitos depois."
+- **Always:** "Depois de fechar, compras e retiradas digitadas à mão são recusadas até um dono reabrir a safra. Vendas e tickets da balança continuam sendo aceitos."
 - **Always, about undoing: two texts, one per slice.** The wireframe above shows the first.
 
 | Version | When it is shown | The sentence about undoing | When there is a sobra, it adds |
@@ -185,7 +189,7 @@ The same sentences appear in the order of the products. The dialog does not repe
 |---|---|---|
 | Open the page | reads the preview. Opening writes nothing. When the preview answers 422 `harvest_already_closed` the page looks for the closing in force to offer the link (below). A member with `finance_report:read` also reads the harvest's closings (`per_page=1`), only to know whether the harvest was closed and reopened before (slice 2) | `GET /harvest-closings/preview?harvest_id=` → the same shape as a closing without `id`, `status`, `closed_at`, and the reopening: `harvest_id`, `harvest_name`, `harvest_starts_on`, `harvest_ends_on`, `partial`, `products` (the figures of the position, `carried_surplus_quantity` and `carried_surplus_value` for the sobra already recorded by reopened closings, `surplus_quantity`, and the lousa in effect: `board_price_id` and `price_per_sack`, both `null` without one; `missing_quantity` is what went beyond the stock, and above 0 `total_result` is `null`), `owners` (the balances per owner as before the sobra, each with `owner_name` and `group`; only for the owner or a member with `stock_balance:read`), `tickets` (the proposed loads, each with `ticket_id`, `product_id`, `quantity`, `ticket_scale_code`, `second_weighing_at`, and `customer_name`, `null` without a buyer); a harvest with a closing in force answers 422 `harvest_already_closed` ("A safra Soja 2025/26 já foi fechada em 30/04/2026. Reabra o fechamento para fechar de novo."). And, with `finance_report:read`, `GET /harvest-closings?harvest_id=&per_page=1` (`finance_harvest_closing_list`). Owner or `harvest_closing:create` |
 | Fechar safra (the bar) | validates (a choice for every product with grain beyond the stock, and a price above 0 for every sobra), then opens the confirmation. With nothing wrong it does not call the API yet | none |
-| Fechar safra (the dialog) | closes the harvest. On 201: the dialog closes, the person goes to the closing's page (`/comercial/fechamentos-de-safra/{id}`) and a toast says "Safra fechada." | `POST /harvest-closings` with `{ harvest_id, products: [{ product_id, beyond_stock, surplus_price_per_sack, excluded_ticket_ids }] }`: one entry for each product that had proposed loads or a negative company stock; `beyond_stock` is the choice, `null` when nothing went beyond the stock; the price is sent when the product has a sobra; `excluded_ticket_ids` lists the unchecked ones. The API computes the position and the sobra again at that moment, saves the closing, and publishes `HarvestClosed` when it took tickets or has a sobra, in one transaction. Owner or `harvest_closing:create` |
+| Fechar safra (the dialog) | closes the harvest. On 201: the dialog closes, the person goes to the closing's page (`/comercial/fechamentos-de-safra/{id}`) and a toast says "Safra fechada." | `POST /harvest-closings` with `{ harvest_id, products: [{ product_id, beyond_stock, beyond_stock_quantity, surplus_price_per_sack, excluded_ticket_ids }] }` (`beyond_stock_quantity`: what "Saiu além do estoque" shows): one entry for each product that had proposed loads or a negative company stock; `beyond_stock` is the choice, `null` when nothing went beyond the stock; the price is sent when the product has a sobra; `excluded_ticket_ids` lists the unchecked ones. The API computes the position and the sobra again at that moment, saves the closing, and publishes `HarvestClosed` when it took tickets or has a sobra, in one transaction. Owner or `harvest_closing:create` |
 | Cancelar | goes to the harvest, `/estoque/safras/{id}`; nothing was saved, so it asks nothing | none |
 | Voltar para a lousa | puts the lousa's price back in the field | none |
 | Ver vendas (ou compras) sem preço | opens the list already filtered, in a new tab | none |

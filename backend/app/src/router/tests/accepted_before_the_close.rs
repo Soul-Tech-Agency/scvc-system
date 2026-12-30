@@ -170,7 +170,7 @@ impl World {
     fn harvest_closing(&self) -> Value {
         json!({
             "harvest_id": self.harvest,
-            "products": [{ "product_id": self.corn, "beyond_stock": "technical_surplus", "surplus_price_per_sack": 12_000 }],
+            "products": [{ "product_id": self.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 9_000_000, "surplus_price_per_sack": 12_000 }],
         })
     }
 

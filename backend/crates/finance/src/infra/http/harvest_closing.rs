@@ -252,6 +252,8 @@ pub struct HarvestClosingData {
     #[schema(example = "closed")]
     status: String,
     partial: bool,
+    /// Something entered or left the harvest's stock after this closing in force
+    outdated: bool,
     closed_at: DateTime<Utc>,
     closed_by: Uuid,
     #[schema(required = true, example = "Magno Antonio Moreira Lemos")]
@@ -281,6 +283,7 @@ impl From<&ClosingView> for HarvestClosingData {
             harvest_ends_on: view.harvest_ends_on,
             status: closing.status().as_str().to_string(),
             partial: closing.partial(),
+            outdated: view.outdated,
             closed_at: closing.closed_at(),
             closed_by: closing.closed_by(),
             closed_by_name: view.closed_by_name.clone(),
@@ -323,6 +326,9 @@ pub struct HarvestClosingPreviewData {
     /// The refused tickets left out: each may redo one deleted at the scale and not reviewed yet
     #[schema(example = 0)]
     tickets_in_review: usize,
+    /// The harvest's tickets typed by hand that wait for approval: a closing goes without them
+    #[schema(example = 0)]
+    tickets_awaiting_approval: i64,
     totals: ClosingTotals,
     #[schema(required = true, example = 6_059_800)]
     total_result: Option<i64>,
@@ -367,6 +373,8 @@ pub struct ClosingProductBody {
     product_id: Uuid,
     #[schema(example = "missing_entry")]
     beyond_stock: Option<String>,
+    #[schema(example = 20_799_000)]
+    beyond_stock_quantity: Option<i64>,
     #[schema(example = 12_000)]
     surplus_price_per_sack: Option<i64>,
     #[serde(default)]
@@ -397,7 +405,7 @@ pub struct ReopenHarvestClosingBody {
     security(("session" = []), ("integration_key" = [])),
     params(HarvestClosingPreviewQuery),
     responses(
-        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `missing_quantity` = the tickets' final weight minus the company's own balance, which adds when it is negative: grain that went out beyond the stock, for the closing to say if it is sobra técnica or lacks an entry. Until then `surplus_quantity` is 0 and `total_result` and `totals.total_result` are `null`. `board_price_id` and `price_per_sack` are the lousa in effect, the sobra's suggested price, both `null` without one. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents", body = HarvestClosingPreviewBody),
+        (status = 200, description = "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product, the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `missing_quantity` = the tickets' final weight minus the company's own balance, which adds when it is negative: grain that went out beyond the stock, sent to close as `beyond_stock_quantity`, less the tickets left out. `surplus_quantity` is 0 and `total_result` and `totals.total_result` are `null`. `board_price_id` and `price_per_sack` are the lousa in effect, the sobra's suggested price, or `null`. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, money in cents", body = HarvestClosingPreviewBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `harvest_closing:create` (`forbidden`)", body = ErrorBody),
@@ -447,6 +455,7 @@ pub async fn preview(
                 })
                 .collect(),
             tickets_in_review: response.tickets_in_review,
+            tickets_awaiting_approval: response.tickets_awaiting_approval,
             totals: ClosingTotals {
                 total_result,
                 ..totals(view)
@@ -464,13 +473,13 @@ pub async fn preview(
     security(("session" = []), ("integration_key" = [])),
     request_body = CloseHarvestBody,
     responses(
-        (status = 201, description = "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with grain beyond the stock (the preview's `missing_quantity`), of any kind of grain, `beyond_stock`: `technical_surplus`, the owner only, with its `surplus_price_per_sack`; or `missing_entry`, which records no sobra and leaves its loads refused, with `missing_quantity`. It also carries the proposed tickets left out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras", body = HarvestClosingBody),
+        (status = 201, description = "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with grain beyond the stock (the preview's `missing_quantity`), of any kind of grain, `beyond_stock`: `technical_surplus`, the owner only, with its `surplus_price_per_sack`; or `missing_entry`, which records no sobra and leaves its loads refused, with `missing_quantity`. With it goes `beyond_stock_quantity`, the grams beyond the stock seen before closing, the loads left out not counted (absent, 0). It also carries the proposed tickets left out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras", body = HarvestClosingBody),
         (status = 400, description = "Malformed body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `harvest_closing:create`, or `technical_surplus` from someone who isn't an owner (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such harvest in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another closing of the harvest was saved at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The harvest has a closing in force (`harvest_already_closed`); grain beyond the stock without `beyond_stock` or with another value (`invalid`, field `products.<index>.beyond_stock`, or `products` when the product wasn't sent); a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); a product given twice (`invalid`, field `products.<index>.product_id`); more than 100 products (`invalid`, field `products`); no `harvest_id` (`invalid`)", body = ErrorBody),
+        (status = 422, description = "The harvest has a closing in force (`harvest_already_closed`); grain beyond the stock without `beyond_stock` or with another value (`invalid`, field `products.<index>.beyond_stock`, or `products` when the product wasn't sent); a `beyond_stock_quantity` that isn't what the server computes now (`invalid`, field `products.<index>.beyond_stock`: read the preview again), nothing saved; a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); a product given twice (`invalid`, field `products.<index>.product_id`); more than 100 products (`invalid`, field `products`); no `harvest_id` (`invalid`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -490,6 +499,7 @@ pub async fn close(
                     .map(|product| ClosingInput {
                         product_id: product.product_id,
                         beyond_stock: product.beyond_stock,
+                        beyond_stock_quantity: product.beyond_stock_quantity,
                         surplus_price_per_sack: product.surplus_price_per_sack,
                         excluded_ticket_ids: product.excluded_ticket_ids,
                     })

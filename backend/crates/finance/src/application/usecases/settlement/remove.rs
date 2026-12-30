@@ -16,7 +16,7 @@ use crate::application::usecases::paid_by_other::{check_reversal, settlement_pai
 use crate::application::usecases::partner_credit::{
     CUSTOMER_CREDIT_ACTIVE, require_person, settlement_of_credit, unavailable,
 };
-use crate::application::usecases::payment_load::PaidLoad;
+use crate::application::usecases::payment_load::{PaidLoad, undone_load_waits};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::refund_proof::{self, REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::reversal::{retire_undone, waits_only_for_its_payments};
@@ -33,6 +33,8 @@ pub const OFFSET_REASON_REQUIRED: &str =
     "Esta baixa é um Não cobrado: estorne pela conta, com o motivo do estorno.";
 
 pub const CORRECTION_OF_UNDONE: &str = "A operação desta conta foi desfeita, então a baixa não pode ser corrigida: depois do estorno a conta não aceitaria outra. Nada foi estornado.";
+
+pub const CORRECTION_OF_UNDONE_LOAD: &str = "Uma carga desta conta foi desfeita e só sai da conta quando uma baixa for estornada. Use Estornar, escolha a carga se for perguntado, e depois registre a baixa certa. Nada foi estornado.";
 
 pub const RELOAD_TO_REVERSE: &str = "A operação desta conta foi desfeita. Recarregue a página e estorne a baixa de novo. Nada foi estornado.";
 
@@ -208,6 +210,12 @@ impl RemoveSettlementUseCase {
                     message: RELOAD_TO_REVERSE.to_string(),
                 }),
             });
+        }
+        if self.to_correct == Some(true) && undone_load_waits(&self.repositories, &title).await? {
+            return Err(rule(
+                "correction_of_undone_operation",
+                CORRECTION_OF_UNDONE_LOAD,
+            ));
         }
         title.unsettle(stored.installment_number(), stored.amount())?;
         let transaction = self

@@ -45,7 +45,7 @@ describe("HarvestClosingPage", () => {
     expect(screen.getByText("Fechada em 30/04/2026 por Ana Souza.")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Estes números ficaram guardados em 30/04/2026 e não mudam, mesmo que a safra continue recebendo compras, vendas e tickets.",
+        "Estes números ficaram guardados em 30/04/2026 e não mudam, mesmo que a safra continue recebendo vendas e tickets da balança.",
       ),
     ).toBeInTheDocument();
     const total = screen.getByRole("heading", { name: "Resultado total" }).parentElement;
@@ -65,6 +65,26 @@ describe("HarvestClosingPage", () => {
     expect(screen.getByText(/ou, se for o dono, reabra a safra e feche de novo/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Fechamentos desta safra" })).not.toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("says the closing is outdated and what to do, to the owner and to a member (AC-34)", async () => {
+    serveClosing(() => aClosing({ outdated: true }));
+    serveClosings(() => [aClosing({ outdated: true })]);
+    const { unmount } = renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    expect(await screen.findByText("Desatualizado")).toBeInTheDocument();
+    expect(screen.getByText("Este fechamento está desatualizado")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "O estoque da safra mudou depois do fechamento. Os números abaixo são os que ficaram guardados em 30/04/2026. Para guardar os números de agora, reabra a safra e feche de novo.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Estes números ficaram guardados/)).not.toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+    unmount();
+
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />, { membership: restrictedTo("finance_report:read") });
+    expect(await screen.findByText(/peça a um dono para reabrir a safra e feche de novo\.$/)).toBeInTheDocument();
   });
 
   it("shows what was left to cover with an entry", async () => {

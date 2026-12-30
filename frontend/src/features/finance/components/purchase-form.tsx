@@ -174,6 +174,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     contract_mismatch: "contract",
     contract_closed: "contract",
     harvest_crop_mismatch: "harvest",
+    harvest_closing_in_force: "alert",
     product_not_grain: "product",
     withholding_tax_inactive: "withholdings",
     installments_total_mismatch: "none",

@@ -7038,7 +7038,7 @@ async fn the_companys_own_negative_closes_discounted_from_the_house_and_in_the_s
         .created(
             "/harvest-closings",
             json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "beyond_stock": "technical_surplus", "surplus_price_per_sack": 12_000 }
+                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 21_000_000, "surplus_price_per_sack": 12_000 }
             ] }),
         )
         .await;
@@ -7091,6 +7091,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
 
     let preview = api.ok(Method::GET, &preview_path, None).await;
     assert_eq!(preview["data"]["tickets_in_review"], 0);
+    assert_eq!(preview["data"]["tickets_awaiting_approval"], 0);
     let product = &preview["data"]["products"][0];
     assert_eq!(product["missing_quantity"], 15_000_000);
     assert_eq!(product["surplus_quantity"], 0);
@@ -7122,20 +7123,31 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
                 Method::POST,
                 "/harvest-closings",
                 Some(json!({ "harvest_id": api.corn_harvest, "products": [
-                    { "product_id": api.corn, "beyond_stock": beyond_stock, "surplus_price_per_sack": 0 }
+                    { "product_id": api.corn, "beyond_stock": beyond_stock, "beyond_stock_quantity": 15_000_000, "surplus_price_per_sack": 0 }
                 ] })),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(body["error"]["field"], field);
     }
+    let (status, body) = api
+        .owner(
+            Method::POST,
+            "/harvest-closings",
+            Some(json!({ "harvest_id": api.corn_harvest, "products": [
+                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 14_000_000, "surplus_price_per_sack": 12_000 }
+            ] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "products.0.beyond_stock");
     let (refused, _) = api
         .call(
             Some(&["harvest_closing:create"]),
             Method::POST,
             "/harvest-closings",
             Some(json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "beyond_stock": "technical_surplus", "surplus_price_per_sack": 12_000 }
+                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 15_000_000, "surplus_price_per_sack": 12_000 }
             ] })),
         )
         .await;
@@ -7144,7 +7156,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         .created(
             "/harvest-closings",
             json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "beyond_stock": "technical_surplus", "surplus_price_per_sack": 12_000 }
+                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 15_000_000, "surplus_price_per_sack": 12_000 }
             ] }),
         )
         .await;
@@ -7187,6 +7199,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         recorded["data"]["products"][0]["surplus_movement_id"],
         json!(movement_id)
     );
+    assert_eq!(recorded["data"]["outdated"], false);
     let position = api
         .ok(
             Method::GET,
@@ -7198,6 +7211,24 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         )
         .await;
     assert_eq!(position["data"]["closing"]["id"], closing["id"]);
+    let (status, refused) = api
+        .owner(
+            Method::POST,
+            "/purchases",
+            Some(json!({
+                "producer_id": api.producer,
+                "product_id": api.corn,
+                "harvest_id": api.corn_harvest,
+                "quantity": 60_000,
+                "purchased_on": "2026-04-23",
+                "producer_note": "with_note",
+                "confirm_negative_balance": true
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "harvest_closing_in_force");
+    assert_eq!(refused["error"]["harvest_id"], json!(api.corn_harvest));
 
     let (status, body) = api
         .owner(
@@ -7279,7 +7310,7 @@ async fn a_harvest_closes_naming_the_loads_that_wait_for_an_entry_and_asks_no_pr
         .created(
             "/harvest-closings",
             json!({ "harvest_id": api.harvest, "products": [
-                { "product_id": api.soybean, "beyond_stock": "missing_entry" }
+                { "product_id": api.soybean, "beyond_stock": "missing_entry", "beyond_stock_quantity": 15_000_000 }
             ] }),
         )
         .await;

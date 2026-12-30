@@ -39,6 +39,7 @@ function aCredit(overrides: Partial<CustomerCredit> = {}): CustomerCredit {
     can_use: false,
     can_return: false,
     moves: [],
+    undone_proof_ids: [],
     ...overrides,
   };
 }
@@ -256,15 +257,7 @@ describe("the customer's credit used, returned and undone", () => {
     serveAccounts([anAccount()]);
     const credit = aCredit({
       can_return: true,
-      moves: [
-        aMove({
-          kind: "return",
-          title_id: null,
-          title_description: null,
-          document_ids: ["free"],
-          undone: { at: "2026-12-03T12:00:00Z", by_name: null, reason: null },
-        }),
-      ],
+      undone_proof_ids: ["free"],
     });
     const aRefund = (id: string, name: string, used: boolean) =>
       aProof({

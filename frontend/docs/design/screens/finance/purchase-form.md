@@ -241,6 +241,7 @@ The **due line** says when the conta falls due, from the table of "Titles". It s
 | 422 `board_price_missing` | under "Lousa usada": the API's message and the button "Lançar lousa" |
 | 422 `board_price_not_in_effect` | under "Lousa usada": the API's message and "Confira o preço e envie de novo."; the list is fetched again and the line and the price updated; nothing is sent by itself |
 | 422 `contract_harvest_mismatch`, `contract_mismatch`, `contract_closed` | under "Contrato": the API's message; the contracts are fetched again |
+| 422 `harvest_closing_in_force` | the form's `Alert`: the API's message, which names the closed harvest and says to reopen it; what was typed stays |
 | 422 `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).") | under the sum line: the API's message |
 | 422 `withholding_tax_inactive` ("O imposto {nome} está inativo e não é retido em novas compras.") | under "Impostos retidos": the API's message; the taxes are fetched again (an owner turned one off while the form was open) |
 | 422 `invalid` on `withholding_tax_ids` ("Os impostos retidos somam 100% ou mais do valor da compra.") | under "Impostos retidos": the API's message |

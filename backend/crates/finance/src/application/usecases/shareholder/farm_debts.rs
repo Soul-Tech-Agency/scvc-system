@@ -34,8 +34,8 @@ pub enum NotLinkedReason {
     OtherCpf,
     /// It has a sócio's CPF, and more than one sócio in its own Settings.
     SeveralPartners,
-    /// It has a sócio's CPF, and no sócio in its own Settings: whether he is the only one is unknown.
-    PartnersNotInformed,
+    /// It has a sócio's CPF, and the one sócio in its own Settings has another.
+    OtherPartner,
 }
 
 impl NotLinkedReason {
@@ -43,7 +43,7 @@ impl NotLinkedReason {
         match self {
             Self::OtherCpf => "other_cpf",
             Self::SeveralPartners => "several_partners",
-            Self::PartnersNotInformed => "partners_not_informed",
+            Self::OtherPartner => "other_partner",
         }
     }
 }
@@ -84,10 +84,19 @@ pub async fn farm_debts(
         .await?
     {
         let partners_there = repositories.settings.get(farm.company_id).await?;
-        let owner = match (farm.partner_id, partners_there.shareholder_ids().len()) {
+        let owner = match (farm.partner_id, partners_there.shareholder_ids()) {
             (None, _) => Err(NotLinkedReason::OtherCpf),
-            (Some(_), 0) => Err(NotLinkedReason::PartnersNotInformed),
-            (Some(owner), 1) => Ok(owner),
+            (Some(owner), []) => Ok(owner),
+            (Some(owner), there @ [_]) => {
+                let same = owners
+                    .farms_by_cpf(farm.company_id, there, &[farm.company_id])
+                    .await?;
+                if same.iter().any(|farm| farm.partner_id.is_some()) {
+                    Ok(owner)
+                } else {
+                    Err(NotLinkedReason::OtherPartner)
+                }
+            }
             (Some(_), _) => Err(NotLinkedReason::SeveralPartners),
         };
         if owner == Ok(partner_id) {

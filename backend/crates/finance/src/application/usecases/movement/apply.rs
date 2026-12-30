@@ -3942,6 +3942,56 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_payment_is_not_corrected_while_an_undone_load_waits_in_the_bill() {
+            for count in [1, 2] {
+                let kit = Kit::new();
+                let loads = loads(&kit, count).await;
+                let bill = bill_of(&kit, TitleOrigin::Fixation(loads.fixation_id));
+                let payment = receive(&kit, &bill, bill.amount()).await;
+                let correct = async |id| {
+                    RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                        .stating_correction(Some(true))
+                        .handle(
+                            &kit.owner(),
+                            RemoveSettlementRequest {
+                                id,
+                                reason: "Valor de uma carga só.".to_string(),
+                            },
+                        )
+                        .await
+                        .map(|_| ())
+                };
+                apply(&kit, reversal_of(loads.exits.last().unwrap()))
+                    .await
+                    .unwrap();
+                let undone = *loads.sales.last().unwrap();
+                assert_eq!(status(&kit, undone), CommercialStatus::Reverted);
+                let titles = kit.store.titles();
+
+                match correct(payment).await {
+                    Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                        assert_eq!(code, "correction_of_undone_operation");
+                        assert!(message.starts_with("Uma carga desta conta foi desfeita"));
+                    }
+                    other => panic!("expected a refusal, got {other:?}"),
+                }
+                assert_eq!(kit.store.titles(), titles);
+
+                reverse(&kit, &kit.owner(), payment, Some(undone))
+                    .await
+                    .unwrap();
+                assert_eq!(status(&kit, undone), CommercialStatus::Canceled);
+                if count == 2 {
+                    let bill = bill_of(&kit, TitleOrigin::Fixation(loads.fixation_id));
+                    let one_load = receive(&kit, &bill, LOAD).await;
+                    assert_eq!(open(&kit, &loads), 0);
+                    correct(one_load).await.unwrap();
+                    assert_eq!(open(&kit, &loads), LOAD);
+                }
+            }
+        }
+
+        #[tokio::test]
         async fn the_only_load_of_the_bill_needs_no_choice() {
             let kit = Kit::new();
             let loads = loads(&kit, 1).await;
