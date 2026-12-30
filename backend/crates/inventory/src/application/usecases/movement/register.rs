@@ -911,11 +911,7 @@ impl RegisterMovementUseCase {
         if needs_reason && movement.reason().is_none() {
             return Err(invalid("reason", "Informe o motivo."));
         }
-        let mut companies = vec![company_id];
-        if destination_company != company_id {
-            companies.push(destination_company);
-        }
-        for company_id in companies {
+        if kind == MovementKind::Exit && origin.owner_id.is_some() && product.is_grain() {
             refuse_a_closed_harvest(
                 self.harvest_closings.as_ref(),
                 self.harvest_repository.as_ref(),
@@ -3714,58 +3710,87 @@ mod tests {
         }
     }
 
-    /// One of each kind a person types, all in `world.harvest`.
-    fn typed_in_the_harvest(world: &World) -> Vec<RegisterMovementRequest> {
-        let of = |owner_id| MovementLineInput {
+    fn of_the_harvest(world: &World, owner_id: Option<Uuid>) -> MovementLineInput {
+        MovementLineInput {
             owner_id,
             harvest_id: Some(world.harvest.id()),
             ..line(&world.soybean, 100)
-        };
+        }
+    }
+
+    /// João takes his soybean out of `world.harvest`.
+    fn withdrawal(world: &World) -> RegisterMovementRequest {
+        RegisterMovementRequest {
+            confirm_negative_balance: true,
+            ..request(
+                MovementKind::Exit,
+                vec![of_the_harvest(world, Some(world.joao))],
+            )
+        }
+    }
+
+    /// What else a person types in `world.harvest`, one of each kind.
+    fn typed_besides_a_withdrawal(world: &World) -> Vec<RegisterMovementRequest> {
+        let of = |owner_id| of_the_harvest(world, owner_id);
         let reason = Some("Contagem".to_string());
+        let adjustment = |direction| RegisterMovementRequest {
+            direction: Some(direction),
+            reason: reason.clone(),
+            ..request(MovementKind::Adjustment, vec![of(None)])
+        };
         vec![
             request(MovementKind::Entry, vec![of(None)]),
-            request(MovementKind::Exit, vec![of(Some(world.joao))]),
+            request(MovementKind::Entry, vec![of(None)]),
+            request(MovementKind::Exit, vec![of(None)]),
             RegisterMovementRequest {
                 reason: reason.clone(),
                 ..request(MovementKind::Loss, vec![of(None)])
             },
-            RegisterMovementRequest {
-                direction: Some(AdjustmentDirection::Increase),
-                reason,
-                ..request(MovementKind::Adjustment, vec![of(None)])
-            },
+            adjustment(AdjustmentDirection::Increase),
+            adjustment(AdjustmentDirection::Decrease),
+            request(MovementKind::Entry, vec![of(Some(world.joao))]),
             RegisterMovementRequest {
                 transfer_purpose: Some(TransferPurpose::Correction),
                 ..request(
                     MovementKind::Transfer,
                     vec![
-                        MovementLineInput {
-                            owner_id: Some(world.joao),
-                            ..line(&world.soybean, 100)
-                        },
                         of(Some(world.joao)),
+                        MovementLineInput {
+                            harvest_id: None,
+                            ..of(Some(world.joao))
+                        },
                     ],
                 )
-            },
-            RegisterMovementRequest {
-                used_in_harvest_id: Some(world.harvest.id()),
-                ..request(MovementKind::Exit, vec![line(&world.diesel, 100)])
             },
         ]
     }
 
     #[tokio::test]
-    async fn est_p6_a_closed_harvest_refuses_every_movement_typed_by_hand_and_writes_nothing() {
+    async fn est_p6_a_closed_harvest_refuses_the_withdrawal_typed_by_hand_and_writes_nothing() {
         let mut world = world();
         let (company_id, harvest_id) = (world.company_id, world.harvest.id());
         closing(&mut world, company_id, harvest_id);
 
-        for typed in typed_in_the_harvest(&world) {
-            assert_harvest_closed(register(&world, typed).await.unwrap_err(), harvest_id);
-        }
+        let refused = register(&world, withdrawal(&world)).await.unwrap_err();
 
+        assert_harvest_closed(refused, harvest_id);
         assert!(world.movements.stored().is_empty());
         assert!(world.movements.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_closed_harvest_still_takes_everything_else_typed_by_hand() {
+        let mut world = world();
+        let (company_id, harvest_id) = (world.company_id, world.harvest.id());
+        closing(&mut world, company_id, harvest_id);
+        let typed = typed_besides_a_withdrawal(&world);
+        let expected = typed.len();
+
+        for typed in typed {
+            register(&world, typed).await.unwrap();
+        }
+
+        assert_eq!(world.movements.stored().len(), expected);
     }
 
     #[tokio::test]
@@ -3774,10 +3799,10 @@ mod tests {
         let (company_id, harvest_id) = (world.company_id, world.harvest.id());
         closing(&mut world, company_id, harvest_id);
         let batch = || {
-            let mut typed = typed_in_the_harvest(&world);
-            typed.truncate(1);
-            typed.insert(0, entry_of(&world.diesel, 100, 500));
-            typed
+            vec![
+                request(MovementKind::Entry, vec![of_the_harvest(&world, None)]),
+                withdrawal(&world),
+            ]
         };
 
         let written = world
@@ -3806,10 +3831,14 @@ mod tests {
             (world.other_company, world.harvest.id()),
         ] {
             closing(&mut world, company_id, harvest_id);
-            let entry = typed_in_the_harvest(&world).remove(0);
+            let entry = request(
+                MovementKind::Entry,
+                vec![of_the_harvest(&world, Some(world.joao))],
+            );
             register(&world, entry).await.unwrap();
+            register(&world, withdrawal(&world)).await.unwrap();
         }
-        assert_eq!(world.movements.stored().len(), 2);
+        assert_eq!(world.movements.stored().len(), 4);
     }
 
     #[tokio::test]
@@ -3821,39 +3850,11 @@ mod tests {
         );
         world.usecase.harvest_closings = closings.clone();
 
-        for typed in typed_in_the_harvest(&world) {
-            assert!(matches!(
-                register(&world, typed).await,
-                Err(UseCaseError::Forbidden("stock_entry_exit:create"))
-            ));
-        }
+        assert!(matches!(
+            register(&world, withdrawal(&world)).await,
+            Err(UseCaseError::Forbidden("stock_entry_exit:create"))
+        ));
 
         assert!(closings.asked().is_empty());
-    }
-
-    #[tokio::test]
-    async fn est_p6_a_transfer_to_another_company_needs_the_harvest_open_there_too() {
-        let mut world = world();
-        let there = soybean_harvest(world.other_company);
-        world.usecase.harvest_repository =
-            Arc::new(FakeHarvestRepository::with(vec![there.clone()]));
-        let other_company = world.other_company;
-        closing(&mut world, other_company, there.id());
-        let transfer = request(
-            MovementKind::Transfer,
-            vec![
-                line(&world.soybean, 100),
-                MovementLineInput {
-                    company_id: Some(other_company),
-                    harvest_id: Some(there.id()),
-                    ..line(&world.other_soybean, 100)
-                },
-            ],
-        );
-
-        let refused = register(&world, transfer).await.unwrap_err();
-
-        assert_harvest_closed(refused, there.id());
-        assert!(world.movements.stored().is_empty());
     }
 }

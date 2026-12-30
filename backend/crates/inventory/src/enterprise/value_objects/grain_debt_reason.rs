@@ -7,6 +7,9 @@ const MAX_CHARS: usize = 200;
 pub const WAIVE: &str = "Escreva o motivo para não cobrar (pelo menos 10 caracteres).";
 pub const WAIVE_REVERSAL: &str = "Escreva o motivo do estorno (pelo menos 10 caracteres).";
 
+/// What stays in place of the typed reasons of a partner purged at his request (ADR 0046 R11.4).
+pub const FORGOTTEN_REASON: &str = "Removido a pedido do titular";
+
 /// The characters `grain_debt_actions_reason_check` trims.
 fn is_space(c: char) -> bool {
     matches!(

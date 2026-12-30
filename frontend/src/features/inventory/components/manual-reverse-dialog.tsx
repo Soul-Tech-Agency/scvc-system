@@ -53,6 +53,7 @@ import {
   manualReverseSuccess,
   manualReverseTitle,
   negativeConfirmText,
+  negativeTitle,
   quantityDirection,
   type CoveredTicket,
 } from "../lib/manual-reversal";
@@ -396,7 +397,7 @@ export function ManualReverseDialog({
         {negative ? (
           <>
             <DialogHeader>
-              <DialogTitle>{TEXTS.negativeTitle}</DialogTitle>
+              <DialogTitle>{negativeTitle(line)}</DialogTitle>
               <DialogDescription className="tabular-nums">{negative.text}</DialogDescription>
             </DialogHeader>
             <DialogFooter>

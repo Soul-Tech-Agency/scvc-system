@@ -65,6 +65,69 @@ impl NegativeStockWorld<'_> {
     }
 }
 
+/// K-14: the purge at the holder's request reaches the waiver and its copies in the audit.
+#[sqlx::test]
+async fn a_purged_partner_leaves_no_typed_reason_of_his_waivers(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let partner = world.partner_in_debt(300 * SACK).await;
+    let waive = json!({
+        "owner_id": partner, "product_id": world.soy, "harvest_id": world.harvest,
+        "quantity": 300 * SACK, "expected_open_quantity": 300 * SACK,
+        "reason": "Acerto falado com o produtor"
+    });
+    let (status, first) = world
+        .call("POST", "/grain-debts/waive", Some(waive.clone()))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let undo = format!(
+        "/grain-debts/waivers/{}/reverse",
+        first["data"]["action_id"].as_str().unwrap()
+    );
+    let why = json!({ "reason": "Acerto falado de novo" });
+    let (status, undone) = world.call("POST", &undo, Some(why)).await;
+    assert_eq!(status, StatusCode::OK, "{undone}");
+    let (status, again) = world.call("POST", "/grain-debts/waive", Some(waive)).await;
+    assert_eq!(status, StatusCode::CREATED, "{again}");
+    api.dispatcher.deliver_pending().await;
+    let typed = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM audit.change_records
+             WHERE before::text LIKE '%Acerto falado%' OR after::text LIKE '%Acerto falado%'",
+        )
+        .fetch_one(&api.pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(typed().await, 3);
+
+    let (status, purged) = world
+        .call("POST", &format!("/partners/{partner}/purge"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{purged}");
+    api.dispatcher.deliver_pending().await;
+
+    let history = world.get("/grain-debts/history").await;
+    let entries = history["data"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    for entry in entries {
+        assert_eq!(entry["reason"], "Removido a pedido do titular");
+        assert_eq!(entry["quantity"], 300 * SACK);
+    }
+    assert_eq!(
+        entries[1]["reversed"]["reason"],
+        "Removido a pedido do titular"
+    );
+    assert_eq!(typed().await, 0);
+    let counts: Vec<Value> = sqlx::query_scalar(
+        "SELECT after FROM audit.change_records WHERE action = 'inventory.partner_purged'",
+    )
+    .fetch_all(&api.pool)
+    .await
+    .unwrap();
+    assert_eq!(counts, [json!({ "grain_debt_waivers": 2 })]);
+}
+
 /// The owner charges part of a debt, the answer is lost, the window closes and the list shows a
 /// smaller debt; charging again from there must find the first charge.
 #[sqlx::test]

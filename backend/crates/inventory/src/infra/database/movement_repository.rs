@@ -27,6 +27,7 @@ use crate::application::repositories::traits::movement_repository::{
 };
 use crate::enterprise::entities::movement::{Movement, MovementLine, MovementRecord};
 use crate::enterprise::stock_policy::{self, NegativePolicy};
+use crate::enterprise::value_objects::grain_debt_reason::FORGOTTEN_REASON;
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
 use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 
@@ -895,7 +896,8 @@ async fn record_grain_debt_reversals(
         let updated = sqlx::query(
             "UPDATE inventory.grain_debt_actions
              SET reversal_movement_id = $3, reversed_by = $4, reversed_at = $5,
-                 reversal_reason = $6
+                 reversal_reason = CASE
+                   WHEN $6::text IS NOT NULL AND reason = $7 THEN $7 ELSE $6 END
              WHERE company_id = $1 AND movement_id = $2 AND reversed_at IS NULL",
         )
         .bind(line.company_id())
@@ -904,6 +906,7 @@ async fn record_grain_debt_reversals(
         .bind(user_id)
         .bind(reversal.created_at())
         .bind(reversal.waiver_reversal_reason())
+        .bind(FORGOTTEN_REASON)
         .execute(&mut *conn)
         .await?;
         if updated.rows_affected() != 1 {

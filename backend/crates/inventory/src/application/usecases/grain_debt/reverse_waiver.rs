@@ -17,7 +17,9 @@ use crate::application::usecases::movement::{movement_json, movement_registered,
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::entities::movement::{Movement, NotReversible};
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
-use crate::enterprise::value_objects::grain_debt_reason::{WAIVE_REVERSAL, grain_debt_reason};
+use crate::enterprise::value_objects::grain_debt_reason::{
+    FORGOTTEN_REASON, WAIVE_REVERSAL, grain_debt_reason,
+};
 
 const ACTION: &str = "grain_debt_action";
 
@@ -55,6 +57,16 @@ impl ReverseGrainDebtWaiverUseCase {
         let reason = grain_debt_reason(&request.reason, WAIVE_REVERSAL)?;
         let company_id = actor.company_id();
         let action = self.waiver(company_id, request.action_id).await?;
+        let known = self
+            .names
+            .partners
+            .exists(company_id, action.owner_id())
+            .await?;
+        let reason = if known {
+            reason
+        } else {
+            FORGOTTEN_REASON.to_string()
+        };
         let original = self
             .movement_repository
             .find_by_id(company_id, action.movement_id())

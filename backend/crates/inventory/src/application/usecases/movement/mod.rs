@@ -52,8 +52,8 @@ pub enum Outcome {
     Duplicate,
 }
 
-/// ADR 0032 D3.4, EST-P6: what is typed by hand is refused while a harvest it touches has a
-/// closing in force. Read just before the write; the race with a closing committed in the same
+/// ADR 0032 D3.4, EST-P6: a withdrawal typed by hand, and the undoing of what was typed, are refused
+/// while a harvest they touch has a closing in force. Read just before the write; the race with a closing committed in the same
 /// instant is accepted (D8).
 async fn refuse_a_closed_harvest(
     closings: &dyn HarvestClosingDirectory,

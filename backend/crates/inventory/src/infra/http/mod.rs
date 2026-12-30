@@ -459,8 +459,10 @@ mod tests {
     use crate::application::ports::fakes::stock_change_directory::FakeStockChangeDirectory;
     use crate::application::ports::fakes::undo_check::FakeUndoCheck;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
+    use crate::application::usecases::fixtures::inbox;
+    use crate::enterprise::value_objects::grain_debt_reason::FORGOTTEN_REASON;
     use crate::infra::database::covered_tickets::fakes::FakeCoveredTickets;
-    use crate::infra::database::testing::{migrate, outbox_types};
+    use crate::infra::database::testing::{action, migrate, outbox_types};
 
     fn grain_debt_directories() -> GrainDebtDirectories {
         GrainDebtDirectories {
@@ -485,15 +487,35 @@ mod tests {
     impl Api {
         /// The same company, with this harvest closed.
         fn closing(self, pool: &PgPool, harvest_id: Uuid) -> Self {
+            let partners =
+                FakePartnerDirectory::default().with(self.company_id, self.joao, "João da Silva");
+            let closings =
+                FakeHarvestClosingDirectory::default().closed(self.company_id, harvest_id);
+            self.reading(pool, partners, closings)
+        }
+
+        /// The same company, after João was purged.
+        fn without_joao(self, pool: &PgPool) -> Self {
+            self.reading(
+                pool,
+                FakePartnerDirectory::default(),
+                FakeHarvestClosingDirectory::default(),
+            )
+        }
+
+        fn reading(
+            self,
+            pool: &PgPool,
+            partners: FakePartnerDirectory,
+            closings: FakeHarvestClosingDirectory,
+        ) -> Self {
             Api {
                 router: router(
                     pool.clone(),
-                    Arc::new(FakePartnerDirectory::default()),
+                    Arc::new(partners),
                     Arc::new(FakeMembershipDirectory::default()),
                     Arc::new(FakeCompanyDirectory::default()),
-                    Arc::new(
-                        FakeHarvestClosingDirectory::default().closed(self.company_id, harvest_id),
-                    ),
+                    Arc::new(closings),
                     Arc::new(FakeCoveredTickets::default()),
                     Arc::new(FakeUndoCheck::default()),
                     Arc::new(FakeClosedMonths::default()),
@@ -507,7 +529,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn est_p6_a_movement_typed_into_a_closed_harvest_is_refused_alone_and_in_a_batch(
+    async fn est_p6_only_a_withdrawal_typed_in_a_closed_harvest_is_refused_alone_and_in_a_batch(
         pool: PgPool,
     ) {
         let api = api(&pool).await;
@@ -518,7 +540,7 @@ mod tests {
             .created("/harvests", json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" }))
             .await;
         let entry = |harvest_id: Value| json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "harvest_id": harvest_id, "quantity": 1_000 }] });
-        let inside = entry(harvest["id"].clone());
+        let inside = json!({ "kind": "exit", "confirm_negative_balance": true, "lines": [{ "product_id": soybean["id"], "owner_id": api.joao, "harvest_id": harvest["id"], "quantity": 1_000 }] });
         let batch = json!({ "movements": [entry(Value::Null), inside] });
         let api = api.closing(&pool, harvest["id"].as_str().unwrap().parse().unwrap());
         let refusal = |index: Option<u64>| {
@@ -545,7 +567,8 @@ mod tests {
         let (_, movements) = api.owner(Method::GET, "/movements", None).await;
         assert_eq!(movements["meta"]["total"], 0);
 
-        api.created("/movements", entry(Value::Null)).await;
+        api.created("/movements", entry(harvest["id"].clone()))
+            .await;
     }
 
     async fn api_with(pool: &PgPool, closed_months: Arc<dyn ClosedMonths>) -> Api {
@@ -2395,6 +2418,83 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(in_the_movements, 0);
+    }
+
+    async fn typed_texts(pool: &PgPool, text: &str) -> (i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM inventory.grain_debt_actions
+                     WHERE reason LIKE $1 OR reversal_reason LIKE $1),
+                    (SELECT count(*) FROM outbox.events WHERE payload::text LIKE $1)",
+        )
+        .bind(format!("%{text}%"))
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purged_partner_gets_no_waiver_and_an_undo_keeps_no_typed_reason(pool: PgPool) {
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 6_000_000, 300_000).await;
+        let body = waiver(&api, product_id, harvest_id, 100_000, 300_000);
+        let (_, waived) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(body.clone()))
+            .await;
+        let undo = format!(
+            "/grain-debts/waivers/{}/reverse",
+            waived["data"]["action_id"].as_str().unwrap()
+        );
+        let api = api.without_joao(&pool);
+
+        let (refused, _) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(body))
+            .await;
+        let (short, _) = api
+            .owner(Method::POST, &undo, Some(json!({ "reason": "engano" })))
+            .await;
+        let why = json!({ "reason": "Combinado com o João" });
+        let (status, undone) = api.owner(Method::POST, &undo, Some(why)).await;
+
+        assert_eq!(refused, StatusCode::NOT_FOUND);
+        assert_eq!(short, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(status, StatusCode::OK, "{undone}");
+        assert_eq!(undone["data"]["reversed"]["reason"], FORGOTTEN_REASON);
+        assert_eq!(typed_texts(&pool, "Combinado com").await, (0, 0));
+        assert_eq!(balances(&pool, product_id).await, [6_000_000, -300_000]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_undo_at_the_same_time_as_the_purge_keeps_no_typed_reason(pool: PgPool) {
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 6_000_000, 300_000).await;
+        let repository = PgGrainDebtRepository::with_open_months(pool.clone());
+        for together in [true, false] {
+            let body = waiver(&api, product_id, harvest_id, 300_000, 300_000);
+            let (_, waived) = api
+                .owner(Method::POST, "/grain-debts/waive", Some(body))
+                .await;
+            let undo = format!(
+                "/grain-debts/waivers/{}/reverse",
+                waived["data"]["action_id"].as_str().unwrap()
+            );
+            let entry = inbox("inventory.PartnerPurged");
+            let record = |_: u64| action(api.joao);
+            let purge = repository.forget_waiver_reasons(api.company_id, api.joao, &entry, &record);
+            let why = json!({ "reason": "Combinado com o João" });
+            let undo = api.owner(Method::POST, &undo, Some(why));
+
+            let (forgotten, (status, answer)) = if together {
+                tokio::join!(purge, undo)
+            } else {
+                (purge.await, undo.await)
+            };
+
+            assert_eq!(forgotten.unwrap(), Some(1));
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert_eq!(typed_texts(&pool, "Combinado com").await.0, 0);
+            assert_eq!(typed_texts(&pool, "Sobra pequena").await.0, 0);
+        }
+        assert_eq!(balances(&pool, product_id).await, [6_000_000, -300_000]);
     }
 
     #[sqlx::test(migrations = false)]
