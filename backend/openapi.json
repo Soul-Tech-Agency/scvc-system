@@ -126854,7 +126854,7 @@
               "string",
               "null"
             ],
-            "description": "Why the move to `competence_pending` waits: `held_leaving_settled`,\n`held_entering_settled`, `emptying_settled_month`, `held_installments`, or\n`awaiting_recompute`; null exactly when `competence_pending` is",
+            "description": "Why the move to `competence_pending` waits: `held_leaving_settled`,\n`held_entering_settled`, `emptying_settled_month`, `held_installments`,\n`held_period_closed`, or `awaiting_recompute`; null exactly when `competence_pending` is",
             "example": "held_leaving_settled"
           },
           "competence_source": {

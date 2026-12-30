@@ -24098,8 +24098,8 @@ export interface components {
             competence_pending: string | null;
             /**
              * @description Why the move to `competence_pending` waits: `held_leaving_settled`,
-             *     `held_entering_settled`, `emptying_settled_month`, `held_installments`, or
-             *     `awaiting_recompute`; null exactly when `competence_pending` is
+             *     `held_entering_settled`, `emptying_settled_month`, `held_installments`,
+             *     `held_period_closed`, or `awaiting_recompute`; null exactly when `competence_pending` is
              * @example held_leaving_settled
              */
             competence_pending_reason: string | null;
