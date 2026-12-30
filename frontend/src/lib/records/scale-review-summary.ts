@@ -33,7 +33,7 @@ export function scaleReviewSummaryQueryOptions() {
 
 export function scaleRefreshing(enabled: boolean, inHiddenTab: boolean) {
   return {
-    refetchInterval: (query: { state: { error: unknown } }) => {
+    refetchInterval: (query: { state: { error: Error | null } }) => {
       if (isUnauthenticated(query.state.error)) return false as const;
       return focusManager.isFocused() ? SUMMARY_REFRESH_MS : HIDDEN_REFRESH_MS;
     },
