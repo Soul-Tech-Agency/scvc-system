@@ -1824,3 +1824,9 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - A fixação of a purchase contract is a purchase, so it is refused too.
 - "Desatualizado" is read from the stock at each request; nothing is stored.
 - Canonical docs: `backend/crates/finance/docs/harvest-position.md` (The closing), `backend/crates/finance/docs/stock-and-pricing.md` (Registering a purchase).
+
+## 2026-12-30: the scale program finds unlogged corrections sooner and keeps a ticket for 30 days (BAL-03, BAL-04)
+
+- **User (2026-12-29):** an unsent ticket leaves the queue after 30 days instead of 90 (the warning from 20 is our number) and stays listed until "Reenviar"; a change the scale's log does not record must show up in about 30 seconds without weighing on the scale's computer.
+- **How:** the last 2 days are read again every 30 seconds, the last 30 days stay at every 5 minutes, and only that check looks for deletions.
+- Canonical doc: `docs/product/features/scale-app.md`.
