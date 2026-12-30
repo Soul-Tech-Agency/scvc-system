@@ -446,9 +446,9 @@ class R5(r4.Estado):
         erros = [] if self.abertos()[:2] == [50_000, 10_000] else [f"em aberto: {self.abertos()}"]
         if (veio := self.com_quem()) != ([self.loja], False):
             erros.append(f"a lista devia mostrar a loja, e o filtro por quem pagou não achar: {veio}")
-        erros += self.recusado("acerto novo", "title_has_reimbursement", lambda: self.pede_acerto(self.contas[0], 1_000))
+        erros += self.recusado("acerto novo", "title_has_settlements", lambda: self.pede_acerto(self.contas[0], 1_000))
         codigo, resposta = self.candidatas()
-        if codigo != 422 or "title_has_reimbursement" not in json.dumps(resposta):
+        if codigo != 422 or "title_has_settlements" not in json.dumps(resposta):
             erros.append(f"as contas para acertar responderam {codigo} {json.dumps(resposta)[:180]}")
         self.desfaz_encontro(self.pequeno)
         if (abertos := self.abertos()[:2]) != [55_000, 15_000]:
