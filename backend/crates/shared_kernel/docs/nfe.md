@@ -37,7 +37,7 @@ pub enum SignatureProblem { Malformed, UnsupportedAlgorithm, ReferenceMismatch, 
 pub struct TrustAnchors;                  // from_der / from_pem(roots, intermediates) -> Result<_, String> (both lists required, parsed eagerly); empty() in tests only
 pub enum CompanyRole { Recipient, Issuer }
 pub fn company_role(data: &NfeData, company_documents: &[Document]) -> Option<CompanyRole>;
-pub mod depth { MAX_DEPTH = 64, MAX_ATTRIBUTES = 64, MAX_NAMESPACES_PER_ELEMENT = 4, MAX_NAMESPACES = 16, MAX_ELEMENTS = 100_000, within_limit(bytes), within_limits(bytes) }
+pub mod depth { MAX_DEPTH = 64, MAX_ATTRIBUTES = 64, MAX_NAMESPACES_PER_ELEMENT = 4, MAX_NAMESPACES = 16, MAX_NAMESPACE_TAG_BYTES = 4_096, MAX_ELEMENTS = 100_000, within_limit(bytes), within_limits(bytes) }
 ```
 
 ## Access key (NT Conjunta 2025.001)
@@ -52,7 +52,7 @@ pub mod depth { MAX_DEPTH = 64, MAX_ATTRIBUTES = 64, MAX_NAMESPACES_PER_ELEMENT 
 
 Before any parse, in this order, each refusal being `invalid` on `xml`:
 1. more than `MAX_XML_BYTES` (1 MB): "O XML passa de 1 MB. Escolha um arquivo menor.";
-2. a NUL byte (UTF-16 without a BOM), or the linear pre-scan of `depth::within_limits`: deeper than 64, an element with more than 64 attributes (roxmltree's duplicate-attribute check is quadratic: 60 000 attributes took 185 s), more than 100 000 elements (a 990-item NF-e has far fewer; it bounds the parse time), more than 4 namespace declarations (`xmlns`, `xmlns:*`) on one element or more than 16 in the document (roxmltree copies the in-scope namespaces into every element that declares one, quadratic in their number: 1 024 in scope took 67 s for 200 KB; a real NF-e declares 2 to 5), a `<!` other than a comment or CDATA (so a DOCTYPE, an entity or billion laughs never reach the parser), or markup left open;
+2. a NUL byte (UTF-16 without a BOM), or the linear pre-scan of `depth::within_limits`: deeper than 64, an element with more than 64 attributes (roxmltree's duplicate-attribute check is quadratic: 60 000 attributes took 185 s), more than 100 000 elements (a 990-item NF-e has far fewer; it bounds the parse time), more than 4 namespace declarations (`xmlns`, `xmlns:*`) on one element or more than 16 in the document (roxmltree copies the in-scope namespaces into every element that declares one, quadratic in their number: 1 024 in scope took 67 s for 200 KB; a real NF-e declares 2 to 5), more than 4 KB in all the tags that declare a namespace (before 0.21.3, roxmltree compared a long namespace for every pair of attributes: CVE-2026-92987; in a real NF-e these tags add up to a few hundred bytes), a `<!` other than a comment or CDATA (so a DOCTYPE, an entity or billion laughs never reach the parser), or markup left open;
 3. not UTF-8, or an XML declaration naming another encoding.
 
 Every other refusal is "Não foi possível ler o XML da nota. Envie o XML de uma NF-e ou de um CT-e.".
