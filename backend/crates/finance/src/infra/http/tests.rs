@@ -2972,6 +2972,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/intercompany-settlements/both-sides/{id}/reverse"
                 && path != "/card-accounts/preview"
                 && path != "/offsets/{id}/reverse"
+                && path != "/contract-advances/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
                 && !path.ends_with("/approve")
                 && !path.ends_with("/dismiss")
@@ -3071,6 +3072,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/fixations",
                     "/freights",
                     "/contracts",
+                    "/contracts/{id}/advances",
                     "/partner-contracts",
                     "/service-contracts",
                     "/shareholder-reference-prices",
@@ -3110,7 +3112,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 223);
+    assert_eq!(total, 225);
 }
 
 impl Api {

@@ -1032,6 +1032,40 @@ pub async fn check_over_purchase_contract(
     ))
 }
 
+/// The origins of the bills of a sale contract: its loads', or its fixations'.
+pub async fn sale_bill_origins(
+    repositories: &Repositories,
+    company_id: Uuid,
+    contract_id: Uuid,
+) -> Result<Vec<TitleOrigin>, UseCaseError> {
+    let mut origins = Vec::new();
+    for sale in repositories
+        .sales
+        .of_contract(company_id, contract_id)
+        .await?
+    {
+        if sale.contract_id() == Some(contract_id) {
+            origins.push(TitleOrigin::Sale(sale.id()));
+        }
+        origins.extend(
+            sale.allocations()
+                .active()
+                .iter()
+                .filter(|allocation| allocation.target_id() == contract_id)
+                .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
+        );
+    }
+    origins.extend(
+        repositories
+            .fixations
+            .of_contract(company_id, contract_id)
+            .await?
+            .iter()
+            .map(|fixation| TitleOrigin::Fixation(fixation.id())),
+    );
+    Ok(origins)
+}
+
 pub async fn price_purchase(
     repositories: &Repositories,
     purchase: &mut Purchase,

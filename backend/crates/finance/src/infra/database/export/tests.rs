@@ -1809,6 +1809,8 @@ const CARD_LABEL_USES_HEADER: &str = "Id da compensação;Id do cartão de outra
 const REIMBURSEMENTS_HEADER: &str =
     "Id;Id do título;Número da parcela;Id do parceiro a reembolsar;Pago em;Criado em;Desfeito em";
 const CREDIT_MOVES_HEADER: &str = "Id;Id do crédito;Id da baixa que virou crédito;Tipo;Id da compensação;Id do lançamento;Ids dos comprovantes da devolução;Valor;Data;Criado por;Criado em;Desfeito por;Desfeito em;Motivo de desfazer";
+const CONTRACT_ADVANCES_HEADER: &str = "Id;Id do contrato;Id do lançamento;Lançamento já existente;Valor;Data;Observação;Criado por;Criado em;Estornado por;Estornado em;Motivo do estorno";
+const ADVANCE_MOVES_HEADER: &str = "Id;Id do adiantamento;Tipo;Id da compensação;Id do lançamento;Valor;Data;Criado por;Criado em;Estornado por;Estornado em;Motivo do estorno";
 const REFUNDS_HEADER: &str =
     "Id;Reembolso de;Id da origem;Id do lançamento do cartão;Data;Valor;Criado em;Estornado em";
 const INTERCOMPANY_REFUNDS_HEADER: &str = "Id;Id do pagamento;Lado;Outra companhia;Data;Valor;Valor abatido da dívida;Id do reembolso da despesa;Id do lançamento do cartão;Id da compensação;Id da conta gerada;Criado em;Estornado em";
@@ -2134,6 +2136,14 @@ fn headers() -> [(&'static str, &'static str); 76] {
         (
             "financeiro/movimentos_dos_creditos_de_clientes.csv",
             CREDIT_MOVES_HEADER,
+        ),
+        (
+            "financeiro/adiantamentos_dos_contratos.csv",
+            CONTRACT_ADVANCES_HEADER,
+        ),
+        (
+            "financeiro/movimentos_dos_adiantamentos.csv",
+            ADVANCE_MOVES_HEADER,
         ),
         (
             "financeiro/anexos_dos_contratos.csv",

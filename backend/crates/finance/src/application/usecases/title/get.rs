@@ -7,6 +7,7 @@ use super::{TitleView, label_ids};
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::repositories::traits::document_repository::RefundProof;
 use crate::application::repositories::traits::title_repository::TitleAuthor;
+use crate::application::usecases::commercial::sale_bill_origins;
 use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{
     SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
@@ -319,32 +320,7 @@ impl GetTitleUseCase {
         if contract.is_none_or(|contract| contract.kind() != ContractKind::Sale) {
             return Ok(None);
         }
-        let mut origins = Vec::new();
-        for sale in self
-            .repositories
-            .sales
-            .of_contract(company_id, contract_id)
-            .await?
-        {
-            if sale.contract_id() == Some(contract_id) {
-                origins.push(TitleOrigin::Sale(sale.id()));
-            }
-            origins.extend(
-                sale.allocations()
-                    .active()
-                    .iter()
-                    .filter(|allocation| allocation.target_id() == contract_id)
-                    .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
-            );
-        }
-        origins.extend(
-            self.repositories
-                .fixations
-                .of_contract(company_id, contract_id)
-                .await?
-                .iter()
-                .map(|fixation| TitleOrigin::Fixation(fixation.id())),
-        );
+        let origins = sale_bill_origins(&self.repositories, company_id, contract_id).await?;
         let titles = self
             .repositories
             .titles

@@ -503,6 +503,32 @@ fn check_credit_moves(state: &State, changes: &Changes) -> Result<(), Repository
     Ok(())
 }
 
+fn check_advances(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for change in &changes.contract_advances {
+        let advance = change.entity();
+        let fits = match change {
+            Stored::New(_) => !state
+                .contract_advances
+                .iter()
+                .any(|stored| stored.is_live() && stored.transaction_id == advance.transaction_id),
+            Stored::Changed(_) => {
+                state
+                    .contract_advances
+                    .iter()
+                    .any(|stored| stored.id == advance.id && stored.is_live())
+                    && !state
+                        .contract_advance_moves
+                        .iter()
+                        .any(|entry| entry.advance_id == advance.id && entry.is_live())
+            }
+        };
+        if !fits {
+            return Err(conflict("contract_advances"));
+        }
+    }
+    Ok(())
+}
+
 fn check_purged_marks(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     for title in &changes.purged_titles {
         let marks: Vec<_> = state
@@ -1334,6 +1360,7 @@ impl UnitOfWork for FakeFinance {
         check_shareholder(&state, &changes.shareholder)?;
         check_purged_marks(&state, &changes)?;
         check_credit_moves(&state, &changes)?;
+        check_advances(&state, &changes)?;
         let (new_months, month_titles) = plan_months(&state, &changes)?;
         let writes = !changes.sharing_links.is_empty()
             || !changes.account_offers.is_empty()
@@ -1419,6 +1446,7 @@ impl UnitOfWork for FakeFinance {
             refund_proofs: _,
             partner_credits,
             partner_credit_moves,
+            contract_advances,
             offsets,
             board_prices,
             deleted_board_prices,
@@ -1624,6 +1652,20 @@ impl UnitOfWork for FakeFinance {
                         .find(|stored| stored.id == entry.id)
                     {
                         *stored = entry;
+                    }
+                }
+            }
+        }
+        for change in contract_advances {
+            match change {
+                Stored::New(advance) => state.contract_advances.push(advance),
+                Stored::Changed(advance) => {
+                    if let Some(stored) = state
+                        .contract_advances
+                        .iter_mut()
+                        .find(|stored| stored.id == advance.id)
+                    {
+                        *stored = advance;
                     }
                 }
             }
@@ -1835,6 +1877,23 @@ impl UnitOfWork for FakeFinance {
                         Some(crate::enterprise::entities::offset::FORGOTTEN_REASON.to_string());
                     if let CreditMoveTarget::Use { offset_id } = entry.target {
                         uses.push(offset_id);
+                    }
+                }
+            }
+            let contracts: Vec<Uuid> = state
+                .contracts
+                .iter()
+                .filter(|contract| {
+                    contract.company_id() == company_id && contract.partner_id() == partner_id
+                })
+                .map(|contract| contract.id())
+                .collect();
+            for advance in &mut state.contract_advances {
+                if contracts.contains(&advance.contract_id) {
+                    advance.notes = None;
+                    if let Some(reversed) = &mut advance.reversed {
+                        reversed.reason =
+                            crate::enterprise::entities::offset::FORGOTTEN_REASON.to_string();
                     }
                 }
             }

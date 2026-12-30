@@ -427,3 +427,15 @@ describe("which load a payment of a fixation's conta was for", () => {
     expect(screen.queryByRole("radiogroup", { name: "De qual carga é este valor?" })).not.toBeInTheDocument();
   });
 });
+
+it("names what was taken off a contract's advance and doesn't reverse it on the title", async () => {
+  const title = {
+    ...aTitle({ kind: "payable" }),
+    settlements: [aSettlement({ kind: "offset", account_id: null, account_name: null, offset_purpose: "contract_advance" })],
+  };
+  serveTitle(() => title);
+  renderPage(<TitlePage kind="payable" id={TITLE_ID} />);
+  expect((await screen.findAllByText("Abatido do adiantamento"))[0]).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Estornar a baixa/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Corrigir/ })).not.toBeInTheDocument();
+});

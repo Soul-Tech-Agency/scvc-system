@@ -1,4 +1,5 @@
 mod commission_reversals;
+mod contract_advances;
 mod contract_attachments;
 mod credit_cards;
 mod documents;
@@ -184,6 +185,8 @@ pub async fn export_company(
         paid_by_other::uses(&mut tx, company_id).await?,
         paid_by_other::reimbursements(&mut tx, company_id).await?,
         partner_credits::moves(&mut tx, company_id).await?,
+        contract_advances::advances(&mut tx, company_id).await?,
+        contract_advances::moves(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let partner_attachments = partner_attachments::attachments(&mut tx, company_id).await?;

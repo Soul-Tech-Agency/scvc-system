@@ -9,8 +9,10 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, RateBody, RateData, offset_only, present};
+use super::contract_advance::ContractAdvancesData;
 use super::contract_attachment::{AttachmentMemberData, ContractAttachmentData};
 use super::quality_standard::{QualityItemBody, QualityItemData, item_inputs};
+use crate::application::repositories::traits::contract_repository::ContractAdvanceLine;
 use crate::application::usecases::Labels;
 use crate::application::usecases::brokerage::{AppliesTo, BrokerageInput, BrokeragePatch};
 use crate::application::usecases::contract::close::{
@@ -529,6 +531,13 @@ pub struct ContractData {
     additional_buyers_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     buyers: Option<Vec<ContractBuyerData>>,
+    /// Advanced and neither deducted nor returned; absent at zero and without `title:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = 2_000_000)]
+    advance_balance: Option<i64>,
+    /// Only in one contract, not in the list; absent without `title:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    advances: Option<ContractAdvancesData>,
 }
 
 impl ContractData {
@@ -536,6 +545,7 @@ impl ContractData {
         Self {
             attachments: Some(ContractAttachmentData::all(view, labels)),
             buyers: ContractBuyerData::all(view, labels),
+            advances: ContractAdvancesData::of(view, labels),
             ..Self::listed(view, labels)
         }
     }
@@ -610,6 +620,12 @@ impl ContractData {
             attachments: None,
             additional_buyers_count: contract.additional_buyer_ids().len(),
             buyers: None,
+            advance_balance: view
+                .advances
+                .as_deref()
+                .map(|lines| lines.iter().map(ContractAdvanceLine::balance).sum())
+                .filter(|balance| *balance > 0),
+            advances: None,
         }
     }
 }

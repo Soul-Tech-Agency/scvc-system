@@ -849,6 +849,7 @@ mod tests {
             OffsetPurpose::NotCharged,
             OffsetPurpose::CreditorForgave,
             OffsetPurpose::IntercompanyNotCharged,
+            OffsetPurpose::ContractAdvance,
             OffsetPurpose::Reversal,
         ] {
             let offset = Offset::restore(record(purpose, None, None)).unwrap();

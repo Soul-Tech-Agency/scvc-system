@@ -9,6 +9,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, HeldRefund
 use crate::application::usecases::barter::reverse_offset;
 use crate::application::usecases::card::{bill_touches, purchase_to_undo};
 use crate::application::usecases::commercial::payment_month;
+use crate::application::usecases::contract_advance::settlement_of_advance;
 use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
@@ -150,6 +151,9 @@ impl RemoveSettlementUseCase {
                 }
                 if offset.purpose() == OffsetPurpose::CreditUse {
                     return Err(settlement_of_credit());
+                }
+                if offset.purpose() == OffsetPurpose::ContractAdvance {
+                    return Err(settlement_of_advance());
                 }
                 if offset.is_reversal() {
                     return Err(reversal_is_final().into());

@@ -1216,6 +1216,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contract-advances/{id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_advance_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contract-links": {
         parameters: {
             query?: never;
@@ -1310,6 +1326,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["finance_contract_update"];
+        trace?: never;
+    };
+    "/contracts/{id}/advances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_advance_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/contracts/{id}/attachments": {
@@ -8250,6 +8282,12 @@ export interface components {
         AdjustmentDirectionData: "increase" | "decrease";
         /** @enum {string} */
         AdjustmentKindData: "add" | "change" | "disregard";
+        AdvanceReversalData: {
+            /** Format: date-time */
+            at: string;
+            by_name?: string | null;
+            reason: string;
+        };
         AlikeInputPurchaseData: {
             /** @example Combustível */
             category_name: string | null;
@@ -10725,6 +10763,60 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        ContractAdvanceData: {
+            /** @description Only with `account:read` */
+            account_name?: string | null;
+            /** Format: int64 */
+            amount: number;
+            /** Format: int64 */
+            balance: number;
+            /** Format: date-time */
+            created_at: string;
+            created_by_name?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description The entry already existed: undoing leaves it in the account */
+            linked: boolean;
+            moves: components["schemas"]["ContractAdvanceMoveData"][];
+            notes?: string | null;
+            /** Format: date */
+            paid_on: string;
+            reversal?: components["schemas"]["AdvanceReversalData"] | null;
+        };
+        ContractAdvanceMoveData: {
+            /** @description Of a return, only with `account:read` */
+            account_name?: string | null;
+            /** Format: int64 */
+            amount: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `deduction` or `return`
+             * @example deduction
+             */
+            kind: string;
+            /** Format: date */
+            moved_on: string;
+            reversal?: components["schemas"]["AdvanceReversalData"] | null;
+            /**
+             * Format: uuid
+             * @description The bill of a deduction
+             */
+            title_id?: string | null;
+        };
+        /** @description The money advanced on the contract, in cents; reversed ones count in no figure */
+        ContractAdvancesData: {
+            /** Format: int64 */
+            advanced: number;
+            /** Format: int64 */
+            balance: number;
+            /** Format: int64 */
+            deducted: number;
+            /** @description Oldest money first, reversed ones included */
+            items: components["schemas"]["ContractAdvanceData"][];
+            /** Format: int64 */
+            returned: number;
+        };
         ContractAttachmentBody: {
             data: components["schemas"]["ContractAttachmentData"];
         };
@@ -10819,6 +10911,14 @@ export interface components {
         ContractData: {
             /** @example 2 */
             additional_buyers_count: number;
+            /**
+             * Format: int64
+             * @description Advanced and neither deducted nor returned; absent at zero and without `title:read`
+             * @example 2000000
+             */
+            advance_balance?: number | null;
+            /** @description Only in one contract, not in the list; absent without `title:read` */
+            advances?: components["schemas"]["ContractAdvancesData"] | null;
             /**
              * Format: int64
              * @example 10000000
@@ -18531,6 +18631,28 @@ export interface components {
             /** Format: uuid */
             partner_id: string;
         };
+        RegisterContractAdvanceBody: {
+            /**
+             * Format: uuid
+             * @description One of the company's bank or cash accounts
+             */
+            account_id: string;
+            /**
+             * Format: int64
+             * @description Cents, above 0
+             * @example 2000000
+             */
+            amount: number;
+            /** @description It passes what the contract is still worth and the person saw it */
+            confirm_above_contract?: boolean;
+            notes?: string | null;
+            /**
+             * Format: date
+             * @description Today (Brasília) or earlier, not before the account's opening
+             * @example 2027-02-05
+             */
+            paid_on: string;
+        };
         RegisterContractBody: {
             additional_buyer_ids?: string[] | null;
             barter?: components["schemas"]["BarterBody"] | null;
@@ -20270,6 +20392,13 @@ export interface components {
              */
             version: number;
         };
+        ReverseContractAdvanceBody: {
+            /**
+             * @description Trimmed; 10 to 200 characters
+             * @example Lançado no contrato errado
+             */
+            reason: string;
+        };
         ReverseIntercompanySettlementBody: {
             /**
              * @description The reason of the reversal, 10 to 200 characters
@@ -20883,6 +21012,22 @@ export interface components {
             definition: Record<string, never>;
             /** Format: int64 */
             row_version: number;
+        };
+        SavedContractAdvanceBody: {
+            data: components["schemas"]["SavedContractAdvanceData"];
+        };
+        /** @description The advance alone; the contract answers its figures */
+        SavedContractAdvanceData: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: int64 */
+            balance: number;
+            /** Format: uuid */
+            contract_id: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            paid_on: string;
         };
         ScaleBody: {
             data: components["schemas"]["ScaleData"];
@@ -21653,7 +21798,7 @@ export interface components {
             offset_id: string | null;
             /**
              * @description Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
-             *     `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`, `credit_use`), `null` otherwise
+             *     `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`, `credit_use`, `contract_advance`), `null` otherwise
              * @example not_charged
              */
             offset_purpose: string | null;
@@ -34087,6 +34232,100 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_contract_advance_reverse: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The advance's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverseContractAdvanceBody"];
+            };
+        };
+        responses: {
+            /** @description The advance, reversed and kept in the history: its transaction is removed, or stays in the account when it was only linked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedContractAdvanceBody"];
+                };
+            };
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such advance in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It was used or reversed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `reason`, or on `account_id` (the account was removed: restore it before undoing); `contract_advance_in_use`: a live deduction or return of it; `contract_advance_reversed`; in a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_contract_link_list: {
         parameters: {
             query?: {
@@ -35055,6 +35294,111 @@ export interface operations {
                 };
             };
             /** @description The terms after an allocation or fixation (`contract_in_use`), removing the broker or switching his commission to or from `fixed` when that would delete a commission kept in the history of an old sale (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`, with "Estorne o Não cobrado antes." when only a live Não cobrado puts it below), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`); a commission or the broker's bill, old or new, in a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_advance_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per advance, sent again with every retry of the same request. For 7 days, the same key and body answer the advance the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterContractAdvanceBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: the advance the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedContractAdvanceBody"];
+                };
+            };
+            /** @description The advance: one transaction of the account, out on a purchase contract and in on a sale one; no title */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedContractAdvanceBody"];
+                };
+            };
+            /** @description Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract or account in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The contract changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `contract_advance_unavailable`; `invalid` on `amount`, `paid_on`, `account_id` (a card) or `notes`; `contract_closed`; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`); `idempotency_key_reused` */
             422: {
                 headers: {
                     [name: string]: unknown;

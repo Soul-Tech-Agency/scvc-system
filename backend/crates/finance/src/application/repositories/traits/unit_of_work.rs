@@ -19,6 +19,7 @@ use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::commission::CommissionMark;
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::contract_advance::ContractAdvance;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
 use crate::enterprise::entities::employee_payment::EmployeePayment;
@@ -390,6 +391,9 @@ pub struct Changes {
     /// Written under their credit's lock, which refuses what passes of its balance and a proof
     /// another return already used.
     pub partner_credit_moves: Vec<Stored<PartnerCreditMove>>,
+    /// A new one goes with its contract in `touched_contracts`, which refuses it on a contract
+    /// closed, removed or given a broker meanwhile.
+    pub contract_advances: Vec<Stored<ContractAdvance>>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,
     pub deleted_board_prices: Vec<BoardPrice>,

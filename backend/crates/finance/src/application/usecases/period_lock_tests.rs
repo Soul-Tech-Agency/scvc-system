@@ -701,6 +701,8 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
             "card/remove_entry.rs",
             "card/remove_payment.rs",
             "commercial.rs",
+            "contract_advance/register.rs",
+            "contract_advance/reverse.rs",
             "intercompany/both_sides.rs",
             "intercompany/refund.rs",
             "intercompany/register.rs",
@@ -723,6 +725,8 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
 fn every_catalog_writer_commits_through_the_period_lock() {
     for (file, guard) in [
         ("account/transfer.rs", "period_lock::commit("),
+        ("contract_advance/register.rs", "period_lock::commit("),
+        ("contract_advance/reverse.rs", "period_lock::commit("),
         ("encontro.rs", "period_lock::commit("),
         ("card/pay_bill.rs", "period_lock::commit("),
         ("card/remove_payment.rs", "period_lock::commit("),

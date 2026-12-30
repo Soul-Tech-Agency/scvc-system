@@ -6,7 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::reversal::waits_only_for_its_payments;
-use super::{Ports, Repositories, rule};
+use super::{Ports, Repositories, require_on_screen, rule};
 use crate::application::repositories::traits::settlement_repository::PartnerCreditLine;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -38,15 +38,7 @@ pub struct NamedPartnerCredit {
 /// Keeping, returning and undoing ask for `settlement:delete`; using it on a bill is a payment of
 /// that bill, `settlement:create`.
 pub fn require_person(actor: &Actor, permission: &'static str) -> Result<Uuid, UseCaseError> {
-    actor.require(permission)?;
-    let user_id = actor.caller().require_user()?;
-    if actor.caller().assistant_connection_id().is_some() {
-        return Err(UseCaseError::ForbiddenBecause {
-            permission,
-            message: ON_SCREEN.to_string(),
-        });
-    }
-    Ok(user_id)
+    require_on_screen(actor, permission, ON_SCREEN)
 }
 
 pub fn unavailable() -> UseCaseError {

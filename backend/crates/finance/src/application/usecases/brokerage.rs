@@ -6,6 +6,7 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::commercial::{GeneratedTitle, generated, title_of};
+use super::contract_advance::has_live_advance;
 use super::period_lock::{due_months, refuse_closed};
 use super::{Ports, Repositories, invalid, product_name, require_partner, rule, system_category};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
@@ -1464,6 +1465,7 @@ pub async fn change_brokerage(
                     .contracts
                     .in_use(contract.company_id(), contract.id())
                     .await?
+                || has_live_advance(repositories, contract).await?
             {
                 return Err(invalid("broker_id", CONTRACT_STARTED));
             }
