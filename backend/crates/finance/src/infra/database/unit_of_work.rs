@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::{ActionPerformed, Event, EventEnvelope, PurchaseRequestExpenseChanged};
 use shared_kernel::period_lock::share_periods;
-use shared_kernel::{RepositoryError, idempotency, inbox, outbox};
+use shared_kernel::{CallerKind, RepositoryError, idempotency, inbox, outbox};
 use sqlx::postgres::PgDatabaseError;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -871,9 +871,26 @@ async fn insert_installments(
     Ok(())
 }
 
+/// ADR 0048 D4.1. A system actor records nothing: a subscriber acts for whoever caused its
+/// event, so its title is of unknown author, which the offset rule treats as the stricter case.
+fn title_author(action: Option<&ActionPerformed>) -> (Option<&'static str>, Option<Uuid>) {
+    let Some(action) = action else {
+        return (None, None);
+    };
+    match action.actor {
+        CallerKind::User(id) if action.assistant_connection_id.is_some() => {
+            (Some("assistant"), Some(id))
+        }
+        CallerKind::User(id) => (Some("user"), Some(id)),
+        CallerKind::Integration(_) => (Some("integration"), None),
+        CallerKind::Anonymous | CallerKind::System => (None, None),
+    }
+}
+
 pub(super) async fn write_title(
     conn: &mut PgConnection,
     change: &Stored<Title>,
+    action: Option<&ActionPerformed>,
 ) -> Result<(), RepositoryError> {
     match change {
         Stored::New(title) => {
@@ -882,8 +899,9 @@ pub(super) async fn write_title(
                 "INSERT INTO finance.titles
                    (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
                     version, created_at, deleted_at, planting_id, fiscal_invoice_id,
-                    purchase_request_id, origin_seq)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+                    purchase_request_id, origin_seq, created_by_kind, created_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                         $17)",
             )
             .bind(title.id())
             .bind(title.company_id())
@@ -900,6 +918,8 @@ pub(super) async fn write_title(
             .bind(title.fiscal_invoice_id())
             .bind(title.purchase_request_id())
             .bind(title.origin_seq())
+            .bind(title_author(action).0)
+            .bind(title_author(action).1)
             .execute(&mut *conn)
             .await?;
             insert_installments(conn, title).await
@@ -1914,7 +1934,7 @@ pub(super) async fn apply_months(
                 )
             }
         };
-        write_title(conn, &change).await?;
+        write_title(conn, &change, None).await?;
     }
     Ok(())
 }
@@ -2571,8 +2591,8 @@ async fn write_brokerage(
             sqlx::query(
                 "INSERT INTO finance.brokerages
                    (id, company_id, contract_id, broker_id, rate_kind, rate_value, due_on, ended_at,
-                    created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                    created_at, on_net)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             )
             .bind(brokerage.id())
             .bind(brokerage.company_id())
@@ -2583,6 +2603,7 @@ async fn write_brokerage(
             .bind(brokerage.due_on())
             .bind(brokerage.ended_at())
             .bind(brokerage.created_at())
+            .bind(brokerage.on_net())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -2590,7 +2611,8 @@ async fn write_brokerage(
         Stored::Changed(brokerage) => {
             let updated = sqlx::query(
                 "UPDATE finance.brokerages
-                 SET broker_id = $3, rate_kind = $4, rate_value = $5, due_on = $6, ended_at = $7
+                 SET broker_id = $3, rate_kind = $4, rate_value = $5, due_on = $6, ended_at = $7,
+                     on_net = $8
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(brokerage.id())
@@ -2600,6 +2622,7 @@ async fn write_brokerage(
             .bind(brokerage.rate().stored_value())
             .bind(brokerage.due_on())
             .bind(brokerage.ended_at())
+            .bind(brokerage.on_net())
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "brokerages")?;
@@ -3052,7 +3075,7 @@ impl PgUnitOfWork {
         let mut titles: Vec<&Stored<Title>> = changes.titles.iter().collect();
         titles.sort_by_key(|change| (matches!(change, Stored::New(_)), change.entity().id()));
         for change in titles {
-            write_title(&mut tx, change).await?;
+            write_title(&mut tx, change, changes.actions.first()).await?;
         }
         shortfall_charges::write(&mut tx, &changes.service).await?;
         apply_months(&mut tx, &changes.monthly_withholdings, false).await?;
@@ -3089,6 +3112,20 @@ impl PgUnitOfWork {
             {
                 write_settlement(&mut tx, change).await?;
             }
+        }
+        for mark in &changes.commission_marks {
+            sqlx::query(
+                "INSERT INTO finance.settlement_commissions
+                   (settlement_id, commission_id, company_id, amount)
+                 VALUES ($1, $2, $3, $4)",
+            )
+            .bind(mark.settlement_id)
+            .bind(mark.commission_id)
+            .bind(mark.company_id)
+            .bind(mark.amount)
+            .execute(&mut *tx)
+            .await
+            .map_err(write_error)?;
         }
         lock_changed_transactions(&mut tx, &changes.transactions).await?;
         invalidate_matches(&mut tx, &changes.transactions).await?;

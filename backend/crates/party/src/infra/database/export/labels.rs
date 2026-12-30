@@ -40,6 +40,7 @@ const RESOURCES: [(&str, &str); 39] = [
     ("purchase", "Compras de grão"),
     ("sale", "Vendas"),
     ("board_price", "Lousa"),
+    ("price", "Preço"),
     ("freight", "Fretes"),
     ("withdrawal", "Retiradas"),
     ("input_purchase", "Compras de insumos"),
@@ -227,6 +228,7 @@ fn action_word<'a>(resource: &str, action: &'a str) -> &'a str {
         (_, "delete") => "Remover",
         (_, "use") => "Usar",
         (_, "post") => "Lançar",
+        (_, "negotiate") => "Negociar",
         _ => action,
     }
 }
@@ -391,6 +393,17 @@ mod tests {
                 &codes(&["shareholder_account:post", "shareholder_account:read"])
             ),
             "Conta corrente de sócios: Ver, Lançar"
+        );
+    }
+
+    #[test]
+    fn the_price_permission_reads_in_words_after_the_lousa() {
+        assert_eq!(
+            permissions(
+                Role::Restricted,
+                &codes(&["price:negotiate", "freight:read", "board_price:read"])
+            ),
+            "Lousa: Ver; Preço: Negociar; Fretes: Ver"
         );
     }
 

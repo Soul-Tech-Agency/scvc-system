@@ -36,6 +36,7 @@ import {
 import { titleQueryOptions, type TitleWithPaymentAccount } from "../api/titles";
 import { ACCOUNTS_NO_PERMISSION, payeeLabel } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
+import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { NOT_REIMBURSED_ORIGINS, installmentsForOther } from "../lib/paid-by-other";
 import { PAID_BY_OTHER_TEXTS, undoPaymentEffect, undoPaymentTitle } from "../lib/paid-by-other-texts";
 import { titleHref } from "../lib/paths";
@@ -85,7 +86,7 @@ function PaidByOtherForm({ title: given, companyId, register, registerLabel, onS
   const [conflict, setConflict] = useState(false);
   const canReadLabels = useCan("account:read");
   const canCreateLabel = useCan("account:create");
-  const labels = useCardLabels({ enabled: canReadLabels, companyId });
+  const labels = useCardLabels({ enabled: canReadLabels && CREDIT_CARDS_OFFERED, companyId });
   const rows = labels.data?.data ?? [];
   const [today] = useState(() => todayInBrasilia());
   const schema = useMemo(() => paidByOtherSchema(today), [today]);
@@ -95,7 +96,7 @@ function PaidByOtherForm({ title: given, companyId, register, registerLabel, onS
     defaultValues: {
       installment: installments.length === 1 ? String(installments[0].number) : "",
       paidOn: today,
-      answer: "",
+      answer: CREDIT_CARDS_OFFERED ? "" : "yes",
       label: null,
       newLabel: null,
       person: null,
@@ -223,20 +224,24 @@ function PaidByOtherForm({ title: given, companyId, register, registerLabel, onS
         label={PAID_BY_OTHER_TEXTS.paidOn}
         render={({ field, controlProps }) => <DateInput {...controlProps} {...field} />}
       />
-      <RadioField
-        control={form.control}
-        name="answer"
-        legend={PAID_BY_OTHER_TEXTS.question}
-        options={[
-          { value: "no", label: PAID_BY_OTHER_TEXTS.no, description: PAID_BY_OTHER_TEXTS.noEffect },
-          {
-            value: "yes",
-            label: PAID_BY_OTHER_TEXTS.yes,
-            description: excluded ? PAID_BY_OTHER_TEXTS.yesExcluded : PAID_BY_OTHER_TEXTS.yesEffect,
-            disabled: excluded,
-          },
-        ]}
-      />
+      {CREDIT_CARDS_OFFERED ? (
+        <RadioField
+          control={form.control}
+          name="answer"
+          legend={PAID_BY_OTHER_TEXTS.question}
+          options={[
+            { value: "no", label: PAID_BY_OTHER_TEXTS.no, description: PAID_BY_OTHER_TEXTS.noEffect },
+            {
+              value: "yes",
+              label: PAID_BY_OTHER_TEXTS.yes,
+              description: excluded ? PAID_BY_OTHER_TEXTS.yesExcluded : PAID_BY_OTHER_TEXTS.yesEffect,
+              disabled: excluded,
+            },
+          ]}
+        />
+      ) : (
+        <p className="text-sm">{PAID_BY_OTHER_TEXTS.yesEffect}</p>
+      )}
       {values.answer === "no" ? (
         <>
           <InfoNotice messages={canReadLabels ? [] : [ACCOUNTS_NO_PERMISSION]} />

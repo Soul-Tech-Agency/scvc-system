@@ -693,7 +693,7 @@ impl ContractRepository for PgContractRepository {
                 |(contract_id, kind, number, partner_id, removed_by, removed_at)| {
                     Ok(Removal {
                         contract_id,
-                        kind: kind.parse().map_err(|_| corrupt("contracts.kind"))?,
+                        kind: kind.parse().map_err(corrupt)?,
                         number,
                         partner_id,
                         removed_by,

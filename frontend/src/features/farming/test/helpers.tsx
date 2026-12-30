@@ -19,6 +19,7 @@ type HarvestData = components["schemas"]["HarvestData"];
 type PlantingFiguresData = components["schemas"]["PlantingFiguresData"];
 type HarvestRecordData = components["schemas"]["HarvestRecordData"];
 type HarvestComparisonData = components["schemas"]["HarvestComparisonData"];
+type MachineData = components["schemas"]["MachineData"];
 type ProductData = components["schemas"]["ProductData"];
 type StockBalanceData = components["schemas"]["StockBalanceData"];
 
@@ -430,6 +431,30 @@ export function serveFields(rows: FieldData[] = [aField()], properties: Property
     http.get("/properties", ({ request, response }) => {
       const query = new URL(request.url).searchParams;
       return response(200).json({ data: properties, meta: meta(query, properties.length) });
+    }),
+  );
+  return record;
+}
+
+export function aMachine(overrides: Partial<MachineData> = {}): MachineData {
+  return {
+    id: "01960000-0000-7000-8000-000000000b31",
+    name: "Trator azul",
+    kind: "tractor",
+    identification: null,
+    active: true,
+    created_at: "2026-01-10T12:00:00Z",
+    ...overrides,
+  };
+}
+
+export function serveMachines(rows: MachineData[] = [aMachine()]): Served {
+  const record: Served = { queries: [], bodies: [] };
+  server.use(
+    http.get("/machines", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      return response(200).json({ data: rows, meta: meta(query, rows.length) });
     }),
   );
   return record;

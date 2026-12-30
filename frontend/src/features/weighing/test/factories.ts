@@ -133,6 +133,7 @@ export function aTicket({ corrections = [], ...overrides }: TicketFixture = {}):
     stock_weight_kg: "17460",
     stock_movement_id: "01960000-0000-7000-8000-000000000f01",
     stock_rejection: null,
+    stock_rejection_title_id: null,
     harvest_id: null,
     harvest_name: null,
     alerted_at: null,
@@ -232,6 +233,7 @@ export function aDiscountAlias(overrides: Partial<DiscountAliasData> = {}): Disc
     external_id: "1",
     name: "Umidade",
     moisture: true,
+    impurity: false,
     created_at: "2026-10-14T12:13:00Z",
     ...overrides,
   };

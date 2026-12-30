@@ -1611,3 +1611,51 @@ async fn the_receipt_of_a_bill_with_b_s_payroll_is_restricted_in_a(pool: PgPool)
     assert!(!seen(docs.clerk()).await);
     assert!(seen(docs.owner()).await);
 }
+
+#[sqlx::test(migrations = false)]
+async fn the_amounts_of_a_refund_are_read_in_the_audit_by_who_reads_the_payment(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let card = api.offered_card().await;
+    let ordinary = api.buy(&card, 9_000, "2026-01-20", 1).await;
+    let title = api.payable(9_000).await;
+    sqlx::query(
+        "UPDATE finance.categories SET is_payroll = true
+         WHERE id = (SELECT category_id FROM finance.titles WHERE id = $1)",
+    )
+    .bind(title)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (status, paid) = api
+        .pay_as(PAYER, purchase(title, &card, 9_000, "2026-01-20", 1))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{paid}");
+
+    for payment in [&ordinary, &paid["data"]] {
+        let (status, refund) = api
+            .refund(api.grain, Who::Owner, payment, 1_000, "2026-01-21")
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{refund}");
+        let (status, body) = api.undo_refund(api.grain, Who::Owner, &refund).await;
+        assert!(status.is_success(), "{body}");
+    }
+
+    for (action, personal) in [
+        (
+            "finance.intercompany_refund.create",
+            json!(["/amount", "/reduced_amount"]),
+        ),
+        ("finance.intercompany_refund.remove", json!(["/amount"])),
+    ] {
+        let copies = api.audits(action).await;
+        let readers: Vec<&Value> = copies.iter().map(|copy| &copy["read_permission"]).collect();
+        assert_eq!(
+            readers,
+            ["title:read", "title:read", "payroll:read", "payroll:read"],
+            "{action}"
+        );
+        for copy in &copies {
+            assert_eq!(copy["personal_fields"], personal, "{action}");
+        }
+    }
+}

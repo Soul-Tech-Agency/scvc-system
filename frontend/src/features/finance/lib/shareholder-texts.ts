@@ -68,8 +68,6 @@ export const SHAREHOLDER_TEXTS = {
   companyOwesFootnote: "Não entram: salários e o que já foi pago ao sócio.",
   noPayables: "Nenhuma conta a pagar em aberto ao sócio.",
   noPaidBills: "Nenhuma conta marcada como paga em nome do sócio.",
-  markHelp: "Para marcar outra conta, abra-a em Contas a pagar e escolha “Pago em nome do sócio”.",
-  goToPayables: "Ir para Contas a pagar",
   noReceivables: "Nenhuma conta a receber em aberto.",
   receivablesFootnote: "Armazenagem, limpeza e secagem não são cobradas de sócios e não aparecem aqui.",
   noGrain: "O sócio não deve grão.",

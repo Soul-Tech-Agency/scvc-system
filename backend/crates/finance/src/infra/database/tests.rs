@@ -637,7 +637,13 @@ async fn allocating_a_sale_and_removing_its_fixation_at_once_never_leaves_a_pric
                     due_on: None,
                 }
             ),
-            remove.handle(&owner, RemoveFixationRequest { id: fixation.id() }),
+            remove.handle(
+                &owner,
+                RemoveFixationRequest {
+                    id: fixation.id(),
+                    reason: None
+                }
+            ),
         );
 
         let exists = pg
@@ -1979,6 +1985,7 @@ mod purge_and_defaults {
                     50_000,
                 ),
                 due_on: None,
+                on_net: false,
             },
         );
         changes.commissions.extend(
@@ -5315,6 +5322,7 @@ mod brokerages {
                         broker_id: Some(pg.kit.broker),
                         rate: fixed(50_000),
                         due_on: Some(Some(date("2026-06-30"))),
+                        on_net: None,
                     }),
                     quality_items: None,
                     barter_purchase_ids: None,
@@ -5395,6 +5403,7 @@ mod brokerages {
                 broker_id,
                 rate: CommissionRate::PerSack(10),
                 due_on: due_on.map(date),
+                on_net: false,
             },
         )
     }
@@ -5672,6 +5681,7 @@ mod brokerages {
                         broker_id: Some(pg.kit.broker),
                         rate: fixed(50_000),
                         due_on: Some(Some(date("2026-06-30"))),
+                        on_net: None,
                     }),
                     quality_items: None,
                     barter_purchase_ids: None,
@@ -9246,4 +9256,46 @@ async fn a_month_closed_before_the_row_lock_stops_an_unconfirmed_removal(pool: P
         pg.repositories.unit_of_work.commit(changes).await,
         Err(RepositoryError::Conflict(_))
     ));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_title_keeps_who_created_it_and_it_never_changes(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let categories = pg.categories().await;
+    let owner = pg.owner();
+    let person = pg.title(TitleKind::Payable, &categories[4], &[("2026-04-10", 1_000)]);
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &owner,
+        "finance.test",
+        "test",
+        person.id(),
+    ));
+    changes.titles.push(Stored::New(person.clone()));
+    pg.save(changes).await;
+    let job = pg.title(TitleKind::Payable, &categories[4], &[("2026-04-10", 1_000)]);
+    pg.save_title(&job).await;
+    let assisted = pg.title(TitleKind::Payable, &categories[4], &[("2026-04-10", 1_000)]);
+    let mut changes = Changes::audited(ActionPerformed {
+        assistant_connection_id: Some(Uuid::now_v7()),
+        ..ActionPerformed::new(&owner, "finance.test", "test", assisted.id())
+    });
+    changes.titles.push(Stored::New(assisted.clone()));
+    pg.save(changes).await;
+    let by_assistant = "SELECT count(*) FROM finance.titles
+                        WHERE id = $1 AND created_by_kind = 'assistant' AND created_by IS NOT NULL";
+    assert_eq!(pg.count(by_assistant, assisted.id()).await, 1);
+
+    let author = "SELECT count(*) FROM finance.titles
+                  WHERE id = $1 AND created_by_kind = 'user' AND created_by IS NOT NULL";
+    let unknown = "SELECT count(*) FROM finance.titles
+                   WHERE id = $1 AND created_by_kind IS NULL AND created_by IS NULL";
+    assert_eq!(pg.count(author, person.id()).await, 1);
+    assert_eq!(pg.count(unknown, job.id()).await, 1);
+    assert!(
+        sqlx::query("UPDATE finance.titles SET created_by_kind = 'system' WHERE id = $1")
+            .bind(job.id())
+            .execute(&pool)
+            .await
+            .is_err()
+    );
 }

@@ -1699,10 +1699,15 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Without `input_purchase:read`, only whether there is one** (security review, 2026-12-29): no count, so nobody learns supplier by supplier what the company buys.
 - Canonical doc: `backend/crates/finance/docs/planting-expenses.md`.
 
+## 2026-12-29: plantios that together pass the talhão's area (FAZ-01)
+
+- **Warn, never refuse.** Adding or editing a plantio warns when the talhão's plantios of safras that share dates add up to more than its area. Two plantios of the same safra in one talhão stay refused.
+- Canonical doc: `backend/crates/farming/docs/fields-and-plantings.md`.
+
 ## 2026-12-29: general expenses and what was used outside the talhões (FAZ-P3)
 
 - **On lines of their own.** The comparison of the safra shows the products used outside the talhões and the general expenses of the period, and they enter neither the cost per area nor the cost per saca.
-- **Payroll never shows to who cannot read it**, not by subtraction either: without `payroll:read` it is out of the plantio's costs, of the comparison and of the dashboard's cost per hectare before any sum, with a notice. The general expenses never have it.
+- **Payroll never shows to who cannot read it**, not by subtraction either: without `payroll:read` it is out of the plantio's costs, of the comparison and of the dashboard's cost per hectare before any sum, with a notice. The assistant never gets it, not even the owner's. The general expenses never have it.
 - Canonical docs: `backend/crates/farming/docs/costs-and-yield.md`, `backend/crates/finance/docs/planting-expenses.md`.
 
 ## 2026-12-29: the freight of an input purchase is part of its cost (FAZ-27, FAZ-P4)
@@ -1725,3 +1730,15 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Between a partner and the company** a correction is only for the owner, with a reason.
 - **The owner is told in the bell**, never by e-mail or WhatsApp.
 - Canonical doc: `backend/crates/inventory/docs/movements.md` (Who registers what).
+
+## 2026-12-29: the impurity mark, and the owner's own assistant in a correction
+
+- **Impurity mark (EST E12a).** A discount code of the scale can be marked "É impureza", never together with "É umidade". No ticket changes, and the mark moves no stock yet: the residue entry waits for the answer about undoing a ticket whose residue was already sold.
+- **The owner's own assistant, on a connection with full access,** may register a correction between a partner and the company, with a reason, after the preview and the owner's confirmation. This is our reading of EST-P8, not yet confirmed by the user. On a limited connection it may not, nor may a member's assistant or an integration key.
+- Canonical docs: `backend/crates/weighing/docs/linking.md` and `backend/crates/inventory/docs/movements.md` (Who registers what).
+## 2026-12-29: the farm's machines (FAZ-32, user)
+
+- **A register** in "Lavoura", with the name, the type, an optional plate or serial number, and active or not. A machine is deactivated, never deleted.
+- It uses the talhões' permissions (`field:*`), as the propriedades do.
+- The machine on an application, the expenses per machine, and the tie with the payroll's cost center are not built.
+- Canonical doc: `backend/crates/farming/docs/machines.md`.

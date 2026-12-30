@@ -13,7 +13,7 @@ import { NoticeBell } from "./notice-bell";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
-function serveChanges() {
+function serveChanges(total = 3) {
   let calls = 0;
   const change = {
     movement_id: "m1",
@@ -21,7 +21,8 @@ function serveChanges() {
     without_charge: false,
     product_name: "Soja",
     reason: "Quebra",
-    registered_by_name: "Ana",
+    registered_by_name: "Ana" as string | null,
+    by_integration: false,
     registered_at: "2026-05-02T12:00:00Z",
   };
   server.use(
@@ -37,8 +38,11 @@ function serveChanges() {
             without_charge: true,
             reason: null,
             registered_by_name: null,
+            by_integration: true,
           },
+          { ...change, movement_id: "m3", kind: "adjustment", reason: null, registered_by_name: null },
         ],
+        total,
       });
     }),
   );
@@ -56,7 +60,7 @@ describe("losses, adjustments and corrections in the bell", () => {
     serveChanges();
     renderBell({ role: "owner", permissions: [] });
 
-    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 2" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 3" }));
 
     expect(screen.getByRole("link", { name: /Perda no estoque de Soja/ })).toHaveAttribute(
       "href",
@@ -65,6 +69,17 @@ describe("losses, adjustments and corrections in the bell", () => {
     expect(screen.getByText("Por Ana em 02/05/2026. Motivo: Quebra")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Transferência sem cobrança no estoque de Soja/ })).toBeInTheDocument();
     expect(screen.getByText("Por uma integração em 02/05/2026")).toBeInTheDocument();
+    expect(screen.getByText("Por usuário removido em 02/05/2026")).toBeInTheDocument();
+    expect(screen.queryByText(/^E mais/)).not.toBeInTheDocument();
+  });
+
+  it("says how many it does not show, with the way to the list", async () => {
+    serveChanges(23);
+    renderBell({ role: "owner", permissions: [] });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Avisos: 4" }));
+
+    expect(screen.getByRole("link", { name: /E mais 20/ })).toHaveAttribute("href", "/estoque/movimentos");
   });
 
   it("asks for nothing to who is not an owner", async () => {

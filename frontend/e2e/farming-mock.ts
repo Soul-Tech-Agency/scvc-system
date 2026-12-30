@@ -5,6 +5,7 @@ import { signedIn, type Handlers } from "./support/mock-api";
 
 type PropertyData = components["schemas"]["PropertyData"];
 type FieldData = components["schemas"]["FieldData"];
+type MachineData = components["schemas"]["MachineData"];
 type PlantingData = components["schemas"]["PlantingData"];
 type ApplicationData = components["schemas"]["ApplicationData"];
 type PlantingCostsData = components["schemas"]["PlantingCostsData"];
@@ -26,6 +27,15 @@ export const parauna: PropertyData = {
   name: "Paraúna",
   created_at: "2025-09-01T12:00:00Z",
   deleted_at: null,
+};
+
+const truck: MachineData = {
+  id: "01960000-0000-7000-8000-000000000b31",
+  name: "Caminhão",
+  kind: "truck",
+  identification: "ABC1D23",
+  active: true,
+  created_at: "2026-01-10T12:00:00Z",
 };
 
 export const fieldA: FieldData = {
@@ -220,6 +230,7 @@ export function farming(
     ...signedIn({ companies }),
     "GET /properties": () => ({ status: 200, body: pageOf([parauna], 20) }),
     "GET /properties/*": (_, [id]) => one([parauna], id),
+    "GET /machines": () => ({ status: 200, body: pageOf([truck], 20) }),
     "GET /fields": () => ({ status: 200, body: pageOf([fieldA], 20) }),
     "GET /fields/*": (_, [id]) => one([fieldA], id),
     "GET /plantings": () => ({ status: 200, body: pageOf([planting], 20) }),

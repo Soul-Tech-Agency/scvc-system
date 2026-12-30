@@ -14777,6 +14777,14 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "impurity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -14970,7 +14978,7 @@
           }
         ],
         "requestBody": {
-          "description": "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. Nothing else changes",
+          "description": "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes",
           "content": {
             "application/json": {
               "schema": {
@@ -15033,6 +15041,16 @@
           },
           "409": {
             "description": "The code was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Moisture and impurity at once (`discount_mark_conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -32934,6 +32952,383 @@
         ]
       }
     },
+    "/machines": {
+      "get": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_machine_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "Trator"
+          },
+          {
+            "name": "active",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The company's machines, by `name`, then `id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page or search (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_machine_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterMachineBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The machine, active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another machine of the company has this name (`machine_name_in_use`), or one was registered at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/machines/{id}": {
+      "patch": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_machine_update",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The machine's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Only the fields that change; `identification` null clears it, `active` false deactivates the machine; any other field answers 400",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMachineBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The machine with the changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such machine in the company, or the company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another machine of the company has this name (`machine_name_in_use`), or it was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid data (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/manual-tickets": {
       "post": {
         "tags": [
@@ -35033,7 +35428,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest. Not paged",
+            "description": "The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest, and how many there are. Not paged",
             "content": {
               "application/json": {
                 "schema": {
@@ -69447,6 +69842,15 @@
             }
           },
           {
+            "name": "single_discount_waiting",
+            "in": "query",
+            "description": "`true`: only the tickets with a single kind of discount that nobody approved yet",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "removed",
             "in": "query",
             "description": "`true`: only the removed tickets; otherwise they are left out",
@@ -71269,6 +71673,130 @@
           },
           "422": {
             "description": "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `in_review` (`scale_removal_not_in_review`); or the stock has not answered the ticket yet (`ticket_not_posted`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/single-discount/approve": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_single_discount_approve",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`reason`: the description, required, at least 3 characters, technical ceiling of 10.000",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveSingleDiscountBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The ticket with who approved its single discount, when and why; the stock does not change. A later change to the weight of a discount clears the approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid `reason` (`invalid`, with `field`), or nothing to approve (`single_discount_not_waiting`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -77663,6 +78191,19 @@
         },
         "additionalProperties": false
       },
+      "ApproveSingleDiscountBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Conferido: esta carga só teve umidade"
+          }
+        },
+        "additionalProperties": false
+      },
       "AreaBody": {
         "type": "object",
         "required": [
@@ -78958,6 +79499,13 @@
       "BrokerageBody": {
         "type": "object",
         "properties": {
+          "on_net": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "A percentage on the net value (less the taxes withheld); purchase contracts only"
+          },
           "broker_id": {
             "type": [
               "string",
@@ -82216,6 +82764,26 @@
           }
         }
       },
+      "CommissionPaymentBody": {
+        "type": "object",
+        "required": [
+          "commission_id",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above zero and at most what is still open of the commission",
+            "example": 5000
+          },
+          "commission_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "CommissionData": {
         "type": "object",
         "required": [
@@ -82234,6 +82802,7 @@
           "origin_sale_id",
           "earned_on",
           "rate",
+          "open_amount",
           "value",
           "status",
           "due_on",
@@ -82303,6 +82872,15 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "open_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What is still to pay of it; `null` when it counts in no payable",
+            "example": 5000
           },
           "origin": {
             "type": "string",
@@ -83525,6 +84103,7 @@
       "ContractBrokerageData": {
         "type": "object",
         "required": [
+          "on_net",
           "id",
           "broker_id",
           "broker_name",
@@ -83537,6 +84116,10 @@
           "title_has_settlements"
         ],
         "properties": {
+          "on_net": {
+            "type": "boolean",
+            "description": "A percentage taken on the net value instead of the gross"
+          },
           "broker_id": {
             "type": "string",
             "format": "uuid"
@@ -87568,6 +88151,7 @@
           "external_id",
           "name",
           "moisture",
+          "impurity",
           "created_at"
         ],
         "properties": {
@@ -87582,6 +88166,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "impurity": {
+            "type": "boolean"
           },
           "moisture": {
             "type": "boolean"
@@ -91934,7 +92521,7 @@
           },
           "payroll_hidden": {
             "type": "boolean",
-            "description": "The person can't read payroll: its expenses are in no figure, whether or not there are any."
+            "description": "Payroll is in no figure for this reader (no `payroll:read`, or the assistant)."
           },
           "rows": {
             "type": "array",
@@ -95269,6 +95856,85 @@
               "null"
             ],
             "example": "Colheita até de manhã"
+          }
+        }
+      },
+      "MachineBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MachineData"
+          }
+        }
+      },
+      "MachineData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "identification",
+          "active",
+          "created_at"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "identification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plate or the serial number.",
+            "example": "ABC1D23"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MachineKindData"
+          },
+          "name": {
+            "type": "string",
+            "example": "Trator azul"
+          }
+        }
+      },
+      "MachineKindData": {
+        "type": "string",
+        "enum": [
+          "tractor",
+          "harvester",
+          "sprayer",
+          "planter",
+          "truck",
+          "other"
+        ]
+      },
+      "MachineListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MachineData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
           }
         }
       },
@@ -100322,7 +100988,7 @@
               },
               "payroll_hidden": {
                 "type": "boolean",
-                "description": "The person can't read payroll: its expenses are in no figure, whether or not there are any."
+                "description": "Payroll is in no figure for this reader (no `payroll:read`, or the assistant)."
               },
               "planting": {
                 "$ref": "#/components/schemas/PlantingData"
@@ -105573,6 +106239,29 @@
           }
         }
       },
+      "RegisterMachineBody": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "identification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ABC1D23"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MachineKindData"
+          },
+          "name": {
+            "type": "string",
+            "example": "Trator azul"
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterManualTicketBody": {
         "type": "object",
         "required": [
@@ -106236,6 +106925,10 @@
           "purchased_on"
         ],
         "properties": {
+          "confirm_over_contract": {
+            "type": "boolean",
+            "description": "Required (`true`) to buy above what the purchase contract still has"
+          },
           "confirm_negative_balance": {
             "type": "boolean",
             "description": "Required (`true`) to register a purchase that leaves the producer's balance below zero."
@@ -106822,6 +107515,13 @@
             "type": "integer",
             "format": "int64",
             "example": 1098000
+          },
+          "commissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionPaymentBody"
+            },
+            "description": "On a broker's payable only: the commissions this payment settles. `amount` is their sum"
           },
           "card_id": {
             "type": [
@@ -114316,9 +115016,14 @@
           "product_name",
           "reason",
           "registered_by_name",
+          "by_integration",
           "registered_at"
         ],
         "properties": {
+          "by_integration": {
+            "type": "boolean",
+            "description": "Registered by an integration key"
+          },
           "kind": {
             "$ref": "#/components/schemas/MovementKind",
             "description": "`loss`, `adjustment` or `transfer` (a correction)"
@@ -114350,7 +115055,7 @@
               "string",
               "null"
             ],
-            "description": "Null for an integration key"
+            "description": "Null for an integration key and for who left the company"
           },
           "without_charge": {
             "type": "boolean",
@@ -114361,7 +115066,8 @@
       "StockChangeListBody": {
         "type": "object",
         "required": [
-          "data"
+          "data",
+          "total"
         ],
         "properties": {
           "data": {
@@ -114370,6 +115076,12 @@
               "$ref": "#/components/schemas/StockChangeData"
             },
             "description": "Newest first"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many there are in the period, shown here or not",
+            "example": 23
           }
         }
       },
@@ -115693,6 +116405,7 @@
           "stock_status",
           "stock_movement_id",
           "stock_rejection",
+          "stock_rejection_title_id",
           "harvest_id",
           "harvest_name",
           "stock_negative_balance",
@@ -115832,7 +116545,8 @@
             ]
           },
           "removal": {
-            "$ref": "#/components/schemas/TicketRemovalData"
+            "$ref": "#/components/schemas/TicketRemovalData",
+            "description": "Why and by whom the ticket was removed; absent on a ticket that was not removed"
           },
           "scale_change": {
             "oneOf": [
@@ -115914,6 +116628,10 @@
             "type": "string",
             "format": "date-time"
           },
+          "single_discount": {
+            "$ref": "#/components/schemas/TicketSingleDiscountData",
+            "description": "Only on an inbound ticket with one kind of discount above 0 kg: without an `approval` it waits to be checked"
+          },
           "stock_movement_id": {
             "type": [
               "string",
@@ -115937,6 +116655,14 @@
               "null"
             ],
             "example": "insufficient_stock"
+          },
+          "stock_rejection_title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`; `null` without `title:read`"
           },
           "stock_status": {
             "$ref": "#/components/schemas/StockStatusData"
@@ -116599,6 +117325,54 @@
           }
         }
       },
+      "TicketSingleDiscountApprovalData": {
+        "type": "object",
+        "required": [
+          "approved_at",
+          "user_id",
+          "user_name",
+          "reason"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Conferido: esta carga só teve umidade"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          }
+        }
+      },
+      "TicketSingleDiscountData": {
+        "type": "object",
+        "required": [
+          "approval"
+        ],
+        "properties": {
+          "approval": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketSingleDiscountApprovalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "TicketSummaryData": {
         "type": "object",
         "required": [
@@ -117158,6 +117932,28 @@
           },
           "to": {
             "$ref": "#/components/schemas/TaskStatusData"
+          }
+        }
+      },
+      "TitleAuthor": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`user`, `assistant`, `integration`, or `unknown` (written before this, or by the system)",
+            "example": "assistant"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member, or who asked the assistant; `null` when not a current member of this company,\nor for the other kinds",
+            "example": "João"
           }
         }
       },
@@ -118034,6 +118830,17 @@
               "shareholder_mark"
             ],
             "properties": {
+              "author": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TitleAuthor",
+                    "description": "Who created the title; absent on a payroll one for who lacks `payroll:read`"
+                  }
+                ]
+              },
               "contract_sales_open_amount": {
                 "type": [
                   "integer",
@@ -119267,6 +120074,12 @@
       "UpdateDiscountAliasBody": {
         "type": "object",
         "properties": {
+          "impurity": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "moisture": {
             "type": [
               "boolean",
@@ -119699,6 +120512,42 @@
               "null"
             ],
             "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateMachineBody": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "identification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ABC1D23"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MachineKindData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Trator azul"
           }
         },
         "additionalProperties": false
@@ -120301,6 +121150,10 @@
       "UpdatePurchaseBody": {
         "type": "object",
         "properties": {
+          "confirm_over_contract": {
+            "type": "boolean",
+            "description": "Required (`true`) to price by a purchase contract with less left than the quantity"
+          },
           "contract": {
             "oneOf": [
               {
@@ -123105,7 +123958,7 @@
     },
     {
       "name": "farming",
-      "description": "A farm's propriedades, talhões, plantios, applications, colheitas, costs, and the safra's comparison"
+      "description": "A farm's propriedades, talhões, plantios, machines, applications, colheitas, costs, and the safra's comparison"
     },
     {
       "name": "payroll",

@@ -10,6 +10,8 @@ pub struct BrokerageTerms {
     pub broker_id: Uuid,
     pub rate: CommissionRate,
     pub due_on: Option<NaiveDate>,
+    /// COR K10: a percentage on the net value (gross less the taxes withheld) instead of the gross.
+    pub on_net: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +33,7 @@ pub struct BrokerageRecord {
     pub due_on: Option<NaiveDate>,
     pub ended_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    pub on_net: bool,
 }
 
 pub fn describe(
@@ -72,6 +75,7 @@ impl Brokerage {
                 broker_id: record.broker_id,
                 rate: record.rate,
                 due_on: record.due_on,
+                on_net: record.on_net,
             },
             ended_at: record.ended_at,
             created_at: record.created_at,
@@ -104,6 +108,10 @@ impl Brokerage {
 
     pub fn due_on(&self) -> Option<NaiveDate> {
         self.terms.due_on
+    }
+
+    pub fn on_net(&self) -> bool {
+        self.terms.on_net
     }
 
     pub fn ended_at(&self) -> Option<DateTime<Utc>> {
@@ -142,6 +150,7 @@ mod tests {
             broker_id: Uuid::now_v7(),
             rate: CommissionRate::PerSack(10),
             due_on: Some("2026-06-30".parse().unwrap()),
+            on_net: false,
         }
     }
 
@@ -204,6 +213,7 @@ mod tests {
             due_on: None,
             ended_at: None,
             created_at: created_at.parse().unwrap(),
+            on_net: false,
         };
 
         let late = Brokerage::restore(record("2026-03-11T01:30:00Z"));

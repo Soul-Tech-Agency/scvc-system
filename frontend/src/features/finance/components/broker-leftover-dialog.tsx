@@ -27,7 +27,6 @@ export function leftoverText(name: string, open: number): string {
   return `${name} ainda tem ${formatMoney(open)} a receber neste contrato.`;
 }
 
-/** `keeps` is what stays with the old broker; `passes`, what the new one receives instead. */
 export type Leftover = { keeps: number; reason: string; passes: number | null } | "keep" | null;
 
 export function BrokerLeftoverDialog({
@@ -87,7 +86,8 @@ export function BrokerLeftoverDialog({
         ) : null
       }
       onConfirm={() => {
-        if (!reduces || open === null || total === null) return onAnswer("keep");
+        if (open === null || total === null || open === 0) return onAnswer("keep");
+        if (!reduces) return onAnswer({ keeps: total, reason: LEFTOVER_TEXTS.pay, passes: null });
         onAnswer({ keeps: total - open, reason: reason.trim(), passes: choice === "pass" ? open : null });
       }}
     />

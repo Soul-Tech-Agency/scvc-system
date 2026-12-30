@@ -55,6 +55,11 @@ impl DiscountAliasRepository for FakeStore {
                     .is_none_or(|moisture| alias.moisture() == moisture)
             })
             .filter(|alias| {
+                filter
+                    .impurity
+                    .is_none_or(|impurity| alias.impurity() == impurity)
+            })
+            .filter(|alias| {
                 filter.search.as_ref().is_none_or(|search| {
                     alias.normalized_name().as_str().contains(search.as_str())
                         || NormalizedName::new(alias.external_id())

@@ -3300,6 +3300,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/machines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["farming_machine_list"];
+        put?: never;
+        post: operations["farming_machine_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/machines/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["farming_machine_update"];
+        trace?: never;
+    };
     "/manual-tickets": {
         parameters: {
             query?: never;
@@ -7000,6 +7032,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tickets/{id}/single-discount/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_single_discount_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/time-punches": {
         parameters: {
             query?: never;
@@ -7871,6 +7919,10 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        ApproveSingleDiscountBody: {
+            /** @example Conferido: esta carga só teve umidade */
+            reason?: string | null;
+        };
         AreaBody: {
             data: components["schemas"]["AreaData"];
         };
@@ -8341,6 +8393,8 @@ export interface components {
             reason: string;
         };
         BrokerageBody: {
+            /** @description A percentage on the net value (less the taxes withheld); purchase contracts only */
+            on_net?: boolean | null;
             /** Format: uuid */
             broker_id?: string | null;
             /**
@@ -9604,6 +9658,16 @@ export interface components {
         CommissionBody: {
             data: components["schemas"]["CommissionData"];
         };
+        CommissionPaymentBody: {
+            /**
+             * Format: int64
+             * @description Cents, above zero and at most what is still open of the commission
+             * @example 5000
+             */
+            amount: number;
+            /** Format: uuid */
+            commission_id: string;
+        };
         CommissionData: {
             /** Format: uuid */
             broker_id: string;
@@ -9630,6 +9694,12 @@ export interface components {
             harvest_name: string | null;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: int64
+             * @description What is still to pay of it; `null` when it counts in no payable
+             * @example 5000
+             */
+            open_amount: number | null;
             /** @example sale */
             origin: string;
             /** Format: uuid */
@@ -10007,6 +10077,8 @@ export interface components {
             data: components["schemas"]["ContractData"];
         };
         ContractBrokerageData: {
+            /** @description A percentage taken on the net value instead of the gross */
+            on_net: boolean;
             /** Format: uuid */
             broker_id: string;
             /** @example Valdemar */
@@ -11285,6 +11357,7 @@ export interface components {
             external_id: string;
             /** Format: uuid */
             id: string;
+            impurity: boolean;
             moisture: boolean;
             /** @example Umidade */
             name: string | null;
@@ -12765,7 +12838,7 @@ export interface components {
             harvest_id: string;
             /** @example Soja 2025/26 */
             harvest_name: string;
-            /** @description The person can't read payroll: its expenses are in no figure, whether or not there are any. */
+            /** @description Payroll is in no figure for this reader (no `payroll:read`, or the assistant). */
             payroll_hidden: boolean;
             rows: components["schemas"]["HarvestComparisonRowData"][];
             /** @example second */
@@ -13895,6 +13968,30 @@ export interface components {
             punch_id: string;
             /** @example Colheita até de manhã */
             reason?: string | null;
+        };
+        MachineBody: {
+            data: components["schemas"]["MachineData"];
+        };
+        MachineData: {
+            active: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The plate or the serial number.
+             * @example ABC1D23
+             */
+            identification: string | null;
+            kind: components["schemas"]["MachineKindData"];
+            /** @example Trator azul */
+            name: string;
+        };
+        /** @enum {string} */
+        MachineKindData: "tractor" | "harvester" | "sprayer" | "planter" | "truck" | "other";
+        MachineListBody: {
+            data: components["schemas"]["MachineData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         ManualPartnersBody: {
             /** Format: uuid */
@@ -15555,7 +15652,7 @@ export interface components {
              * @example 1200000
              */
             expenses_total: number;
-            /** @description The person can't read payroll: its expenses are in no figure, whether or not there are any. */
+            /** @description Payroll is in no figure for this reader (no `payroll:read`, or the assistant). */
             payroll_hidden: boolean;
             planting: components["schemas"]["PlantingData"];
         };
@@ -17458,6 +17555,13 @@ export interface components {
             /** @example ana@example.com */
             contact: string;
         };
+        RegisterMachineBody: {
+            /** @example ABC1D23 */
+            identification?: string | null;
+            kind: components["schemas"]["MachineKindData"];
+            /** @example Trator azul */
+            name?: string;
+        };
         RegisterManualTicketBody: {
             /** @example inbound */
             direction: string;
@@ -17704,6 +17808,8 @@ export interface components {
             name?: string;
         };
         RegisterPurchaseBody: {
+            /** @description Required (`true`) to buy above what the purchase contract still has */
+            confirm_over_contract?: boolean;
             /** @description Required (`true`) to register a purchase that leaves the producer's balance below zero. */
             confirm_negative_balance?: boolean;
             contract?: components["schemas"]["ContractPriceBody"] | null;
@@ -17908,6 +18014,8 @@ export interface components {
              * @example 1098000
              */
             amount: number;
+            /** @description On a broker's payable only: the commissions this payment settles. `amount` is their sum */
+            commissions?: components["schemas"]["CommissionPaymentBody"][];
             /**
              * Format: uuid
              * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
@@ -20428,6 +20536,8 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         StockChangeData: {
+            /** @description Registered by an integration key */
+            by_integration: boolean;
             /** @description `loss`, `adjustment` or `transfer` (a correction) */
             kind: components["schemas"]["MovementKind"];
             /** Format: uuid */
@@ -20438,7 +20548,7 @@ export interface components {
             reason: string | null;
             /** Format: date-time */
             registered_at: string;
-            /** @description Null for an integration key */
+            /** @description Null for an integration key and for who left the company */
             registered_by_name: string | null;
             /** @description Grain given from one partner to another without money */
             without_charge: boolean;
@@ -20446,6 +20556,12 @@ export interface components {
         StockChangeListBody: {
             /** @description Newest first */
             data: components["schemas"]["StockChangeData"][];
+            /**
+             * Format: int64
+             * @description How many there are in the period, shown here or not
+             * @example 23
+             */
+            total: number;
         };
         /** @enum {string} */
         StockStatusData: "skipped" | "awaiting_links" | "requested" | "posted" | "rejected" | "reversal_requested" | "reverted";
@@ -20864,6 +20980,7 @@ export interface components {
             participants: components["schemas"]["TicketParticipantData"][];
             possible_duplicates?: components["schemas"]["TicketPossibleDuplicateData"][];
             product: components["schemas"]["TicketProductData"] | null;
+            /** @description Why and by whom the ticket was removed; absent on a ticket that was not removed */
             removal?: components["schemas"]["TicketRemovalData"];
             scale_change: components["schemas"]["ScaleChangeData"] | null;
             scale_changes?: components["schemas"]["ScaleChangeData"][];
@@ -20883,11 +21000,18 @@ export interface components {
             scale_responsible_user_id: string | null;
             /** Format: date-time */
             second_weighing_at: string;
+            /** @description Only on an inbound ticket with one kind of discount above 0 kg: without an `approval` it waits to be checked */
+            single_discount?: components["schemas"]["TicketSingleDiscountData"];
             /** Format: uuid */
             stock_movement_id: string | null;
             stock_negative_balance: components["schemas"]["TicketNegativeBalanceData"] | null;
             /** @example insufficient_stock */
             stock_rejection: string | null;
+            /**
+             * Format: uuid
+             * @description With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`; `null` without `title:read`
+             */
+            stock_rejection_title_id: string | null;
             stock_status: components["schemas"]["StockStatusData"];
             /** @example 17459.5 */
             stock_weight_kg: string | null;
@@ -21091,6 +21215,19 @@ export interface components {
             /** @example Ana Souza */
             user_name: string | null;
         };
+        TicketSingleDiscountApprovalData: {
+            /** Format: date-time */
+            approved_at: string;
+            /** @example Conferido: esta carga só teve umidade */
+            reason: string;
+            /** Format: uuid */
+            user_id: string;
+            /** @example Ana Souza */
+            user_name: string | null;
+        };
+        TicketSingleDiscountData: {
+            approval: components["schemas"]["TicketSingleDiscountApprovalData"] | null;
+        };
         TicketSummaryData: {
             /** Format: int64 */
             final_weight_grams: number | null;
@@ -21246,6 +21383,19 @@ export interface components {
         TimelineStatusData: {
             from: components["schemas"]["TaskStatusData"];
             to: components["schemas"]["TaskStatusData"];
+        };
+        TitleAuthor: {
+            /**
+             * @description `user`, `assistant`, `integration`, or `unknown` (written before this, or by the system)
+             * @example assistant
+             */
+            kind: string;
+            /**
+             * @description The member, or who asked the assistant; `null` when not a current member of this company,
+             *     or for the other kinds
+             * @example João
+             */
+            name: string | null;
         };
         TitleBody: {
             data: components["schemas"]["TitleDetailData"];
@@ -21552,6 +21702,8 @@ export interface components {
             data: components["schemas"]["TitleWithPaymentAccountData"];
         };
         TitleWithPaymentAccountData: components["schemas"]["TitleDetailData"] & {
+            /** @description Who created the title; absent on a payroll one for who lacks `payroll:read` */
+            author?: null | components["schemas"]["TitleAuthor"];
             /**
              * Format: int64
              * @description Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of the contract's sales still owe, in cents
@@ -21979,6 +22131,7 @@ export interface components {
             items: components["schemas"]["CostItemInput"][];
         };
         UpdateDiscountAliasBody: {
+            impurity?: boolean | null;
             moisture?: boolean | null;
         };
         UpdateDryerBody: {
@@ -22113,6 +22266,14 @@ export interface components {
             series?: string | null;
             /** Format: int64 */
             total?: number | null;
+        };
+        UpdateMachineBody: {
+            active?: boolean | null;
+            /** @example ABC1D23 */
+            identification?: string | null;
+            kind?: components["schemas"]["MachineKindData"] | null;
+            /** @example Trator azul */
+            name?: string | null;
         };
         UpdateMemberBody: {
             current_permissions?: string[] | null;
@@ -22268,6 +22429,8 @@ export interface components {
             name?: string | null;
         };
         UpdatePurchaseBody: {
+            /** @description Required (`true`) to price by a purchase contract with less left than the quantity */
+            confirm_over_contract?: boolean;
             contract?: components["schemas"]["ContractPriceBody"] | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
             producer_note?: components["schemas"]["ProducerNoteData"] | null;
@@ -34181,6 +34344,7 @@ export interface operations {
                 /** @example umidade */
                 search?: string;
                 moisture?: boolean;
+                impurity?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -34333,7 +34497,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. Nothing else changes */
+        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateDiscountAliasBody"];
@@ -34387,6 +34551,15 @@ export interface operations {
             };
             /** @description The code was changed at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Moisture and impurity at once (`discount_mark_conflict`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -47348,6 +47521,278 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    farming_machine_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /** @example Trator */
+                search?: string;
+                active?: boolean;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's machines, by `name`, then `id` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page or search (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_machine_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterMachineBody"];
+            };
+        };
+        responses: {
+            /** @description The machine, active */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another machine of the company has this name (`machine_name_in_use`), or one was registered at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_machine_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The machine's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change; `identification` null clears it, `active` false deactivates the machine; any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMachineBody"];
+            };
+        };
+        responses: {
+            /** @description The machine with the changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such machine in the company, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another machine of the company has this name (`machine_name_in_use`), or it was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     weighing_manual_ticket_register: {
         parameters: {
             query?: never;
@@ -48919,7 +49364,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest. Not paged */
+            /** @description The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest, and how many there are. Not paged */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -73908,6 +74353,8 @@ export interface operations {
                 origin?: string;
                 possible_duplicate?: boolean;
                 do_not_post?: boolean;
+                /** @description `true`: only the tickets with a single kind of discount that nobody approved yet */
+                single_discount_waiting?: boolean;
                 /** @description `true`: only the removed tickets; otherwise they are left out */
                 removed?: boolean;
             };
@@ -75306,6 +75753,101 @@ export interface operations {
                 };
             };
             /** @description `reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `in_review` (`scale_removal_not_in_review`); or the stock has not answered the ticket yet (`ticket_not_posted`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_single_discount_approve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `reason`: the description, required, at least 3 characters, technical ceiling of 10.000 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveSingleDiscountBody"];
+            };
+        };
+        responses: {
+            /** @description The ticket with who approved its single discount, when and why; the stock does not change. A later change to the weight of a discount clears the approval */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid `reason` (`invalid`, with `field`), or nothing to approve (`single_discount_not_waiting`) */
             422: {
                 headers: {
                     [name: string]: unknown;

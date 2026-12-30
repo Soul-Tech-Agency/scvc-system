@@ -19,12 +19,16 @@ use crate::enterprise::entities::offset::{Offset, reversal_is_final};
 use crate::enterprise::entities::settlement::{Settlement, SettlementCorrection};
 use crate::enterprise::value_objects::card_kind::CardKind;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub const NOT_CHARGED_NOT_EDITABLE: &str =
     "Este Não cobrado não pode ser editado. Estorne-o e registre de novo.";
 
 pub const ON_CARD_NOT_EDITABLE: &str =
     "Esta baixa foi feita no cartão e não pode ser editada. Estorne e registre de novo.";
+
+const MARKS_NOT_EDITABLE: &str =
+    "Esta baixa marcou comissões. Para mudar o valor, estorne e registre de novo.";
 
 pub struct UpdateSettlementRequest {
     pub id: Uuid,
@@ -156,6 +160,17 @@ impl UpdateSettlementUseCase {
             account.check_date(settlement.settled_on(), "settled_on")?;
         }
         if settlement.amount() != stored.amount() {
+            if let TitleOrigin::Brokerage(brokerage_id) = title.origin()
+                && self
+                    .repositories
+                    .commissions
+                    .paid_marks(actor.company_id(), &[brokerage_id])
+                    .await?
+                    .iter()
+                    .any(|mark| mark.settlement_id == stored.id())
+            {
+                return Err(rule("settlement_marks_commissions", MARKS_NOT_EDITABLE));
+            }
             check_reversal(&self.repositories, &self.ports, actor, &title, &stored).await?;
         }
         title.resettle(

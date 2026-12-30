@@ -376,7 +376,10 @@ async fn a_register_shows_the_reason_before_it_is_confirmed() {
     .await;
     assert!(!error, "{answer}");
     let shown = lines(&answer["items"][0]);
-    assert!(shown.contains(&"Motivo: Peso do comprador"), "{shown:?}");
+    assert!(
+        shown.iter().any(|line| line == "Motivo: Peso do comprador"),
+        "{shown:?}"
+    );
 }
 
 #[tokio::test]

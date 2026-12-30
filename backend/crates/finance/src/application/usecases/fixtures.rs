@@ -976,6 +976,7 @@ impl Kit {
                 broker_id: self.broker,
                 rate,
                 due_on: due_on.map(date),
+                on_net: false,
             },
         );
         let fixed = Commission::fixed(&brokerage);

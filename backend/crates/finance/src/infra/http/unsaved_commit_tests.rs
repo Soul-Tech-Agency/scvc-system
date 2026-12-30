@@ -473,6 +473,14 @@ impl MemberDirectory for NoNames {
     async fn names(&self, _: Uuid, _: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError> {
         Err(UseCaseError::NotFound("member"))
     }
+
+    async fn company_names(
+        &self,
+        _: Uuid,
+        _: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        Err(UseCaseError::NotFound("member"))
+    }
 }
 
 #[sqlx::test(migrations = false)]

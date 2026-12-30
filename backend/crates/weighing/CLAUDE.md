@@ -19,7 +19,7 @@ This file is the module's index: the rules every task here needs, then the topic
 | `docs/tickets.md` | `Ticket`, `TicketProduct`, `Participant`, `Discount`, the value objects (`Direction`, `Plate`, `StockStatus`), the Ticket usecases table, the response fields of tickets, scales, and aliases, `GET /tickets` filters and search, ticket tables | reading, listing, showing, or removing tickets, or the API's response shapes |
 | `docs/stock.md` | Stock (`TicketStockRequested`, `stock_status`, `repost`, `revert`, the every-minute job, the negative producer balance and its rollout reposts) and Alerts (the immediate alerts and their every-minute job, the old every-hour job), `weighing.ticket_stock`, `weighing.ticket_alerts` | anything about a ticket reaching, leaving, or waiting for the stock, harvests, or alerts |
 | `docs/corrections.md` | Correcting a ticket (`UpdateTicketUseCase`, `PATCH /tickets/{id}`, which fields move the stock), `TicketCorrection`, its errors and table | correcting a ticket, the "Corrigido" mark, or marking a pesagem avulsa |
-| `docs/linking.md` | Linking scale codes to the system; `ParticipantAlias`, `ProductAlias`, `DiscountAlias` (and its moisture mark), their usecases, routes, errors, and tables | linking a scale's participant or product code, marking a discount code as moisture, own stock, alias lists and search |
+| `docs/linking.md` | Linking scale codes to the system; `ParticipantAlias`, `ProductAlias`, `DiscountAlias` (and its moisture and impurity marks), their usecases, routes, errors, and tables | linking a scale's participant or product code, marking a discount code as moisture, own stock, alias lists and search |
 | `docs/scale-removals.md` | Tickets deleted or changed at the scale as built (B1 to B3): the presence report, the episodes and their states, the automatic path (ended 2026-12-29), the review decisions, the deletion reason, the redo pairing, filters, summary, errors, tables | anything about a ticket deleted or changed at the scale, its review, its reason or its redo |
 | `docs/manual-tickets.md` | Manual tickets (#132, ADR 0049): the hidden manual scale, numbering, create, correction, duplicate check, reads, export, audit | a manual ticket, or a new query on `weighing.scales` or the aliases |
 | `docs/integration.md` | Ports, public queries (`find_tickets`, `export_company`), events published and consumed, Audit (`personal_fields`, `subject_ids`, the subjects of a `register` record linked later), `weighing.inbox` | another module reads or reacts to `weighing`, an event or port changes, or any usecase that writes an audit record |
@@ -54,6 +54,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Produto como cadastrado na balança | `ProductAlias` |
 | Desconto como cadastrado na balança | `DiscountAlias` |
 | Desconto de umidade (o código marcado como umidade) | `moisture` (of the `DiscountAlias`) |
+| Desconto de impureza (o código marcado como impureza) | `impurity` (of the `DiscountAlias`) |
 | Vincular ao cadastro do sistema | link an alias |
 | Situação no estoque | `stock_status` |
 | Relançar no estoque | `repost` |

@@ -170,7 +170,7 @@ One block, always first. Its title is the situation's word (as in 6.9), with the
 
 A ticket that is **No estoque** with `stock_negative_balance` also shows the alert "Saldo do produtor negativo" (with or without the quantity, by `stock_balance:read`) and its buttons: `inventory/negative-balance.md`, section 1.
 
-A ticket that is **No estoque** and has a `stock_rejection` is one whose last reversal the stock refused (it went back to `posted`). The block then adds an `Alert` (destructive) inside it: "Não foi possível desfazer o lançamento." + the cause for a reversal (table below).
+A ticket that is **No estoque** and has a `stock_rejection` is one whose last reversal the stock refused (it went back to `posted`). The block then adds an `Alert` (destructive) inside it: "Não foi possível desfazer o lançamento." + the cause for a reversal (table below). With `stock_rejection_title_id` and `title:read`, one more line: "Conta: {nome da conta}", a link to the bill (contas a pagar or a receber); while it loads, or when it can't be read, the line is left out.
 
 **`stock_rejection` is read in two situations only.** The API keeps the last refusal until the next relaunch clears it, so the code can still be there when it no longer explains anything: after a refused reversal, a new "Desfazer lançamento" makes the ticket Desfazendo no estoque and then Lançamento desfeito with the old code still on it. The page uses `stock_rejection` only for Recusado pelo estoque (the cause of the refusal) and for No estoque (the cause of a refused reversal). In Aguardando o estoque, Desfazendo no estoque, Lançamento desfeito, Aguardando vínculo, and Fora do estoque it is ignored, and the correction page does the same (`ticket-correction.md`).
 
@@ -266,6 +266,8 @@ The "Sacas" column exists only when the ticket's product is linked to a grain pr
 **The weight the stock uses is marked.** The row whose weight the stock uses or will use (the table of "The weight the stock uses") carries an `outline` `Badge` with the icon `Warehouse` and the words "Peso do estoque" beside its label: "Peso final" for every ticket sent after the rule and for one not sent yet, "Peso líquido" for a ticket sent before the rule and still in the stock. A ticket that never goes to the stock (a pesagem avulsa, no product, a final weight of 0) has no badge. Under the table, in `text-sm`: "O estoque usa o peso final: o líquido menos os descontos." and, on a ticket sent before the rule, a second line "Lançado pelo peso líquido (regra anterior)." The badge is a word with an icon, never color alone.
 
 ### Descontos
+
+**A single discount** (2026-12-29, texts proposed). Above the section, a `warning` alert "Este ticket tem só um tipo de desconto. Confira se não faltou outro." with "Está certo" (`ticket:update`), which opens a dialog that asks for the reason. After it, the alert is neutral: "Desconto único conferido por {nome} em {data}. Motivo: {motivo}". While it waits, the badge "Um só desconto" (`warning`, `TriangleAlert`) sits beside the situation here and in the list. Only when the API sends `single_discount`.
 
 Shown only when the ticket has discounts. One row per discount:
 
@@ -390,7 +392,7 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 
 ### Remover (`ConfirmDialog`, `simple`)
 
-- Title "Remover o ticket {código}?"; text "Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita."; field "Motivo" (required: "Informe o motivo."); buttons "Cancelar" and "Remover".
+- Title "Remover o ticket {código}?"; text "Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita."; on one waiting beside a typed ticket, also "Remova só se for a mesma carga do ticket digitado: depois, as próximas viagens deste caminhão no mesmo dia entram no estoque sem esperar."; field "Motivo" (required: "Informe o motivo."); buttons "Cancelar" and "Remover".
 - Success: toast "Ticket removido." and the page goes to `/balanca/tickets`.
 - Error: `ticket_in_stock` (422) as an `Alert` inside the dialog with the API's message, which already says what to do: "Desfaça o lançamento do ticket no estoque antes de removê-lo."; 409 `conflict` the same way, with the API's message.
 - Call: `DELETE /tickets/{id}` with `{ reason }` (`weighing_ticket_remove`) → 200 with the ticket. The scale's `external_id` stays taken, which is why the confirmation says the scale cannot send it again. A ticket is never deleted for good; the removed ones are in the list's "Removidos" filter.

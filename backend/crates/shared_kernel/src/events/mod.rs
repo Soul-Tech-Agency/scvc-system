@@ -635,10 +635,11 @@ mod tests {
                 ticket_id: id(),
                 company_id: id(),
                 code: text(),
+                title_id: None,
             },
             "TicketStockReversalRejected",
             false,
-            &["ticket_id", "company_id", "code"],
+            &["ticket_id", "company_id", "code", "title_id"],
         );
         assert_event(
             &TicketsAwaitingStockDetected {

@@ -33,6 +33,9 @@ pub enum RateValueInput {
 }
 
 pub const NO_LEFTOVER: &str = "Só há sobra quando um corretor já pago sai ou é trocado.";
+pub const LEFTOVER_REQUIRED: &str = "O corretor atual já recebeu parte. Escolha o que fazer com o que falta. Se a pergunta não apareceu, atualize a página.";
+pub const LEFTOVER_NEEDS_BILLS: &str = "O corretor atual já recebeu parte. Quem tem acesso às contas e às comissões precisa decidir o que fazer com o que falta.";
+pub const LEFTOVER_ON_SCREEN: &str = "O corretor atual já recebeu parte. Essa decisão é feita na tela: abra o contrato e troque o corretor por lá.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RateInput {
@@ -55,6 +58,7 @@ pub struct BrokerageInput {
     pub broker_id: Option<Uuid>,
     pub rate: Option<RateInput>,
     pub due_on: Option<Option<NaiveDate>>,
+    pub on_net: Option<bool>,
 }
 
 impl BrokerageInput {
@@ -70,19 +74,38 @@ impl BrokerageInput {
             broker_id,
             rate,
             due_on: self.due_on.flatten(),
+            on_net: on_net(rate, self.on_net.unwrap_or(false)),
         })
     }
 
     fn merged(&self, current: BrokerageTerms) -> Result<BrokerageTerms, UseCaseError> {
+        let rate = match &self.rate {
+            Some(rate) => rate.rate()?,
+            None => current.rate,
+        };
         Ok(BrokerageTerms {
             broker_id: self.broker_id.unwrap_or(current.broker_id),
-            rate: match &self.rate {
-                Some(rate) => rate.rate()?,
-                None => current.rate,
-            },
+            rate,
             due_on: self.due_on.unwrap_or(current.due_on),
+            on_net: on_net(rate, self.on_net.unwrap_or(current.on_net)),
         })
     }
+}
+
+/// Only a percentage has a basis.
+fn on_net(rate: CommissionRate, asked: bool) -> bool {
+    asked && matches!(rate, CommissionRate::Percentage(_))
+}
+
+/// Only a purchase withholds taxes, so only its contract may choose the net.
+fn check_basis(contract: &Contract, terms: BrokerageTerms) -> Result<(), UseCaseError> {
+    if terms.on_net && contract.kind() != ContractKind::Purchase {
+        return Err(invalid(
+            "on_net",
+            "Na venda não há imposto retido: o percentual é sobre o valor bruto.",
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +120,7 @@ pub fn purchase_delivery(purchase: &Purchase) -> Delivery {
         date: purchase.purchased_on(),
         quantity: purchase.quantity(),
         gross: purchase.value(),
+        withheld: purchase.withheld_value().unwrap_or(0),
         alternate: None,
     }
 }
@@ -122,6 +146,7 @@ pub fn sale_delivery(sale: &Sale) -> Delivery {
         alternate: sale
             .whole_allocation_id()
             .map(CommissionOrigin::SaleAllocation),
+        withheld: 0,
     }
 }
 
@@ -141,6 +166,7 @@ pub fn brokerage_json(brokerage: Option<&Brokerage>) -> serde_json::Value {
             "broker_id": brokerage.broker_id(),
             "rate": rate_json(brokerage.rate()),
             "due_on": brokerage.due_on(),
+            "on_net": brokerage.on_net(),
             "ended_at": brokerage.ended_at(),
             "created_at": brokerage.created_at(),
         }),
@@ -267,6 +293,12 @@ impl Book {
         self.payable.as_ref().map_or(0, Title::settled)
     }
 
+    /// A fixed amount partly paid: what is left is decided by a person when its broker leaves.
+    pub fn owes_a_choice(&self) -> bool {
+        matches!(self.brokerage.rate(), CommissionRate::Fixed(total)
+            if self.has_settlements() && self.paid() < total)
+    }
+
     pub fn total(&self) -> i64 {
         self.commissions.iter().map(Commission::counted).sum()
     }
@@ -294,7 +326,45 @@ impl Book {
             .position(|commission| commission.origin() == origin && commission.status().is_active())
     }
 
+    /// The delivery with, in `gross`, the value this brokerage's percentage is taken on.
+    fn based(&self, delivery: &Delivery) -> Delivery {
+        let withheld = if self.brokerage.on_net() {
+            delivery.withheld
+        } else {
+            0
+        };
+        Delivery {
+            gross: delivery.gross.map(|gross| gross - withheld),
+            withheld: 0,
+            ..*delivery
+        }
+    }
+
+    /// The taxes of a priced purchase changed: a net commission follows them. When that would
+    /// leave the brokerage below what was paid, nothing changes and the new total is returned.
+    pub fn restate(&mut self, delivery: &Delivery) -> Result<Option<i64>, UseCaseError> {
+        let Some(index) = self.delivery_index(delivery) else {
+            return Ok(None);
+        };
+        if !self.brokerage.on_net() || self.commissions[index].is_pending() {
+            return Ok(None);
+        }
+        let delivery = self.based(delivery);
+        let before = self.commissions[index].clone();
+        self.commissions[index].revalue(self.brokerage.rate(), &delivery)?;
+        let total = self.total();
+        if total < self.paid() && self.commissions[index].counted() < before.counted() {
+            self.commissions[index] = before;
+            return Ok(Some(total));
+        }
+        if self.commissions[index] != before {
+            self.changed.insert(before.id());
+        }
+        Ok(None)
+    }
+
     pub fn earn(&mut self, delivery: &Delivery) -> Result<Option<Commission>, UseCaseError> {
+        let delivery = &self.based(delivery);
         let Some(commission) = Commission::on_delivery(&self.brokerage, delivery)? else {
             return Ok(None);
         };
@@ -303,7 +373,9 @@ impl Book {
     }
 
     pub fn price(&mut self, delivery: &Delivery) -> Result<Option<Commission>, UseCaseError> {
-        let (Some(index), Some(gross)) = (self.delivery_index(delivery), delivery.gross) else {
+        let (Some(index), Some(gross)) =
+            (self.delivery_index(delivery), self.based(delivery).gross)
+        else {
             return Ok(None);
         };
         if !self.commissions[index].is_pending() {
@@ -415,9 +487,10 @@ impl Book {
         terms: BrokerageTerms,
     ) -> Result<(), UseCaseError> {
         let old = self.brokerage.rate();
+        let same_basis = self.brokerage.on_net() == terms.on_net;
         self.set_terms(terms);
         let rate = terms.rate;
-        if old == rate {
+        if old == rate && same_basis {
             return Ok(());
         }
         if old.is_fixed() != rate.is_fixed() {
@@ -459,12 +532,14 @@ impl Book {
                     quantity: 0,
                     gross: None,
                     alternate: None,
+                    withheld: 0,
                 },
                 origin => match deliveries.get(&origin) {
                     Some(delivery) => *delivery,
                     None => continue,
                 },
             };
+            let delivery = self.based(&delivery);
             self.commissions[index].revalue(rate, &delivery)?;
             let id = self.commissions[index].id();
             self.changed.insert(id);
@@ -842,6 +917,24 @@ async fn books_of_deliveries(
     Ok(books)
 }
 
+pub async fn restate(
+    repositories: &Repositories,
+    company_id: Uuid,
+    delivery: &Delivery,
+) -> Result<Vec<Book>, UseCaseError> {
+    let origins: Vec<CommissionOrigin> = std::iter::once(delivery.origin)
+        .chain(delivery.alternate)
+        .collect();
+    let mut books = books_of_deliveries(repositories, company_id, &origins).await?;
+    for book in &mut books {
+        if let Some(total) = book.restate(delivery)? {
+            return Err(below_paid(repositories, book, total).await);
+        }
+    }
+    books.retain(Book::has_changes);
+    Ok(books)
+}
+
 pub async fn price(
     repositories: &Repositories,
     company_id: Uuid,
@@ -914,6 +1007,7 @@ pub async fn register_brokerage(
     input: &BrokerageInput,
 ) -> Result<Book, UseCaseError> {
     let terms = input.new_terms()?;
+    check_basis(contract, terms)?;
     require_partner(ports, contract.company_id(), terms.broker_id).await?;
     let mut book = Book::start(contract, terms);
     book.settle(repositories, ports, actor).await?;
@@ -932,6 +1026,21 @@ pub async fn change_brokerage(
     keeps: Option<i64>,
 ) -> Result<Vec<Book>, UseCaseError> {
     let mut current = current_book(repositories, contract).await?;
+    if current
+        .as_ref()
+        .is_some_and(|book| (keeps.is_some() || book.owes_a_choice()) && leaves(book, patch))
+    {
+        let refused = if actor.caller().assistant_connection_id().is_some() {
+            Some(LEFTOVER_ON_SCREEN)
+        } else if !(actor.has("title:read") && actor.has("commission:read")) {
+            Some(LEFTOVER_NEEDS_BILLS)
+        } else {
+            keeps.is_none().then_some(LEFTOVER_REQUIRED)
+        };
+        if let Some(message) = refused {
+            return Err(invalid("brokerage_leftover", message));
+        }
+    }
     if let Some(keeps) = keeps {
         let book = current
             .as_mut()
@@ -952,6 +1061,7 @@ pub async fn change_brokerage(
                 return Err(invalid("broker_id", CONTRACT_STARTED));
             }
             let terms = input.new_terms()?;
+            check_basis(contract, terms)?;
             require_partner(ports, contract.company_id(), terms.broker_id).await?;
             let mut book = Book::start(contract, terms);
             book.settle(repositories, ports, actor).await?;
@@ -969,6 +1079,7 @@ pub async fn change_brokerage(
     };
     let before = book.brokerage().terms();
     let terms = input.merged(before)?;
+    check_basis(contract, terms)?;
     if terms == before {
         return Ok(Vec::new());
     }
@@ -1051,4 +1162,139 @@ pub async fn remove_brokerages(
         books.push(book);
     }
     Ok(books)
+}
+
+#[cfg(test)]
+mod basis_tests {
+    use shared_kernel::DomainError;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{Kit, date, sacks};
+    use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::pricing::Pricing;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+
+    #[test]
+    fn a_net_percentage_is_taken_on_the_gross_less_the_taxes() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            1_000,
+            Pricing::Fixed(10_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        for (on_net, wanted) in [(false, 5_000), (true, 4_925)] {
+            let mut book = Book::start(
+                &contract,
+                BrokerageTerms {
+                    broker_id: kit.broker,
+                    rate: CommissionRate::Percentage(50),
+                    due_on: None,
+                    on_net,
+                },
+            );
+            let delivery = Delivery {
+                origin: CommissionOrigin::Purchase(Uuid::now_v7()),
+                date: date("2026-03-10"),
+                quantity: sacks(100),
+                gross: Some(1_000_000),
+                withheld: 15_000,
+                alternate: None,
+            };
+
+            let commission = book.earn(&delivery).unwrap().unwrap();
+
+            assert_eq!(commission.value(), Some(wanted));
+        }
+    }
+
+    fn net_book(kit: &Kit) -> (Book, Delivery) {
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            1_000,
+            Pricing::Fixed(10_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let mut book = Book::start(
+            &contract,
+            BrokerageTerms {
+                broker_id: kit.broker,
+                rate: CommissionRate::Percentage(50),
+                due_on: None,
+                on_net: true,
+            },
+        );
+        let delivery = Delivery {
+            origin: CommissionOrigin::Purchase(Uuid::now_v7()),
+            date: date("2026-03-10"),
+            quantity: sacks(100),
+            gross: Some(1_000_000),
+            withheld: 15_000,
+            alternate: None,
+        };
+        book.earn(&delivery).unwrap().unwrap();
+        (book, delivery)
+    }
+
+    #[test]
+    fn taxes_removed_after_a_payment_still_restate_a_net_commission_never_below_the_paid() {
+        let kit = Kit::new();
+        let (mut book, delivery) = net_book(&kit);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 4_925);
+        book.payable = Some(kit.pay(&title, 100));
+        let untaxed = Delivery {
+            withheld: 0,
+            ..delivery
+        };
+
+        assert_eq!(book.restate(&untaxed).unwrap(), None);
+        assert_eq!(book.total(), 5_000);
+
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 5_000);
+        book.payable = Some(kit.pay(&title, 5_000));
+
+        assert_eq!(book.restate(&delivery).unwrap(), Some(4_925));
+        assert_eq!(book.total(), 5_000);
+    }
+
+    #[test]
+    fn undoing_a_purchase_takes_off_its_net_commission() {
+        let kit = Kit::new();
+        let (mut book, delivery) = net_book(&kit);
+
+        book.undo(delivery.origin).unwrap();
+
+        assert_eq!(book.total(), 0);
+    }
+
+    #[test]
+    fn a_net_percentage_is_refused_on_a_sale_contract() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(10_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let terms = BrokerageTerms {
+            broker_id: kit.broker,
+            rate: CommissionRate::Percentage(50),
+            due_on: None,
+            on_net: true,
+        };
+
+        assert!(matches!(
+            check_basis(&contract, terms),
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "on_net",
+                ..
+            }))
+        ));
+    }
 }

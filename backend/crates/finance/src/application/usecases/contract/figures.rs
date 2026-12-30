@@ -622,6 +622,7 @@ mod tests {
                     broker_id: kit.producer,
                     rate,
                     due_on: None,
+                    on_net: false,
                 },
             );
             with_commission(
@@ -984,6 +985,7 @@ mod tests {
                     broker_id: kit.broker,
                     rate,
                     due_on: None,
+                    on_net: false,
                 },
             ),
         )

@@ -298,7 +298,7 @@ mod tests {
         world.store.update_ticket(entry.id(), |ticket| {
             ticket.record_posted(Uuid::now_v7(), None);
             ticket.revert().unwrap();
-            ticket.record_reversal_rejected("insufficient_stock");
+            ticket.record_reversal_rejected("insufficient_stock", None);
         });
         world.store.forget_writes();
 

@@ -7,10 +7,10 @@ use uuid::Uuid;
 use super::{ContractInput, SpotPriceInput, label_ids, purchase_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    books_json, brokers, earn, purchase_delivery, settle_books, write_books,
+    books_json, brokers, earn, purchase_delivery, restate, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
-    check_net_total, price_purchase, purchase_title, title_of,
+    check_net_total, check_over_purchase_contract, price_purchase, purchase_title, title_of,
 };
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
@@ -79,6 +79,7 @@ pub struct UpdatePurchaseResponse {
 pub struct UpdatePurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
+    confirm_over_contract: bool,
 }
 
 impl UpdatePurchaseUseCase {
@@ -86,7 +87,14 @@ impl UpdatePurchaseUseCase {
         Self {
             repositories,
             ports,
+            confirm_over_contract: false,
         }
+    }
+
+    /// The person confirmed the quantity above the purchase contract.
+    pub fn confirming_over_contract(mut self, confirmed: bool) -> Self {
+        self.confirm_over_contract = confirmed;
+        self
     }
 
     pub async fn handle(
@@ -157,6 +165,19 @@ impl UpdatePurchaseUseCase {
             request.contract.map(|contract| contract.request()),
         )
         .await?;
+        let excess = match &contract {
+            Some(contract) => {
+                check_over_purchase_contract(
+                    &self.repositories,
+                    actor,
+                    contract,
+                    purchase.quantity(),
+                    self.confirm_over_contract,
+                )
+                .await?
+            }
+            None => None,
+        };
         if request.installments.is_some() && purchase.value().is_none() {
             return Err(invalid(
                 "installments",
@@ -227,6 +248,18 @@ impl UpdatePurchaseUseCase {
                     earn(&self.repositories, contract, &purchase_delivery(&purchase)).await?,
                 );
             }
+            if stored.status() != CommercialStatus::Pending
+                && stored.withheld_value() != purchase.withheld_value()
+            {
+                books.extend(
+                    restate(
+                        &self.repositories,
+                        actor.company_id(),
+                        &purchase_delivery(&purchase),
+                    )
+                    .await?,
+                );
+            }
             settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
             let mut personal = name_paths(&stored, "");
             personal.extend(name_paths(&purchase, "/purchase"));
@@ -236,6 +269,7 @@ impl UpdatePurchaseUseCase {
                     .after(json!({
                         "purchase": purchase_json(&purchase),
                         "title_id": title.as_ref().map(|title| title.entity().id()),
+                        "over_contract_excess": excess,
                         "withholding_months": months_json(&months),
                         "commissions": books_json(&books),
                     }))
@@ -294,7 +328,9 @@ mod tests {
     use crate::application::usecases::fixtures::{
         Kit, assert_typed_text_is_personal, date, moment, sacks,
     };
+    use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms};
     use crate::enterprise::entities::purchase::PurchaseDraft;
+    use crate::enterprise::value_objects::commission_rate::CommissionRate;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
@@ -315,6 +351,108 @@ mod tests {
         kit.store
             .seed(|state| state.purchases.push(purchase.clone()));
         purchase
+    }
+
+    #[tokio::test]
+    async fn taxes_that_would_leave_the_commission_below_the_paid_write_nothing() {
+        let kit = Kit::new();
+        let purchase = pending(&kit, Some(kit.harvest.id));
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            500,
+            Pricing::Fixed(6_000),
+            PaymentModality::Term,
+            Some(30),
+            None,
+        );
+        let brokerage = Brokerage::new(
+            kit.company_id,
+            contract.id(),
+            BrokerageTerms {
+                broker_id: kit.broker,
+                rate: CommissionRate::Percentage(50),
+                due_on: Some(date("2026-06-30")),
+                on_net: true,
+            },
+        );
+        kit.store
+            .seed(|state| state.brokerages.push(brokerage.clone()));
+        let usecase = || UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let priced = usecase()
+            .handle(
+                &kit.owner(),
+                UpdatePurchaseRequest {
+                    id: purchase.id(),
+                    contract: Some(ContractInput {
+                        contract_id: contract.id(),
+                        board_price_id: None,
+                    }),
+                    ..UpdatePurchaseRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        let payable = kit.broker_payable(brokerage.id()).unwrap();
+        assert_eq!(payable.amount(), 3_000);
+        kit.pay(&payable, 3_000);
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        let commits = kit.store.commits();
+
+        let refused = usecase()
+            .handle(
+                &kit.owner(),
+                UpdatePurchaseRequest {
+                    id: purchase.id(),
+                    withholding_tax_ids: Some(vec![funrural.id()]),
+                    ..UpdatePurchaseRequest::default()
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "commission_below_paid",
+                ..
+            }))
+        ));
+        assert_eq!(kit.store.commits(), commits);
+        assert_eq!(kit.store.state().purchases[0], priced);
+        assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 3_000);
+    }
+
+    #[tokio::test]
+    async fn pricing_above_the_contract_asks_and_the_audit_keeps_the_excess() {
+        let kit = Kit::new();
+        let purchase = pending(&kit, Some(kit.harvest.id));
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            60,
+            Pricing::Fixed(6_000),
+            PaymentModality::Term,
+            Some(30),
+            None,
+        );
+        let above = || UpdatePurchaseRequest {
+            id: purchase.id(),
+            contract: Some(ContractInput {
+                contract_id: contract.id(),
+                board_price_id: None,
+            }),
+            ..UpdatePurchaseRequest::default()
+        };
+        let usecase = || UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(usecase().handle(&kit.owner(), above()).await.is_err());
+        usecase()
+            .confirming_over_contract(true)
+            .handle(&kit.owner(), above())
+            .await
+            .unwrap();
+
+        let audit = kit.store.actions().pop().unwrap().after.unwrap();
+        assert_eq!(audit["over_contract_excess"], serde_json::json!(sacks(40)));
     }
 
     #[tokio::test]

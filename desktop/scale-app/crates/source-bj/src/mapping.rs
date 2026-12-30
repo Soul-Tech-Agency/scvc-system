@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 
-use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone};
+use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use rust_decimal::{Decimal, RoundingStrategy};
 use scale_core::{
@@ -53,14 +53,15 @@ pub struct Related {
 pub struct MapOptions {
     pub zone: Tz,
     pub skip_product_ids: Vec<String>,
-    /// AC-18a: the most `PesoFinalTotal` may differ from the expected final weight, in kg.
-    pub final_total_tolerance_kg: Decimal,
+    /// Tickets weighed from this moment on have the scale's final weight to the gram. An older one
+    /// keeps the rounding it was sent with, or every one of them would change by a gram.
+    pub exact_weight_since: DateTime<Utc>,
 }
 
 pub const UNREADABLE_ROW: &str = "linha do banco da balança em formato inesperado";
 pub const NUMBER_OVERFLOW: &str = "valor numérico fora do limite";
 pub const SEVERAL_PRODUCTS: &str = "tem mais de um produto";
-/// Below a milligram, a difference in the final weight is float noise, whatever the tolerance.
+/// `PesoFinalTotal` is a float (825.599999999999): below a milligram, a difference is noise.
 pub const FINAL_TOTAL_NOISE_KG: Decimal = Decimal::from_parts(1, 0, 0, false, 6);
 
 fn trim_code(value: &Option<String>) -> Option<String> {
@@ -138,9 +139,14 @@ fn discount_name(kind: i32) -> Option<&'static str> {
     }
 }
 
+fn to_gram(kg: Decimal) -> Decimal {
+    kg.round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero)
+}
+
 fn map_discounts(
     net: i32,
     raw: &[RawDiscount],
+    exact: bool,
 ) -> Result<(Vec<Discount>, Vec<ReadNote>, Decimal), TicketProblem> {
     let mut highest: HashMap<i32, Decimal> = HashMap::new();
     let mut ignored = BTreeSet::new();
@@ -165,8 +171,7 @@ fn map_discounts(
     }
     let mut kinds: Vec<i32> = highest.keys().copied().collect();
     kinds.sort_unstable();
-    let mut discounts = Vec::new();
-    let mut notes = Vec::new();
+    let mut lines = Vec::new();
     let mut total_kg = Decimal::ZERO;
     for kind in kinds {
         let percentage = highest[&kind];
@@ -176,12 +181,24 @@ fn map_discounts(
             .ok_or_else(overflow)?
             .normalize();
         total_kg = total_kg.checked_add(computed).ok_or_else(overflow)?;
-        if computed.is_zero() {
-            continue;
+        if !computed.is_zero() {
+            lines.push((kind, percentage, computed, to_gram(computed)));
         }
-        let sent = computed
-            .round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero)
-            .normalize();
+    }
+    if exact {
+        // The final weight is rounded once; the largest discount takes the gram left over.
+        let net = Decimal::from(net);
+        let final_kg = to_gram(net.checked_sub(total_kg).ok_or_else(overflow)?);
+        let rounded: Decimal = lines.iter().map(|line| line.3).sum();
+        let left_over = net - final_kg - rounded;
+        if let Some(largest) = lines.iter_mut().rev().max_by_key(|line| line.2) {
+            largest.3 += left_over;
+        }
+    }
+    let mut discounts = Vec::new();
+    let mut notes = Vec::new();
+    for (kind, percentage, computed, sent) in lines {
+        let sent = sent.normalize();
         if sent != computed {
             notes.push(ReadNote::DiscountRounded {
                 discount_id: kind.to_string(),
@@ -206,7 +223,8 @@ fn map_discounts(
 }
 
 /// Inbound only (AC-18a). `PesoFinalTotal` must be the net minus the discount kg as computed (not
-/// rounded, not the kg sent), within the tolerance; a negative value holds the ticket (`-0.0` is 0).
+/// rounded, not the kg sent); a negative value holds the ticket (`-0.0` is 0). Only a ticket weighed
+/// before `exact_weight_since` has a tolerance above the float noise.
 /// The caller has already made sure the value exists.
 fn check_final_total(
     actual: Decimal,
@@ -221,8 +239,7 @@ fn check_final_total(
         .checked_sub(discounts_kg)
         .ok_or_else(overflow)?;
     let difference = actual.checked_sub(expected).ok_or_else(overflow)?.abs();
-    // `PesoFinalTotal` is a float (825.599999999999): a tolerance of 0 must not hold the noise.
-    if difference > tolerance.max(FINAL_TOTAL_NOISE_KG) {
+    if difference > tolerance {
         return Err(TicketProblem::FinalWeightMismatch {
             system_kg: expected.round_dp(3).normalize(),
             scale_kg: actual.normalize(),
@@ -397,20 +414,21 @@ pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -
     let mut hold = None;
     let discounts = match direction {
         Direction::Inbound => {
+            let exact = second.with_timezone(&Utc) >= options.exact_weight_since;
             let (discounts, discount_notes, discounts_kg) =
-                match map_discounts(ticket.net, &related.discounts) {
+                match map_discounts(ticket.net, &related.discounts, exact) {
                     Ok(mapped) => mapped,
                     Err(problem) => return invalid(problem),
                 };
             notes.extend(discount_notes);
             // `waits_for_final_total` already returned `Open` for a missing value.
             if let Some(actual) = ticket.final_total {
-                match check_final_total(
-                    actual,
-                    ticket.net,
-                    discounts_kg,
-                    options.final_total_tolerance_kg,
-                ) {
+                let tolerance = if exact {
+                    FINAL_TOTAL_NOISE_KG
+                } else {
+                    schema::OLD_FINAL_TOTAL_TOLERANCE_KG.into()
+                };
+                match check_final_total(actual, ticket.net, discounts_kg, tolerance) {
                     Ok(()) => {}
                     Err(problem @ TicketProblem::Other { .. }) => return invalid(problem),
                     Err(problem) => hold = Some(problem),

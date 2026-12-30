@@ -61,6 +61,18 @@ pub struct RegisterSettlementBody {
     settled_on: NaiveDate,
     /// Why there is interest or a discount; up to 500 characters, only with one of them
     adjustment_reason: Option<String>,
+    /// On a broker's payable only: the commissions this payment settles. `amount` is their sum
+    #[serde(default)]
+    commissions: Vec<CommissionPaymentBody>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CommissionPaymentBody {
+    commission_id: Uuid,
+    /// Cents, above zero and at most what is still open of the commission
+    #[schema(example = 5_000)]
+    amount: i64,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -314,6 +326,12 @@ pub async fn register(
     let response =
         RegisterSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .with_adjustment_reason(body.adjustment_reason)
+            .with_commissions(
+                body.commissions
+                    .iter()
+                    .map(|mark| (mark.commission_id, mark.amount))
+                    .collect(),
+            )
             .handle(
                 &actor,
                 RegisterSettlementRequest {

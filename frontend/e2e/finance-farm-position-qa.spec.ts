@@ -50,6 +50,10 @@ function report(rows: Report["rows"]): Report {
     harvest_name: "Soja 2025/26",
     rows,
     season: null,
+    applications_total: 0,
+    general_expenses: 0,
+    payroll_hidden: false,
+    used_outside_fields: 0,
     totals: { ...aRow("t", 0) },
   } as Report;
 }

@@ -9,6 +9,7 @@ import {
   Link2Off,
   PenLine,
   PencilLine,
+  TriangleAlert,
   Truck,
   Undo2,
   XCircle,
@@ -68,7 +69,7 @@ export function TicketMarks({
   ticket,
   manual = false,
 }: {
-  ticket: Pick<Ticket, "corrected" | "third_party" | "origin" | "manual">;
+  ticket: Pick<Ticket, "corrected" | "third_party" | "origin" | "manual" | "single_discount">;
   manual?: boolean;
 }) {
   return (
@@ -76,6 +77,9 @@ export function TicketMarks({
       {manual ? <ManualBadge /> : null}
       {ticket.corrected ? <StatusBadge variant="outline" icon={PencilLine} label="Corrigido" /> : null}
       {ticket.third_party && !isManualTicket(ticket) ? <StatusBadge variant="outline" icon={Truck} label="Avulsa" /> : null}
+      {ticket.single_discount && !ticket.single_discount.approval ? (
+        <StatusBadge variant="warning" icon={TriangleAlert} label="Um só desconto" />
+      ) : null}
     </>
   );
 }
@@ -86,7 +90,7 @@ export function SituationWithMarks({
 }: {
   manual?: boolean;
   ticket: SituationTicket &
-    Pick<Ticket, "corrected" | "third_party" | "corrections" | "origin" | "manual"> &
+    Pick<Ticket, "corrected" | "third_party" | "corrections" | "origin" | "manual" | "single_discount"> &
     Partial<Pick<Ticket, "scale_removal">>;
 }) {
   return (

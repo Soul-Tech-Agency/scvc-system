@@ -2,7 +2,6 @@ use std::path::Path;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use chrono_tz::Tz;
-use rust_decimal::Decimal;
 use scale_core::StartPoint;
 use scale_core::engine::{DEFAULT_WINDOW_DAYS, EngineConfig};
 use scale_core::store::{Store, StoreError};
@@ -16,50 +15,8 @@ use crate::sources;
 pub const SETUP_KEY: &str = "setup";
 pub const WINDOW_DAYS_MAX: i64 = 90;
 pub const BULK_WARNING_DAYS: i64 = 30;
-/// AC-18a: the tolerance of the final weight check is a setting (PROVISIONAL bounds).
-pub const FINAL_WEIGHT_TOLERANCE_MAX_KG: i64 = 100;
-pub const FINAL_WEIGHT_TOLERANCE_ERROR: &str = "Digite de 0 a 100 kg, com até 3 casas decimais.";
-
-pub fn default_final_weight_tolerance() -> Decimal {
-    scale_source_bj::schema::FINAL_TOTAL_TOLERANCE_KG.into()
-}
-
-/// "0,5" or "0.5" kg: 0 to 100, at most 3 decimal places.
-pub fn parse_final_weight_tolerance(value: &str) -> Option<Decimal> {
-    let v = value.trim().replace(',', ".");
-    if !v.starts_with(|c: char| c.is_ascii_digit())
-        || v.ends_with('.')
-        || !v.chars().all(|c| c.is_ascii_digit() || c == '.')
-    {
-        return None;
-    }
-    v.parse::<Decimal>()
-        .ok()
-        .filter(|d| d.scale() <= 3)
-        .filter(|d| *d >= Decimal::ZERO && *d <= Decimal::from(FINAL_WEIGHT_TOLERANCE_MAX_KG))
-        .map(|d| d.normalize())
-}
-
-/// The settings file is outside the app's control: a value out of the setup's rules (text that
-/// is not a number, negative, above 100 kg, more than 3 places) reads as the default, never fails the file.
-fn saved_final_weight_tolerance<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Decimal, D::Error> {
-    let value = serde_json::Value::deserialize(deserializer)?;
-    let text = match &value {
-        serde_json::Value::String(s) => s.clone(),
-        serde_json::Value::Number(n) => n.to_string(),
-        _ => String::new(),
-    };
-    Ok(parse_final_weight_tolerance(&text).unwrap_or_else(|| {
-        tracing::warn!("final weight tolerance out of range in settings; using the default");
-        default_final_weight_tolerance()
-    }))
-}
-
-pub fn format_final_weight_tolerance(value: Decimal) -> String {
-    value.normalize().to_string().replace('.', ",")
-}
+/// The moment this computer began to follow the scale's final weight to the gram (BAL-13).
+pub const EXACT_WEIGHT_SINCE_KEY: &str = "exact_weight_since";
 pub const CONFIRM_SOURCE_CHANGE: &str =
     "Mudar a balança ou o banco muda quais tickets são enviados. Continuar?";
 pub const CONFIRM_START_TEXT: &str = "O aplicativo vai enviar ao sistema todos os tickets finalizados desde essa data, do mais antigo para o mais novo. Eles entram no estoque e isso não se desfaz por aqui. Antes de continuar, confirme que o fluxo antigo (n8n) está desligado.";
@@ -121,11 +78,6 @@ pub struct Settings {
     pub start_date: NaiveDate,
     pub time_zone: Tz,
     pub window_days: i64,
-    #[serde(
-        default = "default_final_weight_tolerance",
-        deserialize_with = "saved_final_weight_tolerance"
-    )]
-    pub final_weight_tolerance_kg: Decimal,
 }
 
 impl Settings {
@@ -138,6 +90,19 @@ impl Settings {
         config.window_days = self.window_days;
         config
     }
+}
+
+/// Set once, on the first start with this version, and never moved: it splits the tickets weighed
+/// before from the ones that follow the scale to the gram.
+pub fn exact_weight_since(store: &Store, now: DateTime<Utc>) -> Result<DateTime<Utc>, StoreError> {
+    if let Some(since) = store
+        .setting(EXACT_WEIGHT_SINCE_KEY)?
+        .and_then(|saved| saved.parse().ok())
+    {
+        return Ok(since);
+    }
+    store.set_setting(EXACT_WEIGHT_SINCE_KEY, &now.to_rfc3339())?;
+    Ok(now)
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -182,7 +147,6 @@ pub struct SetupForm {
     pub start_date: String,
     pub time_zone: Option<String>,
     pub window_days: Option<String>,
-    pub final_weight_tolerance_kg: Option<String>,
     pub confirmed_source_change: bool,
     pub confirmed_start: bool,
     pub confirmed_overwrite: bool,
@@ -473,13 +437,6 @@ pub fn parse(
     if window_days.is_none() {
         err("window_days", "Digite de 1 a 90 dias.");
     }
-    let final_weight_tolerance_kg = match filled(&form.final_weight_tolerance_kg) {
-        None => Some(default_final_weight_tolerance()),
-        Some(v) => parse_final_weight_tolerance(v),
-    };
-    if final_weight_tolerance_kg.is_none() {
-        err("final_weight_tolerance_kg", FINAL_WEIGHT_TOLERANCE_ERROR);
-    }
 
     if !errors.is_empty() {
         return Err(errors);
@@ -504,7 +461,6 @@ pub fn parse(
         start_date: start_date.expect("checked"),
         time_zone: time_zone.expect("checked"),
         window_days: window_days.expect("checked"),
-        final_weight_tolerance_kg: final_weight_tolerance_kg.expect("checked"),
     })
 }
 
@@ -718,7 +674,6 @@ pub struct SetupView {
     pub start_locked: bool,
     pub time_zone: String,
     pub window_days: i64,
-    pub final_weight_tolerance_kg: String,
     pub today: String,
     pub bulk_warning_before: String,
 }
@@ -759,12 +714,6 @@ fn draft(path: &Path) -> SetupView {
         time_zone: text(&value["time_zone"])
             .unwrap_or_else(|| scale_core::DEFAULT_TIME_ZONE.name().to_string()),
         window_days: value["window_days"].as_i64().unwrap_or(DEFAULT_WINDOW_DAYS),
-        final_weight_tolerance_kg: format_final_weight_tolerance(
-            value["final_weight_tolerance_kg"]
-                .as_str()
-                .and_then(parse_final_weight_tolerance)
-                .unwrap_or_else(default_final_weight_tolerance),
-        ),
         today: String::new(),
         bulk_warning_before: String::new(),
     }
@@ -814,7 +763,6 @@ pub fn view(
             start_locked: true,
             time_zone: s.time_zone.name().to_string(),
             window_days: s.window_days,
-            final_weight_tolerance_kg: format_final_weight_tolerance(s.final_weight_tolerance_kg),
             today: format_date(today),
             bulk_warning_before: format_date(bulk),
         },
@@ -833,9 +781,6 @@ pub fn view(
             start_locked: false,
             time_zone: scale_core::DEFAULT_TIME_ZONE.name().to_string(),
             window_days: DEFAULT_WINDOW_DAYS,
-            final_weight_tolerance_kg: format_final_weight_tolerance(
-                default_final_weight_tolerance(),
-            ),
             today: format_date(today),
             bulk_warning_before: format_date(bulk),
         },

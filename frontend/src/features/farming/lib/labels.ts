@@ -6,6 +6,7 @@ import { formatCount } from "@/lib/formatters";
 
 export type ApplicationStatus = components["schemas"]["StockStatusData"];
 export type FieldOperation = components["schemas"]["FieldOperationData"];
+export type MachineKind = components["schemas"]["MachineKindData"];
 
 export const APPLICATION_STATUSES = ["requested", "posted", "rejected", "reversal_requested", "canceled"] as const;
 
@@ -51,6 +52,24 @@ export const OPERATION_LABELS: Record<FieldOperation, string> = {
 };
 
 export const OPERATIONS = ["planting", "fertilizing", "spraying", "fueling", "other"] as const satisfies readonly FieldOperation[];
+
+export const MACHINE_KIND_LABELS: Record<MachineKind, string> = {
+  tractor: "Trator",
+  harvester: "Colheitadeira",
+  sprayer: "Pulverizador",
+  planter: "Plantadeira",
+  truck: "Caminhão",
+  other: "Outra",
+};
+
+export const MACHINE_KINDS = [
+  "tractor",
+  "harvester",
+  "sprayer",
+  "planter",
+  "truck",
+  "other",
+] as const satisfies readonly MachineKind[];
 
 export { REMOVED_FIELD_LABEL, REMOVED_HARVEST_LABEL } from "@/lib/records/plantings";
 export const REMOVED_PRODUCT_LABEL = "Produto removido";

@@ -161,6 +161,7 @@ Entries defined by the farming specs (backlog #39); the group serves farms only,
 | Lavoura | Colheitas | `/lavoura/colheitas` | `Wheat` | `field_harvest:read` |
 | Lavoura | Comparação da safra | `/lavoura/comparacao` | `GitCompareArrows` | `field_cost:read` |
 | Lavoura | Talhões | `/lavoura/talhoes` | `LandPlot` | `field:read` |
+| Lavoura | Máquinas | `/lavoura/maquinas` | `Tractor` | `field:read` |
 
 "Talhões" and "Propriedades" (`/lavoura/propriedades`) are joined by a `SectionNav` named "Páginas de talhões e propriedades". The plantio's page (`/lavoura/plantios/{id}`) is not a menu entry: it is reached from the comparison, the talhão's page, and the lists.
 

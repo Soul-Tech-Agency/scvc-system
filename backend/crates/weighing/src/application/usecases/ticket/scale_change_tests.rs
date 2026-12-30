@@ -556,6 +556,7 @@ async fn a_change_back_in_review_after_a_refused_reversal_tells_the_responsible(
             &bench.stored(&ticket),
             StockResult::ReversalRejected {
                 code: "insufficient_stock".to_string(),
+                title_id: None,
             },
         )
         .await;
@@ -639,6 +640,7 @@ async fn a_refused_reversal_sends_the_change_to_review() {
             &bench.stored(&ticket),
             StockResult::ReversalRejected {
                 code: "insufficient_stock".to_string(),
+                title_id: None,
             },
         )
         .await;
@@ -680,6 +682,7 @@ async fn a_person_applying_after_a_refused_automatic_reversal_is_recorded_as_the
             &bench.stored(&ticket),
             StockResult::ReversalRejected {
                 code: "insufficient_stock".to_string(),
+                title_id: None,
             },
         )
         .await;

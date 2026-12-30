@@ -22,6 +22,9 @@ export const INBOUND_FINANCE = "A entrada não gera cobrança, então o financei
 const REMOVE_TEXT =
   "Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita.";
 
+const DUPLICATE_REMOVE_TEXT =
+  "Remova só se for a mesma carga do ticket digitado: depois, as próximas viagens deste caminhão no mesmo dia entram no estoque sem esperar.";
+
 export const MARKED_REMOVE_TEXT = "A saída digitada continua e fica livre para outro ticket.";
 
 export function manualRemoveText(code: string): string {
@@ -132,6 +135,8 @@ export function RemoveTicketDialog({
             ? `${REMOVE_TEXT} O histórico e a auditoria ficam guardados.${ticket.do_not_post ? ` ${MARKED_REMOVE_TEXT}` : ""}`
             : ticket.do_not_post
             ? `${REMOVE_TEXT} ${MARKED_REMOVE_TEXT}`
+            : (ticket.possible_duplicates ?? []).some((other) => !other.do_not_post)
+            ? `${REMOVE_TEXT} ${DUPLICATE_REMOVE_TEXT}`
             : REMOVE_TEXT
         }
         reason={{ label: "Motivo", required: "Informe o motivo." }}

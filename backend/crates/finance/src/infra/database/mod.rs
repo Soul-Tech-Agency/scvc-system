@@ -575,6 +575,11 @@ pub(crate) mod testing {
                 "../../../migrations/20270109130100_add_sale_allocation_money_view.down.sql"
             ),
         ),
+        (
+            "20270119120000",
+            include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.up.sql"),
+            include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql"),
+        ),
     ];
 
     async fn run(pool: &PgPool, sql: &'static str) {

@@ -62,6 +62,7 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 | name | `Option<String>` | the latest name received for this code; `None` until a ticket brings one, and a ticket without a name never erases it |
 | normalized_name | `String` | used only for searching (see Linking) |
 | moisture | `bool` | the code means moisture (umidade); `false` when it arrives; a user marks it. `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer (see `crates/drying/docs/drying-cost.md`); `finance`'s service contracts (#84, not built) bill drying per moisture point from the `measured_value` of the ticket's marked discount (S11; #84 Q-2, decided 2026-11-25: several codes of a scale may stay marked, and a ticket with two marked discounts carrying a value, or a moisture above 100, or below 0 (#84 Q-7.1), is flagged and not billed on the drying line until fixed; see Moisture in `crates/finance/docs/service-contracts.md`) |
+| impurity | `bool` | the code means impurity (impureza); `false` when it arrives; a user marks it, never together with `moisture` (`discount_mark_conflict`). Marking changes no ticket, old or new, and nothing reads it yet: the residue it gives the company's stock (`docs/product/features/inventory-reality.md`, AC-18) is not built, and will use the "Resíduo da limpeza" setting that `inventory` already has |
 | created_at | `DateTime<Utc>` | set in `new` |
 
 ## Usecases
@@ -86,13 +87,13 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| get / list | owner or `discount_alias:read` | `list` filters: `scale_id`, `moisture`, and a search by name or code |
-| update | owner or `discount_alias:update` | marks or unmarks the code as moisture (`moisture`); nothing else changes; several codes of one scale may be marked |
+| get / list | owner or `discount_alias:read` | `list` filters: `scale_id`, `moisture`, `impurity`, and a search by name or code |
+| update | owner or `discount_alias:update` | marks or unmarks the code as moisture (`moisture`) or as impurity (`impurity`), never both; nothing else changes; several codes of one scale may carry each mark |
 | register / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
 
 ## Routes
 
-- `PATCH /participant-aliases/{id}` takes `{ partner_id }` (a partner), `{ own_stock: true }` (a producer to the company's own stock), or `{ partner_id: null, own_stock: false }` (unlink); a field left out keeps its side of the link. `PATCH /product-aliases/{id}` takes `{ product_id }`, `{ product_id: null }`, or `{ no_stock: true }` / `{ no_stock: false }` (not together with `product_id`), and a product alias carries `no_stock`; its list takes `no_stock` as a filter, and `linked` counts a marked code as linked. `PATCH /discount-aliases/{id}` takes `{ moisture: true }` or `{ moisture: false }`, and a discount alias carries `moisture`.
+- `PATCH /participant-aliases/{id}` takes `{ partner_id }` (a partner), `{ own_stock: true }` (a producer to the company's own stock), or `{ partner_id: null, own_stock: false }` (unlink); a field left out keeps its side of the link. `PATCH /product-aliases/{id}` takes `{ product_id }`, `{ product_id: null }`, or `{ no_stock: true }` / `{ no_stock: false }` (not together with `product_id`), and a product alias carries `no_stock`; its list takes `no_stock` as a filter, and `linked` counts a marked code as linked. `PATCH /discount-aliases/{id}` takes `moisture` and `impurity` (`true` or `false`; a field left out keeps its mark), and a discount alias carries both.
 - Scales are listed by `name, id`; aliases newest first (`created_at DESC, id DESC`), with `linked` (`own_stock` counts as linked) and a `search` by part of the name or of the code (`external_id`), without accents, capitals, or punctuation (see Linking).
 
 ## Errors
@@ -101,6 +102,7 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 |---|---|---|---|
 | `own_stock_not_producer` | 422 | Só um produtor pode ser vinculado ao estoque da companhia. | participant alias `update` to the own stock on an alias that isn't a `Producer` |
 | `no_stock_with_product` | 422 | Desmarque "não vai ao estoque" antes de vincular a um produto. / Desvincule o produto antes de marcar como não vai ao estoque. | product alias `update` linking a marked code, or marking a linked one |
+| `discount_mark_conflict` | 422 | Um desconto não pode ser umidade e impureza ao mesmo tempo. | discount alias `update` that would leave both marks on |
 | `product_not_in_kilograms` | 422 | Só um produto medido em quilos pode ser vinculado, porque a balança pesa em quilos. | product alias `update` to a product not measured in kilograms |
 
 ## Tables
@@ -109,4 +111,4 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 |---|---|
 | `weighing.participant_aliases` | participants as registered in each scale; unique `(scale_id, partner_type, external_id)` |
 | `weighing.product_aliases` | products as registered in each scale; unique `(scale_id, external_id)`; `no_stock BOOLEAN NOT NULL DEFAULT false`, added later (additive), with a `CHECK` that a marked code has no `product_id` |
-| `weighing.discount_aliases` | discount kinds as registered in each scale; unique `(scale_id, external_id)`; `moisture BOOLEAN NOT NULL DEFAULT false`, added later (additive: every existing code starts unmarked) |
+| `weighing.discount_aliases` | discount kinds as registered in each scale; unique `(scale_id, external_id)`; `moisture BOOLEAN NOT NULL DEFAULT false`, added later (additive: every existing code starts unmarked); `impurity BOOLEAN NOT NULL DEFAULT false`, the same way, with a `CHECK` that a code never has both marks |

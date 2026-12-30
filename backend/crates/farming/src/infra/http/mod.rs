@@ -6,6 +6,7 @@ mod field;
 mod harvest_record;
 #[cfg(test)]
 mod harvest_record_tests;
+mod machine;
 mod planting;
 mod property;
 #[cfg(test)]
@@ -16,7 +17,7 @@ mod tests;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use serde::{Deserialize, Deserializer};
 use sqlx::PgPool;
 use utoipa::openapi::{Ref, RefOr};
@@ -49,6 +50,9 @@ use crate::application::usecases::harvest_record::purge::PurgeHarvestRecordUseCa
 use crate::application::usecases::harvest_record::register::RegisterHarvestRecordUseCase;
 use crate::application::usecases::harvest_record::remove::RemoveHarvestRecordUseCase;
 use crate::application::usecases::harvest_record::update::UpdateHarvestRecordUseCase;
+use crate::application::usecases::machine::list::ListMachinesUseCase;
+use crate::application::usecases::machine::register::RegisterMachineUseCase;
+use crate::application::usecases::machine::update::UpdateMachineUseCase;
 use crate::application::usecases::planting::PlantingDeps;
 use crate::application::usecases::planting::get::GetPlantingUseCase;
 use crate::application::usecases::planting::list::ListPlantingsUseCase;
@@ -66,6 +70,7 @@ use crate::application::usecases::property::update::UpdatePropertyUseCase;
 use crate::infra::database::application_repository::PgApplicationRepository;
 use crate::infra::database::field_repository::PgFieldRepository;
 use crate::infra::database::harvest_record_repository::PgHarvestRecordRepository;
+use crate::infra::database::machine_repository::PgMachineRepository;
 use crate::infra::database::planting_repository::PgPlantingRepository;
 use crate::infra::database::property_repository::PgPropertyRepository;
 
@@ -84,6 +89,9 @@ struct UseCases {
     update_property: UpdatePropertyUseCase,
     remove_property: RemovePropertyUseCase,
     purge_property: PurgePropertyUseCase,
+    register_machine: RegisterMachineUseCase,
+    list_machines: ListMachinesUseCase,
+    update_machine: UpdateMachineUseCase,
     register_field: RegisterFieldUseCase,
     list_fields: ListFieldsUseCase,
     get_field: GetFieldUseCase,
@@ -124,6 +132,7 @@ pub struct Ports {
 pub fn router(pool: PgPool, ports: Ports) -> Router {
     let properties: Arc<dyn PropertyRepository> = Arc::new(PgPropertyRepository::new(pool.clone()));
     let fields: Arc<dyn FieldRepository> = Arc::new(PgFieldRepository::new(pool.clone()));
+    let machines = Arc::new(PgMachineRepository::new(pool.clone()));
     let plantings = Arc::new(PgPlantingRepository::new(pool.clone()));
     let applications = Arc::new(PgApplicationRepository::new(pool.clone()));
     let harvest_records = Arc::new(PgHarvestRecordRepository::new(pool));
@@ -161,6 +170,9 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         update_property: UpdatePropertyUseCase::new(properties.clone()),
         remove_property: RemovePropertyUseCase::new(properties.clone()),
         purge_property: PurgePropertyUseCase::new(properties.clone()),
+        register_machine: RegisterMachineUseCase::new(machines.clone()),
+        list_machines: ListMachinesUseCase::new(machines.clone()),
+        update_machine: UpdateMachineUseCase::new(machines),
         register_field: RegisterFieldUseCase::new(properties.clone(), fields.clone()),
         list_fields: ListFieldsUseCase::new(properties.clone(), fields.clone()),
         get_field: GetFieldUseCase::new(properties.clone(), fields.clone()),
@@ -201,6 +213,8 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
                 .delete(property::remove),
         )
         .route("/properties/{id}/purge", post(property::purge))
+        .route("/machines", post(machine::register).get(machine::list))
+        .route("/machines/{id}", patch(machine::update))
         .route("/fields", post(field::register).get(field::list))
         .route(
             "/fields/{id}",
@@ -247,6 +261,9 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         property::update,
         property::remove,
         property::purge,
+        machine::register,
+        machine::list,
+        machine::update,
         field::register,
         field::list,
         field::get,
@@ -279,6 +296,12 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         property::PropertyData,
         property::PropertyBody,
         property::PropertyListBody,
+        machine::MachineKindData,
+        machine::RegisterMachineBody,
+        machine::UpdateMachineBody,
+        machine::MachineData,
+        machine::MachineBody,
+        machine::MachineListBody,
         field::RegisterFieldBody,
         field::UpdateFieldBody,
         field::FieldData,
@@ -312,7 +335,7 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         application::ApplicationListBody,
     )),
     modifiers(&ActiveCompanyHeader),
-    tags((name = "farming", description = "A farm's propriedades, talhões, plantios, applications, colheitas, costs, and the safra's comparison"))
+    tags((name = "farming", description = "A farm's propriedades, talhões, plantios, machines, applications, colheitas, costs, and the safra's comparison"))
 )]
 pub struct ApiDoc;
 

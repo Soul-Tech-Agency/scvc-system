@@ -95,6 +95,10 @@ On a conta a pagar, while credit cards are offered (`CREDIT_CARDS_OFFERED`, `car
 
 When a credit card receives (AC-27), the value is a credit in the bill of the date, whole: there is no "Parcelas no cartão" and no preview of the bill. A note says "Este valor vira crédito na fatura de {cartão} e diminui o que há para pagar nela. Nenhum dinheiro entra em conta bancária.", and the last line is "Crédito em {cartão}: {valor}". "Estornar" says "O crédito sai da fatura de {cartão} e continua nela como estornado, fora do total. A parcela {n} volta a ficar em aberto. A baixa continua no registro de alterações.".
 
+### Paying a broker
+
+COR K6 (user, 2026-12-29). On a broker's payable, with `commission:read` and not paying with another company's account, "Comissões pagas (opcional)" lists the brokerage's commissions with something open, oldest first: "Comissão de {data} · falta {valor}", each with a checkbox; marked, a field for the amount paid of it, filled with what is open. "Sem marcar nenhuma, o pagamento vale para as mais antigas." With one marked, "Valor pago" is their sum and read only.
+
 ## Actions
 
 | Action | What it does | Call |
