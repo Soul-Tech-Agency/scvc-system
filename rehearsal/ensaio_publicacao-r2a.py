@@ -16,6 +16,7 @@ _spec = importlib.util.spec_from_file_location("r2b", Path(__file__).resolve().p
 r2b = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(r2b)
 r1, base, Parada = r2b.r1, r2b.base, r2b.Parada
+EstadoR1 = r2b.Estado.__base__  # a r2b troca r1.Estado pela dela; aqui precisa ser a original
 
 r1.ANTIGA = "ba787c330e879730fd326d799bb97273f75c1833"
 r1.NOVA = "4c3deb7df96e6640ce764a5dd50712c64f375510"
@@ -53,11 +54,11 @@ DIVISAO = (APARECE, RECUSAS, COMISSAO, PARTE, ESTORNO, REFILA, MUDA)
 
 
 class Estado(r2b.Estado):
-    cria_dados = r1.Estado.cria_dados
+    cria_dados = EstadoR1.cria_dados
 
     def prepara(self):
         self.recusadas = set()
-        r1.Estado.prepara(self)
+        EstadoR1.prepara(self)
         for nome in ITENS:
             self.planeja(self.item(nome))
         self.escreve()
@@ -452,7 +453,7 @@ class Estado(r2b.Estado):
                 self.anota(nome, False, "não houve evento parado para repor")
             else:
                 self.tenta([nome], prova)
-        r1.Estado.prova_recusa(self)
+        EstadoR1.prova_recusa(self)
 
 
 r1.Estado = Estado
