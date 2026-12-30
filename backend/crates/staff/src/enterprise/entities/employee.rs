@@ -488,13 +488,11 @@ mod tests {
             field_of(employee.terminate(Some(date("2024-02-28")), None)),
             "terminated_on"
         );
-        assert_eq!(
+        assert!(matches!(
             employee.terminate(Some(date("2026-09-29")), Some(span)),
-            Err(DomainError::Invalid {
-                field: "terminated_on",
-                message: "Há marcação de ponto em 30/09/2026, depois do último dia (29/09/2026). No ponto do funcionário, desconsidere as marcações depois do último dia, ou mude o desligamento para 30/09/2026 ou depois.".to_string(),
-            })
-        );
+            Err(DomainError::Invalid { field: "terminated_on", message })
+                if message == "Há marcação de ponto em 30/09/2026, depois do último dia (29/09/2026). No ponto do funcionário, desconsidere as marcações depois do último dia, ou mude o desligamento para 30/09/2026 ou depois."
+        ));
         assert_eq!(
             field_of(employee.terminate(None, Some(span))),
             "terminated_on"
