@@ -489,14 +489,12 @@ mod tests {
     }
 
     #[test]
-    fn the_cancels_of_a_purge_request_are_not_purges() {
+    fn the_cancels_of_a_purge_request_are_closed_and_are_not_purges() {
         let lines = lines();
 
-        assert_eq!(lines["party_company_cancel_purge"].class, Class::Write);
-        assert_eq!(
-            lines["party_company_cancel_purge_removed"].class,
-            Class::Closed
-        );
+        for id in PURGE_CANCELS {
+            assert_eq!(lines[id].class, Class::Closed, "{id}");
+        }
         assert_eq!(lines["party_company_request_purge"].class, Class::Purge);
         assert_eq!(lines[COMPANY_PURGE_CONFIRMATION].class, Class::Purge);
     }
@@ -864,7 +862,7 @@ mod tests {
         assert!(index.of_path("POST", "/partners/").is_none());
         let (operation, _) = index.of_path("POST", "/company/purge/cancel").unwrap();
         assert_eq!(operation.id, "party_company_cancel_purge");
-        assert_eq!(operation.class, Class::Write);
+        assert_eq!(operation.class, Class::Closed);
     }
 
     fn concrete_uuid(path: &str) -> String {

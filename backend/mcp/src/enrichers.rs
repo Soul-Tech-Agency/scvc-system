@@ -1204,7 +1204,6 @@ impl Assistant {
                 self.account_transfer(identity, employees, path_args, body)
                     .await
             }
-            "party_company_cancel_purge" => self.cancel_purge(identity, employees).await,
             IMPORT_CONFIRM => self.import_confirm(identity, &path_args["id"], body).await,
             COMPANY_REMOVE => Ok(Enriched {
                 lines: vec![COMPANY_GONE.to_owned()],
@@ -1898,30 +1897,6 @@ impl Assistant {
             }
         }
         Enriched::default()
-    }
-
-    async fn cancel_purge(
-        &self,
-        identity: &Identity,
-        employees: &Employees,
-    ) -> Result<Enriched, ToolFailure> {
-        let company = self.record(identity, employees, "/company").await?;
-        let purge = &company["purge"];
-        let name = text(&company["name"]);
-        let line = if purge.is_null() {
-            format!("A empresa {name} não tem exclusão agendada")
-        } else {
-            format!(
-                "Cancela a exclusão da empresa {name}, prevista para {} (pedida por {})",
-                text(&purge["purge_at"]),
-                purge["requested_by_name"].as_str().unwrap_or("?")
-            )
-        };
-        Ok(Enriched {
-            lines: vec![line],
-            detail: json!({ "company": company["name"], "purge": purge }),
-            ..Enriched::default()
-        })
     }
 
     async fn settlement_remove(
