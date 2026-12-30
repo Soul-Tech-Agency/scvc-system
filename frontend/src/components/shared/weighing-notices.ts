@@ -143,37 +143,13 @@ function weighingSignals(summary: ScaleReviewSummary, readAt: number, membership
     : [];
   return [
     ...reviews,
-    {
-      id: LINKS_NOTICE,
-      count: summary.awaiting_links > 0 ? 1 : 0,
-      tone: "notice",
-      readAt,
-      toastFor: LINKS_NOTICE,
-    },
-    {
-      id: REJECTED_NOTICE,
-      count: summary.rejected > 0 ? 1 : 0,
-      tone: "notice",
-      readAt,
-      toastFor: REJECTED_NOTICE,
-    },
-    {
-      id: MONTH_NOTICE,
-      count: summary.months_closed > 0 ? 1 : 0,
-      tone: "notice",
-      readAt,
-      toastFor: MONTH_NOTICE,
-    },
-    {
-      id: DUPLICATES_NOTICE,
-      count: summary.possible_duplicates > 0 ? 1 : 0,
-      tone: "notice",
-      readAt,
-      toastFor: DUPLICATES_NOTICE,
-    },
+    { id: LINKS_NOTICE, count: summary.awaiting_links, tone: "notice", readAt, toastFor: LINKS_NOTICE },
+    { id: REJECTED_NOTICE, count: summary.rejected, tone: "notice", readAt, toastFor: REJECTED_NOTICE },
+    { id: MONTH_NOTICE, count: summary.months_closed, tone: "notice", readAt, toastFor: MONTH_NOTICE },
+    { id: DUPLICATES_NOTICE, count: summary.possible_duplicates, tone: "notice", readAt, toastFor: DUPLICATES_NOTICE },
     {
       id: APPROVAL_NOTICE,
-      count: approvalsToDecide(summary, membership) > 0 ? 1 : 0,
+      count: approvalsToDecide(summary, membership),
       tone: "notice",
       readAt,
       toastFor: APPROVAL_NOTICE,

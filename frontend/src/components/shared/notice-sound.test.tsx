@@ -34,6 +34,8 @@ type Counts = {
   months_closed?: number;
   awaiting_links?: number;
   rejected?: number;
+  possible_duplicates?: number;
+  awaiting_approval?: number;
 };
 
 function summary(counts: Counts = {}) {
@@ -161,30 +163,28 @@ describe("the sound of the notices", () => {
     expect(tones).toEqual(["notice"]);
   });
 
-  it("sounds for a new reason among the tickets, not for each ticket of the same reason", async () => {
+  it("sounds for each ticket that joins a list where others already wait, and not when it stays or one leaves", async () => {
     const { tones } = installAudio();
-    const bell = await openBellWith({});
+    const waiting = { awaiting_links: 3, rejected: 2, months_closed: 1, possible_duplicates: 1, awaiting_approval: 4 };
+    const bell = await openBellWith(waiting);
     fireEvent.click(document.body);
 
-    bell.scale({ awaiting_links: 1 });
-    await settle();
-    pass(60_000);
-    bell.scale({ awaiting_links: 9 });
-    await settle();
-    expect(tones).toEqual(["notice"]);
+    const lists = Object.keys(waiting) as (keyof typeof waiting)[];
+    for (const [index, list] of lists.entries()) {
+      waiting[list] += 1;
+      pass(60_000);
+      bell.scale(waiting);
+      await settle();
+      expect(tones).toHaveLength(index + 1);
+    }
 
     pass(60_000);
-    bell.scale({ awaiting_links: 9, rejected: 1 });
-    await settle();
-    expect(tones).toEqual(["notice", "notice"]);
-
-    pass(60_000);
-    bell.scale({ awaiting_links: 9, rejected: 1, months_closed: 1 });
+    bell.scale(waiting);
     await settle();
     pass(60_000);
-    bell.scale({ awaiting_links: 9, rejected: 1, months_closed: 5 });
+    bell.scale({ ...waiting, awaiting_links: 1 });
     await settle();
-    expect(tones).toEqual(["notice", "notice", "notice"]);
+    expect(tones).toHaveLength(lists.length);
   });
 
   it("sounds once for a certificate that comes near its expiry, not again each day, and seriously when it expires", async () => {

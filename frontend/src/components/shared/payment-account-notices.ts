@@ -1,6 +1,12 @@
 import { useState } from "react";
 
-import { noticeSource, type AppNotice, type NoticeSignal, type NoticeSource } from "@/components/shared/notice-source";
+import {
+  newestAndTotal,
+  noticeSource,
+  type AppNotice,
+  type NoticeSignal,
+  type NoticeSource,
+} from "@/components/shared/notice-source";
 import type { components } from "@/lib/api/schema";
 import { formatCount, formatDateTimeText } from "@/lib/formatters";
 import { useNoticeSoundOn } from "@/lib/notice-sound-setting";
@@ -12,7 +18,6 @@ import { usePaymentAccountChangesQuery } from "@/lib/records/payment-account-cha
 const ID = "payment-account-changed";
 const TITLE = "Conta de pagamento alterada";
 const SHOWN_DAYS = 30;
-const TOTALS_PER_INSTANT = 1000;
 
 type Change = components["schemas"]["PaymentAccountChangeData"];
 type Changes = components["schemas"]["PaymentAccountChangeListBody"];
@@ -68,7 +73,7 @@ function toSignal(changes: Changes, before: Mark, readAt: number): NoticeSignal 
   const isOneNewer = newer === 1 && arrived === 1;
   return {
     id: ID,
-    count: newestAt * TOTALS_PER_INSTANT + Math.min(total, TOTALS_PER_INSTANT - 1),
+    count: newestAndTotal(newestAt, total),
     tone: "notice",
     readAt,
     toastFor: ((isOneNewer ? null : all) ?? newest)?.id,

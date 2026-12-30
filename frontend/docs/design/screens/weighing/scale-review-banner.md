@@ -14,7 +14,7 @@ While something waits for a person, everyone who can act on it or follow it sees
 
 ## The summary
 
-`GET /scale-reviews/summary` (`ticket:read`) answers `{ removals, changes, reasons_pending, months_closed, awaiting_links, rejected, can_decide }`:
+`GET /scale-reviews/summary` (`ticket:read`) answers `{ removals, changes, reasons_pending, months_closed, awaiting_links, rejected, possible_duplicates, can_decide }`:
 
 | Field | Counts |
 |---|---|
@@ -24,9 +24,10 @@ While something waits for a person, everyone who can act on it or follow it sees
 | `months_closed` | tickets that wait for their closed month to be reopened (`scale-review.md`, "Mês fechado") |
 | `awaiting_links` | tickets of the whole company, in any period, waiting for a link |
 | `rejected` | tickets of the whole company, in any period, refused by the stock, without the possible duplicates: those wait for a check, not for a correction, and are a line of the Tickets page and a notice of their own (3.3); and without the ones in `months_closed`: those need no correction |
+| `possible_duplicates` | tickets of the whole company, in any period, that wait for a person because of another of the same load (`ticket-do-not-post.md`) |
 | `can_decide` | not a count: whether the person can decide the reviews (owner or `ticket:update`) |
 
-The shell asks for it when the App layout loads (grain merchant companies only, with `ticket:read`; the bell and the sidebar counter share the one request), when the window gets focus, every 60 seconds (in a hidden tab only with "Som dos avisos" on, so that it can sound: user, 2026-12-27; once the session has ended it stops), and after anything saved that changes a ticket, a review, or the link of a code. A failed read is said inside the bell, with "Tentar de novo" (3.3), so an open bell never says "Nenhum aviso." without knowing it; a 403 or a 404 draws nothing.
+The shell asks for it when the App layout loads (grain merchant companies only, with `ticket:read`; the bell and the sidebar counter share the one request), when the window gets focus, every 30 seconds (promised to the user, 2026-12-29; in a hidden tab every 60, and only with "Som dos avisos" on, so that it can sound: user, 2026-12-27; once the session has ended it stops), and after anything saved that changes a ticket, a review, or the link of a code. A failed read is said inside the bell, with "Tentar de novo" (3.3), so an open bell never says "Nenhum aviso." without knowing it; a 403 or a 404 draws nothing.
 
 ## The notices
 
@@ -39,6 +40,9 @@ Each is a card of the list in the bell (3.3) and counts as one in the number of 
 | Links (Tickets) | `awaiting_links` above 0 | "Aguardando vínculo" | "Ainda não entrou no estoque", "Ainda não entraram no estoque" | the count | `/balanca/tickets?situacao=awaiting_links&periodo=todos` |
 | Rejected (Tickets) | `rejected` above 0 | "Recusado pelo estoque", "Recusados pelo estoque" | "Precisa de correção", "Precisam de correção" | the count | `/balanca/tickets?situacao=rejected&periodo=todos` |
 | Closed month (Tickets) | `months_closed` above 0 | "Esperando o mês reabrir" | "1 ticket entra sozinho depois", "{n} tickets entram sozinhos depois" | the count | `/balanca/revisao?aba=mes-fechado` |
+| Duplicates (Tickets) | `possible_duplicates` above 0 | "Conferir duplicado" | "Espera uma pessoa para entrar no estoque", "Esperam uma pessoa para entrar no estoque" | the count | `/balanca/tickets?situacao=conferir_duplicado&periodo=todos` |
+
+One more ticket or review in any of them shows the toast and sounds, also when others already wait (3.3, "Som dos avisos"); "Excluído sem motivo" only sounds.
 
 "Aguardando vínculo" has a second link, "Vincular códigos": to `/balanca/codigos/participantes` with `participant_alias:read`, else to `/balanca/codigos/produtos` with `product_alias:read`, else absent.
 
@@ -118,4 +122,4 @@ A popover from 768 px, a sheet from the bottom below it (3.3). "Vincular código
 
 - AC-67 proposed a banner "on the ticket list and the home screen" plus a counter on the menu; the user decided (2026-12-03) on every screen, only for users who can correct tickets (owner or `ticket:update`), and later (2026-12-26) in the bell of the header instead of bands.
 - Reviews and reasons are two notices because they lead to different views.
-- The 60-second refresh is the resolver's own pace (it runs every minute); the Architect may offer a lighter signal later.
+- The summary answers only numbers: when one ticket leaves a list and another enters between two readings, the new one makes no sound. To tell them apart it has to answer which tickets it counted.

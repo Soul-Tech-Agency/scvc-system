@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import {
+  newestAndTotal,
   noticeSource,
   type AppNotice,
   type NoticeSignal,
@@ -12,14 +13,14 @@ import type { CompanyKind } from "@/lib/navigation";
 import { useNoticeSoundOn } from "@/lib/notice-sound-setting";
 import { hasPermission, type Membership } from "@/lib/permissions";
 import { isUnauthenticated } from "@/lib/query-client";
-import { possibleDuplicateCountQueryOptions } from "@/lib/records/possible-duplicates";
 import { canSeeScaleReviewCounter } from "@/lib/records/scale-review-summary";
-import { singleDiscountCountQueryOptions } from "@/lib/records/single-discount-tickets";
+import { useSingleDiscountTicketsQuery } from "@/lib/records/single-discount-tickets";
 import {
   NEGATIVE_NOTICE_PARAMS,
   dismissNegativeBalances,
   stockBalanceListQueryOptions,
   type StockBalance,
+  type StockBalancePage,
 } from "@/lib/records/stock-balances";
 import { STOCK_BALANCES_PATH, TICKETS_PATH } from "@/lib/routes";
 
@@ -28,6 +29,9 @@ export const DISMISS_TEXTS = {
   done: "Aviso escondido para você.",
   failed: "Não foi possível esconder o aviso. Tente de novo.",
 } as const;
+const SINGLE_DISCOUNT = "tickets-single-discount";
+const NEGATIVE = "stock-negative";
+const OWN_NEGATIVE_TITLE = "Estoque da companhia abaixo de zero";
 
 function refreshing(enabled: boolean, inHiddenTab: boolean) {
   return {
@@ -40,31 +44,11 @@ function refreshing(enabled: boolean, inHiddenTab: boolean) {
   };
 }
 
-function appearing(id: string) {
-  return (count: number, readAt: number): NoticeSignal[] => [
-    { id, count: count > 0 ? 1 : 0, tone: "notice", readAt, toastFor: id },
-  ];
-}
-
-function duplicateNotices(count: number): AppNotice[] {
-  if (count === 0) return [];
-  return [
-    {
-      id: "tickets-duplicates",
-      category: "tickets",
-      title: count === 1 ? "Possível ticket repetido" : "Possíveis tickets repetidos",
-      detail: "Confira antes de lançar",
-      count,
-      href: `${TICKETS_PATH}?situacao=conferir_duplicado&periodo=todos`,
-    },
-  ];
-}
-
 function singleDiscountNotices(count: number): AppNotice[] {
   if (count === 0) return [];
   return [
     {
-      id: "tickets-single-discount",
+      id: SINGLE_DISCOUNT,
       category: "tickets",
       title: count === 1 ? "Ticket com desconto para conferir" : "Tickets com desconto para conferir",
       detail: "Confira se não faltou algum",
@@ -74,33 +58,64 @@ function singleDiscountNotices(count: number): AppNotice[] {
   ];
 }
 
-function negativeNotices(count: number, dismiss: () => Promise<boolean>): AppNotice[] {
-  if (count === 0) return [];
+function isOwn({ owner_id }: StockBalance): boolean {
+  return owner_id === null;
+}
+
+function balanceKey({ product_id, owner_id, harvest_id }: StockBalance): string {
+  return [product_id, owner_id, harvest_id].join(":");
+}
+
+function negativeNotices({ data, meta: { total } }: StockBalancePage, dismiss: () => Promise<boolean>): AppNotice[] {
+  if (total === 0) return [];
   return [
     {
-      id: "stock-negative",
+      id: NEGATIVE,
       category: "stock",
-      title: count === 1 ? "Saldo negativo" : "Saldos negativos",
-      detail: "Há saldo abaixo de zero",
-      count,
+      title: total === 1 ? "Saldo negativo" : "Saldos negativos",
+      detail: data.some(isOwn) ? "O estoque da companhia está abaixo de zero" : "Há saldo abaixo de zero",
+      count: total,
       href: `${STOCK_BALANCES_PATH}?negativo=sim&safra=${ALL_HARVESTS_PARAM}`,
       dismiss,
     },
   ];
 }
 
-export function useDuplicateNotices(kind: CompanyKind, membership: Membership): NoticeSource {
-  const allowed = canSeeScaleReviewCounter(kind, membership);
-  const isSoundOn = useNoticeSoundOn();
-  const count = useQuery({ ...possibleDuplicateCountQueryOptions(), ...refreshing(allowed, isSoundOn) });
-  return noticeSource(count, allowed, duplicateNotices, appearing("tickets-duplicates"));
+function negativeSignals({ data, meta: { total } }: StockBalancePage, readAt: number): NoticeSignal[] {
+  const isWhole = data.length >= total;
+  const own = data.filter(isOwn);
+  const others = data.filter((balance) => !isOwn(balance));
+  const signal = { tone: "notice", readAt, toastFor: NEGATIVE } as const;
+  return [
+    { ...signal, id: NEGATIVE, count: total - own.length, items: isWhole ? others.map(balanceKey) : undefined },
+    {
+      ...signal,
+      id: `${NEGATIVE}-own`,
+      count: own.length,
+      items: isWhole ? own.map(balanceKey) : undefined,
+      toastTitle: OWN_NEGATIVE_TITLE,
+    },
+  ];
 }
 
 export function useSingleDiscountNotices(kind: CompanyKind, membership: Membership): NoticeSource {
   const allowed = canSeeScaleReviewCounter(kind, membership);
   const isSoundOn = useNoticeSoundOn();
-  const count = useQuery({ ...singleDiscountCountQueryOptions(), ...refreshing(allowed, isSoundOn) });
-  return noticeSource(count, allowed, singleDiscountNotices, () => []);
+  const waiting = useSingleDiscountTicketsQuery(allowed, isSoundOn);
+  return noticeSource(
+    waiting,
+    allowed,
+    ({ total }) => singleDiscountNotices(total),
+    ({ total, newestAt }, readAt) => [
+      {
+        id: SINGLE_DISCOUNT,
+        count: newestAndTotal(newestAt, total),
+        tone: "notice",
+        readAt,
+        toastFor: SINGLE_DISCOUNT,
+      },
+    ],
+  );
 }
 
 export function useNegativeStockNotices(membership: Membership): NoticeSource {
@@ -119,14 +134,14 @@ export function useNegativeStockNotices(membership: Membership): NoticeSource {
       () => true,
       () => false,
     );
-  const count = useQuery({
+  const balances = useQuery({
     ...stockBalanceListQueryOptions(NEGATIVE_NOTICE_PARAMS),
     ...refreshing(allowed, isSoundOn),
   });
   return noticeSource(
-    count,
+    balances,
     allowed,
-    ({ data, meta }) => negativeNotices(meta.total, () => dismiss(data)),
-    ({ meta }, readAt) => appearing("stock-negative")(meta.total, readAt),
+    (page) => negativeNotices(page, () => dismiss(page.data)),
+    negativeSignals,
   );
 }

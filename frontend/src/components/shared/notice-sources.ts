@@ -1,6 +1,6 @@
 import { useCertificateNotices } from "@/components/shared/certificate-expiry-notice";
 import { useContractNotices } from "@/components/shared/contract-notices";
-import { useDuplicateNotices, useNegativeStockNotices, useSingleDiscountNotices } from "@/components/shared/count-notices";
+import { useNegativeStockNotices, useSingleDiscountNotices } from "@/components/shared/count-notices";
 import type { NoticeSource } from "@/components/shared/notice-source";
 import { usePaymentAccountNotices } from "@/components/shared/payment-account-notices";
 import { usePurchaseNotices } from "@/components/shared/purchase-notices";
@@ -17,7 +17,6 @@ import type { Membership } from "@/lib/permissions";
 export function useNoticeSources(kind: CompanyKind, membership: Membership): NoticeSource[] {
   return [
     useWeighingNotices(kind, membership),
-    useDuplicateNotices(kind, membership),
     useSingleDiscountNotices(kind, membership),
     useNegativeStockNotices(membership),
     useCertificateNotices(membership.role === "owner"),

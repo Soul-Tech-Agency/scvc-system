@@ -104,6 +104,31 @@ test.describe("the sound of the notices", () => {
     expect(messages).toEqual([]);
   });
 
+  test("sounds for one more ticket where others already wait, once, and not after a reload", async ({ page }) => {
+    const counts: Counts = { removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 3 };
+    const { sounds } = await listen(page);
+    await openAs(page, "/balanca/tickets", counting(counts));
+    await expect(bellOf(page)).toHaveAccessibleName("Avisos: 1");
+    await touch(page);
+
+    counts.awaiting_links = 4;
+    await refresh(page);
+    await expect.poll(sounds).toEqual(["notice"]);
+    const toasts = page.getByRole("region", { name: "Notificações" }).getByRole("listitem");
+    await expect(toasts).toContainText("Aguardando vínculo.");
+    await refresh(page);
+    await settle(page);
+    expect(await sounds()).toEqual(["notice"]);
+
+    await page.reload();
+    await expect(bellOf(page)).toHaveAccessibleName("Avisos: 1");
+    await touch(page);
+    await refresh(page);
+    await settle(page);
+    expect(await sounds()).toEqual([]);
+    await expect(toasts).toHaveCount(0);
+  });
+
   test("is silent when the company changes, with more notices there", async ({ page }) => {
     const { sounds } = await listen(page);
     await openAs(

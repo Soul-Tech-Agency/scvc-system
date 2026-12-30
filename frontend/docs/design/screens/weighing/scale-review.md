@@ -267,7 +267,7 @@ Title "Manter a versão do sistema no ticket 48210?". Body: "O ticket continua c
 | Balança | "Balança: Todas" | the company's scales; shown only with `scale:read` and two scales or more | `balanca` | `scale_id` |
 | Mostrar (Exclusões) | "Para revisar ({n})" and "Sem motivo ({n})" | default "Para revisar" | `mostrar` (`revisar`, `sem-motivo`) | `scale_review=removal` / `reason_pending` |
 
-The order is the API's: the oldest detection first (the queue is worked from the oldest). The page asks for 20 per page; the counts of the tabs and of "Mostrar" come from `GET /scale-reviews/summary` (`removals`, `changes`, `reasons_pending`), which is asked again after every decision and every 60 seconds while the page is open and visible. The "Sem motivo" view lists tickets in any state, so its items show the state badge and, when the ticket is not in review, no stock decision (only "Informar motivo" and "Ver ticket"); a ticket in review there keeps its two decisions.
+The order is the API's: the oldest detection first (the queue is worked from the oldest). The page asks for 20 per page; the counts of the tabs and of "Mostrar" come from `GET /scale-reviews/summary` (`removals`, `changes`, `reasons_pending`), which is asked again after every decision and every 30 seconds while the page is open and visible. The "Sem motivo" view lists tickets in any state, so its items show the state badge and, when the ticket is not in review, no stock decision (only "Informar motivo" and "Ver ticket"); a ticket in review there keeps its two decisions.
 
 ## Actions
 
