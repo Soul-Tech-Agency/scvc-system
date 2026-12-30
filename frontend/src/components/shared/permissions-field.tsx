@@ -4,14 +4,12 @@ import { useId, useImperativeHandle, useRef, type ReactNode, type Ref } from "re
 
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { ExtraPermissionField, NotConfiguredBadge } from "@/components/shared/extra-permission-field";
-import { SHARED_ACCOUNT_USE_OWNER_ONLY } from "@/components/shared/shared-account-use-field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { FieldDescription, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  FISCAL_OWNER_GRANTED,
   NOT_CONFIGURED_HELP,
   PERMISSION_ACTIONS,
   RESOURCE_LABELS,
@@ -37,8 +35,6 @@ export const CLEAR_ALL_LABEL = "Limpar";
 export const MARK_ROW_LABEL = "Marcar linha";
 export const MARK_COLUMN_LABEL = "Marcar coluna";
 export const NOT_GRANTABLE_HELP = "Você só pode liberar permissões que você mesmo tem.";
-export const FISCAL_OWNER_ONLY_HELP =
-  "Só um dono pode dar Ver em Perfil fiscal e as mudanças em Regras fiscais, Perfis fiscais de cliente, Perfis fiscais dos parceiros, Dados fiscais dos produtos e Impostos retidos.";
 export const MISSING_CELL_TEXT = "não existe";
 
 const COLUMN_HEADERS: Record<PermissionAction, string> = {
@@ -145,16 +141,11 @@ export function PermissionsField({
 
   const canGrant = (code: string) =>
     !disabled && (grantable === "all" || grantable.includes(code));
-  const notGrantable =
-    grantable === "all"
-      ? []
-      : rows
-          .flatMap((row) => [...row.actions].map((action) => permissionCode(row.resource, action)))
-          .filter((code) => !grantable.includes(code));
-  const limits = [
-    notGrantable.some((code) => !FISCAL_OWNER_GRANTED.includes(code)) ? NOT_GRANTABLE_HELP : null,
-    notGrantable.some((code) => FISCAL_OWNER_GRANTED.includes(code)) ? FISCAL_OWNER_ONLY_HELP : null,
-  ].filter((text) => text !== null);
+  const limited =
+    grantable !== "all" &&
+    rows.some((row) =>
+      [...row.actions].some((action) => !grantable.includes(permissionCode(row.resource, action))),
+    );
 
   const extraCodes = (resource?: string) =>
     extras
@@ -265,9 +256,7 @@ export function PermissionsField({
         <TooltipTrigger asChild>
           <span className="inline-flex">{checkbox}</span>
         </TooltipTrigger>
-        <TooltipContent>
-          {FISCAL_OWNER_GRANTED.includes(code) ? SHARED_ACCOUNT_USE_OWNER_ONLY : NOT_GRANTABLE_HELP}
-        </TooltipContent>
+        <TooltipContent>{NOT_GRANTABLE_HELP}</TooltipContent>
       </Tooltip>
     );
   };
@@ -275,7 +264,7 @@ export function PermissionsField({
   const describedBy = [
     error ? errorId : null,
     description ? descriptionId : null,
-    limits.length > 0 ? helpId : null,
+    limited ? helpId : null,
   ]
     .filter(Boolean)
     .join(" ");
@@ -417,15 +406,7 @@ export function PermissionsField({
         <FieldDescription id={descriptionId}>{description}</FieldDescription>
       ) : null}
       {error ? <FieldErrorMessage id={errorId} message={error} /> : null}
-      {limits.length > 0 ? (
-        <FieldDescription id={helpId}>
-          {limits.map((text) => (
-            <span key={text} className="block">
-              {text}
-            </span>
-          ))}
-        </FieldDescription>
-      ) : null}
+      {limited ? <FieldDescription id={helpId}>{NOT_GRANTABLE_HELP}</FieldDescription> : null}
       {extras.length > 0 || footer ? <Separator /> : null}
       {extras.map((extra) => (
         <ExtraPermissionField

@@ -308,7 +308,7 @@ impl CategoryRepository for PgCategoryRepository {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
-        let rows: Vec<(Uuid, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(concat!(
+        let rows: Vec<(Uuid, i64, i64, i64, i64, i64)> = sqlx::query_as(concat!(
             "WITH ",
             expense_refunds!(),
             ", ",
@@ -334,7 +334,6 @@ impl CategoryRepository for PgCategoryRepository {
                           AND o.purpose IN ('not_charged', 'creditor_forgave',
                                             'intercompany_not_charged')) AS not_charged,
                       SUM(s.amount) FILTER (WHERE o.purpose = 'paid_by_other') AS paid_by_other,
-                      SUM(s.amount) FILTER (WHERE o.purpose = 'encontro') AS encontro,
                       SUM(s.amount) FILTER (
                         WHERE o.deleted_at IS NULL AND o.purpose = 'reversal') AS reversed
                FROM finance.titles t
@@ -356,8 +355,7 @@ impl CategoryRepository for PgCategoryRepository {
                      - COALESCE(refunded.amount, 0))::bigint AS done,
                     COALESCE(settled.not_charged, 0)::bigint AS not_charged,
                     COALESCE(settled.paid_by_other, 0)::bigint AS paid_by_other,
-                    COALESCE(settled.reversed, 0)::bigint AS reversed,
-                    COALESCE(settled.encontro, 0)::bigint AS encontro_done
+                    COALESCE(settled.reversed, 0)::bigint AS reversed
              FROM finance.categories c
              LEFT JOIN due ON due.category_id = c.id
              LEFT JOIN settled ON settled.category_id = c.id
@@ -377,16 +375,13 @@ impl CategoryRepository for PgCategoryRepository {
         Ok(rows
             .into_iter()
             .map(
-                |(category_id, due, done, not_charged, paid_by_other, reversed, encontro_done)| {
-                    CategoryTotals {
-                        category_id,
-                        due,
-                        done,
-                        not_charged,
-                        paid_by_other,
-                        reversed,
-                        encontro_done,
-                    }
+                |(category_id, due, done, not_charged, paid_by_other, reversed)| CategoryTotals {
+                    category_id,
+                    due,
+                    done,
+                    not_charged,
+                    paid_by_other,
+                    reversed,
                 },
             )
             .collect())

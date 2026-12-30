@@ -1,6 +1,6 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{DomainError, RepositoryError};
-use sqlx::{PgConnection, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::corrupt;
@@ -27,66 +27,6 @@ struct NoticeRow {
 }
 
 impl NoticeRow {
-    fn of(notice: &WithholdingNotice) -> Self {
-        let row = Self {
-            id: notice.id,
-            company_id: notice.company_id,
-            kind: notice.change.kind().to_string(),
-            purchase_id: None,
-            tax_name: notice.tax_name.clone(),
-            reason: None,
-            previous_rate: None,
-            rate: None,
-            previous_month: None,
-            month: None,
-            changed_by: notice.changed_by,
-            created_at: notice.created_at,
-            producer_id: None,
-        };
-        match &notice.change {
-            WithholdingChange::TaxRemoved {
-                purchase_id,
-                reason,
-            } => Self {
-                purchase_id: Some(*purchase_id),
-                reason: Some(reason.as_str().to_string()),
-                ..row
-            },
-            WithholdingChange::RateChanged {
-                reason,
-                previous,
-                rate,
-            } => Self {
-                reason: Some(reason.as_str().to_string()),
-                previous_rate: Some(previous.hundredths()),
-                rate: Some(rate.hundredths()),
-                ..row
-            },
-            WithholdingChange::MonthMoved {
-                purchase_id,
-                previous,
-                month,
-            } => Self {
-                purchase_id: Some(*purchase_id),
-                previous_month: Some(*previous),
-                month: Some(*month),
-                ..row
-            },
-            WithholdingChange::TaxStopped { reason } => Self {
-                reason: Some(reason.as_str().to_string()),
-                ..row
-            },
-            WithholdingChange::ProducerStopped {
-                producer_id,
-                reason,
-            } => Self {
-                producer_id: Some(*producer_id),
-                reason: Some(reason.as_str().to_string()),
-                ..row
-            },
-        }
-    }
-
     fn into_notice(self) -> Result<WithholdingNotice, RepositoryError> {
         let reason = self
             .reason
@@ -148,52 +88,6 @@ impl NoticeRow {
     }
 }
 
-pub(super) async fn write_notices(
-    conn: &mut PgConnection,
-    notices: &[WithholdingNotice],
-) -> Result<(), RepositoryError> {
-    if notices.is_empty() {
-        return Ok(());
-    }
-    let rows: Vec<NoticeRow> = notices.iter().map(NoticeRow::of).collect();
-    sqlx::query(
-        "INSERT INTO finance.withholding_notices
-           (id, company_id, kind, purchase_id, tax_name, reason, previous_rate, rate,
-            previous_month, month, changed_by, created_at, producer_id)
-         SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::text[], $4::uuid[], $5::text[],
-           $6::text[], $7::int[], $8::int[], $9::date[], $10::date[], $11::uuid[],
-           $12::timestamptz[], $13::uuid[])",
-    )
-    .bind(rows.iter().map(|row| row.id).collect::<Vec<_>>())
-    .bind(rows.iter().map(|row| row.company_id).collect::<Vec<_>>())
-    .bind(rows.iter().map(|row| row.kind.clone()).collect::<Vec<_>>())
-    .bind(rows.iter().map(|row| row.purchase_id).collect::<Vec<_>>())
-    .bind(
-        rows.iter()
-            .map(|row| row.tax_name.clone())
-            .collect::<Vec<_>>(),
-    )
-    .bind(
-        rows.iter()
-            .map(|row| row.reason.clone())
-            .collect::<Vec<_>>(),
-    )
-    .bind(rows.iter().map(|row| row.previous_rate).collect::<Vec<_>>())
-    .bind(rows.iter().map(|row| row.rate).collect::<Vec<_>>())
-    .bind(
-        rows.iter()
-            .map(|row| row.previous_month)
-            .collect::<Vec<_>>(),
-    )
-    .bind(rows.iter().map(|row| row.month).collect::<Vec<_>>())
-    .bind(rows.iter().map(|row| row.changed_by).collect::<Vec<_>>())
-    .bind(rows.iter().map(|row| row.created_at).collect::<Vec<_>>())
-    .bind(rows.iter().map(|row| row.producer_id).collect::<Vec<_>>())
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
-}
-
 pub(super) async fn notices_since(
     pool: &PgPool,
     company_id: Uuid,
@@ -217,4 +111,128 @@ pub(super) async fn notices_since(
     .into_iter()
     .map(NoticeRow::into_notice)
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use shared_kernel::Caller;
+    use shared_kernel::events::ActionPerformed;
+
+    use super::*;
+    use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
+    use crate::application::usecases::fixtures::{date, inbox};
+    use crate::infra::database::company_data_repository::PgCompanyDataRepository;
+    use crate::infra::database::testing::migrate;
+
+    /// The five kinds the next release writes, one minute apart, the first the oldest.
+    async fn written_by_the_next_release(
+        pool: &PgPool,
+        company_id: Uuid,
+        purchase_id: Uuid,
+        producer_id: Uuid,
+    ) {
+        sqlx::query(
+            "INSERT INTO finance.withholding_notices
+               (id, company_id, kind, purchase_id, tax_name, reason, previous_rate, rate,
+                previous_month, month, changed_by, created_at, producer_id)
+             SELECT gen_random_uuid(), $1, kind, purchase_id, 'Funrural', reason, previous_rate,
+                    rate, previous_month, month, NULL, now() - make_interval(mins => age),
+                    producer_id
+             FROM (VALUES
+               ('tax_removed', $2::uuid, 'Produtor isento por liminar', NULL::int, NULL::int,
+                NULL::date, NULL::date, NULL::uuid, 5),
+               ('rate_changed', NULL, 'Nova lei do Funrural', 150, 163, NULL, NULL, NULL, 4),
+               ('month_moved', $2::uuid, NULL, NULL, NULL, DATE '2026-09-01', DATE '2026-10-01',
+                NULL, 3),
+               ('tax_stopped', NULL, 'Lei nova dispensou', NULL, NULL, NULL, NULL, NULL, 2),
+               ('producer_stopped', NULL, 'Produtor paga na folha', NULL, NULL, NULL, NULL, $3::uuid, 1)
+             ) AS v (kind, purchase_id, reason, previous_rate, rate, previous_month, month,
+                     producer_id, age)",
+        )
+        .bind(company_id)
+        .bind(purchase_id)
+        .bind(producer_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_kind_the_next_release_writes_is_read_back(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, purchase_id, producer_id) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        written_by_the_next_release(&pool, company_id, purchase_id, producer_id).await;
+        written_by_the_next_release(&pool, Uuid::now_v7(), purchase_id, producer_id).await;
+        let since = Utc::now() - chrono::TimeDelta::days(7);
+        let reason = |text| WithholdingReason::parse("reason", text).unwrap();
+        let read = async |only_moves| {
+            notices_since(&pool, company_id, since, only_moves)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|notice| notice.change)
+                .collect::<Vec<_>>()
+        };
+        let moved = WithholdingChange::MonthMoved {
+            purchase_id,
+            previous: date("2026-09-01"),
+            month: date("2026-10-01"),
+        };
+
+        assert_eq!(
+            read(false).await,
+            [
+                WithholdingChange::ProducerStopped {
+                    producer_id,
+                    reason: reason("Produtor paga na folha"),
+                },
+                WithholdingChange::TaxStopped {
+                    reason: reason("Lei nova dispensou"),
+                },
+                moved.clone(),
+                WithholdingChange::RateChanged {
+                    reason: reason("Nova lei do Funrural"),
+                    previous: WithholdingRate::new(150).unwrap(),
+                    rate: WithholdingRate::new(163).unwrap(),
+                },
+                WithholdingChange::TaxRemoved {
+                    purchase_id,
+                    reason: reason("Produtor isento por liminar"),
+                },
+            ]
+        );
+        assert_eq!(read(true).await, [moved]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn purging_a_company_removes_its_notices_and_keeps_another_ones(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, other) = (Uuid::now_v7(), Uuid::now_v7());
+        for company in [company_id, other] {
+            written_by_the_next_release(&pool, company, Uuid::now_v7(), Uuid::now_v7()).await;
+        }
+
+        let purged = PgCompanyDataRepository::new(pool.clone())
+            .purge(
+                company_id,
+                &ActionPerformed::new(
+                    &Caller::system(None),
+                    "finance.company_purged",
+                    "company",
+                    company_id,
+                ),
+                &inbox("finance.CompanyPurged"),
+            )
+            .await
+            .unwrap();
+
+        assert!(purged);
+        let left: Vec<Uuid> =
+            sqlx::query_scalar("SELECT DISTINCT company_id FROM finance.withholding_notices")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(left, [other]);
+    }
 }

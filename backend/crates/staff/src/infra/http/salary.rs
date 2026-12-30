@@ -145,8 +145,7 @@ pub struct SalaryLaunchData {
     due_on: NaiveDate,
     category_id: Uuid,
     status: SalaryLaunchStatusData,
-    /// While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`, `waiting_cancellation`, `other_record_salary`. While `canceling`:
-    /// `period_closed` when the cancellation waits for the reopen of a closed month.
+    /// While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`, `waiting_cancellation`, `other_record_salary`.
     #[schema(required = true)]
     failure_code: Option<String>,
     #[schema(required = true)]
@@ -189,12 +188,9 @@ pub struct SalaryLaunchData {
 
 impl SalaryLaunchData {
     fn new(launch: &SalaryLaunch, payment: Option<&DirectorySalaryPayment>) -> Self {
-        let refused = launch
+        let failure_code = launch
             .rejection_code()
             .filter(|_| launch.status() == SalaryLaunchStatus::Rejected);
-        let held = launch
-            .rejection_code()
-            .filter(|_| launch.status() == SalaryLaunchStatus::Withdrawing && launch.is_held());
         // The employee is visible (not removed), so a withdrawal came from a termination or a stop;
         // a `withdrawn` row nobody asked to withdraw was replaced by a manual Salário (S1b).
         let cancel_reason = launch.cancel_reason().map(str::to_string);
@@ -206,8 +202,8 @@ impl SalaryLaunchData {
             due_on: launch.due_on(),
             category_id: launch.category_id(),
             status: launch.status().into(),
-            failure_code: refused.or(held).map(str::to_string),
-            failure_message: refused.map(|code| failure_message(code).to_string()),
+            failure_code: failure_code.map(str::to_string),
+            failure_message: failure_code.map(|code| failure_message(code).to_string()),
             cancel_reason,
             pending_amount: launch.pending_amount(),
             worked_days: launch

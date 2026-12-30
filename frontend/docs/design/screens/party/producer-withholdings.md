@@ -63,7 +63,6 @@ One group per tax that the API returns (`GET /producer-withholdings/{producer_id
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | {nome do imposto} | `RadioGroup` of three, as above | no | the producer's current setting: "Retido na nota" (`true`), "Na folha" (`false`), or "Seguir o padrão" (none) | none | `taxes[].tax_id`, `taxes[].withheld` (`true`, `false`, or `null` for the default) |
-| Por que este produtor fica sem o imposto? | the same `WithholdingReasonField` of `purchase-withholding-form.md`, after the taxes, shown while a changed choice leaves the producer without a tax ("Na folha", or back to a default that is not withheld); one reason for the whole save (user, 2026-12-29, FIS-P5) | while shown | empty | "Diga por que este produtor fica sem o imposto." · "Escreva o motivo com pelo menos 10 caracteres." | `withholding_reason` |
 
 The page sends only the taxes whose choice changed.
 

@@ -10,9 +10,7 @@ use super::FakeFinance;
 use crate::application::repositories::traits::fiscal_note_title_repository::{
     FiscalNoteTitleLock, FiscalNoteTitleRepository, TitleFromNote,
 };
-use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::title::Title;
-use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 
 /// Titles made from notes over the fake store; `create` answers `Existing` as the unique index
 /// would. `held` is true while a lock is taken and not yet created or dropped.
@@ -83,24 +81,12 @@ impl FiscalNoteTitleLock for FakeLock {
     async fn create(
         self: Box<Self>,
         title: &Title,
-        periods: &[PeriodTouch],
         action: &ActionPerformed,
     ) -> Result<TitleFromNote, RepositoryError> {
         if let Some(existing) = live(&self.store, self.company_id, self.invoice_id) {
             return Ok(TitleFromNote::Existing(existing.id()));
         }
         let mut state = self.store.state();
-        if let Some(touch) = periods.iter().find(|touch| {
-            state
-                .month_closes
-                .contains(&(touch.company_id, touch.month))
-        }) {
-            return Err(refusal_of(
-                ClosedPeriod::Month { month: touch.month },
-                None,
-                false,
-            ));
-        }
         state.titles.push(title.clone());
         state.actions.push(action.clone());
         state.commits += 1;

@@ -12,7 +12,6 @@ use std::sync::Arc;
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
-use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::usecases::company_stock::purge::PurgeCompanyStockUseCase;
@@ -54,14 +53,12 @@ pub fn subscribers(
     partners: Arc<dyn PartnerDirectory>,
     companies: Arc<dyn CompanyDirectory>,
     undo_guard: Arc<dyn UndoGuard>,
-    closed_months: Arc<dyn ClosedMonths>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     subscribers_with(
         pool,
         partners,
         companies,
         undo_guard,
-        closed_months,
         OutboundHarvest::OldestFirst,
     )
 }
@@ -72,12 +69,10 @@ pub fn subscribers_with(
     partners: Arc<dyn PartnerDirectory>,
     companies: Arc<dyn CompanyDirectory>,
     undo_guard: Arc<dyn UndoGuard>,
-    closed_months: Arc<dyn ClosedMonths>,
     outbound_harvest: OutboundHarvest,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    let movements = Arc::new(
-        PgMovementRepository::new(pool.clone(), closed_months).with_undo_guard(undo_guard.clone()),
-    );
+    let movements =
+        Arc::new(PgMovementRepository::new(pool.clone()).with_undo_guard(undo_guard.clone()));
     let products = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests = Arc::new(PgHarvestRepository::new(pool.clone()));
     let balances = Arc::new(PgStockBalanceRepository::new(pool.clone()));
@@ -132,7 +127,6 @@ pub fn subscribers_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::ports::fakes::closed_months::FakeClosedMonths;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::ports::fakes::undo_check::FakeUndoCheck;
@@ -144,7 +138,6 @@ mod tests {
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(FakeCompanyDirectory::default()),
             Arc::new(FakeUndoCheck::default()),
-            Arc::new(FakeClosedMonths::default()),
         )
     }
 
@@ -216,7 +209,6 @@ mod tests {
         }
     }
 
-    mod closed_month;
     mod delivered {
         use chrono::Utc;
         use shared_kernel::events::{
@@ -241,17 +233,16 @@ mod tests {
         use crate::enterprise::value_objects::crop::Crop;
         use crate::infra::database::testing::{action, migrate};
 
-        pub(super) struct World {
-            pub(super) pool: PgPool,
-            pub(super) company_id: Uuid,
-            pub(super) joao: Uuid,
-            pub(super) soybean: Product,
-            pub(super) diesel: Product,
-            pub(super) closed_months: Arc<FakeClosedMonths>,
-            pub(super) subscribers: Vec<Arc<dyn EventSubscriber>>,
+        struct World {
+            pool: PgPool,
+            company_id: Uuid,
+            joao: Uuid,
+            soybean: Product,
+            diesel: Product,
+            subscribers: Vec<Arc<dyn EventSubscriber>>,
         }
 
-        pub(super) async fn world(pool: PgPool) -> World {
+        async fn world(pool: PgPool) -> World {
             migrate(&pool).await;
             let company_id = Uuid::now_v7();
             let joao = Uuid::now_v7();
@@ -264,16 +255,13 @@ mod tests {
                     .unwrap();
             }
             let partners = FakePartnerDirectory::default().with(company_id, joao, "João da Silva");
-            let closed_months = Arc::new(FakeClosedMonths::default());
             World {
                 subscribers: subscribers(
                     pool.clone(),
                     Arc::new(partners),
                     Arc::new(FakeCompanyDirectory::default()),
                     Arc::new(FakeUndoCheck::default()),
-                    closed_months.clone(),
                 ),
-                closed_months,
                 pool,
                 company_id,
                 joao,
@@ -283,7 +271,7 @@ mod tests {
         }
 
         impl World {
-            pub(super) async fn deliver<E: shared_kernel::events::Event>(&self, event: &E) {
+            async fn deliver<E: shared_kernel::events::Event>(&self, event: &E) {
                 let envelope = EventEnvelope::new(&Caller::system(None), event);
                 self.deliver_envelope(&envelope).await;
                 self.deliver_envelope(&envelope).await;
@@ -298,7 +286,7 @@ mod tests {
                 subscriber.handle(envelope).await.unwrap();
             }
 
-            pub(super) async fn published<E: shared_kernel::events::Event>(&self) -> Vec<E> {
+            async fn published<E: shared_kernel::events::Event>(&self) -> Vec<E> {
                 let rows: Vec<serde_json::Value> = sqlx::query_scalar(
                     "SELECT payload FROM outbox.events WHERE event_type = $1 ORDER BY created_at, id",
                 )
@@ -316,11 +304,7 @@ mod tests {
                     .collect()
             }
 
-            pub(super) async fn balance(
-                &self,
-                product: &Product,
-                owner_id: Option<Uuid>,
-            ) -> (i64, i64) {
+            async fn balance(&self, product: &Product, owner_id: Option<Uuid>) -> (i64, i64) {
                 sqlx::query_as(
                     "SELECT quantity, value FROM inventory.stock_balances
                      WHERE company_id = $1 AND product_id = $2
@@ -335,8 +319,8 @@ mod tests {
                 .unwrap_or_default()
             }
 
-            pub(super) async fn movements(&self) -> Page<Movement> {
-                PgMovementRepository::with_open_months(self.pool.clone())
+            async fn movements(&self) -> Page<Movement> {
+                PgMovementRepository::new(self.pool.clone())
                     .list(
                         self.company_id,
                         &MovementFilter::default(),
@@ -346,7 +330,7 @@ mod tests {
                     .unwrap()
             }
 
-            pub(super) fn ticket(&self, kind: TicketStockKind, grams: i64) -> TicketStockRequested {
+            fn ticket(&self, kind: TicketStockKind, grams: i64) -> TicketStockRequested {
                 TicketStockRequested {
                     impurity_grams: None,
                     ticket_id: Uuid::now_v7(),
@@ -876,7 +860,7 @@ mod tests {
                     ..world.ticket(TicketStockKind::Entry, 100_000)
                 })
                 .await;
-            let repository = PgMovementRepository::with_open_months(world.pool.clone());
+            let repository = PgMovementRepository::new(world.pool.clone());
             let records = |saved: &[Movement], _: &[_]| {
                 crate::application::repositories::traits::movement_repository::MovementRecords {
                     actions: saved.iter().map(|movement| action(movement.id())).collect(),
@@ -1428,7 +1412,7 @@ mod tests {
             assert_eq!(posted.len(), 1);
             assert_eq!(posted[0].items[0].cost, 50_000);
             assert_eq!(world.balance(&world.diesel, None).await, (20_000, 100_000));
-            let repository = PgMovementRepository::with_open_months(world.pool.clone());
+            let repository = PgMovementRepository::new(world.pool.clone());
             let exits = repository
                 .find_by_origin(
                     world.company_id,

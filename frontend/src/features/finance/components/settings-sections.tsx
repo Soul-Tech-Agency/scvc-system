@@ -177,7 +177,7 @@ export function ShareholdersSection({ settings, grainMerchant }: { settings: Fin
     setNotFound(null);
     try {
       const saved = await update.mutateAsync({ shareholder_ids: list.map((item) => item.partner_id) });
-      setList(saved.data.shareholders);
+      setList(saved.shareholders);
       notify.success(SETTINGS_SECTION_TEXTS.saved);
     } catch (error) {
       if (isApiError(error) && error.status === 404) {

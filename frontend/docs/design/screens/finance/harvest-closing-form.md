@@ -102,8 +102,6 @@ A farm, or a cerealista with no refused load, has no table in "Sobra técnica":
 
 Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and "Ticket 1201" on the first line (the label is one 44 px target), "12/04/2026 08:12 · Agro Comércio" below, the quantity on the right of a third line ("250,00 sc · 15.000 kg"); the three sums as labelled pairs; "Preço da sobra" full width with the addon "por saca"; "Resultado total" as the largest figure; the bar at the bottom has "Cancelar" and "Fechar safra" side by side. The figures of the product are those of the position's phone layout.
 
-**Tickets left out by a review.** When the preview's `tickets_in_review` is above 0, one `Alert` warning line comes after the unpriced one, before the products: "{n} tickets ficaram de fora: podem ser os refeitos de tickets excluídos na balança que ainda não foram revisados." (one: "1 ticket ficou de fora: pode ser o refeito de um ticket excluído na balança que ainda não foi revisado."), with the link "Ver os tickets" ("Ver o ticket"), in a new tab, to `/balanca/revisao?aba=mes-fechado`, for who has `ticket:read`.
-
 ## The confirmation
 
 `ConfirmDialog` (`simple`, an `AlertDialog`: it closes only by its buttons and Esc) opens from "Fechar safra". Its title and its list depend on the case; the buttons are always "Cancelar" and "Fechar safra" (`default`, not destructive: nothing is removed), pending "Fechando…" with both disabled.

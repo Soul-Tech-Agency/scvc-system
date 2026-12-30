@@ -41,7 +41,6 @@ export const ticketKeys = {
   count: (status: string) => [...ticketKeys.counts(), status] as const,
   details: () => [...ticketKeys.all, "detail"] as const,
   detail: (id: string) => [...ticketKeys.details(), id] as const,
-  links: (id: string) => [...ticketKeys.all, "links", id] as const,
   coveringExits: (id: string) => [...ticketKeys.all, "covering-exits", id] as const,
 };
 

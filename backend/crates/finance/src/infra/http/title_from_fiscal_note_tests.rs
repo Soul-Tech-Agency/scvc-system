@@ -29,7 +29,6 @@ fn note(invoice_id: Uuid, partner_id: Option<Uuid>) -> NoteForTitle {
         invoice_id,
         number: "981".to_string(),
         issued_on: "2026-10-01".parse().unwrap(),
-        recorded_month: None,
         total: 90_000,
         company_role: CompanyRole::Recipient,
         partner_id,

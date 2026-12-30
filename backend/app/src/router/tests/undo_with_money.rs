@@ -103,7 +103,7 @@ impl NegativeStockWorld<'_> {
         self.ok(
             "POST",
             &format!("/tickets/{}/revert", sold.ticket),
-            Some(json!({ "reason": "Peso errado" })),
+            Some(json!({})),
         )
         .await;
         self.api.dispatcher.deliver_pending().await;

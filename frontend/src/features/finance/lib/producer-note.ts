@@ -1,7 +1,8 @@
 import { formatMoney } from "@/lib/formatters";
 
-export const PRODUCER_NOTES = ["with_note", "note_to_come", "without_note"] as const;
-export type ProducerNote = (typeof PRODUCER_NOTES)[number];
+export type ProducerNote = "with_note" | "without_note";
+
+export type SavedProducerNote = ProducerNote | "note_to_come";
 
 export const PRODUCER_NOTE_CHOICES = ["here", "coming", "without"] as const;
 export type ProducerNoteChoice = (typeof PRODUCER_NOTE_CHOICES)[number];
@@ -18,28 +19,23 @@ export const PRODUCER_NOTE_TEXTS = {
   coming: "Sim, a nota ainda vai chegar",
   without: "Não tem nota",
   withNote: "Sim, tem nota",
+  withNoteHelp: "Já está aqui ou ainda vai chegar.",
   confirm: "Confirmar que não haverá retenção de Funrural",
   nothingToGuide: "Nada vai para a guia do governo.",
 };
 
-const PRODUCER_NOTE_LABELS: Record<ProducerNote, string> = {
+const PRODUCER_NOTE_LABELS: Record<SavedProducerNote, string> = {
   with_note: "Tem nota",
   note_to_come: "A nota ainda vai chegar",
   without_note: "Não tem nota",
 };
 
-export function producerNoteLabel(note: ProducerNote | null | undefined): string {
+export function producerNoteLabel(note: SavedProducerNote | null | undefined): string {
   return note ? PRODUCER_NOTE_LABELS[note] : "Não informado";
 }
 
-const PRODUCER_NOTE_OF: Record<ProducerNoteChoice, ProducerNote> = {
-  here: "with_note",
-  coming: "note_to_come",
-  without: "without_note",
-};
-
 export function producerNoteOf(choice: ProducerNoteChoice): ProducerNote {
-  return PRODUCER_NOTE_OF[choice];
+  return choice === "without" ? "without_note" : "with_note";
 }
 
 export function withoutNoteText(gross: number | null): string {

@@ -225,7 +225,6 @@ async fn refusal_code(kit: &Kit, title: &Title) -> &'static str {
             settled_on: today(),
             reason: "Combinado com o dono: não será cobrado.".to_string(),
             version: title.version(),
-            reverse_commission: false,
         },
     )
     .await

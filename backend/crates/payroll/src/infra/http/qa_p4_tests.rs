@@ -569,14 +569,14 @@ fn cost_use_case(env: &Env) -> EmployerCostsUseCase {
     let pool = env.pool.clone();
     EmployerCostsUseCase::new(CostSources {
         charges: ChargeSources {
-            runs: Arc::new(PgRunRepository::with_open_months(pool.clone())),
+            runs: Arc::new(PgRunRepository::new(pool.clone())),
             rubrics: Arc::new(PgRubricRepository::new(pool.clone())),
             profiles: Arc::new(PgChargeProfileRepository::new(pool.clone())),
-            guides: Arc::new(PgGuideRepository::with_open_months(pool.clone())),
+            guides: Arc::new(PgGuideRepository::new(pool.clone())),
             codes: Arc::new(PgRevenueCodeRepository::new(pool.clone())),
             finance: env.directories.clone(),
         },
-        allocations: Arc::new(PgAllocationRepository::with_open_months(pool.clone())),
+        allocations: Arc::new(PgAllocationRepository::new(pool.clone())),
         cost_centers: Arc::new(PgCostCenterRepository::new(pool)),
         employees: env.directories.clone(),
     })

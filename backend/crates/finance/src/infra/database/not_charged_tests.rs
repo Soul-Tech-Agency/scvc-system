@@ -100,7 +100,6 @@ fn input(title: &Title, amount: i64, reason: &str) -> NotChargedInput {
         settled_on: today(),
         reason: reason.to_string(),
         version: title.version(),
-        reverse_commission: false,
     }
 }
 
@@ -728,12 +727,12 @@ async fn the_export_types_a_not_charged_and_lists_its_reason_author_and_reversal
             .to_string()
     };
     assert!(
-        row(live_id).ends_with(&format!(";;Não cobrado;{REASON};{author};;;;;;;;;;;")),
+        row(live_id).ends_with(&format!(";;Não cobrado;{REASON};{author};;;")),
         "{offsets}"
     );
     assert!(
         row(reversed_id).ends_with(&format!(
-            ";Não cobrado;{REASON};{author};{author};Lançado na conta errada.;;;;;;;;;"
+            ";Não cobrado;{REASON};{author};{author};Lançado na conta errada.;"
         )),
         "{offsets}"
     );

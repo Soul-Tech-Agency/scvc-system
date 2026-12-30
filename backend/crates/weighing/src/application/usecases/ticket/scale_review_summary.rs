@@ -87,7 +87,6 @@ mod tests {
                 removals: 2,
                 changes: 0,
                 reasons_pending: 1,
-                months_closed: 0,
                 awaiting_links: 3,
                 rejected: 0,
                 possible_duplicates: 0,

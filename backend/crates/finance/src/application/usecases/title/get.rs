@@ -10,7 +10,6 @@ use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{
     SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
 };
-use crate::application::usecases::encontro::{self, TitleEncontro};
 use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::shareholder;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
@@ -35,9 +34,6 @@ pub struct GetTitleResponse {
     pub author: Option<NamedAuthor>,
     /// #140 A11.10: whether the caller may "Não cobrar" this title now.
     pub can_not_charge: bool,
-    /// ADR 0048: whether the caller may record an encontro from this title now.
-    pub can_encontro: bool,
-    pub encontros: Vec<TitleEncontro>,
     /// On a broker's payable of a sale contract, for who reads sales: what the buyers still owe.
     pub contract_sales_open_amount: Option<i64>,
 }
@@ -160,11 +156,6 @@ impl GetTitleUseCase {
         )
         .await?;
 
-        let can_encontro =
-            encontro::can_encontro(&self.repositories, &self.ports, actor, &title).await?;
-        let encontros =
-            encontro::title_encontros(&self.repositories, &self.ports, actor, &title).await?;
-
         let contract_sales_open_amount = match title.origin() {
             TitleOrigin::Brokerage(brokerage_id) if actor.has("sale:read") => {
                 self.owed_by_buyers(actor.company_id(), brokerage_id)
@@ -176,8 +167,6 @@ impl GetTitleUseCase {
         Ok(GetTitleResponse {
             contract_sales_open_amount,
             can_not_charge,
-            can_encontro,
-            encontros,
             data: TitleView { title, settlements },
             labels,
             partner_payment_account,

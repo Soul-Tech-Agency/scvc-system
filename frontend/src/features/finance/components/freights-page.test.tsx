@@ -94,7 +94,7 @@ describe("FreightsPage", () => {
     );
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o frete de Transp. Alfa?" });
-    expect(dialog).toHaveTextContent("Ele sai da lista de fretes e a conta a pagar dele fica no histórico como Estornada.");
+    expect(dialog).toHaveTextContent("Ele sai da lista de fretes e a conta a pagar dele também é removida.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Frete removido."));
   });

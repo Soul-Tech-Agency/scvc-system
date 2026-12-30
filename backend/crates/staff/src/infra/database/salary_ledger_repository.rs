@@ -700,7 +700,6 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
              UNION
              SELECT company_id FROM staff.salary_launches
              WHERE status IN ('requested', 'rejected', 'withdrawing')
-                OR (rejection_code = 'period_closed' AND pending_amount IS NOT NULL)
              ORDER BY company_id",
         )
         .fetch_all(&self.pool)
@@ -719,9 +718,7 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
                AND (e.terminated_on IS NULL OR e.terminated_on >= $2)
              UNION
              SELECT employee_id FROM staff.salary_launches
-             WHERE company_id = $1
-               AND (status IN ('requested', 'rejected', 'withdrawing')
-                    OR (rejection_code = 'period_closed' AND pending_amount IS NOT NULL))
+             WHERE company_id = $1 AND status IN ('requested', 'rejected', 'withdrawing')
              ORDER BY 1",
         )
         .bind(company_id)

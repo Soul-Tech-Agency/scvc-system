@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::common::{
     ContractSummaryData, DeliveryCommissionData, FinanceState, TitleSummaryData,
-    fixation_offset_only, fixation_title_status,
+    fixation_title_status,
 };
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::usecases::Labels;
@@ -186,12 +186,6 @@ pub struct SaleItemData {
     fixation_receivable_amount: Option<i64>,
     #[schema(required = true, example = "open")]
     fixation_receivable_status: Option<String>,
-    /// The fixation's receivable is closed with no money, only by an encontro de contas
-    #[schema(required = false)]
-    fixation_receivable_offset_only: bool,
-    /// What an encontro de contas settled of the fixation's receivable
-    #[schema(required = false)]
-    fixation_receivable_encontro_amount: i64,
     #[schema(required = true)]
     board_price_id: Option<Uuid>,
     #[schema(required = true)]
@@ -216,10 +210,6 @@ impl SaleItemData {
                 .map(|title| title.amount() - labels.reversed_share(title.id(), None)),
             fixation_receivable_status: receivable
                 .map(|title| fixation_title_status(title, labels).to_string()),
-            fixation_receivable_encontro_amount: receivable
-                .map_or(0, |title| labels.encontro_share(title.id(), None)),
-            fixation_receivable_offset_only: receivable
-                .is_some_and(|title| fixation_offset_only(title, labels)),
             board_price_id: item.board_price_id(),
             board_price: entry.map(|entry| entry.price_per_sack()),
             board_price_effective_at: entry.map(|entry| entry.effective_at()),
@@ -355,7 +345,7 @@ fn allocation_title(sale: &Sale, allocation_id: Uuid, labels: &Labels) -> TitleS
     money_ids(sale, allocation_id)
         .find(|id| labels.title_of(*id).is_some())
         .map_or_else(
-            || TitleSummaryData::of(None, 0, 0, 0),
+            || TitleSummaryData::of(None, 0, 0),
             |id| TitleSummaryData::from_labels(labels, id),
         )
 }

@@ -1949,7 +1949,6 @@ async fn a_chart_has_the_contracts_shape(pool: PgPool) {
                     month: month_of(today()),
                     payroll: false,
                     amount: 12_345,
-                    encontro: 0,
                 }],
             },
         ));

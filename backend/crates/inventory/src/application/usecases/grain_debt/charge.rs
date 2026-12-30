@@ -23,7 +23,7 @@ use crate::application::repositories::traits::movement_repository::{
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::movement::{
-    balance_overflow, brasilia_date, movement_json, movement_registered_payload, period_closed,
+    balance_overflow, brasilia_date, movement_json, movement_registered_payload,
 };
 use crate::application::usecases::{LabelIds, load_labels, rule};
 use crate::enterprise::entities::grain_debt_action::{
@@ -312,7 +312,6 @@ impl ChargeGrainDebtUseCase {
             )),
             ChargeOutcome::Overflow(line) => Err(balance_overflow(line)),
             ChargeOutcome::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
-            ChargeOutcome::PeriodClosed(closed) => Err(period_closed(closed, None)),
         }
     }
 

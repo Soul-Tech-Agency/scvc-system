@@ -1,8 +1,5 @@
-import { waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
-import { expect } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import type { components } from "@/lib/api/schema";
@@ -170,10 +167,4 @@ export function renderPage(
     </NuqsTestingAdapter>,
     { company, ...(membership ? { membership } : {}) },
   );
-}
-
-export async function confirmUndo(dialog: HTMLElement, label = "Desfazer lançamento") {
-  await userEvent.type(await within(dialog).findByRole("textbox", { name: "Motivo" }), "Peso errado");
-  await waitFor(() => expect(within(dialog).getByRole("button", { name: label })).toBeEnabled());
-  await userEvent.click(within(dialog).getByRole("button", { name: label }));
 }

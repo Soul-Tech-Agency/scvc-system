@@ -37,10 +37,7 @@ impl Gateways {
             file_storage: file_storage(&config.file_storage)?,
             fiscal: fiscal_gateways(
                 config.environment,
-                fiscal::FiscalGateways::new(
-                    config.certificate_key,
-                    config.technical_supplier.clone(),
-                ),
+                fiscal::FiscalGateways::new(config.certificate_key),
             )?,
             client_metadata: Arc::new(
                 auth::HttpClientMetadataGateway::new()

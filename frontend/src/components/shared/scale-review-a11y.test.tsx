@@ -22,7 +22,7 @@ const CLERK: Membership = { role: "restricted", permissions: ["ticket:read", "ti
 function serveSummary() {
   server.use(
     http.get("/scale-reviews/summary", ({ response }) =>
-      response(200).json({ data: { removals: 3, changes: 1, reasons_pending: 2, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
+      response(200).json({ data: { removals: 3, changes: 1, reasons_pending: 2, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
     ),
   );
 }

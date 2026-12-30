@@ -39,7 +39,6 @@ const BADGES: Record<LaunchSituation["kind"], { label: string; variant: StatusBa
   overdue: { label: "Vencida", variant: "destructive", icon: AlertCircle },
   partial: { label: "Paga parcialmente", variant: "warning", icon: Clock },
   paid: { label: "Paga", variant: "success", icon: CheckCircle2 },
-  awaiting_reopen: { label: "Aguardando reabrir o mês", variant: "warning", icon: Clock },
   canceled: { label: "Cancelada", variant: "secondary", icon: CircleSlash },
 };
 

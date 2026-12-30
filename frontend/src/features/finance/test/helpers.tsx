@@ -433,12 +433,6 @@ export async function answerNote(answer = "Sim, a nota já está aqui") {
   await userEvent.click(screen.getByRole("radio", { name: answer }));
 }
 
-export const TAX_REASON = "Produtor isento por liminar";
-
-export async function giveTaxReason() {
-  await userEvent.type(screen.getByRole("textbox", { name: "Por que esta compra fica sem o imposto?" }), TAX_REASON);
-}
-
 export function servePurchase(read: () => PurchaseData): Served {
   const record = served();
   server.use(
@@ -577,20 +571,4 @@ export function renderPage(
 
 export async function giveReason(reason = "Lançada em duplicidade.") {
   await userEvent.type(await screen.findByRole("textbox", { name: "Motivo do estorno" }), reason);
-}
-
-export type EncontroRowData = components["schemas"]["EncontroListItemData"];
-
-export function serveEncontros(read: () => EncontroRowData[], total?: number): Served {
-  const record = served();
-  server.use(
-    http.get("/offsets", ({ request, response }) => {
-      const query = new URL(request.url).searchParams;
-      record.queries.push(query);
-      const rows = read();
-      return response(200).json({ data: rows, meta: meta(query, total ?? rows.length) });
-    }),
-    http.get("/offsets/encontro-authors", ({ response }) => response(200).json({ data: [] })),
-  );
-  return record;
 }

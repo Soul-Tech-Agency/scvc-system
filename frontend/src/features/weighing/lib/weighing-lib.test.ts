@@ -82,6 +82,8 @@ describe("ticket view", () => {
   it("explains the refusals and keeps an unknown code", () => {
     expect(rejectionCause("product_unit_not_kilogram").fix).toBe("product");
     expect(rejectionCause("anything")).toMatchObject({ code: "anything", fix: null });
+    expect(rejectionCause("period_closed").text).toMatch(/^O mês deste ticket está fechado no financeiro\./);
+    expect(reversalRejection("period_closed").text).toMatch(/^O mês deste lançamento está fechado no financeiro\./);
     expect(refusedBeforeText("insufficient_stock")).toBe(
       "O estoque recusou este ticket antes: recusado pela regra antiga de saldo; relance o ticket.",
     );
@@ -91,7 +93,6 @@ describe("ticket view", () => {
       text: "A conta da venda ou da retirada deste ticket tem baixa. Estorne a baixa na conta e desfaça o lançamento de novo.",
       code: null,
     });
-    expect(reversalRejection("period_closed").text).toContain("reabrir o mês");
     expect(reversalRejection("x")).toEqual({ text: "O estoque recusou desfazer o lançamento.", code: "x" });
   });
 

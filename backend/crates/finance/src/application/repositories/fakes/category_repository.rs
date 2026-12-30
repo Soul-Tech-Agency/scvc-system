@@ -275,26 +275,6 @@ impl CategoryRepository for FakeFinance {
             .map(|category| {
                 let (due, done, not_charged, paid_by_other, reversed) =
                     totals.get(&category.id()).copied().unwrap_or_default();
-                let encontro_done = state
-                    .settlements
-                    .iter()
-                    .filter(|settlement| {
-                        !settlement.is_removed()
-                            && settlement.settled_on() >= from
-                            && settlement.settled_on() <= to
-                            && state.titles.iter().any(|title| {
-                                title.id() == settlement.title_id()
-                                    && title.category_id() == category.id()
-                                    && !title.is_removed()
-                            })
-                            && state.offsets.iter().any(|offset| {
-                                settlement.offset_id() == Some(offset.id())
-                                    && offset.purpose()
-                                        == crate::enterprise::value_objects::offset_purpose::OffsetPurpose::Encontro
-                            })
-                    })
-                    .map(|settlement| settlement.amount())
-                    .sum();
                 CategoryTotals {
                     category_id: category.id(),
                     due,
@@ -302,7 +282,6 @@ impl CategoryRepository for FakeFinance {
                     not_charged,
                     paid_by_other,
                     reversed,
-                    encontro_done,
                 }
             })
             .collect())

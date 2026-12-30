@@ -6,7 +6,6 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::board_price_directory::{BoardPriceDirectory, BoardPriceInEffect};
-pub use application::ports::closed_months::ClosedMonths;
 pub use application::ports::company_directory::CompanyDirectory;
 pub use application::ports::harvest_closing_directory::HarvestClosingDirectory;
 pub use application::ports::membership_directory::MembershipDirectory;

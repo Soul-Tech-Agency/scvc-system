@@ -15,7 +15,6 @@ use uuid::Uuid;
 use super::qa_http_tests::{Env, Reply, T0, full, post_run, record_october, req, send};
 use super::{Ports, routes, run_document_precheck, usecases};
 use crate::application::ports::clock::FixedClock;
-use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::repositories::traits::document_repository::DocumentRepository;
 use crate::application::usecases::document::precheck::RUN_DOCUMENT;
 use crate::application::usecases::fixtures::minimal_pdf;
@@ -78,7 +77,6 @@ impl Staged {
                 fields: env.directories.clone(),
                 finance: env.directories.clone(),
                 storage: env.storage.clone(),
-                closed_months: Arc::new(FakeClosedMonths::default()),
             },
             uploads.clone(),
             Arc::new(FixedClock(T0.parse().unwrap())),

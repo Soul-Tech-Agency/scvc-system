@@ -7,12 +7,10 @@ use super::settlement_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::reverse_offset;
 use crate::application::usecases::card::{bill_touches, purchase_to_undo};
-use crate::application::usecases::commercial::payment_month;
 use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::period_lock;
-use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::{Labels, Ports, Repositories, rule};
 use crate::enterprise::entities::offset::reversal_is_final;
 use crate::enterprise::entities::settlement::{
@@ -101,7 +99,6 @@ impl RemoveSettlementUseCase {
             changes
                 .titles
                 .extend(titles.into_iter().map(Stored::Changed));
-            retire_undone(&self.repositories, actor, &mut changes).await?;
             let mut settlement = stored;
             settlement.remove(&reason);
             period_lock::commit(&self.repositories, changes).await?;
@@ -153,9 +150,6 @@ impl RemoveSettlementUseCase {
         .personal_fields(["/reversal_reason"])
         .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
-        changes
-            .periods
-            .extend(payment_month(&title, stored.settled_on()));
         changes.titles.push(Stored::Changed(title));
         changes
             .settlements
@@ -170,7 +164,6 @@ impl RemoveSettlementUseCase {
             entry.reverse();
             changes.credit.entries.push(Stored::Changed(entry));
         }
-        retire_undone(&self.repositories, actor, &mut changes).await?;
         period_lock::commit(&self.repositories, changes).await?;
 
         Ok(RemoveSettlementResponse {
@@ -189,14 +182,8 @@ mod tests {
     use crate::application::usecases::settlement::register::{
         RegisterSettlementRequest, RegisterSettlementUseCase,
     };
-    use crate::enterprise::entities::input_purchase::{
-        InputPurchase, InputPurchaseDraft, InputPurchaseItem,
-    };
-    use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
-    use crate::enterprise::value_objects::reversal_reason::ReversalReason;
     use crate::enterprise::value_objects::title_kind::TitleKind;
-    use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     #[tokio::test]
     async fn the_estorno_reopens_the_installment_and_removes_the_transaction() {
@@ -246,156 +233,6 @@ mod tests {
         assert_eq!(state.titles[0].status(), InstallmentStatus::Open);
         assert!(state.transactions[0].is_removed());
         assert_eq!(state.titles[0].version(), 2);
-    }
-
-    #[tokio::test]
-    async fn the_last_payment_reversed_retires_the_bill_of_an_operation_undone_while_paid() {
-        let kit = Kit::new();
-        let account = kit.account("Caixa", 0);
-        let withdrawal = kit.withdrawal(100, "2026-03-10T15:00:00Z");
-        let title = Title::new(TitleDraft {
-            company_id: kit.company_id,
-            kind: TitleKind::Receivable,
-            partner_id: Some(kit.producer),
-            description: "Retirada de Soja",
-            category_id: kit.income().id(),
-            origin: TitleOrigin::Withdrawal(withdrawal.id()),
-            installments: vec![InstallmentDraft {
-                due_on: date("2026-03-10"),
-                amount: 1_000,
-            }],
-        })
-        .unwrap();
-        kit.store_title(&title);
-        let mut settlements = Vec::new();
-        for amount in [400, 600] {
-            settlements.push(
-                RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                    .handle(
-                        &kit.owner(),
-                        RegisterSettlementRequest {
-                            card_id: None,
-                            installments: None,
-                            retry: None,
-                            title_id: title.id(),
-                            version: None,
-                            installment_number: 1,
-                            account_id: account.id(),
-                            amount,
-                            interest: 0,
-                            discount: 0,
-                            settled_on: date("2026-04-10"),
-                        },
-                    )
-                    .await
-                    .unwrap()
-                    .data,
-            );
-        }
-        kit.store.seed(|state| state.withdrawals[0].undo(true));
-        let remove = async |id: Uuid| {
-            RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    RemoveSettlementRequest {
-                        id,
-                        reason: "Lançada em duplicidade.".to_string(),
-                    },
-                )
-                .await
-                .unwrap();
-        };
-
-        remove(settlements[0].id()).await;
-        let half = kit.store.live_titles()[0].clone();
-        assert!(!half.is_reversed());
-        assert_eq!(half.settled(), 600);
-
-        remove(settlements[1].id()).await;
-        let state = kit.store.state();
-        assert!(state.titles[0].is_reversed());
-        assert_eq!(state.titles[0].open_amount(), 0);
-        assert_eq!(
-            state.offsets[0].reason_code(),
-            Some(ReversalReason::WithdrawalUndone)
-        );
-        drop(state);
-        assert_eq!(
-            kit.store.action_names().last().map(String::as_str),
-            Some("finance.title.reverse")
-        );
-    }
-
-    #[tokio::test]
-    async fn the_last_payment_of_a_freight_retires_it_only_when_its_purchase_was_undone() {
-        for undone in [true, false] {
-            let kit = Kit::new();
-            let account = kit.account("Caixa", 0);
-            let freight = kit.freight(true);
-            let mut purchase = InputPurchase::new(InputPurchaseDraft {
-                company_id: kit.company_id,
-                supplier_id: kit.supplier,
-                invoice_number: None,
-                purchased_on: date("2026-03-10"),
-                category_id: kit.expense().id(),
-                items: vec![InputPurchaseItem::new(kit.diesel.id, 1, 600_000).unwrap()],
-            })
-            .unwrap();
-            purchase.add_freight(80_000).unwrap();
-            purchase.link_freight(freight.id());
-            if undone {
-                purchase.undo(false);
-            }
-            kit.store
-                .seed(|state| state.input_purchases.push(purchase.clone()));
-            let payment =
-                RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                    .handle(
-                        &kit.owner(),
-                        RegisterSettlementRequest {
-                            card_id: None,
-                            installments: None,
-                            retry: None,
-                            title_id: kit.store.live_titles()[0].id(),
-                            version: None,
-                            installment_number: 1,
-                            account_id: account.id(),
-                            amount: 80_000,
-                            interest: 0,
-                            discount: 0,
-                            settled_on: date("2026-04-10"),
-                        },
-                    )
-                    .await
-                    .unwrap()
-                    .data;
-
-            RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    RemoveSettlementRequest {
-                        id: payment.id(),
-                        reason: "Lançada em duplicidade.".to_string(),
-                    },
-                )
-                .await
-                .unwrap();
-
-            let state = kit.store.state();
-            assert_eq!(state.titles[0].is_reversed(), undone);
-            assert_eq!(state.freights[0].is_removed(), undone);
-            let reasons: Vec<_> = state
-                .offsets
-                .iter()
-                .map(|offset| offset.reason_code())
-                .collect();
-            let expected: &[_] = if undone {
-                &[Some(ReversalReason::FreightUndone)]
-            } else {
-                &[]
-            };
-            assert_eq!(reasons, expected);
-        }
     }
 
     #[tokio::test]

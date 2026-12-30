@@ -29,7 +29,6 @@ use crate::enterprise::value_objects::calendar::parse_month;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::paid_days::PaidDays;
-use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -283,10 +282,6 @@ impl RegisterEmployeePaymentUseCase {
         let mut salary_duplicate = None;
         match payment.kind() {
             EmployeePaymentKind::Salary => {
-                changes.periods.push(PeriodTouch::month(
-                    payment.company_id(),
-                    payment.reference_month(),
-                ));
                 changes.employee_payments.push(Stored::New(payment.clone()));
                 salary_duplicate = self
                     .commit_replacing(actor, &payment, changes)
@@ -399,9 +394,6 @@ impl RegisterEmployeePaymentUseCase {
             let Some(title) = open_title(&self.repositories, salary).await? else {
                 continue;
             };
-            changes
-                .periods
-                .push(PeriodTouch::month(company_id, salary.reference_month()));
             let cause = json!({ "advance_ids": [advance.id()] });
             let recorded = recompute(
                 actor,

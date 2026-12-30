@@ -110,7 +110,7 @@ function PartTitle({ part }: { part: SaleAllocation }) {
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {canRead ? <TextLink href={titleHref(part.title_id, "receivable")}>{due}</TextLink> : <span>{due}</span>}
       {part.title_status ? (
-        <TitleBadges kind="receivable" status={part.title_status} overdue={part.title_overdue ?? false} offsetOnly={part.title_offset_only} offsetAmount={part.title_encontro_amount} />
+        <TitleBadges kind="receivable" status={part.title_status} overdue={part.title_overdue ?? false} />
       ) : null}
     </span>
   );

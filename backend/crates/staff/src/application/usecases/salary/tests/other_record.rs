@@ -201,41 +201,6 @@ async fn a_cancellation_refused_by_a_closed_month_is_no_answer() {
 }
 
 #[tokio::test]
-async fn a_cancellation_held_by_a_closed_month_frees_the_new_month_once_after_the_reopen() {
-    let kit = Kit::new();
-    let carlos = kit.carlos("2026-11-04").await;
-    kit.register_all().await;
-    let contractor = changed(&kit, &carlos).await;
-    kit.register_all().await;
-    let launch_id = november(&kit, &carlos).id();
-
-    kit.answer(LedgerCommand::CancelRefused {
-        launch_id,
-        code: "period_closed".to_string(),
-    })
-    .await;
-    assert!(november(&kit, &carlos).is_held());
-    assert_eq!(situation(&kit, &contractor), held(WAITING));
-    let sent = kit.count("EmployeeSalaryLaunchWithdrawn");
-
-    assert_eq!(kit.job("2026-11-21").await.retried, 1);
-    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), sent + 1);
-    assert_eq!(asked(&kit, &contractor), 0);
-
-    for _ in 0..2 {
-        kit.answer(LedgerCommand::Canceled { launch_id }).await;
-    }
-    assert_eq!(november(&kit, &carlos).status(), Withdrawn);
-    assert_eq!(november(&kit, &contractor).status(), Requested);
-    kit.register_all().await;
-    kit.job("2026-11-22").await;
-
-    assert_eq!(november(&kit, &contractor).status(), Launched);
-    assert_eq!(asked(&kit, &contractor), 1);
-    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), sent + 1);
-}
-
-#[tokio::test]
 async fn a_person_rehired_while_the_old_month_is_being_canceled_waits_too() {
     let kit = Kit::new();
     let carlos = kit.carlos("2026-11-04").await;

@@ -53,7 +53,7 @@ describe("ReverseMovementDialog", () => {
     [
       "purchase",
       "Estornar a compra de Soja?",
-      "O financeiro cancela a compra e estorna a conta a pagar dela.",
+      "O financeiro cancela a compra e remove a conta a pagar dela.",
     ],
     [
       "sale",

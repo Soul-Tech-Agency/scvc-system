@@ -11,7 +11,6 @@ use uuid::Uuid;
 
 use super::*;
 use crate::application::ports::fakes::board_price_directory::FakeBoardPriceDirectory;
-use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
 use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
@@ -50,16 +49,6 @@ pub(super) fn router_of(
     memberships: FakeMembershipDirectory,
     companies: FakeCompanyDirectory,
 ) -> Router {
-    router_with(pool, partners, memberships, companies, Arc::default())
-}
-
-pub(super) fn router_with(
-    pool: &PgPool,
-    partners: FakePartnerDirectory,
-    memberships: FakeMembershipDirectory,
-    companies: FakeCompanyDirectory,
-    closed_months: Arc<FakeClosedMonths>,
-) -> Router {
     router(
         pool.clone(),
         Arc::new(partners),
@@ -68,7 +57,6 @@ pub(super) fn router_with(
         Arc::new(FakeHarvestClosingDirectory::default()),
         Arc::new(FakeCoveredTickets::default()),
         Arc::new(FakeUndoCheck::default()),
-        closed_months,
         BatchLimits::default(),
         GrainDebtDirectories {
             shareholders: Arc::new(FakeShareholderDirectory::default()),

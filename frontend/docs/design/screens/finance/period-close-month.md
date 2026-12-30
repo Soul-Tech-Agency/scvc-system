@@ -16,7 +16,7 @@ One month, all accounts. The owner sees what is still open, goes to each account
 | Novembro de 2026  [Aberto]                     [ Reabrir mês ] / [ Fechar mês ]|
 | 2 de 4 contas fechadas. O mês fecha sozinho quando a última conta fechar.    |
 |                                                                              |
-| (i) O mês fechado ainda não trava o estoque. (only while locks.stock is false) |
+| (i) O mês fechado ainda não trava notas fiscais, Funrural, folha, ...        |
 | (!) Uma nota deste mês foi cancelada na SEFAZ depois do fechamento. ...      |
 |                                                                              |
 | Contas                                                                       |
@@ -55,9 +55,9 @@ A non-owner sees no button. For a month that is Aberto and whose accounts are al
 
 | Notice | When | Component and text |
 |---|---|---|
-| Not locked yet | `locks.stock` false, and the month Fechado or about to close | `Alert` info: "O mês fechado ainda não trava o estoque." (user, 2026-12-29: say only what the server locks today). With `locks.stock` true there is no alert |
+| Not locked yet | month Fechado or about to close | `Alert` info: "O mês fechado ainda não trava notas fiscais, Funrural, folha, compensações da troca por insumos nem estoque." (user, 2026-12-29: say only what the server locks today). "Funrural" only for a grain merchant; "estoque" leaves the sentence when `locks.stock` is true (6.28) |
 | After the close | `changed_after_close` true | `Alert` warning, `TriangleAlert`, title "Alterado após o fechamento", text "Depois do fechamento de {mm/aaaa}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar.", and under it the list of what changed, each with a link: "{dd/mm/aaaa} · Nota {número} cancelada na SEFAZ" → the note |
-| Reopened | state Reaberto | `Alert` warning, `LockOpen`: "Este mês está reaberto: notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha voltam a aceitar alterações." (with `locks.stock` true, "estoque" closes the list) |
+| Reopened | state Reaberto | `Alert` warning, `LockOpen`: "Este mês está reaberto: valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias voltam a aceitar alterações." (with `locks.stock` true, "estoque" closes the list) |
 | Why it is not closed | none: each account's state says it |
 
 How the mark clears (Q-26) is the API's: the page shows the mark when `changed_after_close` is true, and every past mark stays in "Histórico do fechamento" as an event entry. Either answer fits: with (a) a new close starts without the mark and the old one is in the history; with (b) the mark stays and the list under the `Alert` keeps growing.
@@ -84,10 +84,6 @@ For a "sem extrato" account, "Conferir saldo" opens the account's page, where th
 
 Phone: each account is a list item: name and state badge on the first line; "Extrato enviado em 03/12" or "Sem extrato" and "Diferença R$ 0,00" below; the button full width at 44 px.
 
-## "Funrural deste mês"
-
-Only for the owner of a grain merchant, while the month is Reaberto, between "Contas" and "O que este mês trava". "Simular recálculo" (`outline`) writes nothing and shows two tables: "Guias que mudam" (Guia, Antes, Depois, Diferença) and "Guias que não serão alteradas" (Guia, Hoje, Pelo recálculo, Diferença, Motivo), where every guide already paid, even in part, stays. Both come from the server's answer (`held_difference` for the second). "Aplicar recálculo" shows only when there is something to apply and opens a `ConfirmDialog`, whose text names the guides of other open months that also change, each "de R$ X para R$ Y". Rules: Recompute in `backend/crates/finance/docs/withholdings.md`.
-
 ## "O que este mês trava"
 
 A short list, in plain words, that says what a closed month locks, with the state in front of it:
@@ -96,15 +92,13 @@ A short list, in plain words, that says what a closed month locks, with the stat
 |---|---|---|---|
 | Dinheiro das contas | both | "Travado: lançamentos, baixas e transferências de cada conta fechada" | "Trava conta por conta, quando a conta fecha" |
 | Valores não cobrados e contas pagas por outra pessoa | both | "Travado: com data neste mês" | "Trava quando o mês fecha" |
-| Notas fiscais recebidas | both | "Travado: notas deste mês; a que chega depois entra como atrasada" | "Trava quando o mês fecha" |
-| Compras e vendas de grão | both | "Travado: preço, fixação e cancelamento com data neste mês" | "Trava quando o mês fecha" |
-| Contas sem pagamento, fretes e serviços | both | "Travado: contas e fretes que vencem neste mês e serviços emitidos nele" | "Trava quando o mês fecha" |
-| Funrural | grain merchant | "Travado: retenções e guias desta competência" | "Trava quando o mês fecha" |
-| Folha de pagamento | both | "Travado: folhas, guias e rateios desta competência" | "Trava quando o mês fecha" |
-| Compensações da troca por insumos | both | "Travado: com data neste mês" | "Trava quando o mês fecha" |
+| Notas fiscais recebidas | both | "Ainda não trava, mesmo com o mês fechado" | idem |
+| Funrural | grain merchant | "Ainda não trava, mesmo com o mês fechado" | idem |
+| Folha de pagamento | both | "Ainda não trava, mesmo com o mês fechado" | idem |
+| Compensações da troca por insumos | both | "Ainda não trava, mesmo com o mês fechado" | idem |
 | Pagamentos entre companhias | both | "Travado: com data neste mês, se o mês estiver fechado em qualquer uma das duas companhias" | "Trava quando o mês fecha em qualquer uma das duas companhias" |
 | Estoque, `locks.stock` false | both | "Ainda não trava, mesmo com o mês fechado" | idem |
-| Estoque, `locks.stock` true | both | "Travado: entradas e saídas com data neste mês, inclusive de ticket, compra e aplicação" | "Trava quando o mês fecha" |
+| Estoque, `locks.stock` true | both | "Travado: movimentos, tickets e aplicações deste mês" | "Trava quando o mês fecha" |
 
 A line that is locked now has `Lock` and the word "Travado"; every other line has `LockOpen` and its words (state never by icon alone). User, 2026-12-29: the list says what the server locks today, so a line moves to "Travado" in the same change that builds its lock. Q-22 (what titles, contracts, and fixations do) adds no line. "Valores não cobrados" includes the ones between companies, which a closed month of either company refuses. "Pagamentos entre companhias" is locked since 2026-12-29 (user): the payment and its reversal need the month open in both companies. A payment with a credit card, not offered yet, keeps its own refusal.
 

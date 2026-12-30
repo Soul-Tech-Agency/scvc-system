@@ -17,7 +17,6 @@ const ERROR_CODES = [
   "grain_debt_not_found",
   "grain_debt_exceeded",
   "insufficient_stock",
-  "period_closed",
 ];
 
 export function GrainDebtOffsetDialog({ debt, onClose }: { debt: GrainDebt; onClose: () => void }) {

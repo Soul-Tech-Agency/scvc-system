@@ -22,10 +22,8 @@ import {
 import { purchaseMomentOf } from "../lib/purchase-moment";
 import {
   WITHHOLDING_MESSAGES,
-  leavesTaxOut,
   ratesReachWhole,
   withholdingBreakdown,
-  withholdingReasonIssue,
   type WithholdingChoice,
 } from "../lib/withholdings";
 import { BOARD_PRICE_MESSAGES } from "./board-price-schema";
@@ -85,8 +83,6 @@ export type PurchaseFormInput = PurchasePriceInput & {
   payment: PurchasePayment;
   installments: InstallmentInput[];
   withholdings: WithholdingChoice[] | null;
-  usualTaxes: WithholdingChoice[];
-  withholdingReason: string;
 };
 
 export type PurchaseFormValues = RegisterPurchaseBody;
@@ -262,8 +258,6 @@ export function purchaseFormSchema(now: () => number, held: SentMoment | null = 
       payment: z.enum(PURCHASE_PAYMENTS),
       installments: z.array(z.custom<InstallmentInput>()),
       withholdings: z.custom<WithholdingChoice[] | null>(),
-      usualTaxes: z.array(z.custom<WithholdingChoice>()),
-      withholdingReason: z.string(),
     })
     .transform((values, context): PurchaseFormValues => {
       let failed = false;
@@ -289,9 +283,6 @@ export function purchaseFormSchema(now: () => number, held: SentMoment | null = 
       }
       const withholdings = note === "without" ? [] : (values.withholdings ?? null);
       if (withholdings && ratesReachWhole(withholdings)) add(["withholdings"], WITHHOLDING_MESSAGES.atOrAbove100);
-      const leftOut = note !== "without" && withholdings !== null && leavesTaxOut(values.usualTaxes, withholdings);
-      const reasonIssue = leftOut ? withholdingReasonIssue(values.withholdingReason, WITHHOLDING_MESSAGES.leftOut) : null;
-      if (reasonIssue) add(["withholdingReason"], reasonIssue);
       const priced = values.pricing === "spot" || values.pricing === "contract";
       const split = priced && values.payment === "installments";
       if (split) {
@@ -311,7 +302,6 @@ export function purchaseFormSchema(now: () => number, held: SentMoment | null = 
         ...priceBodyOf(values),
         producer_note: producerNoteOf(note),
         ...(withholdings ? { withholding_tax_ids: withholdings.map((choice) => choice.tax_id) } : {}),
-        ...(leftOut ? { withholding_reason: values.withholdingReason.trim() } : {}),
         ...(split ? { installments: installmentValues(values.installments) } : {}),
       };
     });

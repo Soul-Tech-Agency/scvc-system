@@ -37,9 +37,7 @@ import { COMMERCIAL_PATHS, purchasePath, titleHref } from "../lib/paths";
 import { PRODUCER_NOTE_TEXTS, type ProducerNote } from "../lib/producer-note";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
-  WITHHOLDING_REASON_TEXTS,
   WITHHOLDING_TEXTS,
-  leavesTaxOut,
   sameTaxes,
   withholdingBreakdown,
   withholdingLabel,
@@ -56,7 +54,6 @@ import { BlocksSkeleton, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { InstallmentsField } from "./installments-field";
 import { RadioField } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
-import { WithholdingReasonField } from "./withholding-reason-field";
 import { WithholdingTaxesField } from "./withholding-taxes-field";
 import { WithoutNoteConfirm } from "./without-note-confirm";
 
@@ -106,13 +103,13 @@ const API_ERRORS: ApiErrorOptions<PurchaseWithholdingFormInput> = {
     conflict: "none",
     not_found: "alert",
   },
-  fields: { producer_note: "producerNote", withholding_tax_ids: "withholdings", withholding_reason: "withholdingReason" },
+  fields: { producer_note: "producerNote", withholding_tax_ids: "withholdings" },
 };
 
 type Lock = { kind: "settled" | "closed" | "info"; text: string };
 
 function activeWithholdings(purchase: Purchase) {
-  return purchase.withholdings.filter((withholding) => withholding.status === "withheld");
+  return purchase.withholdings.filter((withholding) => withholding.status !== "canceled");
 }
 
 export function withholdingOptions(purchase: Purchase, taxes: ProducerWithholdings): WithholdingOption[] {
@@ -204,15 +201,8 @@ function PurchaseWithholdingForm({
   const gross = priced ? purchase.gross_value : null;
   const startChoices = useMemo(() => initialChoices(purchase, options), [purchase, options]);
   const startInstallments = useMemo(() => initialInstallments(title), [title]);
-  const savedNote: ProducerNote | null = purchase.producer_note ?? null;
-  const expected = useMemo(
-    () => (savedNote === "without_note" ? [...startChoices, ...defaults] : startChoices),
-    [savedNote, startChoices, defaults],
-  );
-  const schema = useMemo(
-    () => purchaseWithholdingSchema({ gross, split, savedNote, expected }),
-    [gross, split, savedNote, expected],
-  );
+  const savedNote: ProducerNote | null = purchase.producer_note === "note_to_come" ? "with_note" : (purchase.producer_note ?? null);
+  const schema = useMemo(() => purchaseWithholdingSchema({ gross, split, savedNote }), [gross, split, savedNote]);
   const form = useForm<PurchaseWithholdingFormInput, unknown, UpdatePurchaseBody>({
     resolver: zodResolver(schema),
     mode: "onTouched",
@@ -220,7 +210,6 @@ function PurchaseWithholdingForm({
       producerNote: savedNote,
       noWithholdingConfirmed: savedNote === "without_note",
       withholdings: startChoices,
-      withholdingReason: "",
       installments: split ? startInstallments : [],
     },
   });
@@ -282,14 +271,13 @@ function PurchaseWithholdingForm({
         name="producerNote"
         legend={PRODUCER_NOTE_TEXTS.question}
         options={[
-          { value: "with_note", label: PRODUCER_NOTE_TEXTS.withNote },
-          { value: "note_to_come", label: PRODUCER_NOTE_TEXTS.coming },
+          { value: "with_note", label: PRODUCER_NOTE_TEXTS.withNote, description: PRODUCER_NOTE_TEXTS.withNoteHelp },
           { value: "without_note", label: PRODUCER_NOTE_TEXTS.without },
         ]}
         onValueChange={(next) => {
           form.setValue("noWithholdingConfirmed", false);
           form.clearErrors(["noWithholdingConfirmed", "withholdings"]);
-          if (next !== "without_note" && savedNote === "without_note") form.setValue("withholdings", defaults);
+          if (next === "with_note" && savedNote === "without_note") form.setValue("withholdings", defaults);
         }}
       />
       {withoutNote ? (
@@ -299,13 +287,6 @@ function PurchaseWithholdingForm({
       ) : (
         <p className="text-sm text-muted-foreground">{texts.noActive}</p>
       )}
-      {!withoutNote && leavesTaxOut(expected, chosen) ? (
-        <WithholdingReasonField
-          control={form.control}
-          name="withholdingReason"
-          label={WITHHOLDING_REASON_TEXTS.leftOut}
-        />
-      ) : null}
       {priced ? (
         <>
           <LabeledValueList className="surface p-3">

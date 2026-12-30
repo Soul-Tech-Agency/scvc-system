@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::brokerage_repository::rate_of;
 use super::corrupt;
-use super::figure_rules::{encontro_shares, reversed_shares};
+use super::figure_rules::reversed_shares;
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
@@ -206,7 +206,7 @@ impl CommissionRepository for PgCommissionRepository {
             .fetch_all(&self.pool)
             .await?,
         )?;
-        let (total, earned, without_due_date, open, settled, settled_by_encontro): (i64, i64, i64, i64, i64, i64) =
+        let (total, earned, without_due_date, open, settled): (i64, i64, i64, i64, i64) =
             sqlx::query_as(concat!(
                 "WITH marks AS (
                    SELECT m.commission_id, SUM(m.amount) AS amount
@@ -237,25 +237,18 @@ impl CommissionRepository for PgCommissionRepository {
                               THEN GREATEST(SUM(i.amount) - COALESCE((
                                 SELECT SUM(e.value) FROM counted e
                                 WHERE e.brokerage_id = t.origin_id), 0), 0)
-                              ELSE 0 END AS settled,
-                          COALESCE(SUM(x.amount), 0) AS encontro
+                              ELSE 0 END AS settled
                    FROM finance.titles t
                    JOIN finance.installments i ON i.title_id = t.id
                    LEFT JOIN ",
                 reversed_shares!(),
                 " r ON r.title_id = i.title_id AND r.installment_number = i.number
-                   LEFT JOIN ",
-                encontro_shares!(),
-                " x
-                     ON x.title_id = i.title_id AND x.installment_number = i.number
                    WHERE t.company_id = $1 AND t.origin = 'brokerage' AND t.deleted_at IS NULL
                    GROUP BY t.origin_id
                  ), shares AS (
                    SELECT k.id, k.value,
                           k.marked + LEAST(k.value - k.marked, GREATEST(
-                            COALESCE(p.settled, 0) - k.all_marked - k.before, 0)) AS share,
-                          LEAST(k.value - k.marked,
-                                GREATEST(COALESCE(p.encontro, 0) - k.before, 0)) AS encontro
+                            COALESCE(p.settled, 0) - k.all_marked - k.before, 0)) AS share
                    FROM counted k
                    LEFT JOIN paid p ON p.brokerage_id = k.brokerage_id
                  )
@@ -263,8 +256,7 @@ impl CommissionRepository for PgCommissionRepository {
                         COALESCE(SUM(s.value), 0)::bigint,
                         COALESCE(SUM(s.value) FILTER (WHERE b.due_on IS NULL), 0)::bigint,
                         COALESCE(SUM(s.value - s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint,
-                        COALESCE(SUM(s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint,
-                        COALESCE(SUM(s.encontro) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint
+                        COALESCE(SUM(s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint
                  FROM finance.commissions c
                  LEFT JOIN shares s ON s.id = c.id",
                 filter_commissions!()
@@ -286,7 +278,6 @@ impl CommissionRepository for PgCommissionRepository {
                 without_due_date,
                 open,
                 settled,
-                settled_by_encontro,
             },
         })
     }

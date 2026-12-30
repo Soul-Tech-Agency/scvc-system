@@ -204,7 +204,7 @@ pub async fn payables(
         (status = 403, description = "Missing `payroll_guide:manage`, or `payroll:create` and `payroll:read`, with `title:read` when it links titles (`forbidden`)", body = ErrorBody),
         (status = 404, description = "A title or revenue code of another company or missing, or a title the member's list doesn't offer (`not_found`)", body = ErrorBody),
         (status = 409, description = "A title already linked to another guide (`title_linked`)", body = ErrorBody),
-        (status = 422, description = "A personnel title outside a payroll category (`guide_category_not_payroll`), a Funrural/other title in one (`guide_category_payroll`), invalid data (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)", body = ErrorBody),
+        (status = 422, description = "A personnel title outside a payroll category (`guide_category_not_payroll`), a Funrural/other title in one (`guide_category_payroll`), or invalid data (`invalid`)", body = ErrorBody),
     )
 )]
 pub async fn record(
@@ -246,7 +246,7 @@ pub async fn record(
         (status = 403, description = "Missing `payroll_guide:manage`, or `payroll:update` and `payroll:read`, with `title:read` when it links titles (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such guide or code, or a title that is missing or that the member's list doesn't offer (`not_found`)", body = ErrorBody),
         (status = 409, description = "Stale `version` (`conflict`) or a title linked elsewhere (`title_linked`)", body = ErrorBody),
-        (status = 422, description = "Category rules or invalid data, the guide was removed (`guide_removed`), or its month is closed in the financeiro (`period_closed`, with `month`)", body = ErrorBody),
+        (status = 422, description = "Category rules or invalid data, or the guide was removed (`guide_removed`)", body = ErrorBody),
     )
 )]
 pub async fn update(
@@ -284,7 +284,6 @@ pub async fn update(
         (status = 403, description = "Missing `payroll_guide:manage`, or `payroll:update` and `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such guide (`not_found`)", body = ErrorBody),
         (status = 409, description = "Stale `version` (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Its month is closed in the financeiro (`period_closed`, with `month`)", body = ErrorBody),
     )
 )]
 pub async fn remove(

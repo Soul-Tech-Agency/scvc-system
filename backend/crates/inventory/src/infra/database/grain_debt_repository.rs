@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -9,12 +8,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
-use super::movement_repository::{closed_month, lock_references, stage};
+use super::movement_repository::{lock_references, stage};
 use super::queries::find_negative_partner_balances;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
-use crate::application::ports::closed_months::ClosedMonths;
-#[cfg(test)]
-use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::repositories::traits::grain_debt_repository::{
     ChargeOutcome, GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter,
     PartnerBalance, ProductDebtTotals,
@@ -113,20 +109,11 @@ impl ActionRow {
 
 pub struct PgGrainDebtRepository {
     pool: PgPool,
-    closed_months: Arc<dyn ClosedMonths>,
 }
 
 impl PgGrainDebtRepository {
-    pub fn new(pool: PgPool, closed_months: Arc<dyn ClosedMonths>) -> Self {
-        Self {
-            pool,
-            closed_months,
-        }
-    }
-
-    #[cfg(test)]
-    pub fn with_open_months(pool: PgPool) -> Self {
-        Self::new(pool, Arc::new(FakeClosedMonths::default()))
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
     }
 }
 
@@ -211,12 +198,7 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         if let Some(attempt) = attempt {
             idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, action.id()).await?;
         }
-        let movements = std::slice::from_ref(movement);
-        let closed = closed_month(&mut tx, movements, self.closed_months.as_ref(), None).await?;
-        if let Some(closed) = closed {
-            return Ok(ChargeOutcome::PeriodClosed(closed));
-        }
-        if let Err(entity) = lock_references(&mut tx, movements).await? {
+        if let Err(entity) = lock_references(&mut tx, std::slice::from_ref(movement)).await? {
             return Ok(ChargeOutcome::Unavailable(entity));
         }
         if is_residue(&mut tx, company_id, action.product_id()).await? {
@@ -261,11 +243,9 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         }
         let (settled, _, _) = match stage(
             &mut tx,
-            movements,
+            std::slice::from_ref(movement),
             records,
             Confirmation::AsSent,
-            self.closed_months.as_ref(),
-            None,
         )
         .await?
         {
@@ -277,9 +257,6 @@ impl GrainDebtRepository for PgGrainDebtRepository {
             Err(Registration::Overflow(_, line)) => return Ok(ChargeOutcome::Overflow(line)),
             Err(Registration::Unavailable(entity)) => {
                 return Ok(ChargeOutcome::Unavailable(entity));
-            }
-            Err(Registration::PeriodClosed(closed)) => {
-                return Ok(ChargeOutcome::PeriodClosed(closed));
             }
             Err(Registration::Registered(..)) | Err(Registration::AlreadyProcessed) => {
                 return Err(RepositoryError::Unexpected(
@@ -344,12 +321,7 @@ impl GrainDebtRepository for PgGrainDebtRepository {
     ) -> Result<ChargeOutcome, RepositoryError> {
         let company_id = movement.company_id();
         let mut tx = self.pool.begin().await?;
-        let movements = std::slice::from_ref(movement);
-        let closed = closed_month(&mut tx, movements, self.closed_months.as_ref(), None).await?;
-        if let Some(closed) = closed {
-            return Ok(ChargeOutcome::PeriodClosed(closed));
-        }
-        if let Err(entity) = lock_references(&mut tx, movements).await? {
+        if let Err(entity) = lock_references(&mut tx, std::slice::from_ref(movement)).await? {
             return Ok(ChargeOutcome::Unavailable(entity));
         }
         let locked: Vec<(Option<Uuid>, i64)> = sqlx::query_as(
@@ -399,11 +371,9 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         }
         let settled = match stage(
             &mut tx,
-            movements,
+            std::slice::from_ref(movement),
             records,
             Confirmation::AsSent,
-            self.closed_months.as_ref(),
-            None,
         )
         .await?
         {
@@ -415,9 +385,6 @@ impl GrainDebtRepository for PgGrainDebtRepository {
             Err(Registration::Overflow(_, line)) => return Ok(ChargeOutcome::Overflow(line)),
             Err(Registration::Unavailable(entity)) => {
                 return Ok(ChargeOutcome::Unavailable(entity));
-            }
-            Err(Registration::PeriodClosed(closed)) => {
-                return Ok(ChargeOutcome::PeriodClosed(closed));
             }
             Err(Registration::Registered(..)) | Err(Registration::AlreadyProcessed) => {
                 return Err(RepositoryError::Unexpected(
@@ -756,7 +723,7 @@ mod tests {
         balance(&pool, company, urea, Some(ana), None, -50_000).await;
         balance(&pool, company, soy, None, harvest, 1_000_000).await;
         balance(&pool, Uuid::now_v7(), soy, Some(ana), harvest, -7).await;
-        let repository = PgGrainDebtRepository::with_open_months(pool.clone());
+        let repository = PgGrainDebtRepository::new(pool.clone());
 
         let all = repository
             .open_debts(company, &OpenDebtFilter::default())
@@ -817,7 +784,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let repository = PgGrainDebtRepository::with_open_months(pool.clone());
+        let repository = PgGrainDebtRepository::new(pool.clone());
 
         let found = repository
             .residue_product_ids(
@@ -888,7 +855,7 @@ mod tests {
         balance(&pool, company, soy, None, harvest, 100_000).await;
         balance(&pool, company, urea, ana, None, 5_000).await;
         balance(&pool, Uuid::now_v7(), soy, ana, harvest, -7).await;
-        let repository = PgGrainDebtRepository::with_open_months(pool.clone());
+        let repository = PgGrainDebtRepository::new(pool.clone());
 
         let totals = repository.totals(company).await.unwrap();
 
@@ -953,7 +920,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let repository = PgGrainDebtRepository::with_open_months(pool.clone());
+        let repository = PgGrainDebtRepository::new(pool.clone());
         let page = PageRequest::new(None, None).unwrap();
 
         let all = repository
@@ -1338,7 +1305,7 @@ mod tests {
         let stock = stock(&pool).await;
         let harvest = Some(stock.harvest.id());
         let partner = Some(Uuid::now_v7());
-        let movements = PgMovementRepository::with_open_months(pool.clone());
+        let movements = PgMovementRepository::new(pool.clone());
         let entry = draft(
             MovementKind::Entry,
             MovementOrigin::Manual,
@@ -1551,7 +1518,7 @@ mod tests {
         .await;
         let before = total(&pool, &stock).await;
         let (action, movement) = charge_of(&stock, ana, 100 * SACK);
-        let repository = PgGrainDebtRepository::with_open_months(pool.clone());
+        let repository = PgGrainDebtRepository::new(pool.clone());
 
         let outcome = repository
             .charge(&action, &movement, 300 * SACK, None, &charge_records)
@@ -1616,7 +1583,7 @@ mod tests {
             0,
         )
         .await;
-        let repository = PgGrainDebtRepository::with_open_months(pool.clone());
+        let repository = PgGrainDebtRepository::new(pool.clone());
         let before = written(&pool).await;
 
         let (action, movement) = charge_of(&stock, ana, 100 * SACK);
@@ -1687,7 +1654,7 @@ mod tests {
         let before = written(&pool).await;
 
         assert_eq!(
-            PgGrainDebtRepository::with_open_months(pool.clone())
+            PgGrainDebtRepository::new(pool.clone())
                 .charge(&action, &movement, 300 * SACK, None, &charge_records)
                 .await
                 .unwrap(),
@@ -1730,7 +1697,7 @@ mod tests {
                     let pool = pool.clone();
                     let (action, movement) = charge_of(&stock, ana, open);
                     tokio::spawn(async move {
-                        PgGrainDebtRepository::with_open_months(pool)
+                        PgGrainDebtRepository::new(pool)
                             .charge(&action, &movement, open, None, &charge_records)
                             .await
                             .unwrap()
@@ -1780,7 +1747,7 @@ mod tests {
         let (action, movement) = charge_of(&stock, ana, 100 * SACK);
         let before = written(&pool).await;
 
-        let outcome = PgGrainDebtRepository::with_open_months(pool.clone())
+        let outcome = PgGrainDebtRepository::new(pool.clone())
             .charge(&action, &movement, 300 * SACK, None, &charge_records)
             .await
             .unwrap();
@@ -1832,7 +1799,7 @@ mod tests {
                 let pool = pool.clone();
                 let (action, movement) = charge_of(&stock, partner, 100 * SACK);
                 tokio::spawn(async move {
-                    PgGrainDebtRepository::with_open_months(pool)
+                    PgGrainDebtRepository::new(pool)
                         .charge(&action, &movement, 100 * SACK, None, &charge_records)
                         .await
                         .unwrap()
@@ -1889,7 +1856,7 @@ mod tests {
             let charging = pool.clone();
             handles.push(tokio::spawn(async move {
                 matches!(
-                    PgGrainDebtRepository::with_open_months(charging)
+                    PgGrainDebtRepository::new(charging)
                         .charge(&action, &movement, 300 * SACK, None, &charge_records)
                         .await
                         .unwrap(),
@@ -1908,7 +1875,7 @@ mod tests {
             );
             handles.push(tokio::spawn(async move {
                 matches!(
-                    PgMovementRepository::with_open_months(pool)
+                    PgMovementRepository::new(pool)
                         .register(std::slice::from_ref(&correction), None, &records)
                         .await
                         .unwrap(),
@@ -1993,7 +1960,7 @@ mod tests {
                 )
                 .unwrap();
                 tokio::spawn(async move {
-                    PgGrainDebtRepository::with_open_months(pool)
+                    PgGrainDebtRepository::new(pool)
                         .offset(&action, &movement, 100 * SACK, &charge_records)
                         .await
                         .unwrap()
@@ -2015,7 +1982,7 @@ mod tests {
         let reversal = Movement::reversal(&done[0], shared_kernel::now())
             .unwrap()
             .reversing_as(Some(user));
-        let outcome = PgMovementRepository::with_open_months(pool.clone())
+        let outcome = PgMovementRepository::new(pool.clone())
             .register_reversal(
                 std::slice::from_ref(&reversal),
                 None,
@@ -2073,7 +2040,7 @@ mod tests {
         let waiting = {
             let pool = pool.clone();
             tokio::spawn(async move {
-                PgGrainDebtRepository::with_open_months(pool)
+                PgGrainDebtRepository::new(pool)
                     .charge(&action, &movement, 300 * SACK, None, &charge_records)
                     .await
                     .unwrap()

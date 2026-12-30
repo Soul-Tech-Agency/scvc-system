@@ -94,13 +94,13 @@ test.describe("Perfil fiscal, one situation at a time", () => {
     {
       name: "ready for test notes with the certificate close to its expiry",
       profile: aFiscalProfile({ certificate: { owner: CERTIFICATE_OWNER, expires_at: inDays(12) } }),
-      title: "Situação: Pronto para emitir notas de teste",
+      title: "Situação: Cadastro completo, em homologação",
       badge: /Vence em \d+ dias/,
     },
     {
-      name: "production still closed",
+      name: "ready for production notes",
       profile: aFiscalProfile({ environment: "production" }),
-      title: "Situação: Emissão em produção ainda não liberada",
+      title: "Situação: Cadastro completo",
       badge: "Válido",
     },
     {
@@ -141,8 +141,8 @@ test.describe("Perfil fiscal, one situation at a time", () => {
 
     const button = page.getByRole("button", { name: "Passar para produção" });
     await expect(button).toBeDisabled();
-    await expect(page.getByText("A emissão em produção ainda não está liberada neste sistema.")).toBeVisible();
-    await expect(button).toHaveAccessibleDescription("A emissão em produção ainda não está liberada neste sistema.");
+    await expect(page.getByText("Envie o certificado digital para passar para produção.")).toBeVisible();
+    await expect(button).toHaveAccessibleDescription("Envie o certificado digital para passar para produção.");
     await expectAccessible(page);
   });
 
@@ -231,20 +231,7 @@ test.describe("Perfil fiscal, one situation at a time", () => {
     await expectAccessible(page);
   });
 
-  test("shows the profile read-only to a member with its permission", { tag: "@visual" }, async ({ page }) => {
-    const accountant = aCompany({
-      id: "c9",
-      membership: { member_id: "m9", role: "restricted", permissions: ["fiscal_profile:read"], effective_permissions: ["fiscal_profile:read"] },
-    });
-    await open(page, "/fiscal/perfil", api({}, [accountant]), accountant.id);
-
-    await expect(page.getByText("Você pode ver estes dados, mas só um dono pode alterá-los.")).toBeVisible();
-    await expect(page.getByRole("main").getByRole("textbox")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Trocar certificado" })).toHaveCount(0);
-    await expectAccessible(page);
-  });
-
-  test("keeps a member without the permission out without asking for the profile", { tag: "@visual" }, async ({ page }) => {
+  test("keeps a member who is not an owner out without asking for the profile", { tag: "@visual" }, async ({ page }) => {
     const clerk = aCompany({
       id: "c8",
       membership: { member_id: "m8", role: "restricted", permissions: ["invoice:read", "tax_rule:read"], effective_permissions: ["invoice:read", "tax_rule:read"] },
@@ -600,17 +587,13 @@ test.describe("The dialogs of the profile and of a note", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("keeps the way back to homologation inside the screen", { tag: "@visual" }, async ({ page }) => {
-    await open(
-      page,
-      "/fiscal/perfil",
-      api({ "GET /fiscal-profile": () => ({ status: 200, body: { data: aFiscalProfile({ environment: "production" }) } }) }),
-    );
+  test("keeps the production dialog inside the screen", { tag: "@visual" }, async ({ page }) => {
+    await open(page, "/fiscal/perfil");
     await waitForHydration(page);
-    await page.getByRole("button", { name: "Voltar para homologação" }).click();
+    await page.getByRole("button", { name: "Passar para produção" }).click();
 
-    await expect(page.getByRole("alertdialog", { name: "Voltar para homologação?" })).toBeVisible();
-    await expectInsideTheScreen(page, "Voltar para homologação?");
+    await expect(page.getByRole("alertdialog", { name: "Passar a emitir notas com valor fiscal?" })).toBeVisible();
+    await expectInsideTheScreen(page, "Passar a emitir notas com valor fiscal?");
     expect(await wcagViolations(page)).toEqual([]);
   });
 

@@ -107,7 +107,7 @@ describe("PurchaseFormPage: the producer's note", () => {
     expect(bodies).toEqual([]);
   });
 
-  it("registers a note yet to come as such, showing what goes to the guide", async () => {
+  it("registers a note yet to come as one with a note, showing what goes to the guide", async () => {
     const bodies = setup();
     await fillWithoutAnswer();
     await answerNote("Sim, a nota ainda vai chegar");
@@ -115,7 +115,7 @@ describe("PurchaseFormPage: the producer's note", () => {
     expect(summary()).toContain("Vai para a guia do governo: R$ 489,00.");
     await submit();
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({ producer_note: "note_to_come", withholding_tax_ids: [FUNRURAL_ID] });
+    expect(bodies[0]).toMatchObject({ producer_note: "with_note", withholding_tax_ids: [FUNRURAL_ID] });
   });
 
   it("without a note hides the taxes, pays the gross, and saves only after the confirmation", async () => {

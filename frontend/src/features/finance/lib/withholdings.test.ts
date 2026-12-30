@@ -9,7 +9,6 @@ import {
   monthWithholdingsPath,
   ratesReachWhole,
   sameTaxes,
-  undoneHeldHint,
   withholdingBreakdown,
   withholdingCountText,
   withholdingLabel,
@@ -67,15 +66,6 @@ describe("withholdings lib", () => {
     expect(pendingCompetenceHint("2026-12-01")).toBe(
       "As notas fiscais indicam a competência 12/2026, mas esta compra ainda não foi movida para lá.",
     );
-    expect(undoneHeldHint("2026-12-01", "held_period_closed")).toBe(
-      "Esta compra foi desfeita depois que o mês 12/2026 fechou, e o valor continua na conta do mês. Para tirar, o dono precisa reabrir o mês e pedir o recálculo.",
-    );
-    for (const reason of ["held_leaving_settled", "emptying_settled_month"]) {
-      expect(undoneHeldHint("2026-12-01", reason)).toBe(
-        "Esta compra foi desfeita, mas a guia de 12/2026 já foi paga, então o valor continua no mês. No recálculo forçado, a diferença paga a mais fica à parte, como Revertido.",
-      );
-    }
-    expect(undoneHeldHint("2026-12-01", "held_installments")).toContain("Acerte as parcelas");
   });
 
   it.each([

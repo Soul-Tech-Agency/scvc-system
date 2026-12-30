@@ -81,7 +81,7 @@ impl Qa {
         let company = api.company_of(&token).await;
         let mounted = Gateways {
             file_storage: api.file_storage.clone(),
-            fiscal: Some(fiscal::FiscalGateways::new([7; 32], Default::default()).unwrap()),
+            fiscal: Some(fiscal::FiscalGateways::new([7; 32]).unwrap()),
             client_metadata: Arc::new(ClaudeMetadata),
             scale_program: Arc::new(crate::gateways::UnconfiguredScaleProgramHost),
             media_server: None,

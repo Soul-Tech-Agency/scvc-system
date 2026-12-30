@@ -1866,8 +1866,7 @@ pub(super) async fn withheld_total(
 
 /// ADR 0028 Delta 4 §2, option (a) (user, F-7): under the month-row lock, each month's payable
 /// is set to `max(W, S)`, `W` read after this transaction's own purchase writes. A shrink the
-/// last installment can't take, or of a guide with anything paid (user, 2026-12-28), is a conflict,
-/// so the write is read again, unless `forced` (the owner's forced move), which
+/// last installment can't take is a conflict, unless `forced` (the owner's forced move), which
 /// takes it off the installments' open parts (`force_shrink`).
 pub(super) async fn apply_months(
     conn: &mut PgConnection,
@@ -1971,10 +1970,6 @@ pub(super) async fn apply_months(
                 let delta = withheld.max(title.settled()) - title.amount();
                 if delta == 0 {
                     continue;
-                }
-                let leaving = of_month.iter().map(|change| change.delta).sum::<i64>() < 0;
-                if leaving && !forced && title.settled() > 0 {
-                    return Err(conflict("titles"));
                 }
                 if title.can_adjust(delta) {
                     title.adjust(delta).map_err(|_| conflict("titles"))?;
@@ -2134,9 +2129,9 @@ async fn write_purchase(
                    (id, company_id, producer_id, product_id, quantity, purchased_on, harvest_id,
                     contract_id, status, stock_movement_id, rejection_code, version, created_at,
                     competence, competence_source, competence_pending, competence_pending_reason,
-                    competence_warnings, purchased_at, producer_note, withholding_reason)
+                    competence_warnings, purchased_at, producer_note)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17, $18, $19, $20, $21)",
+                         $17, $18, $19, $20)",
             )
             .bind(purchase.id())
             .bind(purchase.company_id())
@@ -2158,7 +2153,6 @@ async fn write_purchase(
             .bind(super::competence::warnings_json(competence.warnings()))
             .bind(purchase.purchased_at())
             .bind(purchase.producer_note().map(|note| note.as_str()))
-            .bind(purchase.withholding_reason())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -2170,7 +2164,7 @@ async fn write_purchase(
                  SET contract_id = $4, status = $5, stock_movement_id = $6, rejection_code = $7,
                      competence = $8, competence_source = $9, competence_pending = $10,
                      competence_pending_reason = $11, competence_warnings = $12,
-                     producer_note = $13, withholding_reason = $14,
+                     producer_note = $13,
                      version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
@@ -2187,7 +2181,6 @@ async fn write_purchase(
             .bind(pending.map(|pending| pending.reason().as_str()))
             .bind(super::competence::warnings_json(competence.warnings()))
             .bind(purchase.producer_note().map(|note| note.as_str()))
-            .bind(purchase.withholding_reason())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -2793,8 +2786,8 @@ async fn insert_commission_reversal(
     sqlx::query(
         "INSERT INTO finance.commission_reversals
            (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_by,
-            created_at, offset_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(reversal.id())
     .bind(reversal.company_id())
@@ -2805,7 +2798,6 @@ async fn insert_commission_reversal(
     .bind(reversal.reversed_on())
     .bind(reversal.created_by())
     .bind(reversal.created_at())
-    .bind(reversal.offset_id())
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;
@@ -3033,7 +3025,6 @@ impl PgUnitOfWork {
         for change in &changes.withholding_taxes {
             write_withholding_tax(&mut tx, change).await?;
         }
-        super::withholding_notices::write_notices(&mut tx, &changes.withholding_notices).await?;
         if let Some(recalculated) = &changes.recalculated_tax {
             check_recalculated_months(&mut tx, recalculated).await?;
         }
@@ -3268,24 +3259,6 @@ impl PgUnitOfWork {
             if !reversals.contains(&change.entity().id()) {
                 write_offset(&mut tx, change).await?;
             }
-        }
-        if let Some((company_id, partner_id)) = changes.forgotten_encontros {
-            sqlx::query(
-                "UPDATE finance.offsets o
-                 SET reason = $3,
-                     reversal_reason = CASE WHEN o.reversal_reason IS NOT NULL THEN $3 END
-                 WHERE o.company_id = $1 AND o.purpose = 'encontro'
-                   AND EXISTS (SELECT 1 FROM finance.settlements s
-                               JOIN finance.titles t
-                                 ON t.id = s.title_id AND t.company_id = s.company_id
-                               WHERE s.offset_id = o.id AND s.company_id = $1
-                                 AND t.partner_id = $2)",
-            )
-            .bind(company_id)
-            .bind(partner_id)
-            .bind(crate::enterprise::entities::offset::FORGOTTEN_REASON)
-            .execute(&mut *tx)
-            .await?;
         }
         write_uses(&mut tx, &changes.paid_by_other.used).await?;
         write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;

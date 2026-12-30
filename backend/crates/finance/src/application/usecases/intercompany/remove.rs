@@ -11,7 +11,6 @@ use super::{
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{bill_touches, purchase_has_refund, purchase_to_undo};
 use crate::application::usecases::paid_by_other::installment_marked;
-use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::entities::settlement::reversal_reason;
@@ -217,7 +216,6 @@ impl RemoveIntercompanyPaymentUseCase {
             entry.reverse();
             changes.credit.entries.push(Stored::Changed(entry));
         }
-        retire_undone(repositories, actor, &mut changes).await?;
         counterparties.check(repositories, &changes).await?;
         counterparties.commit(repositories, changes).await?;
         Ok(())

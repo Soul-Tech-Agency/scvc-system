@@ -29,7 +29,7 @@ function capturePatch(reply: (body: Record<string, unknown>) => Response | Retur
       const body = (await request.json()) as Record<string, unknown>;
       bodies.push(body);
       const answer = reply(body);
-      return answer instanceof Response ? answer : response(200).json({ data: answer, meta: { withdrawals_in_closed_months: 0 } });
+      return answer instanceof Response ? answer : response(200).json({ data: answer });
     }),
   );
   return bodies;

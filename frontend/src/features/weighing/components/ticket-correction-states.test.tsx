@@ -22,7 +22,6 @@ import {
   aTicketParticipant,
 } from "../test/factories";
 import {
-  confirmUndo,
   renderPage,
   serveDiscountAliases,
   serveParticipantAliases,
@@ -198,7 +197,7 @@ describe("TicketCorrectionPage situations", () => {
 
     const plate = await replaceText("Placa do cavalo (opcional)", "xyz9a99");
     await userEvent.click(screen.getByRole("button", { name: "Desfazer lançamento" }));
-    await confirmUndo(await screen.findByRole("alertdialog"));
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desfazer lançamento" }));
 
     expect(await screen.findByText("O estoque está respondendo")).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Peso bruto" }, { timeout: 15_000 })).toHaveValue("32500");

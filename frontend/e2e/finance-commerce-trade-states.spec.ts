@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { CONTRACT_ID, SALE_ID, TICKET_ID, WITHDRAWAL_ID } from "@/features/finance/test/factories";
-import { anInvoice, anInvoicePreview, errorBody, pageOf } from "@/test/factories";
+import { anInvoice, errorBody, pageOf } from "@/test/factories";
 
 import {
   DATASETS,
@@ -380,26 +380,12 @@ for (const dataset of DATASETS) {
     });
 
     test("opens the issue dialog on a priced sale and keeps it inside the screen", { tag: "@visual" }, async ({ page }) => {
-      await open(page, `/comercial/vendas/${id(22)}`, dataset, {
-        "POST /invoices/issue/preview": () => ({
-          status: 200,
-          body: {
-            data: anInvoicePreview({
-              vehicles: [
-                { role: "tractor", plate: "ABC1D23", uf: null, suggested_uf: "SP" },
-                { role: "trailer", plate: "XYZ-9876", uf: null, suggested_uf: null },
-              ],
-            }),
-          },
-        }),
-      });
+      await open(page, `/comercial/vendas/${id(22)}`, dataset);
       const opener = page.getByRole("button", { name: "Emitir nota fiscal" });
       await opener.click();
       const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
       await expect(dialog.getByRole("textbox", { name: "Informações adicionais" })).toBeFocused();
       await expect(dialog.getByText(/^Venda de 600,00\s+sc de /)).toBeVisible();
-      await expect(dialog.getByRole("combobox", { name: "UF da placa ABC1D23" })).toContainText("SP");
-      await expect(dialog.getByRole("combobox", { name: "UF da placa XYZ-9876" })).toBeVisible();
       await expectReachable(page, dialog);
       expect(await wcagViolations(page)).toEqual([]);
       await page.keyboard.press("Escape");

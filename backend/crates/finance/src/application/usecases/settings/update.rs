@@ -1,22 +1,18 @@
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
-use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{Shareholder, settings_json, shareholders};
 use crate::application::repositories::traits::unit_of_work::{Changes, SettingsChange, Stored};
 use crate::application::usecases::commercial::withdrawal_title;
-use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::withdrawal::withdrawal_json;
 use crate::application::usecases::{Ports, Repositories, system_category};
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::withdrawal::Withdrawal;
-use crate::enterprise::value_objects::calendar::first_of_month;
-use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
 const MAX_SHAREHOLDERS: usize = 50;
@@ -34,8 +30,6 @@ pub struct UpdateSettingsRequest {
 pub struct UpdateSettingsResponse {
     pub data: Settings,
     pub shareholders: Vec<Shareholder>,
-    /// The withdrawals still with no fee because their month is closed.
-    pub withdrawals_in_closed_months: usize,
 }
 
 pub struct UpdateSettingsUseCase {
@@ -115,69 +109,12 @@ impl UpdateSettingsUseCase {
         }
         if settings == stored {
             let shareholders = shareholders(&self.ports, actor, &stored).await?;
-            let waiting = match request.drying_cleaning_fee_per_sack {
-                Some(_) => self.waiting(actor).await?.0.len(),
-                None => 0,
-            };
             return Ok(UpdateSettingsResponse {
                 data: stored,
                 shareholders,
-                withdrawals_in_closed_months: waiting,
             });
         }
 
-        let fee = request.drying_cleaning_fee_per_sack;
-        let (changes, mut waiting) = self.changes(actor, &stored, &settings, fee).await?;
-        match self.repositories.unit_of_work.commit(changes).await {
-            Err(RepositoryError::PeriodClosed { .. }) => {
-                let (changes, left) = self.changes(actor, &stored, &settings, fee).await?;
-                self.repositories.unit_of_work.commit(changes).await?;
-                waiting = left;
-            }
-            outcome => {
-                outcome?;
-            }
-        }
-
-        let data = self.repositories.settings.get(actor.company_id()).await?;
-        let shareholders = shareholders(&self.ports, actor, &data).await?;
-        Ok(UpdateSettingsResponse {
-            data,
-            shareholders,
-            withdrawals_in_closed_months: waiting,
-        })
-    }
-
-    /// The withdrawals with no fee yet: the ones of a closed month, and the others.
-    async fn waiting(
-        &self,
-        actor: &Actor,
-    ) -> Result<(Vec<Withdrawal>, Vec<Withdrawal>), UseCaseError> {
-        let pending = self
-            .repositories
-            .withdrawals
-            .pending(actor.company_id())
-            .await?;
-        let months: Vec<NaiveDate> = pending
-            .iter()
-            .map(|withdrawal| first_of_month(withdrawal.withdrawn_on()))
-            .collect();
-        let closed = closed_months(&self.repositories, actor.company_id(), &months).await?;
-        Ok(pending
-            .into_iter()
-            .partition(|withdrawal| closed.contains(&first_of_month(withdrawal.withdrawn_on()))))
-    }
-
-    /// The new settings, with every waiting withdrawal of an open month priced by `fee`, and how
-    /// many stay waiting in a closed one. The commit asks the months again under their lock.
-    async fn changes(
-        &self,
-        actor: &Actor,
-        stored: &Settings,
-        settings: &Settings,
-        fee: Option<i64>,
-    ) -> Result<(Changes, usize), UseCaseError> {
-        let mut waiting = 0;
         let mut subjects: Vec<Uuid> = stored
             .shareholder_ids()
             .iter()
@@ -194,24 +131,16 @@ impl UpdateSettingsUseCase {
                 "settings",
                 actor.company_id(),
             )
-            .before(settings_json(stored))
-            .after(settings_json(settings))
+            .before(settings_json(&stored))
+            .after(settings_json(&settings))
             .subject_ids(subjects),
         );
-        if let Some(fee) = fee {
-            let (held, pending) = self.waiting(actor).await?;
-            waiting = held.len();
-            let mut months: Vec<NaiveDate> = pending
-                .iter()
-                .map(|withdrawal| first_of_month(withdrawal.withdrawn_on()))
-                .collect();
-            months.sort();
-            months.dedup();
-            changes.periods.extend(
-                months
-                    .into_iter()
-                    .map(|month| PeriodTouch::month(actor.company_id(), month)),
-            );
+        if let Some(fee) = request.drying_cleaning_fee_per_sack {
+            let pending = self
+                .repositories
+                .withdrawals
+                .pending(actor.company_id())
+                .await?;
             if !pending.is_empty() {
                 let category =
                     system_category(&self.repositories, actor, SystemCategory::DryingCleaningFee)
@@ -262,22 +191,20 @@ impl UpdateSettingsUseCase {
             }
         }
         changes.settings = Some(SettingsChange {
-            before: stored.clone(),
-            after: settings.clone(),
+            before: stored,
+            after: settings,
         });
-        Ok((changes, waiting))
+        self.repositories.unit_of_work.commit(changes).await?;
+
+        let data = self.repositories.settings.get(actor.company_id()).await?;
+        let shareholders = shareholders(&self.ports, actor, &data).await?;
+        Ok(UpdateSettingsResponse { data, shareholders })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use async_trait::async_trait;
-
     use super::*;
-    use crate::application::repositories::fakes::FakeFinance;
-    use crate::application::repositories::traits::unit_of_work::UnitOfWork;
     use crate::application::usecases::fixtures::{Kit, moment, sacks};
     use crate::enterprise::entities::withdrawal::WithdrawalDraft;
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
@@ -345,119 +272,6 @@ mod tests {
             title.description(),
             "Taxa de secagem e limpeza de Soja em 10/03/2026"
         );
-    }
-
-    #[tokio::test]
-    async fn setting_the_fee_leaves_the_withdrawals_of_a_closed_month_pending() {
-        let kit = Kit::new();
-        let withdrawal = |occurred_at: &str| {
-            Withdrawal::new(WithdrawalDraft {
-                company_id: kit.company_id,
-                movement_id: Uuid::now_v7(),
-                ticket_id: None,
-                producer_id: kit.producer,
-                product_id: kit.soybean.id,
-                quantity: sacks(300),
-                occurred_at: moment(occurred_at),
-                harvest_id: Some(kit.harvest.id),
-            })
-            .unwrap()
-        };
-        let closed = withdrawal("2026-02-10T15:00:00Z");
-        let open = withdrawal("2026-03-10T15:00:00Z");
-        kit.store.seed(|state| {
-            state.withdrawals.push(closed.clone());
-            state.withdrawals.push(open.clone());
-        });
-        kit.store.close_month(kit.company_id, closed.withdrawn_on());
-
-        let response = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), request(None, Some(350)))
-            .await
-            .unwrap();
-
-        assert_eq!(response.withdrawals_in_closed_months, 1);
-        assert_eq!(response.data.drying_cleaning_fee_per_sack(), Some(350));
-        let commits = kit.store.commits();
-        let again = UpdateSettingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(&kit.owner(), request(None, Some(350)))
-            .await
-            .unwrap();
-        assert_eq!(again.withdrawals_in_closed_months, 1);
-        assert_eq!(kit.store.commits(), commits, "nothing written");
-        let state = kit.store.state();
-        let status = |id: Uuid| {
-            state
-                .withdrawals
-                .iter()
-                .find(|withdrawal| withdrawal.id() == id)
-                .unwrap()
-                .status()
-        };
-        assert_eq!(status(closed.id()), CommercialStatus::Pending);
-        assert_eq!(status(open.id()), CommercialStatus::Priced);
-        let origins: Vec<TitleOrigin> = state.titles.iter().map(|title| title.origin()).collect();
-        assert_eq!(origins, [TitleOrigin::Withdrawal(open.id())]);
-    }
-
-    struct ClosingUnitOfWork {
-        store: Arc<FakeFinance>,
-        close: (Uuid, NaiveDate),
-    }
-
-    #[async_trait]
-    impl UnitOfWork for ClosingUnitOfWork {
-        async fn commit(&self, changes: Changes) -> Result<bool, RepositoryError> {
-            let (company_id, month) = self.close;
-            self.store.close_month(company_id, month);
-            self.store.commit(changes).await
-        }
-    }
-
-    #[tokio::test]
-    async fn a_month_closed_while_the_fee_is_saved_keeps_its_withdrawals_pending() {
-        let kit = Kit::new();
-        let withdrawal = |occurred_at: &str| {
-            Withdrawal::new(WithdrawalDraft {
-                company_id: kit.company_id,
-                movement_id: Uuid::now_v7(),
-                ticket_id: None,
-                producer_id: kit.producer,
-                product_id: kit.soybean.id,
-                quantity: sacks(300),
-                occurred_at: moment(occurred_at),
-                harvest_id: Some(kit.harvest.id),
-            })
-            .unwrap()
-        };
-        let closing = withdrawal("2026-02-10T15:00:00Z");
-        let open = withdrawal("2026-03-10T15:00:00Z");
-        kit.store.seed(|state| {
-            state.withdrawals.push(closing.clone());
-            state.withdrawals.push(open.clone());
-        });
-        let mut repositories = kit.repositories.clone();
-        repositories.unit_of_work = Arc::new(ClosingUnitOfWork {
-            store: kit.store.clone(),
-            close: (kit.company_id, closing.withdrawn_on()),
-        });
-
-        let response = UpdateSettingsUseCase::new(repositories, kit.ports.clone())
-            .handle(&kit.owner(), request(None, Some(350)))
-            .await
-            .unwrap();
-
-        assert_eq!(response.withdrawals_in_closed_months, 1);
-        assert_eq!(response.data.drying_cleaning_fee_per_sack(), Some(350));
-        let state = kit.store.state();
-        let kept = state
-            .withdrawals
-            .iter()
-            .find(|withdrawal| withdrawal.id() == closing.id())
-            .unwrap();
-        assert_eq!(kept.status(), CommercialStatus::Pending);
-        let origins: Vec<TitleOrigin> = state.titles.iter().map(|title| title.origin()).collect();
-        assert_eq!(origins, [TitleOrigin::Withdrawal(open.id())]);
     }
 
     #[tokio::test]

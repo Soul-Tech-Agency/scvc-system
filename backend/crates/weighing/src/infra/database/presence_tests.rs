@@ -618,7 +618,6 @@ async fn the_list_filters_find_each_scale_state_once_and_the_review_oldest_first
             removals: 2,
             changes: 0,
             reasons_pending: 1,
-            months_closed: 0,
             awaiting_links: 5,
             rejected: 0,
             possible_duplicates: 0,

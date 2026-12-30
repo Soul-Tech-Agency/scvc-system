@@ -35,7 +35,7 @@ The freight of an input purchase (`docs/input-purchases.md`) is registered with 
 | register | owner or `freight:create` | see Freight; when `company_pays`, generates the payable to the carrier in the same transaction; with an `Idempotency-Key`, the same request again answers the freight it saved (see Retries of a register) |
 | get / list | owner or `freight:read` | filters: `ticket_id`, `carrier_id`, `company_pays`, a period |
 | update | owner or `freight:update` | any field but `ticket_id`; when `company_pays`, recalculates the value; the payable changes only when the value, the due date, or the carrier changes, and then only while it has no settlement (`title_has_settlements`); a change that keeps them (e.g., only `terms`, without a ticket) is allowed with a settled payable, which stays as it is |
-| remove | owner or `freight:delete` | only while its payable has no settlement; the payable is reversed ("Estornada", `docs/titles-and-settlements.md`) |
+| remove | owner or `freight:delete` | only while its payable has no settlement; removes the payable too |
 
 ## Retries of a register
 

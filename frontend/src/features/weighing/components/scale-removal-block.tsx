@@ -11,7 +11,6 @@ import { formatDateTime } from "@/lib/formatters";
 
 import { removalOf, type ScaleRemoval } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
-import { REMOVED_IN_CLOSED_MONTH } from "../lib/closed-month";
 import { EX_MEMBER } from "../lib/labels";
 import {
   ACCEPT_LABEL,
@@ -133,11 +132,7 @@ export function ScaleRemovalBlock({
         {reviewing ? (
           <div className="flex flex-col gap-1.5">
             <span>Por que está aqui:</span>
-            <ReviewReasons
-              removal={removal}
-              stockRejection={ticket.stock_rejection}
-              monthClosed={REMOVED_IN_CLOSED_MONTH}
-            />
+            <ReviewReasons removal={removal} stockRejection={ticket.stock_rejection} />
           </div>
         ) : null}
         {reviewing && showsLinkedReason(removal.reasons) ? null : <LinkedRecords links={removal.links} />}

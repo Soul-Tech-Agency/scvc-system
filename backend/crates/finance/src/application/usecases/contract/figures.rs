@@ -50,8 +50,6 @@ pub struct BrokerageOwed {
     pub payable_not_charged: i64,
     /// What a reversal took off the payable, for its status too.
     pub payable_reversed: i64,
-    /// What a live encontro settled of the payable.
-    pub payable_encontro: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -455,7 +453,7 @@ pub async fn owe(
         let Some(brokerage) = &view.brokerage else {
             continue;
         };
-        let (payable_not_charged, payable_reversed, payable_encontro) = shares
+        let (payable_not_charged, payable_reversed) = shares
             .iter()
             .filter(|share| {
                 payables.iter().any(|title| {
@@ -463,12 +461,8 @@ pub async fn owe(
                         && title.origin() == TitleOrigin::Brokerage(brokerage.id())
                 })
             })
-            .fold((0, 0, 0), |(not_charged, reversed, encontro), share| {
-                (
-                    not_charged + share.amount,
-                    reversed + share.reversed,
-                    encontro + share.encontro,
-                )
+            .fold((0, 0), |(not_charged, reversed), share| {
+                (not_charged + share.amount, reversed + share.reversed)
             });
         view.owed = Some(BrokerageOwed {
             commissions_total: commissions
@@ -482,7 +476,6 @@ pub async fn owe(
                 .cloned(),
             payable_not_charged,
             payable_reversed,
-            payable_encontro,
         });
     }
     Ok(())

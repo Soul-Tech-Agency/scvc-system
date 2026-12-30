@@ -79,20 +79,17 @@ pub fn authorized_note(invoice: &Invoice) -> Result<Authorized, UseCaseError> {
     if issue.status != IssueStatus::Authorized {
         return Err(not_authorized());
     }
-    authorization(invoice).ok_or_else(not_authorized)
-}
-
-pub fn authorization(invoice: &Invoice) -> Option<Authorized> {
-    let issue = invoice.issue()?;
     let protocol = issue
         .answers
         .iter()
         .rev()
         .find(|answer| answer.result == IssueStatus::Authorized)
-        .and_then(|answer| answer.reference.clone())?;
-    Some(Authorized {
+        .and_then(|answer| answer.reference.clone())
+        .ok_or_else(not_authorized)?;
+    let access_key = invoice.access_key().cloned().ok_or_else(not_authorized)?;
+    Ok(Authorized {
         environment: issue.environment,
-        access_key: invoice.access_key().cloned()?,
+        access_key,
         protocol,
     })
 }

@@ -10,7 +10,6 @@ pub mod dispatch_awaiting_alerts;
 mod do_not_post_tests;
 pub mod get;
 pub mod keep_scale_removal;
-pub mod links;
 pub mod list;
 pub mod mark_do_not_post;
 #[cfg(test)]
@@ -37,19 +36,18 @@ pub mod summarize_auto_reversals;
 pub mod undo_do_not_post;
 pub mod update;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockRequested};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, PeriodScope, UseCaseError};
+use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, UseCaseError};
 use uuid::Uuid;
 
 use super::{rule, unique};
 use crate::application::ports::closed_harvests::ClosedHarvests;
-use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -82,48 +80,6 @@ pub struct AliasReaders {
     pub products: Arc<dyn ProductAliasRepository>,
     pub participants: Arc<dyn ParticipantAliasRepository>,
     pub discounts: Arc<dyn DiscountAliasRepository>,
-    pub closed_months: Arc<dyn ClosedMonths>,
-}
-
-/// The first day of the month in Brasília, which the financeiro closes.
-pub fn month_of(at: DateTime<Utc>) -> NaiveDate {
-    let on = at
-        .with_timezone(&chrono_tz::America::Sao_Paulo)
-        .date_naive();
-    on - Days::new(u64::from(on.day0()))
-}
-
-/// Refuses to post a ticket that may redo one deleted at the scale, still in the stock and not
-/// reviewed: the same load would count twice.
-pub async fn ensure_old_one_reviewed(
-    tickets: &dyn TicketRepository,
-    ticket: &Ticket,
-) -> Result<(), UseCaseError> {
-    match tickets
-        .old_ones_in_review(ticket.company_id(), &[ticket.id()])
-        .await?
-        .first()
-    {
-        Some((_, old_code)) => Err(rule(
-            "old_ticket_in_review",
-            &format!(
-                "Este ticket pode ser o refeito do ticket {old_code}, excluído na balança e ainda no estoque. Revise o ticket {old_code} antes de relançar, para a carga não contar duas vezes."
-            ),
-        )),
-        None => Ok(()),
-    }
-}
-
-pub fn month_closed(month: NaiveDate) -> UseCaseError {
-    UseCaseError::PeriodClosed {
-        message: format!(
-            "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
-            month.format("%m/%Y")
-        ),
-        scope: PeriodScope::Month,
-        month,
-        account_id: None,
-    }
 }
 
 #[derive(Clone)]
@@ -142,7 +98,6 @@ pub struct TicketAliasMap {
     products: HashMap<Uuid, ProductAlias>,
     participants: HashMap<Uuid, ParticipantAlias>,
     discounts: HashMap<Uuid, DiscountAlias>,
-    closed_months: BTreeSet<NaiveDate>,
 }
 
 impl TicketAliasMap {
@@ -163,7 +118,6 @@ impl TicketAliasMap {
                 .iter()
                 .map(|alias| (alias.id(), alias.clone()))
                 .collect(),
-            closed_months: BTreeSet::new(),
         }
     }
 
@@ -246,40 +200,7 @@ impl TicketAliasMap {
                 .map(|alias| (alias.id(), alias))
                 .collect();
         }
-        let months: BTreeSet<NaiveDate> = tickets
-            .iter()
-            .flat_map(|ticket| {
-                let changed = ticket
-                    .pending_scale_change()
-                    .and_then(ScaleChange::weighing);
-                std::iter::once(ticket.second_weighing_at()).chain(changed)
-            })
-            .map(month_of)
-            .collect();
-        if !months.is_empty() {
-            let months: Vec<NaiveDate> = months.into_iter().collect();
-            map.closed_months = readers.closed_months.closed(company_id, &months).await?;
-        }
         Ok(map)
-    }
-
-    /// The ticket's month, when it is closed in the financeiro.
-    pub fn closed_month(&self, ticket: &Ticket) -> Option<NaiveDate> {
-        self.closed(ticket.second_weighing_at())
-    }
-
-    /// The closed month that keeps `change` from undoing the ticket's movement: that of the
-    /// movement, or the one the change moves it to.
-    pub fn closed_for_change(&self, ticket: &Ticket, change: &ScaleChange) -> Option<NaiveDate> {
-        if !ticket.stock().status().holds_movement() {
-            return None;
-        }
-        self.closed_month(ticket)
-            .or_else(|| change.weighing().and_then(|at| self.closed(at)))
-    }
-
-    fn closed(&self, at: DateTime<Utc>) -> Option<NaiveDate> {
-        Some(month_of(at)).filter(|month| self.closed_months.contains(month))
     }
 
     pub fn product(&self, id: Uuid) -> Option<&ProductAlias> {
@@ -1850,10 +1771,7 @@ mod tests {
         revert::RevertTicketUseCase::new(posted.store.clone(), posted.sources())
             .handle(
                 &clerk(&posted),
-                revert::RevertTicketRequest {
-                    id: ticket.id(),
-                    reason: "Peso errado".to_string(),
-                },
+                revert::RevertTicketRequest { id: ticket.id() },
             )
             .await
             .unwrap();
@@ -1884,9 +1802,7 @@ mod tests {
             ["weighing.ticket.repost", "weighing.ticket.revert"]
         );
         for action in &actions {
-            let undone = action.action == "weighing.ticket.revert";
-            let personal: &[&str] = if undone { &["/undo_reason"] } else { &[] };
-            assert_eq!(action.personal_fields, personal, "{}", action.action);
+            assert!(action.personal_fields.is_empty(), "{}", action.action);
             assert!(action.subject_ids.is_empty(), "{}", action.action);
             for state in [&action.before, &action.after].into_iter().flatten() {
                 let keys: BTreeSet<&str> = state
@@ -1894,7 +1810,6 @@ mod tests {
                     .unwrap()
                     .keys()
                     .map(String::as_str)
-                    .filter(|key| !(undone && *key == "undo_reason"))
                     .collect();
                 assert_eq!(keys, stock_keys, "{}", action.action);
             }

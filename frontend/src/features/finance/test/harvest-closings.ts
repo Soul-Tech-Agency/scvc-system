@@ -89,7 +89,6 @@ export function aPreview(overrides: Partial<HarvestClosingPreviewData> = {}): Ha
     harvest_starts_on: "2025-09-01",
     harvest_ends_on: "2026-04-30",
     partial: false,
-    tickets_in_review: 0,
     total_result: 6_059_800,
     totals: { bought: 240_000_000, sold: 240_000_000, owing_total: null, silo_total: null, total_result: 6_059_800 },
     products: [aPreviewProduct()],

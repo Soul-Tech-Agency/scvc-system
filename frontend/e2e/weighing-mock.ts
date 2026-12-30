@@ -155,7 +155,6 @@ export function weighing(extra: Handlers = {}): Handlers {
       const ticket = tickets.find((each) => each.id === id);
       return ticket ? { status: 200, body: { data: ticket } } : notFound();
     },
-    "GET /tickets/*/links": () => ({ status: 200, body: { data: [] } }),
     "GET /participant-aliases": () => ({ status: 200, body: pageOf([magno, joao], 20) }),
     "GET /participant-aliases/*": () => ({ status: 200, body: { data: magno } }),
     "GET /product-aliases": () => ({ status: 200, body: pageOf([milho, soja], 20) }),

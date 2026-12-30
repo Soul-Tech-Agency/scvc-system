@@ -24,7 +24,6 @@ type Summary = {
   removals?: number;
   changes?: number;
   reasons_pending?: number;
-  months_closed?: number;
   awaiting_links?: number;
   rejected?: number;
   possible_duplicates?: number;
@@ -36,7 +35,6 @@ const NOTHING = {
   removals: 0,
   changes: 0,
   reasons_pending: 0,
-  months_closed: 0,
   awaiting_links: 0,
   rejected: 0,
   possible_duplicates: 0,
@@ -191,22 +189,6 @@ describe("the ticket notices in the bell", () => {
       "href",
       "/balanca/tickets?situacao=rejected&periodo=todos",
     );
-  });
-
-  it.each([
-    [1, "1 ticket entra sozinho depois"],
-    [3, "3 tickets entram sozinhos depois"],
-  ])("tells the %i waiting for their month apart from the refused ones", async (months_closed, detail) => {
-    serveSummary({ months_closed });
-    renderBell(READER);
-
-    await openBell("Avisos: 1");
-    expect(screen.getByText(detail)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Esperando o mês reabrir/ })).toHaveAttribute(
-      "href",
-      "/balanca/revisao?aba=mes-fechado",
-    );
-    expect(screen.queryByText(/Recusado/)).not.toBeInTheDocument();
   });
 
   it("says one ticket in the singular", async () => {

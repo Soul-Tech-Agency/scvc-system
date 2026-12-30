@@ -7,18 +7,14 @@ use shared_kernel::{Actor, Detailed, DetailedStatus, DomainError, PathMessage, U
 use uuid::Uuid;
 
 use super::barter;
-use super::brokerage::{refuse_closed_bills, sale_commission_origins};
 use super::commercial::{fixation_titles, release_fixation_items, sale_title_origins, title_of};
 use super::not_charged::origin_guard::settled_refusal;
-use super::period_lock::{closed_months, refusal_of};
 use super::reversal::asked_by;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::{Repositories, require_system};
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::Title;
-use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
-use crate::enterprise::value_objects::period_touch::ClosedPeriod;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -36,24 +32,13 @@ pub struct UndoTargets {
 pub type UndoAccounts = BTreeMap<Uuid, i64>;
 
 /// 422 `title_has_settlements`, with the account's name, id and kind for who may read it, and for
-/// the system, which reverses a ticket's stock and answers with the id only. Before it, 422
-/// `period_closed` when the Funrural of a purchase is in a closed month: its competence, which may
-/// not be the month of the movement (Q-11); or when a broker's bill the undo would lower is due in
-/// one.
+/// the system, which reverses a ticket's stock and answers with the id only.
 pub async fn check_undo(
     repositories: &Repositories,
     actor: &Actor,
     targets: &UndoTargets,
 ) -> Result<UndoAccounts, UseCaseError> {
     let company_id = actor.company_id();
-    refuse_closed_competence(repositories, company_id, &targets.purchase_ids).await?;
-    let purchases: Vec<CommissionOrigin> = targets
-        .purchase_ids
-        .iter()
-        .copied()
-        .map(CommissionOrigin::Purchase)
-        .collect();
-    refuse_closed_bills(repositories, company_id, &purchases, None).await?;
     let mut origins: Vec<TitleOrigin> = targets
         .purchase_ids
         .iter()
@@ -93,31 +78,6 @@ pub async fn check_undo(
         }
     }
     Ok(accounts)
-}
-
-async fn refuse_closed_competence(
-    repositories: &Repositories,
-    company_id: Uuid,
-    purchase_ids: &[Uuid],
-) -> Result<(), UseCaseError> {
-    let mut months = Vec::new();
-    for id in purchase_ids {
-        months.extend(
-            repositories
-                .purchases
-                .find(company_id, *id)
-                .await?
-                .filter(|purchase| !purchase.is_undone())
-                .map(|purchase| purchase.competence().month()),
-        );
-    }
-    match closed_months(repositories, company_id, &months)
-        .await?
-        .first()
-    {
-        Some(month) => Err(refusal_of(ClosedPeriod::Month { month: *month }, None, false).into()),
-        None => Ok(()),
-    }
 }
 
 fn versions<'a>(titles: impl IntoIterator<Item = &'a Title>) -> UndoAccounts {
@@ -173,20 +133,12 @@ async fn of_sale(
     sale: &Sale,
 ) -> Result<Accounts, UseCaseError> {
     let company_id = actor.company_id();
-    let cause = asked_by(actor, ReversalReason::SaleCanceled);
-    refuse_closed_bills(
-        repositories,
-        company_id,
-        &sale_commission_origins(sale),
-        Some(cause),
-    )
-    .await?;
     let fixations = fixation_titles(repositories, company_id, sale).await?;
     if let Err(blocking) = release_fixation_items(
         sale.fixation_items(),
         sale.id(),
         &fixations,
-        cause,
+        asked_by(actor, ReversalReason::SaleCanceled),
         &mut Changes::default(),
     ) && let Some((title, _)) = fixations.values().find(|(title, _)| title.id() == blocking)
     {
@@ -250,9 +202,7 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, owner, system};
     use crate::enterprise::entities::input_purchase::{InputPurchaseDraft, InputPurchaseItem};
-    use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
     use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
-    use crate::enterprise::value_objects::competence::{Competence, CompetenceSource};
     use crate::enterprise::value_objects::title_kind::TitleKind;
 
     fn title(kit: &Kit, kind: TitleKind, origin: TitleOrigin) -> Title {
@@ -353,50 +303,6 @@ mod tests {
             },
         )
         .await;
-    }
-
-    #[tokio::test]
-    async fn a_purchase_whose_funrural_is_in_a_closed_month_is_not_undone() {
-        let kit = Kit::new();
-        let mut purchase = Purchase::new(PurchaseDraft {
-            company_id: kit.company_id,
-            producer_id: kit.producer,
-            product_id: kit.soybean.id,
-            quantity: 600,
-            purchased_on: date("2026-11-01"),
-            purchased_at: None,
-            harvest_id: None,
-        })
-        .unwrap();
-        purchase.set_competence(
-            Competence::restore(
-                date("2026-10-01"),
-                CompetenceSource::FiscalInvoice,
-                None,
-                Vec::new(),
-            )
-            .unwrap(),
-        );
-        kit.store
-            .seed(|state| state.purchases.push(purchase.clone()));
-        let targets = UndoTargets {
-            purchase_ids: vec![purchase.id()],
-            ..UndoTargets::default()
-        };
-        kit.store.close_month(kit.company_id, date("2026-10-01"));
-
-        for actor in [kit.owner(), system(kit.company_id)] {
-            assert!(matches!(
-                check_undo(&kit.repositories, &actor, &targets).await,
-                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-10-01")
-            ));
-        }
-
-        kit.store.seed(|state| state.month_closes.clear());
-        kit.store.close_month(kit.company_id, date("2026-11-01"));
-        check_undo(&kit.repositories, &kit.owner(), &targets)
-            .await
-            .unwrap();
     }
 
     #[tokio::test]

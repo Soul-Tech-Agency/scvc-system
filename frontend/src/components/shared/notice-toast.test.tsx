@@ -19,8 +19,8 @@ import { NoticeBell } from "./notice-bell";
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 
 const CLERK = restrictedTo("ticket:read", "ticket:update");
-const NOTHING = { can_decide: true, removals: 0, changes: 0, reasons_pending: 0, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0 };
-const ANY_TOAST = /avisos novos\.|para revisar\.|sem motivo\.|Aguardando vínculo\.|pelo estoque\.|mês reabrir\./;
+const NOTHING = { can_decide: true, removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0 };
+const ANY_TOAST = /avisos novos\.|para revisar\.|sem motivo\.|Aguardando vínculo\.|pelo estoque\./;
 
 function pass(ms: number): void {
   vi.setSystemTime(Date.now() + ms);
@@ -112,14 +112,6 @@ describe("the toast of the notices", () => {
 
     expect(await screen.findByRole("dialog", { name: "Avisos" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("link", { name: /Recusado pelo estoque/ })).toHaveFocus());
-  });
-
-  it("tells of a ticket that starts to wait for its month", async () => {
-    const bell = await openBellWith({});
-
-    bell.scale({ months_closed: 1 });
-
-    expect(await screen.findByText("Esperando o mês reabrir.")).toBeInTheDocument();
   });
 
   it("shows with the sound off", async () => {

@@ -849,7 +849,7 @@ async fn qa_two_companies_never_see_each_others_negatives_and_the_rollout_keeps_
     let b_old = b
         .refused_before_the_rule("9353", 30_000, ("15", "João", &joao_b))
         .await;
-    let reposted = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
+    let reposted = weighing::repost_due_tickets(api.pool.clone(), None)
         .await
         .unwrap();
     api.dispatcher.deliver_pending().await;
@@ -944,7 +944,7 @@ async fn qa_parallel_purchases_exits_and_tickets_on_one_producer_add_up(pool: Pg
                 .await,
         );
     }
-    weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
+    weighing::request_ticket_stock(api.pool.clone(), None)
         .await
         .unwrap();
     join_all((0..4).map(|_| api.dispatcher.deliver_pending())).await;
@@ -1002,16 +1002,16 @@ async fn qa_the_rollout_reposts_each_ticket_exactly_once_even_with_two_runs_at_o
     assert_eq!(status, StatusCode::OK, "{answer}");
 
     let (one, two) = tokio::join!(
-        weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None),
-        weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
+        weighing::repost_due_tickets(api.pool.clone(), None),
+        weighing::repost_due_tickets(api.pool.clone(), None)
     );
     let (one, two) = (one.unwrap(), two.unwrap());
     join_all((0..3).map(|_| api.dispatcher.deliver_pending())).await;
     api.dispatcher.deliver_pending().await;
-    let again = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
+    let again = weighing::repost_due_tickets(api.pool.clone(), None)
         .await
         .unwrap();
-    weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
+    weighing::request_ticket_stock(api.pool.clone(), None)
         .await
         .unwrap();
     api.dispatcher.deliver_pending().await;
@@ -1454,11 +1454,7 @@ async fn qa_a_partners_non_grain_ticket_beyond_a_valued_balance_posts_negative(p
     // A2 delta 1: reverting the ticket is a Reversal crossing zero; it gives
     // back the whole R$ 800,00 the exit took (c5b3f6d1 left 4/10 of it).
     let (status, reverting) = world
-        .call(
-            "POST",
-            &format!("/tickets/{out}/revert"),
-            Some(json!({ "reason": "Peso errado" })),
-        )
+        .call("POST", &format!("/tickets/{out}/revert"), Some(json!({})))
         .await;
     assert_eq!(status, StatusCode::OK, "{reverting}");
     api.dispatcher.deliver_pending().await;
@@ -1503,7 +1499,7 @@ async fn qa_a_partners_non_grain_ticket_beyond_a_valued_balance_posts_negative(p
             .call(
                 "POST",
                 &format!("/tickets/{ticket}/revert"),
-                Some(json!({ "reason": "Peso errado" })),
+                Some(json!({})),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{reverting}");
@@ -1675,11 +1671,11 @@ async fn qa_the_any_product_rollout_reposts_a_stale_non_grain_refusal_once_and_i
     assert_ne!(before, flagged);
 
     // The job re-sends it exactly once and it posts below zero.
-    let first = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
+    let first = weighing::repost_due_tickets(api.pool.clone(), None)
         .await
         .unwrap();
     api.dispatcher.deliver_pending().await;
-    let second = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
+    let second = weighing::repost_due_tickets(api.pool.clone(), None)
         .await
         .unwrap();
     api.dispatcher.deliver_pending().await;
@@ -1757,11 +1753,7 @@ async fn qa_grain_reversals_crossing_zero_restore_the_quantity_and_keep_value_ze
     world.to_stock().await;
     assert_eq!(world.balance_of(Some(&joao)).await, -16_000_000);
     let (status, reverting) = world
-        .call(
-            "POST",
-            &format!("/tickets/{out}/revert"),
-            Some(json!({ "reason": "Peso errado" })),
-        )
+        .call("POST", &format!("/tickets/{out}/revert"), Some(json!({})))
         .await;
     assert_eq!(status, StatusCode::OK, "{reverting}");
     api.dispatcher.deliver_pending().await;

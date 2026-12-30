@@ -260,7 +260,6 @@ mod tests {
             next_due_on: None,
             amount: 15_000_000,
             settled_amount: 0,
-            encontro_amount: 0,
             reversed_amount: 0,
             open_amount: 15_000_000,
             purchase: Some(purchase),

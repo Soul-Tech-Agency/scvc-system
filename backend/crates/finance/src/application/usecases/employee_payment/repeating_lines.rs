@@ -16,7 +16,6 @@ use crate::enterprise::entities::repeating_salary_lines::{
     RepeatingLine, RepeatingPeriod, RepeatingSalaryLines, RepeatingValue,
 };
 use crate::enterprise::value_objects::calendar::{format_month, parse_month};
-use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::salary_line::{SalaryLine, SalaryLineKind};
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 
@@ -109,8 +108,7 @@ pub struct SetRepeatingLinesRequest {
 }
 
 /// Saves what repeats every month (FOL F5, FOL-34) and applies it to the automatic salaries
-/// launched already from that month on. A salary with any settlement never changes, and a closed
-/// month refuses the whole save: `first_month`, or one whose salary would change.
+/// launched already from that month on. A salary with any settlement never changes.
 pub struct SetRepeatingLinesUseCase {
     repositories: Repositories,
     ports: Ports,
@@ -212,9 +210,6 @@ impl SetRepeatingLinesUseCase {
             .read_permission("employee_payment:read")
             .subject_ids([employee_id]),
         );
-        changes
-            .periods
-            .push(PeriodTouch::month(company_id, first_month));
         for salary in &salaries {
             let month = salary.reference_month();
             let lines: Vec<SalaryLine> = salary
@@ -244,7 +239,6 @@ impl SetRepeatingLinesUseCase {
                 &mut changes,
             )
             .map_err(|error| in_month(error, month))?;
-            changes.periods.push(PeriodTouch::month(company_id, month));
         }
         let mut launched: Vec<Uuid> = salaries.iter().map(|salary| salary.id()).collect();
         launched.sort();

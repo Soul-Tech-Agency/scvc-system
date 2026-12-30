@@ -1,5 +1,4 @@
 pub mod board_price_directory;
-pub mod closed_months;
 pub mod company_directory;
 #[cfg(test)]
 pub(crate) mod fakes;

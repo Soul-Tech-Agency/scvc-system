@@ -1481,26 +1481,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_load_sold_in_a_closed_month_is_not_split() {
-        let t = two_part_load();
-        t.kit
-            .store
-            .close_month(t.kit.company_id, date("2026-03-01"));
-
-        let result = set(&t.kit, request(&t.sale, vec![line(&t.c031, 17_219_400)])).await;
-
-        assert!(
-            matches!(
-                result,
-                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
-            ),
-            "{result:?}"
-        );
-        assert_eq!(t.kit.store.state().sales, [t.sale]);
-        assert!(t.kit.store.titles().is_empty());
-    }
-
-    #[tokio::test]
     async fn a_change_that_reverses_a_receivable_is_refused_while_todays_month_is_closed() {
         let t = two_part_load();
         let first = set(&t.kit, request(&t.sale, vec![line(&t.c031, 17_219_400)]))

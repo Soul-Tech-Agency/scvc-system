@@ -1,11 +1,10 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::idempotency::{self, Attempt, Stored};
-use shared_kernel::period_lock::share_periods;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{CONTENTION, Page, PageRequest, RepositoryError, contention, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
@@ -16,14 +15,11 @@ use super::queries::lock_manual_exit;
 use super::undo_guard::UndoGuard;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt};
-use crate::application::ports::closed_months::ClosedMonths;
-#[cfg(test)]
-use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::ports::undo_check::UndoAccounts;
 use crate::application::repositories::traits::movement_repository::{
-    AcceptedByFinance, BatchLimits, Checked, ClosedMonth, Confirmation, ExitReversal, LineBalance,
-    MovementFilter, MovementRepository, NegativeBalance, PARTNER_DEBT, RecordMovements,
-    Registration, Shortfall, UsedItem,
+    BatchLimits, Checked, Confirmation, ExitReversal, LineBalance, MovementFilter,
+    MovementRepository, NegativeBalance, PARTNER_DEBT, RecordMovements, Registration, Shortfall,
+    UsedItem,
 };
 use crate::enterprise::entities::movement::{Movement, MovementLine, MovementRecord};
 use crate::enterprise::stock_policy::{self, NegativePolicy};
@@ -119,24 +115,17 @@ type Key = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
 
 pub struct PgMovementRepository {
     pool: PgPool,
-    closed_months: Arc<dyn ClosedMonths>,
     covered_tickets: Option<Arc<dyn CoveredTickets>>,
     undo_guard: Option<Arc<dyn UndoGuard>>,
 }
 
 impl PgMovementRepository {
-    pub fn new(pool: PgPool, closed_months: Arc<dyn ClosedMonths>) -> Self {
+    pub fn new(pool: PgPool) -> Self {
         Self {
             pool,
-            closed_months,
             covered_tickets: None,
             undo_guard: None,
         }
-    }
-
-    #[cfg(test)]
-    pub fn with_open_months(pool: PgPool) -> Self {
-        Self::new(pool, Arc::new(FakeClosedMonths::default()))
     }
 
     /// What `register_exit_reversal` asks; without it, that method fails.
@@ -774,52 +763,6 @@ async fn apply_lines(
 
 pub(super) type Staged = (Vec<Movement>, Vec<NegativeBalance>, Vec<LineBalance>);
 
-/// ADR 0045 D2: the shared period keys come before any other lock, and the closes are read
-/// under them, so a close and a write never cross.
-pub(super) async fn closed_month(
-    conn: &mut PgConnection,
-    movements: &[Movement],
-    closed_months: &dyn ClosedMonths,
-    accepted: Option<AcceptedByFinance>,
-) -> Result<Option<ClosedMonth>, RepositoryError> {
-    let checked = |movement: &Movement| !accepted.is_some_and(|by| by.covers(movement));
-    let mut months: BTreeMap<Uuid, BTreeSet<NaiveDate>> = BTreeMap::new();
-    for (company_id, month) in movements
-        .iter()
-        .filter(|movement| checked(movement))
-        .flat_map(Movement::periods)
-    {
-        months.entry(company_id).or_default().insert(month);
-    }
-    let periods: Vec<(Uuid, NaiveDate)> = months
-        .iter()
-        .flat_map(|(company_id, months)| months.iter().map(|month| (*company_id, *month)))
-        .collect();
-    share_periods(conn, &periods).await?;
-
-    let mut closed = BTreeSet::new();
-    for (company_id, months) in months {
-        let months: Vec<NaiveDate> = months.into_iter().collect();
-        let refused = closed_months.closed(company_id, &months).await?;
-        closed.extend(refused.into_iter().map(|month| (company_id, month)));
-    }
-    Ok(movements
-        .iter()
-        .enumerate()
-        .filter(|(_, movement)| checked(movement))
-        .find_map(|(index, movement)| {
-            movement
-                .periods()
-                .into_iter()
-                .find(|period| closed.contains(period))
-                .map(|(company_id, month)| ClosedMonth {
-                    index,
-                    company_id,
-                    month,
-                })
-        }))
-}
-
 /// Every step of a registration before its end: the caller commits it
 /// (`register`, `register_batch`) or rolls it back (`check_register`).
 pub(super) async fn stage(
@@ -827,12 +770,7 @@ pub(super) async fn stage(
     movements: &[Movement],
     records: RecordMovements<'_>,
     confirmation: Confirmation,
-    closed_months: &dyn ClosedMonths,
-    accepted: Option<AcceptedByFinance>,
 ) -> Result<Result<Staged, Registration>, RepositoryError> {
-    if let Some(closed) = closed_month(conn, movements, closed_months, accepted).await? {
-        return Ok(Err(Registration::PeriodClosed(closed)));
-    }
     if let Err(entity) = lock_references(conn, movements).await? {
         return Ok(Err(Registration::Unavailable(entity)));
     }
@@ -912,43 +850,6 @@ async fn bounded(conn: &mut PgConnection, limits: BatchLimits) -> Result<(), Rep
 
 fn deadline_passed() -> RepositoryError {
     RepositoryError::Conflict(CONTENTION.to_string())
-}
-
-impl PgMovementRepository {
-    async fn write(
-        &self,
-        accepted: Option<AcceptedByFinance>,
-        movements: &[Movement],
-        inbox: Option<&InboxEntry>,
-        records: RecordMovements<'_>,
-        accounts: &UndoAccounts,
-    ) -> Result<Registration, RepositoryError> {
-        let mut tx = self.pool.begin().await?;
-        if let Some(entry) = inbox
-            && !inbox::record(&mut tx, INBOX, entry).await?
-        {
-            return Ok(Registration::AlreadyProcessed);
-        }
-        let (settled, negatives, _) = match stage(
-            &mut tx,
-            movements,
-            records,
-            Confirmation::AsSent,
-            self.closed_months.as_ref(),
-            accepted,
-        )
-        .await?
-        {
-            Ok(staged) => staged,
-            Err(refused) => return Ok(refused),
-        };
-        if let Some(first) = movements.first() {
-            self.hold(&mut tx, first.company_id(), accounts).await?;
-        }
-        record_grain_debt_reversals(&mut tx, movements).await?;
-        tx.commit().await?;
-        Ok(Registration::Registered(settled, negatives))
-    }
 }
 
 #[async_trait]
@@ -1082,7 +983,7 @@ impl MovementRepository for PgMovementRepository {
         inbox: Option<&InboxEntry>,
         records: RecordMovements<'_>,
     ) -> Result<Registration, RepositoryError> {
-        self.write(None, movements, inbox, records, &UndoAccounts::new())
+        self.register_reversal(movements, inbox, records, &UndoAccounts::new())
             .await
     }
 
@@ -1093,24 +994,23 @@ impl MovementRepository for PgMovementRepository {
         records: RecordMovements<'_>,
         accounts: &UndoAccounts,
     ) -> Result<Registration, RepositoryError> {
-        self.write(None, reversals, inbox, records, accounts).await
-    }
-
-    async fn register_accepted(
-        &self,
-        accepted: AcceptedByFinance,
-        movements: &[Movement],
-        inbox: &InboxEntry,
-        records: RecordMovements<'_>,
-    ) -> Result<Registration, RepositoryError> {
-        self.write(
-            Some(accepted),
-            movements,
-            Some(inbox),
-            records,
-            &UndoAccounts::new(),
-        )
-        .await
+        let mut tx = self.pool.begin().await?;
+        if let Some(entry) = inbox
+            && !inbox::record(&mut tx, INBOX, entry).await?
+        {
+            return Ok(Registration::AlreadyProcessed);
+        }
+        let (settled, negatives, _) =
+            match stage(&mut tx, reversals, records, Confirmation::AsSent).await? {
+                Ok(staged) => staged,
+                Err(refused) => return Ok(refused),
+            };
+        if let Some(first) = reversals.first() {
+            self.hold(&mut tx, first.company_id(), accounts).await?;
+        }
+        record_grain_debt_reversals(&mut tx, reversals).await?;
+        tx.commit().await?;
+        Ok(Registration::Registered(settled, negatives))
     }
 
     async fn register_exit_reversal(
@@ -1125,10 +1025,6 @@ impl MovementRepository for PgMovementRepository {
             RepositoryError::Unexpected("inventory was not given the covered tickets".into())
         })?;
         let mut tx = self.pool.begin().await?;
-        let closed_months = self.closed_months.as_ref();
-        if let Some(closed) = closed_month(&mut tx, reversals, closed_months, None).await? {
-            return Ok(ExitReversal::Answered(Registration::PeriodClosed(closed)));
-        }
         lock_manual_exit(&mut tx, exit_id).await?;
         if let Some((id, code)) = covered_tickets
             .covered_by(&mut tx, company_id, exit_id)
@@ -1136,19 +1032,11 @@ impl MovementRepository for PgMovementRepository {
         {
             return Ok(ExitReversal::CoversTicket { id, code });
         }
-        let (settled, negatives, _) = match stage(
-            &mut tx,
-            reversals,
-            records,
-            Confirmation::AsSent,
-            closed_months,
-            None,
-        )
-        .await?
-        {
-            Ok(staged) => staged,
-            Err(refused) => return Ok(ExitReversal::Answered(refused)),
-        };
+        let (settled, negatives, _) =
+            match stage(&mut tx, reversals, records, Confirmation::AsSent).await? {
+                Ok(staged) => staged,
+                Err(refused) => return Ok(ExitReversal::Answered(refused)),
+            };
         self.hold(&mut tx, company_id, accounts).await?;
         tx.commit().await?;
         Ok(ExitReversal::Answered(Registration::Registered(
@@ -1165,19 +1053,11 @@ impl MovementRepository for PgMovementRepository {
         let mut tx = self.pool.begin().await?;
         idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, movement.id()).await?;
         let movements = std::slice::from_ref(movement);
-        let (settled, negatives, _) = match stage(
-            &mut tx,
-            movements,
-            records,
-            Confirmation::AsSent,
-            self.closed_months.as_ref(),
-            None,
-        )
-        .await?
-        {
-            Ok(staged) => staged,
-            Err(refused) => return Ok(refused),
-        };
+        let (settled, negatives, _) =
+            match stage(&mut tx, movements, records, Confirmation::AsSent).await? {
+                Ok(staged) => staged,
+                Err(refused) => return Ok(refused),
+            };
         tx.commit().await?;
         Ok(Registration::Registered(settled, negatives))
     }
@@ -1195,15 +1075,7 @@ impl MovementRepository for PgMovementRepository {
         let before_commit = async {
             let mut tx = self.pool.begin().await?;
             bounded(&mut tx, limits).await?;
-            let staged = stage(
-                &mut tx,
-                movements,
-                records,
-                Confirmation::AsSent,
-                self.closed_months.as_ref(),
-                None,
-            )
-            .await?;
+            let staged = stage(&mut tx, movements, records, Confirmation::AsSent).await?;
             Ok::<_, RepositoryError>((tx, staged))
         };
         let (mut tx, staged) = tokio::time::timeout(limits.deadline, before_commit)
@@ -1231,15 +1103,7 @@ impl MovementRepository for PgMovementRepository {
         let checked = async {
             let mut tx = self.pool.begin().await?;
             bounded(&mut tx, limits).await?;
-            let staged = stage(
-                &mut tx,
-                movements,
-                records,
-                Confirmation::Assume,
-                self.closed_months.as_ref(),
-                None,
-            )
-            .await?;
+            let staged = stage(&mut tx, movements, records, Confirmation::Assume).await?;
             tx.rollback().await?;
             Ok::<_, RepositoryError>(match staged {
                 Ok((_, _, balances)) => Checked::Passed(balances),
@@ -1396,7 +1260,7 @@ mod tests {
         migrate(&pool).await;
         let soy = soybean(Uuid::now_v7());
         stored(&pool, &[&soy]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let ana = Uuid::now_v7();
         let entry_of = |quantity| {
             movement(
@@ -1414,7 +1278,7 @@ mod tests {
             .unwrap();
         let member = entry_of(100).keeping_partner_debt(true);
         let waiting = {
-            let repository = PgMovementRepository::with_open_months(pool.clone());
+            let repository = PgMovementRepository::new(pool.clone());
             tokio::spawn(async move {
                 repository
                     .register(std::slice::from_ref(&member), None, &records)
@@ -1473,11 +1337,7 @@ mod tests {
             )],
         );
 
-        let refused = register(
-            &PgMovementRepository::with_open_months(pool.clone()),
-            &withdrawal,
-        )
-        .await;
+        let refused = register(&PgMovementRepository::new(pool.clone()), &withdrawal).await;
 
         assert_eq!(refused, Registration::Unavailable("product"));
         assert_eq!(count(&pool, "inventory.stock_balances").await, 0);
@@ -1489,7 +1349,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
 
         settled(&repository, &entry_of(&diesel, None, 2_000_000, 1_200_000)).await;
         settled(&repository, &entry_of(&diesel, None, 1_000_000, 630_000)).await;
@@ -1503,7 +1363,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, 2_000_000, 1_200_000)).await;
         settled(&repository, &entry_of(&diesel, None, 1_000_000, 630_000)).await;
 
@@ -1524,7 +1384,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, 3, 100)).await;
         settled(&repository, &exit_of(&diesel, 1)).await;
 
@@ -1539,7 +1399,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, 1_000, 600)).await;
         let before = outbox_types(&pool).await.len();
         let entry = inbox("inventory.test");
@@ -1561,7 +1421,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let entry = inbox("inventory.test");
         let movement = entry_of(&diesel, None, 10, 1);
 
@@ -1591,7 +1451,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Uuid::now_v7();
         settled(&repository, &entry_of(&diesel, Some(joao), 1_000, 600)).await;
 
@@ -1633,7 +1493,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, 1_000, 100)).await;
         let expensive = settled(&repository, &entry_of(&diesel, None, 500, 900)).await;
         settled(&repository, &exit_of(&diesel, 600)).await;
@@ -1673,7 +1533,7 @@ mod tests {
         let origin = soybean(Uuid::now_v7());
         let destination = soybean(Uuid::now_v7());
         stored(&pool, &[&origin, &destination]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Uuid::now_v7();
         let entry = settled(&repository, &entry_of(&origin, Some(joao), 5_000, 0)).await;
         let transfer = settled(
@@ -1770,7 +1630,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let purchase_id = Uuid::now_v7();
         let entries: Vec<Movement> = (0..2)
             .map(|_| {
@@ -1801,7 +1661,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let harvest = soybean_harvest(diesel.company_id());
         stored_harvest(&pool, &harvest).await;
         let harvest_id = harvest.id();
@@ -1851,7 +1711,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let harvest = soybean_harvest(diesel.company_id());
         stored_harvest(&pool, &harvest).await;
         let (company_id, harvest_id) = (diesel.company_id(), harvest.id());
@@ -1921,7 +1781,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = std::sync::Arc::new(PgMovementRepository::with_open_months(pool.clone()));
+        let repository = std::sync::Arc::new(PgMovementRepository::new(pool.clone()));
         settled(&repository, &entry_of(&diesel, None, 1_000, 601)).await;
 
         let results = exits_at_once(
@@ -1958,7 +1818,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = std::sync::Arc::new(PgMovementRepository::with_open_months(pool.clone()));
+        let repository = std::sync::Arc::new(PgMovementRepository::new(pool.clone()));
         settled(&repository, &entry_of(&diesel, None, 37, 1_000)).await;
 
         let results =
@@ -1982,7 +1842,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = std::sync::Arc::new(PgMovementRepository::with_open_months(pool.clone()));
+        let repository = std::sync::Arc::new(PgMovementRepository::new(pool.clone()));
 
         let results = exits_at_once(
             &repository,
@@ -2004,7 +1864,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = std::sync::Arc::new(PgMovementRepository::with_open_months(pool.clone()));
+        let repository = std::sync::Arc::new(PgMovementRepository::new(pool.clone()));
         let joao = Uuid::now_v7();
         settled(&repository, &entry_of(&diesel, Some(joao), 1_000, 600)).await;
         settled(&repository, &entry_of(&diesel, None, 1_000, 900)).await;
@@ -2048,7 +1908,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = std::sync::Arc::new(PgMovementRepository::with_open_months(pool.clone()));
+        let repository = std::sync::Arc::new(PgMovementRepository::new(pool.clone()));
         let purchase_id = Uuid::now_v7();
         let entry = settled(
             &repository,
@@ -2096,7 +1956,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = std::sync::Arc::new(PgMovementRepository::with_open_months(pool.clone()));
+        let repository = std::sync::Arc::new(PgMovementRepository::new(pool.clone()));
 
         for _ in 0..5 {
             let entry = settled(&repository, &entry_of(&diesel, None, 100, 50)).await;
@@ -2133,7 +1993,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = std::sync::Arc::new(PgMovementRepository::with_open_months(pool.clone()));
+        let repository = std::sync::Arc::new(PgMovementRepository::new(pool.clone()));
         let entry = inbox("inventory.test");
 
         let tasks: Vec<_> = (0..6)
@@ -2258,7 +2118,7 @@ mod tests {
             .save(&diesel, &action(diesel.id()))
             .await
             .unwrap();
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
 
         let manual = register(&repository, &entry_of(&diesel, None, 10, 5)).await;
         let purchased = register(
@@ -2305,7 +2165,7 @@ mod tests {
             let entry_pool = pool.clone();
             let entry = entry_of(product, None, 10, 5);
             tasks.push(tokio::spawn(async move {
-                PgMovementRepository::with_open_months(entry_pool)
+                PgMovementRepository::new(entry_pool)
                     .register(std::slice::from_ref(&entry), None, &records)
                     .await
                     .map(|_| ())
@@ -2404,7 +2264,7 @@ mod tests {
         let entry = entry_of(&diesel, None, 10, 5);
         let waiting_pool = pool.clone();
         let waiting = tokio::spawn(async move {
-            PgMovementRepository::with_open_months(waiting_pool)
+            PgMovementRepository::new(waiting_pool)
                 .register(std::slice::from_ref(&entry), None, &records)
                 .await
                 .unwrap()
@@ -2437,7 +2297,7 @@ mod tests {
         );
         let waiting_pool = pool.clone();
         let waiting = tokio::spawn(async move {
-            PgMovementRepository::with_open_months(waiting_pool)
+            PgMovementRepository::new(waiting_pool)
                 .register(std::slice::from_ref(&entry), None, &records)
                 .await
                 .unwrap()
@@ -2458,7 +2318,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let earlier = settled(
             &repository,
             &movement(
@@ -2480,7 +2340,7 @@ mod tests {
             .map(|movement| {
                 let pool = pool.clone();
                 tokio::spawn(async move {
-                    PgMovementRepository::with_open_months(pool)
+                    PgMovementRepository::new(pool)
                         .register(std::slice::from_ref(&movement), None, &records)
                         .await
                         .unwrap()
@@ -2503,18 +2363,18 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let seeding = PgMovementRepository::with_open_months(pool.clone());
+        let seeding = PgMovementRepository::new(pool.clone());
         register(&seeding, &entry_of(&diesel, None, 100, 50)).await;
         let (covering, free) = (
             settled(&seeding, &exit_of(&diesel, 10)).await,
             settled(&seeding, &exit_of(&diesel, 20)).await,
         );
         let ticket_id = Uuid::now_v7();
-        let repository = PgMovementRepository::with_open_months(pool.clone()).with_covered_tickets(
-            Arc::new(FakeCoveredTickets {
+        let repository = PgMovementRepository::new(pool.clone()).with_covered_tickets(Arc::new(
+            FakeCoveredTickets {
                 covered: Some((covering.id(), (ticket_id, "1234".to_string()))),
-            }),
-        );
+            },
+        ));
         let reverse = async |exit: &Movement| {
             let reversal = Movement::reversal(exit, shared_kernel::now()).unwrap();
             repository
@@ -2550,7 +2410,7 @@ mod tests {
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
         let account = Uuid::now_v7();
-        let repository = PgMovementRepository::with_open_months(pool.clone())
+        let repository = PgMovementRepository::new(pool.clone())
             .with_undo_guard(Arc::new(FakeUndoCheck::default().with_account(account, 2)))
             .with_covered_tickets(Arc::new(FakeCoveredTickets::default()));
         register(&repository, &entry_of(&diesel, None, 100, 50)).await;
@@ -2584,52 +2444,11 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_closed_month_refuses_an_undo_before_its_accounts_are_held(pool: PgPool) {
-        migrate(&pool).await;
-        let diesel = diesel(Uuid::now_v7());
-        stored(&pool, &[&diesel]).await;
-        let account = Uuid::now_v7();
-        let months = Arc::new(FakeClosedMonths::default());
-        let repository = PgMovementRepository::new(pool.clone(), months.clone())
-            .with_undo_guard(Arc::new(FakeUndoCheck::default().with_account(account, 2)))
-            .with_covered_tickets(Arc::new(FakeCoveredTickets::default()));
-        register(&repository, &entry_of(&diesel, None, 100, 50)).await;
-        let exit = settled(&repository, &exit_of(&diesel, 10)).await;
-        let reversals = [Movement::reversal(&exit, exit.occurred_at()).unwrap()];
-        for (company_id, month) in reversals[0].periods() {
-            months.close(company_id, month);
-        }
-        let changed = UndoAccounts::from([(account, 1)]);
-
-        let plain = repository
-            .register_reversal(&reversals, None, &records, &changed)
-            .await
-            .unwrap();
-        let of_exit = repository
-            .register_exit_reversal(
-                diesel.company_id(),
-                exit.id(),
-                &reversals,
-                &records,
-                &changed,
-            )
-            .await
-            .unwrap();
-
-        assert!(matches!(plain, Registration::PeriodClosed(_)));
-        assert!(matches!(
-            of_exit,
-            ExitReversal::Answered(Registration::PeriodClosed(_))
-        ));
-        assert_eq!(count(&pool, "inventory.movements").await, 2);
-    }
-
-    #[sqlx::test(migrations = false)]
     async fn only_the_company_own_manual_exits_not_reversed_are_listed_nearest_first(pool: PgPool) {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Uuid::now_v7();
         register(&repository, &entry_of(&diesel, None, 100, 0)).await;
         register(&repository, &entry_of(&diesel, Some(joao), 100, 0)).await;
@@ -2724,7 +2543,7 @@ mod tests {
         );
         let waiting_pool = pool.clone();
         let waiting = tokio::spawn(async move {
-            PgMovementRepository::with_open_months(waiting_pool)
+            PgMovementRepository::new(waiting_pool)
                 .register(std::slice::from_ref(&purchased), None, &records)
                 .await
                 .unwrap()
@@ -2746,7 +2565,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let earlier = settled(
             &repository,
             &movement(
@@ -2760,7 +2579,7 @@ mod tests {
         let reversal = Movement::reversal(&earlier, shared_kernel::now()).unwrap();
         let waiting_pool = pool.clone();
         let waiting = tokio::spawn(async move {
-            PgMovementRepository::with_open_months(waiting_pool)
+            PgMovementRepository::new(waiting_pool)
                 .register(std::slice::from_ref(&reversal), None, &records)
                 .await
                 .unwrap()
@@ -2872,7 +2691,7 @@ mod tests {
             .save(&diesel, &action(diesel.id()))
             .await
             .unwrap();
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let entry = inbox("inventory.test");
         let ticket = movement(
             MovementKind::Entry,
@@ -2900,7 +2719,7 @@ mod tests {
         let here = diesel(Uuid::now_v7());
         let mut there = diesel(Uuid::now_v7());
         stored(&pool, &[&here, &there]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&here, None, 100, 60)).await;
         there.remove();
         PgProductRepository::new(pool.clone())
@@ -2935,7 +2754,7 @@ mod tests {
         let mut harvest = soybean_harvest(company_id);
         stored(&pool, &[&soybean]).await;
         stored_harvest(&pool, &harvest).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         let harvest_id = Some(harvest.id());
         settled(
@@ -3000,7 +2819,7 @@ mod tests {
         let there = diesel(Uuid::now_v7());
         let urea = crate::application::usecases::fixtures::urea(here.company_id());
         stored(&pool, &[&here, &there, &urea]).await;
-        let repository = std::sync::Arc::new(PgMovementRepository::with_open_months(pool.clone()));
+        let repository = std::sync::Arc::new(PgMovementRepository::new(pool.clone()));
         settled(&repository, &entry_of(&here, None, 1_000, 600)).await;
         settled(&repository, &entry_of(&there, None, 1_000, 600)).await;
         let transfer = |from: &Product, to: &Product| {
@@ -3171,7 +2990,7 @@ mod tests {
         stored(&pool, &[&diesel]).await;
         stored_harvest(&pool, &harvest).await;
         settled(
-            &PgMovementRepository::with_open_months(pool.clone()),
+            &PgMovementRepository::new(pool.clone()),
             &entry_of(&diesel, None, 10, 5),
         )
         .await;
@@ -3195,7 +3014,7 @@ mod tests {
         .unwrap();
         let waiting_pool = pool.clone();
         let waiting = tokio::spawn(async move {
-            PgMovementRepository::with_open_months(waiting_pool)
+            PgMovementRepository::new(waiting_pool)
                 .register(std::slice::from_ref(&used), None, &records)
                 .await
                 .unwrap()
@@ -3214,7 +3033,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, i64::MAX, 5)).await;
 
         let refused = register(&repository, &entry_of(&diesel, None, 1, 0)).await;
@@ -3229,7 +3048,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, 10, i64::MAX)).await;
 
         let refused = register(&repository, &entry_of(&diesel, None, 1, 1)).await;
@@ -3246,7 +3065,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Uuid::now_v7();
         settled(&repository, &entry_of(&diesel, Some(joao), 10, 10)).await;
         settled(&repository, &entry_of(&diesel, None, i64::MAX, 0)).await;
@@ -3273,7 +3092,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Uuid::now_v7();
         settled(&repository, &entry_of(&diesel, Some(joao), 10, 10)).await;
         settled(&repository, &entry_of(&diesel, None, 1, i64::MAX)).await;
@@ -3300,7 +3119,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(
             &repository,
             &entry_of(&diesel, None, i64::MAX - 3, i64::MAX - 5),
@@ -3322,7 +3141,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, 10, 10)).await;
         let exit = settled(&repository, &exit_of(&diesel, 10)).await;
         settled(&repository, &entry_of(&diesel, None, i64::MAX, 0)).await;
@@ -3347,7 +3166,7 @@ mod tests {
         let diesel = diesel(urea.company_id());
         assert!(urea.id() < diesel.id());
         stored(&pool, &[&urea, &diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&urea, None, 1_000, 600)).await;
         settled(&repository, &entry_of(&diesel, None, 1_000, 600)).await;
         let mut holder = pool.begin().await.unwrap();
@@ -3426,7 +3245,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, 1_000, 600)).await;
         let mut holder = pool.begin().await.unwrap();
         sqlx::query("SELECT quantity FROM inventory.stock_balances FOR UPDATE")
@@ -3455,7 +3274,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, 1_000, 600)).await;
 
         let checked = repository
@@ -3498,7 +3317,7 @@ mod tests {
         let diesel = diesel(Uuid::now_v7());
         let urea = crate::application::usecases::fixtures::urea(diesel.company_id());
         stored(&pool, &[&diesel, &urea]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, i64::MAX, 0)).await;
         let purchase_id = Uuid::now_v7();
         let entries = [(&urea, 5), (&diesel, 1)].map(|(product, quantity)| {
@@ -3547,7 +3366,7 @@ mod tests {
         let mut harvest = soybean_harvest(diesel.company_id());
         stored(&pool, &[&diesel]).await;
         stored_harvest(&pool, &harvest).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, 10, 5)).await;
         harvest.remove();
         PgHarvestRepository::new(pool.clone())
@@ -3574,7 +3393,7 @@ mod tests {
         stored(&pool, &[&diesel]).await;
         stored_harvest(&pool, &harvest).await;
         settled(
-            &PgMovementRepository::with_open_months(pool.clone()),
+            &PgMovementRepository::new(pool.clone()),
             &entry_of(&diesel, None, 10, 5),
         )
         .await;
@@ -3582,7 +3401,7 @@ mod tests {
         let used = used_exit(&diesel, harvest.id(), 4);
         let waiting_pool = pool.clone();
         let waiting = tokio::spawn(async move {
-            PgMovementRepository::with_open_months(waiting_pool)
+            PgMovementRepository::new(waiting_pool)
                 .register(std::slice::from_ref(&used), None, &records)
                 .await
                 .unwrap()
@@ -3605,7 +3424,7 @@ mod tests {
         let harvest = soybean_harvest(diesel.company_id());
         stored(&pool, &[&diesel]).await;
         stored_harvest(&pool, &harvest).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         settled(&repository, &entry_of(&diesel, None, 10, 5)).await;
         let sharing = hold_share_lock(&pool, "inventory.harvests", harvest.id()).await;
 
@@ -3624,7 +3443,7 @@ mod tests {
         use crate::enterprise::value_objects::product::measurement_unit::MeasurementUnit;
 
         migrate(&pool).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let mut rivals = Vec::new();
         for _ in 0..8 {
             let company_id = Uuid::now_v7();
@@ -3668,7 +3487,7 @@ mod tests {
             for movement in written {
                 let pool = pool.clone();
                 tasks.push(tokio::spawn(async move {
-                    match PgMovementRepository::with_open_months(pool)
+                    match PgMovementRepository::new(pool)
                         .register(std::slice::from_ref(&movement), None, &records)
                         .await?
                     {
@@ -3804,7 +3623,7 @@ mod tests {
         stored(&pool, &[&diesel, &urea]).await;
         stored_harvest(&pool, &soy).await;
         stored_harvest(&pool, &corn).await;
-        let repository = std::sync::Arc::new(PgMovementRepository::with_open_months(pool.clone()));
+        let repository = std::sync::Arc::new(PgMovementRepository::new(pool.clone()));
         settled(&repository, &entry_of(&diesel, None, 10_000, 6_000)).await;
         settled(&repository, &entry_of(&urea, None, 10_000, 6_000)).await;
         let batch = |first: &Product, second: &Product| {
@@ -3872,7 +3691,7 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn harvest_writes_purges_and_movements_at_once_never_deadlock(pool: PgPool) {
         migrate(&pool).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let mut rivals = Vec::new();
         for _ in 0..8 {
             let company_id = Uuid::now_v7();
@@ -3900,7 +3719,7 @@ mod tests {
             for movement in written {
                 let pool = pool.clone();
                 tasks.push(tokio::spawn(async move {
-                    match PgMovementRepository::with_open_months(pool)
+                    match PgMovementRepository::new(pool)
                         .register(std::slice::from_ref(&movement), None, &records)
                         .await?
                     {
@@ -3984,7 +3803,7 @@ mod tests {
         let harvest = soybean_harvest(diesel.company_id());
         stored(&pool, &[&diesel]).await;
         stored_harvest(&pool, &harvest).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         for _ in 0..2 {
             settled(&repository, &entry_of(&diesel, None, i64::MAX, i64::MAX)).await;
             settled(&repository, &used_exit(&diesel, harvest.id(), i64::MAX)).await;
@@ -4009,7 +3828,7 @@ mod tests {
         let harvest = soybean_harvest(soybean.company_id());
         stored(&pool, &[&soybean]).await;
         stored_harvest(&pool, &harvest).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let closing_id = Uuid::now_v7();
         let surplus = movement(
             MovementKind::Adjustment,
@@ -4264,7 +4083,7 @@ mod tests {
         migrate(&pool).await;
         let soybean = soybean(Uuid::now_v7());
         stored(&pool, &[&soybean]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         let exit = partner_exit(&soybean, joao, 1_000);
 
@@ -4293,7 +4112,7 @@ mod tests {
         migrate(&pool).await;
         let soybean = soybean(Uuid::now_v7());
         stored(&pool, &[&soybean]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         settled(&repository, &entry_of(&soybean, joao, 1_000, 0)).await;
 
@@ -4311,7 +4130,7 @@ mod tests {
         let company_id = Uuid::now_v7();
         let soybean = soybean(company_id);
         stored(&pool, &[&soybean]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         let joao_loss = movement(
             MovementKind::Loss,
@@ -4336,7 +4155,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
         let exit = partner_exit(&diesel, joao, 10_000);
@@ -4367,7 +4186,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
 
@@ -4382,7 +4201,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         settled(&repository, &partner_exit(&diesel, joao, 6_000)).await;
         assert_eq!(balance(&pool, &diesel, joao).await, (-6_000, 0));
@@ -4404,7 +4223,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
         let exit = settled(&repository, &partner_exit(&diesel, joao, 10_000)).await;
@@ -4425,7 +4244,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
         let exit = settled(&repository, &partner_exit(&diesel, joao, 10_000)).await;
@@ -4447,7 +4266,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
         let exit = settled(&repository, &partner_exit(&diesel, joao, 10_000)).await;
@@ -4467,7 +4286,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
         let purchase = Movement::new(MovementDraft {
@@ -4497,7 +4316,7 @@ mod tests {
         migrate(&pool).await;
         let diesel = diesel(Uuid::now_v7());
         stored(&pool, &[&diesel]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         settled(&repository, &entry_of(&diesel, joao, 4_000, 4_000)).await;
         settled(&repository, &partner_exit(&diesel, joao, 10_000)).await;
@@ -4512,7 +4331,7 @@ mod tests {
         migrate(&pool).await;
         let soybean = soybean(Uuid::now_v7());
         stored(&pool, &[&soybean]).await;
-        let repository = std::sync::Arc::new(PgMovementRepository::with_open_months(pool.clone()));
+        let repository = std::sync::Arc::new(PgMovementRepository::new(pool.clone()));
         let joao = Some(Uuid::now_v7());
 
         let results = exits_at_once(
@@ -4537,7 +4356,7 @@ mod tests {
         migrate(&pool).await;
         let soybean = soybean(Uuid::now_v7());
         stored(&pool, &[&soybean]).await;
-        let repository = PgMovementRepository::with_open_months(pool.clone());
+        let repository = PgMovementRepository::new(pool.clone());
         let joao = Some(Uuid::now_v7());
         settled(&repository, &partner_exit(&soybean, joao, i64::MAX)).await;
 

@@ -1817,7 +1817,7 @@ const PURCHASES_HEADER: &str = "Id;Id do produtor;Id do produto;Quantidade (kg);
                                 Adicional por saca;Id do contrato;Situação;\
                                 Id do movimento do estoque;Motivo da recusa;Criada em;\
                                 Competência;Origem da competência;Competência pendente;\
-                                Hora da compra;Nota do produtor;Motivo do imposto tirado";
+                                Hora da compra;Nota do produtor";
 const PURCHASE_ITEMS_HEADER: &str =
     "Id da compra;Linha;Quantidade (kg);Preço por saca;Id da lousa;Valor";
 const SALES_HEADER: &str = "Id;Id do movimento;Tipo do movimento;Id do ticket;Id do comprador;\
@@ -1934,7 +1934,7 @@ const HARVEST_CLOSING_TICKETS_HEADER: &str = "Id do fechamento;Id do ticket;Id d
                                               Quantidade (kg);Data da 2ª pesagem;Id do comprador";
 const BARTER_PURCHASES_HEADER: &str = "Id do contrato;Id da compra de insumos;Criada em";
 const OFFSETS_HEADER: &str = "Id;Id do contrato;Id da venda;Valor;Data;Criada em;Estornada em;\
-                              Finalidade;Motivo;Criada por;Estornada por;Motivo do estorno;Código do motivo;Id da conta a pagar;Conta a pagar;Parcela a pagar;Id da conta a receber;Conta a receber;Parcela a receber;Conta a pagar lançada por;Conta a pagar lançada em";
+                              Finalidade;Motivo;Criada por;Estornada por;Motivo do estorno;Código do motivo";
 const CONTRACT_BUYERS_HEADER: &str = "Id do contrato;Id do comprador;Adicionado em";
 const PARTNER_CONTRACTS_HEADER: &str = "Id;Número;Id do vendedor;Id do comprador;Id do produto;Id da safra;Quantidade (kg);Preço por saca;Entrega de;Entrega até;Observações;Encerrado em;Encerrado por;Removido em;Removido por;Criado em;Criado por";
 const PARTNER_ATTACHMENTS_HEADER: &str = "Id;Id do contrato;Tipo do contrato;Número do contrato;Id da carga;Caminho no arquivo;Tipo;Formato;Tamanho em bytes;SHA-256;Enviado por;Enviado em;Removido por;Removido em";
@@ -2287,16 +2287,16 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         )],
         vec![
             format!(
-                "{};{};{};30000;05/03/2026;{};{};130,00;1,50;;Precificada;{};;05/03/2026 09:00;03/2026;Data da compra;;23:30;Com nota;",
+                "{};{};{};30000;05/03/2026;{};{};130,00;1,50;;Precificada;{};;05/03/2026 09:00;03/2026;Data da compra;;23:30;Com nota",
                 s.spot_purchase, s.producer, s.soy, s.harvest, s.lousa, s.purchase_movement
             ),
             format!(
                 "{};{};{};6000;07/03/2026;{};;;;{};Cancelada;;\
-                 O produtor não tinha mais essa quantidade no estoque.;07/03/2026 09:00;03/2026;Data da compra;;;;",
+                 O produtor não tinha mais essa quantidade no estoque.;07/03/2026 09:00;03/2026;Data da compra;;;",
                 s.canceled_purchase, s.producer, s.soy, s.harvest, s.purchase_contract
             ),
             format!(
-                "{};{};{};1;08/03/2026;;;;;;Sem preço;;;08/03/2026 09:00;03/2026;Data da compra;;;;",
+                "{};{};{};1;08/03/2026;;;;;;Sem preço;;;08/03/2026 09:00;03/2026;Data da compra;;;",
                 s.pending_purchase, s.producer, s.soy
             ),
         ],

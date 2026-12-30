@@ -174,7 +174,7 @@ mod tests {
             ));
             if automatic {
                 ticket
-                    .resolve_scale_removal(Vec::new(), &[], detected_at)
+                    .resolve_scale_removal(Vec::new(), None, detected_at)
                     .unwrap();
             } else {
                 let user = Uuid::now_v7();

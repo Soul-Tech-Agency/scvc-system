@@ -245,10 +245,7 @@ pub async fn restore_removed(
                 message: HAS_TITLE.to_string(),
             }));
         }
-        NoteOutcome::KeyTaken
-        | NoteOutcome::Gone
-        | NoteOutcome::Stale
-        | NoteOutcome::MonthClosed => {
+        NoteOutcome::KeyTaken | NoteOutcome::Gone | NoteOutcome::Stale => {
             return Err(UseCaseError::Repository(
                 shared_kernel::RepositoryError::Conflict("fiscal.invoices".into()),
             ));

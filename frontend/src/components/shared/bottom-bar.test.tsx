@@ -32,7 +32,7 @@ describe("BottomBar", () => {
     setViewportWidth(360);
     server.use(
       http.get("*/employees/me", () => HttpResponse.json({ error: { code: "not_found", message: "" } }, { status: 404 })),
-      http.get("*/scale-reviews/summary", () => HttpResponse.json({ data: { removals: 0, changes: 0, months_closed: 0 } })),
+      http.get("*/scale-reviews/summary", () => HttpResponse.json({ data: { removals: 0, changes: 0 } })),
     );
   });
 
@@ -157,14 +157,6 @@ describe("BottomBar", () => {
   });
 
   it("tells on Mais how many records wait for review", async () => {
-    server.use(http.get("*/scale-reviews/summary", () => HttpResponse.json({ data: { removals: 1, changes: 2, months_closed: 1 } })));
-    renderWithProviders(shell());
-
-    expect(await screen.findByTestId("bottom-bar-review-dot")).toBeInTheDocument();
-    expect(await more()).toHaveAccessibleName("Mais, 4 para revisar");
-  });
-
-  it("sums the other two counts when the answer has no closed months", async () => {
     server.use(http.get("*/scale-reviews/summary", () => HttpResponse.json({ data: { removals: 1, changes: 2 } })));
     renderWithProviders(shell());
 

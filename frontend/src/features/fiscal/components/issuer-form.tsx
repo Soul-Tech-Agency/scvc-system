@@ -30,14 +30,7 @@ import { notify } from "@/lib/notify";
 import { fetchFiscalProfile, fiscalProfileKeys, type FiscalProfile } from "@/lib/records/fiscal-profile";
 
 import { useUpdateFiscalProfile, type UpdateFiscalProfileBody } from "../api/fiscal-profile";
-import {
-  PAYMENT_MEANS,
-  PAYMENT_MEANS_LABELS,
-  TAX_REGIMES,
-  TAX_REGIME_LABELS,
-  asPaymentMeans,
-  asTaxRegime,
-} from "../lib/labels";
+import { TAX_REGIMES, TAX_REGIME_LABELS, asTaxRegime } from "../lib/labels";
 import {
   EXHAUSTED_NEXT_NUMBER,
   LAST_NUMBER_MAX,
@@ -64,9 +57,6 @@ export const ISSUER_TEXTS = {
   stateRegistration: "Inscrição estadual",
   taxRegime: "Regime tributário",
   taxRegimePlaceholder: "Escolha o regime tributário",
-  paymentMeans: "Meio de pagamento na nota",
-  paymentMeansPlaceholder: "Escolha o meio de pagamento",
-  paymentMeansHelp: "Vai nas parcelas da nota. Sem ele, nenhuma nota é emitida.",
   address: "Endereço",
   documentHint: "Vem do cadastro da companhia.",
   save: "Salvar",
@@ -111,7 +101,6 @@ function inputOf(profile: FiscalProfile | null): IssuerInput {
     trade_name: profile?.trade_name ?? "",
     state_registration: profile?.state_registration ?? "",
     tax_regime: asTaxRegime(profile?.tax_regime) ?? null,
-    payment_means: asPaymentMeans(profile?.payment_means),
     address: addressFormValues(profile ? { ...profile.address, complement: profile.address.complement ?? null } : null),
     series: profile?.series == null ? "" : String(profile.series),
     last_homologation_number: homologation === null ? "" : String(homologation),
@@ -139,7 +128,6 @@ function changesOf(values: IssuerValues, profile: FiscalProfile | null, locks: L
       ...(values.trade_name ? { trade_name: values.trade_name } : {}),
       state_registration: values.state_registration,
       tax_regime: values.tax_regime,
-      ...(values.payment_means ? { payment_means: values.payment_means } : {}),
       address: values.address,
       ...numberChange("series", values.series, null),
       ...numberChange("last_homologation_number", values.last_homologation_number, null),
@@ -153,9 +141,6 @@ function changesOf(values: IssuerValues, profile: FiscalProfile | null, locks: L
       ? { state_registration: values.state_registration }
       : {}),
     ...(values.tax_regime !== profile.tax_regime ? { tax_regime: values.tax_regime } : {}),
-    ...(values.payment_means && values.payment_means !== profile.payment_means
-      ? { payment_means: values.payment_means }
-      : {}),
     ...(sameAddress(values.address, profile.address) ? {} : { address: values.address }),
     ...numberChange("series", values.series, profile.series),
     ...(seriesChanged(values.series, profile.series)
@@ -452,42 +437,6 @@ export function IssuerForm({
           }}
         />
       </div>
-      <FormField
-        control={form.control}
-        name="payment_means"
-        label={ISSUER_TEXTS.paymentMeans}
-        description={ISSUER_TEXTS.paymentMeansHelp}
-        render={({ field, controlProps }) => {
-          const means = asPaymentMeans(field.value);
-          return (
-            <Select
-              value={means ?? ""}
-              onValueChange={(value) => field.onChange(value)}
-              onOpenChange={(open) => {
-                if (!open) field.onBlur();
-              }}
-            >
-              <SelectTrigger
-                {...controlProps}
-                aria-required={undefined}
-                ref={field.ref}
-                className="w-full max-md:h-11 md:max-w-xs"
-              >
-                <SelectValue placeholder={ISSUER_TEXTS.paymentMeansPlaceholder}>
-                  {means ? PAYMENT_MEANS_LABELS[means] : null}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent position="popper" align="start">
-                {PAYMENT_MEANS.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {PAYMENT_MEANS_LABELS[value]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          );
-        }}
-      />
       <FieldSet className="gap-3">
         <FieldLegend variant="label">{ISSUER_TEXTS.address}</FieldLegend>
         <AddressFields control={form.control} name="address" />

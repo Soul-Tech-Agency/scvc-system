@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -20,7 +20,6 @@ use crate::application::repositories::traits::ticket_repository::{
     ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
     TicketKey, TicketRepository,
 };
-use crate::application::usecases::ticket::month_of;
 use crate::enterprise::entities::participant_alias::{ParticipantAlias, ParticipantAliasRecord};
 use crate::enterprise::entities::product_alias::{ProductAlias, ProductAliasRecord};
 use crate::enterprise::entities::scale::Scale;
@@ -210,77 +209,6 @@ impl FakeStore {
             .and_then(|participant| self.participant_alias(participant.alias_id()))
     }
 
-    fn may_redo(&self, old: &Ticket, new: &Ticket, around: DateTime<Utc>) -> bool {
-        let producer = |ticket: &Ticket| {
-            ticket
-                .participant(PartnerType::Producer)
-                .map(|participant| participant.alias_id())
-        };
-        let product = |ticket: &Ticket| ticket.product().map(|product| product.alias_id());
-        new.company_id() == old.company_id()
-            && new.scale_id() == old.scale_id()
-            && new.direction() == old.direction()
-            && new.id() != old.id()
-            && (new.created_at() - around).num_seconds().abs() <= 48 * 3600
-            && producer(new) == producer(old)
-            && product(new) == product(old)
-            && !self.redos().iter().any(|redo| {
-                redo.new_ticket_id() == new.id()
-                    && (redo.is_open() || redo.old_ticket_id() == old.id())
-            })
-    }
-
-    fn old_one_in_review(&self, new_id: Uuid) -> Option<Ticket> {
-        let new = self.ticket(new_id)?;
-        let redos = self.redos();
-        self.tickets().into_iter().find(|old| {
-            let in_stock = matches!(
-                old.stock().status(),
-                StockStatus::Requested | StockStatus::Posted | StockStatus::ReversalRequested
-            );
-            let Some(removal) = old.pending_scale_removal().filter(|removal| {
-                matches!(
-                    removal.status(),
-                    ScaleRemovalStatus::Open
-                        | ScaleRemovalStatus::Reverting
-                        | ScaleRemovalStatus::InReview
-                )
-            }) else {
-                return false;
-            };
-            let pair = redos
-                .iter()
-                .find(|redo| redo.old_ticket_id() == old.id() && redo.is_open());
-            let around = removal
-                .removed_at_scale_at()
-                .unwrap_or(removal.detected_at());
-            in_stock
-                && !old.is_removed()
-                && match pair {
-                    Some(pair) => pair.new_ticket_id() == new.id(),
-                    None => self.may_redo(old, &new, around),
-                }
-        })
-    }
-
-    fn free_to_enter(&self) -> Vec<TicketKey> {
-        let mut keys = self.awaiting_open_month();
-        keys.retain(|key| self.old_one_in_review(key.id).is_none());
-        keys
-    }
-
-    fn awaiting_open_month(&self) -> Vec<TicketKey> {
-        self.tickets()
-            .iter()
-            .filter(|ticket| ticket.awaits_open_month() && !ticket.held_by_scale_removal())
-            .map(|ticket| TicketKey {
-                company_id: ticket.company_id(),
-                id: ticket.id(),
-                second_weighing_at: ticket.second_weighing_at(),
-            })
-            .collect()
-    }
-
     fn matches(&self, ticket: &Ticket, filter: &TicketFilter) -> bool {
         let participant_aliases: Vec<(PartnerType, ParticipantAlias)> = ticket
             .participants()
@@ -331,9 +259,6 @@ impl FakeStore {
             && filter
                 .possible_duplicate
                 .is_none_or(|wanted| ticket.waits_as_possible_duplicate() == wanted)
-            && filter
-                .awaiting_month
-                .is_none_or(|wanted| ticket.awaits_open_month() == wanted)
             && filter.scale_kept.is_none_or(|wanted| {
                 ticket
                     .pending_scale_removal()
@@ -345,9 +270,6 @@ impl FakeStore {
                 .is_none_or(|wanted| !ticket.held_by_scale_removal() == wanted)
             && (filter.scale_redo_target != Some(true) || !manual_scale)
             && filter.scale_review.is_none_or(|review| match review {
-                ScaleReview::MonthClosed => {
-                    ticket.awaits_open_month() && !ticket.held_by_scale_removal()
-                }
                 ScaleReview::Change => ticket
                     .pending_scale_change()
                     .is_some_and(|change| change.shows_in_review(Utc::now())),
@@ -355,7 +277,7 @@ impl FakeStore {
                     .pending_scale_removal()
                     .is_some_and(|removal| match review {
                         ScaleReview::Removal => removal.status() == ScaleRemovalStatus::InReview,
-                        ScaleReview::Change | ScaleReview::MonthClosed => false,
+                        ScaleReview::Change => false,
                         ScaleReview::ReasonPending => removal.reason().is_none(),
                     }),
             })
@@ -680,7 +602,6 @@ impl TicketRepository for FakeStore {
                     ScaleReview::Change => ticket
                         .pending_scale_change()
                         .map(|change| change.detected_at()),
-                    ScaleReview::MonthClosed => None,
                     ScaleReview::Removal | ScaleReview::ReasonPending => ticket
                         .pending_scale_removal()
                         .map(|removal| removal.detected_at()),
@@ -1311,9 +1232,7 @@ impl TicketRepository for FakeStore {
                 .iter()
                 .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
                 .filter(|ticket| {
-                    ticket.stock().status() == status
-                        && !ticket.waits_as_possible_duplicate()
-                        && !ticket.awaits_open_month()
+                    ticket.stock().status() == status && !ticket.waits_as_possible_duplicate()
                 })
                 .count() as i64
         };
@@ -1326,11 +1245,6 @@ impl TicketRepository for FakeStore {
             reasons_pending: pending
                 .iter()
                 .filter(|removal| removal.reason().is_none())
-                .count() as i64,
-            months_closed: self
-                .awaiting_open_month()
-                .iter()
-                .filter(|key| key.company_id == company_id)
                 .count() as i64,
             awaiting_links: in_stock_situation(StockStatus::AwaitingLinks),
             rejected: in_stock_situation(StockStatus::Rejected),
@@ -1499,11 +1413,31 @@ impl TicketRepository for FakeStore {
         old: &Ticket,
         around: DateTime<Utc>,
     ) -> Result<Vec<RedoCandidate>, RepositoryError> {
+        let redos = self.redos();
+        let alias = |ticket: &Ticket, partner_type: PartnerType| {
+            ticket
+                .participant(partner_type)
+                .map(|participant| participant.alias_id())
+        };
         let mut candidates: Vec<(DateTime<Utc>, RedoCandidate)> = self
             .tickets()
             .into_iter()
             .filter(|new| {
-                !new.is_removed() && !new.held_by_scale_removal() && self.may_redo(old, new, around)
+                new.company_id() == old.company_id()
+                    && new.scale_id() == old.scale_id()
+                    && new.direction() == old.direction()
+                    && new.id() != old.id()
+                    && !new.is_removed()
+                    && !new.held_by_scale_removal()
+                    && (new.created_at() - around).num_seconds().abs() <= 48 * 3600
+                    && alias(new, PartnerType::Producer) == alias(old, PartnerType::Producer)
+                    && new.product().map(|product| product.alias_id())
+                        == old.product().map(|product| product.alias_id())
+                    && !redos.iter().any(|redo| {
+                        (redo.new_ticket_id() == new.id() && redo.is_open())
+                            || (redo.old_ticket_id() == old.id()
+                                && redo.new_ticket_id() == new.id())
+                    })
             })
             .map(|new| {
                 let matched_on = [
@@ -1737,54 +1671,6 @@ impl TicketRepository for FakeStore {
             self.update_ticket(id, Ticket::drop_repost_due);
         }
         Ok(())
-    }
-
-    async fn months_awaited(&self) -> Result<Vec<(Uuid, NaiveDate)>, RepositoryError> {
-        let months: BTreeSet<_> = self
-            .free_to_enter()
-            .iter()
-            .map(|key| (key.company_id, month_of(key.second_weighing_at)))
-            .collect();
-        Ok(months.into_iter().collect())
-    }
-
-    async fn awaiting_months(
-        &self,
-        months: &[(Uuid, NaiveDate)],
-        after: Option<&TicketKey>,
-        limit: i64,
-    ) -> Result<Vec<TicketKey>, RepositoryError> {
-        let mut keys = self.free_to_enter();
-        keys.retain(|key| months.contains(&(key.company_id, month_of(key.second_weighing_at))));
-        if let Some(after) = after {
-            keys.retain(|key| {
-                (key.second_weighing_at, key.id) > (after.second_weighing_at, after.id)
-            });
-        }
-        keys.sort_by_key(|key| (key.second_weighing_at, key.id));
-        keys.truncate(usize::try_from(limit).unwrap());
-        Ok(keys)
-    }
-
-    async fn old_ones_in_review(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<Vec<(Uuid, String)>, RepositoryError> {
-        Ok(self
-            .tickets()
-            .iter()
-            .filter(|ticket| {
-                ticket.company_id() == company_id
-                    && ids.contains(&ticket.id())
-                    && !ticket.is_removed()
-                    && (ticket.awaits_open_month() || ticket.stock().do_not_post())
-            })
-            .filter_map(|ticket| {
-                let old = self.old_one_in_review(ticket.id())?;
-                Some((ticket.id(), old.scale_code().to_string()))
-            })
-            .collect())
     }
 
     async fn awaiting_alerts(

@@ -195,13 +195,7 @@ async fn a_manual_ticket_that_covers_another_is_not_reverted_corrected_or_remove
 
     assert_covers(
         RevertTicketUseCase::new(world.store.clone(), world.sources())
-            .handle(
-                &actor,
-                RevertTicketRequest {
-                    id: exit.id(),
-                    reason: "Peso errado".to_string(),
-                },
-            )
+            .handle(&actor, RevertTicketRequest { id: exit.id() })
             .await,
         covered,
     );
@@ -243,10 +237,7 @@ async fn a_manual_ticket_that_covers_none_is_reverted_as_before() {
     let reverted = RevertTicketUseCase::new(world.store.clone(), world.sources())
         .handle(
             &owner(world.company_id),
-            RevertTicketRequest {
-                id: exit.id(),
-                reason: "Peso errado".to_string(),
-            },
+            RevertTicketRequest { id: exit.id() },
         )
         .await
         .unwrap()

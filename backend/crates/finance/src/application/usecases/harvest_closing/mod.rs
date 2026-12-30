@@ -203,7 +203,6 @@ pub struct Prepared {
     pub closing: HarvestClosing,
     pub board_prices: HashMap<Uuid, BoardPrice>,
     pub scale_codes: HashMap<Uuid, String>,
-    pub tickets_in_review: usize,
 }
 
 pub async fn prepare(
@@ -268,10 +267,10 @@ pub async fn prepare(
             )
             .await?
     };
-    let (held, proposed): (Vec<_>, Vec<_>) = refused
+    let proposed: Vec<_> = refused
         .into_iter()
         .filter(|exit| !already_taken.contains(&exit.id))
-        .partition(|exit| exit.old_one_in_review);
+        .collect();
     if let Some(inputs) = inputs {
         for (index, input) in inputs.iter().enumerate() {
             let known = input.excluded_ticket_ids.iter().all(|id| {
@@ -383,7 +382,6 @@ pub async fn prepare(
         closing,
         board_prices,
         scale_codes,
-        tickets_in_review: held.len(),
     })
 }
 

@@ -6,7 +6,6 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::closed_harvests::{ClosedHarvests, HarvestRef};
-pub use application::ports::closed_months::ClosedMonths;
 pub use application::ports::harvest_catalog::HarvestCatalog;
 pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
@@ -35,7 +34,7 @@ pub use infra::database::queries::{
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
-pub use infra::http::{ApiDoc, manual_ticket_router, router, ticket_links_router};
+pub use infra::http::{ApiDoc, manual_ticket_router, router};
 pub use infra::jobs::{
     alert_awaiting_tickets, dispatch_awaiting_alerts, repost_due_tickets, request_ticket_stock,
     resolve_scale_removals, summarize_scale_auto_reversals,

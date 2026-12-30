@@ -168,17 +168,6 @@ describe("ContractPage, the standard", () => {
 });
 
 describe("ContractPage, the broker", () => {
-  it("reads Compensada when only an encontro de contas closed the broker's conta", async () => {
-    const brokerage = aBrokerage({ title_status: "settled", title_offset_only: true, title_encontro_amount: 9_575 });
-    serve(() => ({ ...brokered, brokerage }));
-    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
-
-    await screen.findByRole("heading", { level: 2, name: "Corretor e comissão" });
-
-    expect(within(section("Corretor e comissão")).getByText("Compensada")).toBeInTheDocument();
-    expect(within(section("Corretor e comissão")).queryByText("Paga")).not.toBeInTheDocument();
-  });
-
   it("shows the broker, his commission, what was earned, and his conta", async () => {
     serve(() => brokered);
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);

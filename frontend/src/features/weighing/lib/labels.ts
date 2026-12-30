@@ -50,7 +50,7 @@ export const SITUATION_PARAMS: Readonly<Record<Situation, TicketListParams>> = {
   awaiting_links: { stock_status: "awaiting_links" },
   requested: { stock_status: "requested" },
   posted: { stock_status: "posted" },
-  rejected: { stock_status: "rejected", possible_duplicate: false, awaiting_month: false },
+  rejected: { stock_status: "rejected", possible_duplicate: false },
   reversal_requested: { stock_status: "reversal_requested" },
   reverted: { stock_status: "reverted" },
   conferir_duplicado: { possible_duplicate: true },

@@ -62,7 +62,7 @@ function TitleCell({ withdrawal }: { withdrawal: Withdrawal }) {
   if (withdrawal.title_id === null || withdrawal.title_status === null) return <span>—</span>;
   return (
     <span className="flex flex-col items-start gap-1">
-      <TitleBadges kind="receivable" status={withdrawal.title_status} overdue={withdrawal.title_overdue ?? false} offsetOnly={withdrawal.title_offset_only} offsetAmount={withdrawal.title_encontro_amount} />
+      <TitleBadges kind="receivable" status={withdrawal.title_status} overdue={withdrawal.title_overdue ?? false} />
       {withdrawal.title_next_due_on ? (
         <span className="text-sm text-muted-foreground">
           {"vence em "}

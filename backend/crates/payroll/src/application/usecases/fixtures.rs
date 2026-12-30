@@ -100,22 +100,6 @@ pub fn conflict_code(result: Result<impl std::fmt::Debug, UseCaseError>) -> Stri
     }
 }
 
-pub fn closed_month(result: Result<impl std::fmt::Debug, UseCaseError>) -> String {
-    match result {
-        Err(UseCaseError::PeriodClosed { month, message, .. }) => {
-            assert_eq!(
-                message,
-                format!(
-                    "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
-                    month.format("%m/%Y")
-                )
-            );
-            month.to_string()
-        }
-        other => panic!("expected a closed month, got {other:?}"),
-    }
-}
-
 pub fn invalid_field(result: Result<impl std::fmt::Debug, UseCaseError>) -> &'static str {
     match result {
         Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => field,

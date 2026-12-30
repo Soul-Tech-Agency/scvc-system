@@ -1,8 +1,8 @@
-/// Whether a purchase has the producer's fiscal note. A `WithNote` saved before `NoteToCome`
-/// existed may also be a note still to come.
+/// Whether a purchase has the producer's fiscal note, issued or to be issued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ProducerNote {
     WithNote,
+    /// Read here; the next release writes it.
     NoteToCome,
     WithoutNote,
 }

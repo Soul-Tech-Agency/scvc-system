@@ -30,7 +30,7 @@ import { focusPageHeading } from "@/lib/focus-page-heading";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { usePermissionCatalog } from "@/lib/permission-catalog";
-import { FISCAL_OWNER_GRANTED, permissionLines } from "@/lib/permissions";
+import { permissionLines } from "@/lib/permissions";
 
 import {
   integrationKeyQueryOptions,
@@ -130,8 +130,7 @@ function KeyFields({
 }) {
   const membership = useActiveCompany()?.membership;
   const catalog = usePermissionCatalog(undefined, held);
-  const isOwner = membership?.role === "owner";
-  const ownGrants = (membership?.permissions ?? []).filter((code) => !FISCAL_OWNER_GRANTED.includes(code));
+  const grantable = membership?.role === "owner" ? "all" : (membership?.permissions ?? []);
   return (
     <>
       <FormField
@@ -155,12 +154,10 @@ function KeyFields({
           render={({ field, fieldState }) => (
             <PermissionsField
               ref={field.ref}
-              catalog={catalog.data.data.filter(
-                (code) => !FISCAL_OWNER_GRANTED.includes(code) || held?.includes(code),
-              )}
+              catalog={catalog.data.data}
               value={field.value}
               onChange={field.onChange}
-              grantable={isOwner ? "all" : [...ownGrants, ...field.value]}
+              grantable={grantable}
               excludeResources={EXCLUDED_RESOURCES}
               disabled={disabled}
               error={fieldState.error?.message}

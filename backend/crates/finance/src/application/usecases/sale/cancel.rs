@@ -5,18 +5,14 @@ use uuid::Uuid;
 use super::sale_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
-use crate::application::usecases::brokerage::{
-    self, bill_months, books_json, brokers, write_books,
-};
+use crate::application::usecases::brokerage::{self, books_json, brokers, write_books};
 use crate::application::usecases::commercial::{
     fixation_titles, release_fixation_items, sale_title_origins,
 };
 use crate::application::usecases::not_charged::origin_guard::settled_refusal;
-use crate::application::usecases::period_lock::refuse_closed;
 use crate::application::usecases::reversal::{asked_by, reversals_json, reverse_title};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::{Title, title_has_settlements};
-use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 
 pub struct CancelSaleRequest {
@@ -51,8 +47,6 @@ impl CancelSaleUseCase {
             .ok_or(UseCaseError::NotFound("sale"))?;
         let mut sale = stored.clone();
         sale.cancel()?;
-        let month = PeriodTouch::month(sale.company_id(), sale.sold_on());
-        refuse_closed(&self.repositories, &[month]).await?;
         let cause = asked_by(actor, ReversalReason::SaleCanceled);
         let mut books = brokerage::undo(
             &self.repositories,
@@ -64,8 +58,6 @@ impl CancelSaleUseCase {
         for book in &mut books {
             book.reconcile()?;
         }
-        let bills = bill_months(&books);
-        refuse_closed(&self.repositories, &bills).await?;
 
         let mut changes = Changes::default();
         let titles = fixation_titles(&self.repositories, actor.company_id(), &stored).await?;
@@ -88,7 +80,7 @@ impl CancelSaleUseCase {
             if receivable.has_settlements() {
                 return Err(self.refusal(actor, receivable.id()).await);
             }
-            reverse_title(receivable, cause, Some(stored.id()), None, &mut changes)?;
+            reverse_title(receivable, cause, stored.id(), None, &mut changes)?;
         }
         let mut after = sale_json(&sale);
         if let Some(object) = after.as_object_mut() {
@@ -114,8 +106,6 @@ impl CancelSaleUseCase {
                     .await?,
             );
         }
-        changes.periods.push(month);
-        changes.periods.extend(bills);
         changes.sales.push(Stored::Changed(sale.clone()));
         write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
@@ -139,23 +129,8 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::Kit;
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
-
-    #[tokio::test]
-    async fn a_sale_of_a_closed_month_is_not_canceled() {
-        let kit = Kit::new();
-        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
-        kit.store.close_month(kit.company_id, date("2026-03-01"));
-
-        assert!(matches!(
-            CancelSaleUseCase::new(kit.repositories.clone())
-                .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
-                .await,
-            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
-        ));
-        assert_eq!(kit.store.state().sales, [sale]);
-    }
 
     #[tokio::test]
     async fn a_pending_exit_that_is_not_a_sale_is_canceled() {

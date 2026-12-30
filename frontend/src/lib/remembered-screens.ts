@@ -109,14 +109,6 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
   "/financeiro/compras-de-insumos": { ...PERIOD, fornecedor: "id", produto: "id", situacao: "option" },
   "/financeiro/contas-a-pagar": TITLES,
   "/financeiro/contas-a-receber": TITLES,
-  "/financeiro/encontros-de-contas": {
-    ...PERIOD,
-    parceiro: "id",
-    registrou: "id",
-    lancou: "id",
-    autor: "option",
-    situacao: "option",
-  },
   "/financeiro/fretes": { ...PERIOD, transportadora: "id", paga: "option" },
   "/financeiro/impostos-retidos": {
     ...PERIOD,

@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, fixation_offset_only, fixation_title_status};
+use super::common::{FinanceState, fixation_title_status};
 use crate::application::usecases::Labels;
 use crate::application::usecases::fixation::FixationView;
 use crate::application::usecases::fixation::get::{GetFixationRequest, GetFixationUseCase};
@@ -47,12 +47,6 @@ pub struct FixationData {
     receivable_amount: Option<i64>,
     #[schema(required = true, example = "open")]
     receivable_status: Option<String>,
-    /// The receivable is closed with no money, only by an encontro de contas
-    #[schema(required = false)]
-    receivable_offset_only: bool,
-    /// What an encontro de contas settled of the receivable
-    #[schema(required = false)]
-    receivable_encontro_amount: i64,
     created_at: DateTime<Utc>,
 }
 
@@ -73,10 +67,6 @@ impl FixationData {
                 .map(|title| title.amount() - labels.reversed_share(title.id(), None)),
             receivable_status: receivable
                 .map(|title| fixation_title_status(title, labels).to_string()),
-            receivable_encontro_amount: receivable
-                .map_or(0, |title| labels.encontro_share(title.id(), None)),
-            receivable_offset_only: receivable
-                .is_some_and(|title| fixation_offset_only(title, labels)),
             created_at: fixation.created_at(),
         }
     }

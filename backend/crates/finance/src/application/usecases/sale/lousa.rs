@@ -11,13 +11,11 @@ use crate::application::usecases::brokerage::{
     Book, brokers, price, sale_delivery, settle_books, write_books,
 };
 use crate::application::usecases::commercial::sale_title;
-use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::{Ports, Repositories, invalid, product_name, system_category};
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
-use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
@@ -120,8 +118,7 @@ async fn price_loads(
 
 /// Prices the loads waiting while a lousa is in effect at their moment: the one just registered, or
 /// an earlier one that couldn't price them. Each load is its own transaction, and one that fails
-/// keeps waiting: what the caller did is already saved. A load of a closed month waits for the
-/// reopen, untouched.
+/// keeps waiting: what the caller did is already saved.
 pub async fn price_left_behind(
     repositories: &Repositories,
     ports: &Ports,
@@ -189,15 +186,7 @@ async fn price_one(
     let Some(lousa) = in_effect(repositories, &sale).await? else {
         return Ok(false);
     };
-    let month = PeriodTouch::month(sale.company_id(), sale.sold_on());
-    if !closed_months(repositories, sale.company_id(), &[month.month])
-        .await?
-        .is_empty()
-    {
-        return Ok(false);
-    }
     let mut changes = Changes::default();
-    changes.periods.push(month);
     price_loads(
         repositories,
         ports,

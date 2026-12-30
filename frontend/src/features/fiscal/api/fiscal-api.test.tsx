@@ -86,7 +86,7 @@ describe("fiscal profile hooks", () => {
     expect(parts).toEqual(["file", "password"]);
   });
 
-  it("moves the environment to production and back", async () => {
+  it("moves the environment to production", async () => {
     let body: unknown = null;
     server.use(
       http.post("/fiscal-profile/environment", async ({ request, response }) => {
@@ -101,10 +101,6 @@ describe("fiscal profile hooks", () => {
     await act(() => mutation.result.current.mutateAsync("production"));
 
     expect(body).toEqual({ environment: "production" });
-
-    await act(() => mutation.result.current.mutateAsync("homologation"));
-
-    expect(body).toEqual({ environment: "homologation" });
   });
 });
 

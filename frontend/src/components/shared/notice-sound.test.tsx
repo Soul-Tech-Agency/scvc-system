@@ -31,13 +31,12 @@ type Counts = {
   removals?: number;
   changes?: number;
   reasons_pending?: number;
-  months_closed?: number;
   awaiting_links?: number;
   rejected?: number;
 };
 
 function summary(counts: Counts = {}) {
-  return { can_decide: true, removals: 0, changes: 0, reasons_pending: 0, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, ...counts };
+  return { can_decide: true, removals: 0, changes: 0, reasons_pending: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, ...counts };
 }
 
 function profile(expiresAt: string) {
@@ -177,14 +176,6 @@ describe("the sound of the notices", () => {
     bell.scale({ awaiting_links: 9, rejected: 1 });
     await settle();
     expect(tones).toEqual(["notice", "notice"]);
-
-    pass(60_000);
-    bell.scale({ awaiting_links: 9, rejected: 1, months_closed: 1 });
-    await settle();
-    pass(60_000);
-    bell.scale({ awaiting_links: 9, rejected: 1, months_closed: 5 });
-    await settle();
-    expect(tones).toEqual(["notice", "notice", "notice"]);
   });
 
   it("sounds once for a certificate that comes near its expiry, not again each day, and seriously when it expires", async () => {

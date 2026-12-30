@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use chrono::Utc;
 use shared_kernel::events::{
     EventEnvelope, InboxEntry, TicketStockReversalRejected, TicketStockReversed,
 };
@@ -8,8 +9,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    INSUFFICIENT_STOCK, INVALID, MOVEMENT_NOT_FOUND, Outcome, PERIOD_CLOSED, PRODUCT_NOT_FOUND,
-    movement_action, movement_registered, undone_operations,
+    INSUFFICIENT_STOCK, INVALID, MOVEMENT_NOT_FOUND, Outcome, PRODUCT_NOT_FOUND, movement_action,
+    movement_registered, undone_operations,
 };
 use crate::application::ports::undo_check::UndoCheck;
 use crate::application::repositories::traits::movement_repository::{
@@ -103,9 +104,10 @@ impl ReverseTicketStockUseCase {
                     && posted.reversed_by_id().is_none()
             });
         let posting: Vec<Movement> = std::iter::once(movement.clone()).chain(siblings).collect();
+        let now = Utc::now();
         let Ok(reversals) = posting
             .iter()
-            .map(|posted| Movement::reversal(posted, posted.occurred_at()))
+            .map(|posted| Movement::reversal(posted, now))
             .collect::<Result<Vec<_>, _>>()
         else {
             return self.reject(actor, &request, INVALID, None).await;
@@ -143,9 +145,6 @@ impl ReverseTicketStockUseCase {
                     .and_then(|detail| detail.message.parse().ok());
                 return self.reject(actor, &request, refusal.code, title_id).await;
             }
-            Err(UseCaseError::PeriodClosed { .. }) => {
-                return self.reject(actor, &request, PERIOD_CLOSED, None).await;
-            }
             Err(error) => return Err(error),
         };
         match self
@@ -163,9 +162,6 @@ impl ReverseTicketStockUseCase {
                 self.reject(actor, &request, INSUFFICIENT_STOCK, None).await
             }
             Registration::Overflow(..) => self.reject(actor, &request, INVALID, None).await,
-            Registration::PeriodClosed(_) => {
-                self.reject(actor, &request, PERIOD_CLOSED, None).await
-            }
             Registration::AlreadyProcessed => Ok(ReverseTicketStockResponse {
                 data: Outcome::Duplicate,
             }),
@@ -221,7 +217,6 @@ impl ReverseTicketStockUseCase {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
     use shared_kernel::events::MovementRegistered;
 
     use super::*;
@@ -386,7 +381,6 @@ mod tests {
             panic!("expected a reversal")
         };
         assert_eq!(reversals[0].origin(), MovementOrigin::Reversal(posted.id()));
-        assert_eq!(reversals[0].occurred_at(), posted.occurred_at());
         assert_eq!(
             movements.balance((company_id, product.id(), None, None)),
             (0, 0)
@@ -915,29 +909,6 @@ mod tests {
         let rejected: TicketStockReversalRejected = decode(&events[0]);
         assert_eq!(rejected.code, "title_has_settlements");
         assert_eq!(rejected.title_id, Some(title_id));
-    }
-
-    #[tokio::test]
-    async fn a_ticket_whose_funrural_is_in_a_closed_month_is_answered_once() {
-        let (ticket_id, product, posted, movements) = posted_ticket();
-
-        let outcome = ReverseTicketStockUseCase::new(
-            movements.clone(),
-            Arc::new(FakeProductRepository::with(vec![product.clone()])),
-            Arc::new(FakeUndoCheck::closed("2026-10-01".parse().unwrap())),
-        )
-        .handle(
-            &system(product.company_id()),
-            request(ticket_id, posted.id()),
-        )
-        .await
-        .unwrap()
-        .data;
-
-        assert_eq!(outcome, Outcome::Rejected(PERIOD_CLOSED));
-        assert_eq!(movements.stored().len(), 1);
-        let rejected: TicketStockReversalRejected = decode(&movements.events()[0]);
-        assert_eq!(rejected.code, PERIOD_CLOSED);
     }
 
     #[tokio::test]

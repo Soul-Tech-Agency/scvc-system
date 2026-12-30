@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use chrono::Utc;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{Actor, CallerKind, Detailed, DetailedStatus, PathMessage, UseCaseError};
 use uuid::Uuid;
@@ -150,10 +151,11 @@ impl ReverseMovementUseCase {
             _ => vec![movement.clone()],
         };
         let confirm = manual && request.confirm_negative_balance && honours_confirmation(actor);
+        let now = Utc::now();
         let reversals = originals
             .iter()
             .map(|original| {
-                Movement::reversal(original, original.occurred_at())?
+                Movement::reversal(original, now)?
                     .with_reason(request.reason.as_deref())
                     .map(|reversal| {
                         reversal
@@ -292,7 +294,6 @@ impl ReverseMovementUseCase {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
     use shared_kernel::DomainError;
     use shared_kernel::events::MovementRegistered;
     use shared_kernel::value_objects::TransferPurpose;

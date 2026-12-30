@@ -60,8 +60,6 @@ pub struct CategoryAmount {
     pub month: NaiveDate,
     pub payroll: bool,
     pub amount: i64,
-    /// The part of `amount` settled by an encontro de contas.
-    pub encontro: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,8 +76,6 @@ pub struct CategoryMonths {
 pub struct PartnerAmount {
     pub partner_id: Option<Uuid>,
     pub amount: i64,
-    /// The part of `amount` settled by an encontro de contas; 0 where the amount is what is open.
-    pub encontro: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,10 +172,7 @@ pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
     is_payroll_title!(),
     " AS payroll, SUM(",
     settled_amount!(),
-    ") AS amount,
-          COALESCE(SUM(",
-    settled_amount!(),
-    ") FILTER (WHERE o.purpose = 'encontro'), 0) AS encontro
+    ") AS amount
        ",
     settlements_by_category!(),
     " AND s.settled_on >= $2 AND s.settled_on < $3
@@ -190,7 +183,7 @@ pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
     "
        GROUP BY 1, 2, 3
        UNION ALL
-       SELECT date_trunc('month', x.occurred_on)::date, x.category_id, c.is_payroll, SUM(x.amount), 0
+       SELECT date_trunc('month', x.occurred_on)::date, x.category_id, c.is_payroll, SUM(x.amount)
        ",
     manual_entries_by_category!(),
     " AND x.occurred_on >= $2 AND x.occurred_on < $3
@@ -200,22 +193,21 @@ pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
        UNION ALL
        SELECT date_trunc('month', r.refunded_on)::date, r.category_id, ",
     is_payroll_refund!(),
-    ", -SUM(r.amount), 0
+    ", -SUM(r.amount)
        ",
     refunds_by_category!(),
     " AND r.refunded_on >= $2 AND r.refunded_on < $3
          AND ($4::text IS NULL OR c.kind = $4) AND ($5::uuid IS NULL OR c.id = $5)
        GROUP BY 1, 2, 3
      ), sums AS (
-       SELECT month, category_id, payroll, SUM(amount)::bigint AS amount,
-              SUM(encontro)::bigint AS encontro
+       SELECT month, category_id, payroll, SUM(amount)::bigint AS amount
        FROM parts GROUP BY 1, 2, 3
      )
      SELECT c.id, c.name, c.kind, c.is_payroll,
             ",
     is_outside!(),
     ",
-            v.month, v.payroll, v.amount, v.encontro
+            v.month, v.payroll, v.amount
      FROM finance.categories c LEFT JOIN sums v ON v.category_id = c.id
      WHERE c.company_id = $1
        AND CASE WHEN $5::uuid IS NULL THEN v.month IS NOT NULL
@@ -229,13 +221,10 @@ pub(super) const CATEGORIES_BY_MONTH: &str = concat!(
 pub(super) const PAID_BY_PARTNER: &str = concat!(
     "WITH ",
     expense_refunds!(),
-    " SELECT partner_id, SUM(amount)::bigint, SUM(encontro)::bigint FROM (
+    " SELECT partner_id, SUM(amount)::bigint FROM (
        SELECT t.partner_id, SUM(",
     settled_amount!(),
-    ") AS amount,
-          COALESCE(SUM(",
-    settled_amount!(),
-    ") FILTER (WHERE o.purpose = 'encontro'), 0) AS encontro
+    ") AS amount
        ",
     settlements_by_category!(),
     " AND s.settled_on >= $2 AND s.settled_on < $3
@@ -251,7 +240,7 @@ pub(super) const PAID_BY_PARTNER: &str = concat!(
     "
        GROUP BY 1
        UNION ALL
-       SELECT NULL::uuid, SUM(x.amount), 0
+       SELECT NULL::uuid, SUM(x.amount)
        ",
     manual_entries_by_category!(),
     " AND x.occurred_on >= $2 AND x.occurred_on < $3
@@ -263,7 +252,7 @@ pub(super) const PAID_BY_PARTNER: &str = concat!(
     "
        HAVING count(*) > 0
        UNION ALL
-       SELECT r.partner_id, -SUM(r.amount), 0
+       SELECT r.partner_id, -SUM(r.amount)
        ",
     refunds_by_category!(),
     " AND r.refunded_on >= $2 AND r.refunded_on < $3
@@ -418,7 +407,6 @@ type CategoryRow = (
     Option<NaiveDate>,
     Option<bool>,
     Option<i64>,
-    Option<i64>,
 );
 
 pub async fn find_account_months(
@@ -529,21 +517,14 @@ pub async fn find_paid_by_partner(
     from: NaiveDate,
     until: NaiveDate,
 ) -> Result<Vec<PartnerAmount>, RepositoryError> {
-    let rows: Vec<(Option<Uuid>, i64, i64)> = sqlx::query_as(PAID_BY_PARTNER)
+    let rows: Vec<(Option<Uuid>, i64)> = sqlx::query_as(PAID_BY_PARTNER)
         .persistent(false)
         .bind(company_id)
         .bind(from)
         .bind(until)
         .fetch_all(conn)
         .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(partner_id, amount, encontro)| PartnerAmount {
-            partner_id,
-            amount,
-            encontro,
-        })
-        .collect())
+    Ok(partner_amounts(rows))
 }
 
 /// What is open with each partner, without the payroll titles.
@@ -725,11 +706,7 @@ pub async fn find_withdrawn_by_month(
 
 fn partner_amounts(rows: Vec<(Option<Uuid>, i64)>) -> Vec<PartnerAmount> {
     rows.into_iter()
-        .map(|(partner_id, amount)| PartnerAmount {
-            partner_id,
-            amount,
-            encontro: 0,
-        })
+        .map(|(partner_id, amount)| PartnerAmount { partner_id, amount })
         .collect()
 }
 
@@ -751,7 +728,7 @@ async fn category_months(
         .fetch_all(conn)
         .await?;
     let mut categories: Vec<CategoryMonths> = Vec::new();
-    for (id, name, kind, is_payroll, outside, month, payroll, amount, encontro) in rows {
+    for (id, name, kind, is_payroll, outside, month, payroll, amount) in rows {
         if categories.last().is_none_or(|last| last.id != id) {
             categories.push(CategoryMonths {
                 id,
@@ -769,7 +746,6 @@ async fn category_months(
                 month,
                 payroll,
                 amount,
-                encontro: encontro.unwrap_or(0),
             });
         }
     }

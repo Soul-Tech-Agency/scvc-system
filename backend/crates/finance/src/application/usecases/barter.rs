@@ -18,7 +18,6 @@ use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 use crate::enterprise::value_objects::money::cents;
-use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,9 +254,6 @@ pub async fn offset_sale(
     changes
         .titles
         .extend(payables.into_iter().map(Stored::Changed));
-    changes
-        .periods
-        .push(PeriodTouch::month(company_id, planned.offset.settled_on()));
     changes.offsets.push(Stored::New(planned.offset));
     changes
         .settlements
@@ -356,9 +352,6 @@ pub async fn reverse_offset(
             .await?;
         changes.touched_contracts.extend(contract);
     }
-    changes
-        .periods
-        .push(PeriodTouch::month(actor.company_id(), offset.settled_on()));
     let mut titles = BTreeMap::new();
     reverse(
         repositories,
@@ -653,33 +646,6 @@ mod tests {
             Some(UseCaseError::Forbidden(_)) => "forbidden",
             other => panic!("unexpected {other:?}"),
         }
-    }
-
-    #[tokio::test]
-    async fn a_closed_month_refuses_the_offset_and_writes_nothing() {
-        let kit = Kit::new();
-        let (contract, _) = with_barter(&kit).await;
-        let sale = kit.sale(kit.buyer, 600, "2026-03-20T15:00:00Z");
-        kit.store.close_month(kit.company_id, date("2026-03-01"));
-
-        let refused = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(
-                &kit.owner(),
-                UpdateSaleRequest {
-                    id: sale.id(),
-                    buyer_id: None,
-                    price_per_sack: None,
-                    contract_id: Some(contract.id()),
-                    due_on: None,
-                    version: None,
-                    confirm_end_allocations: None,
-                    confirm_over_contract: None,
-                },
-            )
-            .await;
-
-        assert!(matches!(refused, Err(UseCaseError::PeriodClosed { .. })));
-        assert!(kit.store.state().offsets.is_empty());
     }
 
     #[tokio::test]

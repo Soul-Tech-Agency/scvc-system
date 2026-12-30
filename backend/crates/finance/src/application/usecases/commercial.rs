@@ -24,7 +24,6 @@ use crate::enterprise::value_objects::calendar::{end_of, format_date, start_of};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
-use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
@@ -62,19 +61,6 @@ pub struct PaidFromInput {
     pub card_id: Option<Uuid>,
     pub installments: Option<i16>,
     pub settled_on: NaiveDate,
-}
-
-/// A closed month of the company locks a payment of a purchase, of a freight (the carrier's of an
-/// input purchase included) or of a Funrural guide, whatever account it leaves (FEC-13).
-pub fn payment_month(title: &Title, settled_on: NaiveDate) -> Option<PeriodTouch> {
-    matches!(
-        title.origin(),
-        TitleOrigin::Purchase(_)
-            | TitleOrigin::InputPurchase(_)
-            | TitleOrigin::Freight(_)
-            | TitleOrigin::MonthlyWithholding(_)
-    )
-    .then(|| PeriodTouch::month(title.company_id(), settled_on))
 }
 
 /// Settles the whole title, and answers what the audit says of the card, `null` without one.
@@ -130,9 +116,6 @@ pub async fn settle_paid(
             .map_err(|error| of_paid_from(error.into()))?,
         None => serde_json::Value::Null,
     };
-    changes
-        .periods
-        .extend(payment_month(title, settlement.settled_on()));
     changes.transactions.push(Stored::New(transaction));
     changes.settlements.push(Stored::New(settlement));
     Ok(entered)
@@ -352,23 +335,14 @@ fn fixation_due(contract: &Contract, fixed_on: NaiveDate, delivered_on: NaiveDat
     contract.due_date(fixed_on.max(delivered_on))
 }
 
-/// Reverses the bill of an operation undone, and answers whether it is kept because it has money.
-/// A kept bill is written as it is: its version makes an undo and the reversal of its last payment
-/// at the same moment conflict, and the one that runs again sees the other (`retire_undone`).
-pub fn undo_title(
-    title: Option<Title>,
-    cause: ReversalCause,
-    changes: &mut Changes,
-) -> Result<bool, DomainError> {
+pub fn undo_title(title: Option<Title>, changes: &mut Changes) -> bool {
     match title {
-        None => Ok(false),
-        Some(title) if title.has_settlements() => {
+        None => false,
+        Some(title) if title.has_settlements() => true,
+        Some(mut title) => {
+            title.remove();
             changes.titles.push(Stored::Changed(title));
-            Ok(true)
-        }
-        Some(title) => {
-            reverse_title(title, cause, None, None, changes)?;
-            Ok(false)
+            false
         }
     }
 }
@@ -420,7 +394,7 @@ pub fn release_fixation_items<'a>(
         reverse_title(
             title.clone(),
             cause,
-            Some(sale_id),
+            sale_id,
             Some((value, due_on)),
             &mut reversed,
         )
@@ -508,7 +482,7 @@ pub async fn undo_sale(
                 changes.titles.push(Stored::Changed(title));
             }
         } else {
-            reverse_title(title, cause, Some(sale.id()), None, changes)?;
+            reverse_title(title, cause, sale.id(), None, changes)?;
         }
     }
     let mut standing = Vec::new();
@@ -539,7 +513,7 @@ pub async fn undo_sale(
 }
 
 /// Adds the reversals of `from`: their offsets, settlements, titles, and months.
-pub fn add_reversals(mut from: Changes, changes: &mut Changes) {
+fn add_reversals(mut from: Changes, changes: &mut Changes) {
     changes.periods.append(&mut from.periods);
     changes.offsets.append(&mut from.offsets);
     changes.settlements.append(&mut from.settlements);
@@ -806,7 +780,7 @@ impl FixationPool {
                 let amount = off_the_title(&title, -net);
                 let due_on = fixation_due(&self.contract, slot.fixation.fixed_on(), sold_on);
                 let part = Some((amount, due_on));
-                reverse_title(title, cause, Some(sale_id), part, &mut self.reversals)?;
+                reverse_title(title, cause, sale_id, part, &mut self.reversals)?;
             }
         }
         Ok(())

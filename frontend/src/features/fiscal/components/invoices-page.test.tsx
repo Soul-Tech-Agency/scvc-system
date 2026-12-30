@@ -69,14 +69,6 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("InvoicesPage", () => {
-  it("shows the remark of a note recorded after its month was closed", async () => {
-    const remark = "Nota de 09/2026 lançada depois do fechamento.";
-    serveInvoices(() => [anInvoice({ id: "late", direction: "received", issue: null, late_remark: remark })]);
-    renderPage(<InvoicesPage />);
-
-    expect((await screen.findAllByText(remark)).length).toBeGreaterThan(0);
-  });
-
   it("shows ForbiddenState without invoice:read", () => {
     renderPage(<InvoicesPage />, { membership: restrictedTo("tax_rule:read") });
 

@@ -134,7 +134,6 @@ export function aTicket({ corrections = [], ...overrides }: TicketFixture = {}):
     stock_movement_id: "01960000-0000-7000-8000-000000000f01",
     stock_rejection: null,
     stock_rejection_title_id: null,
-    closed_month: null,
     harvest_id: null,
     harvest_name: null,
     alerted_at: null,

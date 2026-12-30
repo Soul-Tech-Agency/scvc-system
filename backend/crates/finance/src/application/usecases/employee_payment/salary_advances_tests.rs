@@ -378,18 +378,6 @@ async fn a_salary_launched_before_the_rule_is_deducted_only_when_asked() {
 }
 
 #[tokio::test]
-async fn an_advance_is_not_deducted_from_the_salary_of_a_closed_month() {
-    let kit = Kit::new();
-    let (id, _) = launched_before_the_rule(&kit, kit.employee("José")).await;
-    kit.store.close_month(kit.company_id, date("2026-11-01"));
-
-    assert!(matches!(
-        deduct(&kit, &WRITER, id).await,
-        Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-11-01")
-    ));
-}
-
-#[tokio::test]
 async fn deducting_needs_both_permissions_and_the_own_company() {
     let kit = Kit::new();
     let (id, _) = launched_before_the_rule(&kit, kit.employee("José")).await;

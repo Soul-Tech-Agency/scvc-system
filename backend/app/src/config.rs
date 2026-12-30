@@ -6,7 +6,6 @@ use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 
 mod media;
-mod technical_supplier;
 
 pub use media::MediaConfig;
 
@@ -120,7 +119,6 @@ pub struct Config {
     pub awaiting_alert_mode: weighing::AwaitingAlertMode,
     pub messaging: Messaging,
     pub certificate_key: [u8; 32],
-    pub technical_supplier: fiscal::TechnicalSupplier,
     pub file_storage: FileStorageSettings,
     pub scale_app_download_base_url: Option<String>,
     pub fiscal_retention_purge_enabled: bool,
@@ -176,7 +174,6 @@ impl Config {
             awaiting_alert_mode,
             messaging: messaging(&lookup, environment)?,
             certificate_key: certificate_key(&lookup)?,
-            technical_supplier: technical_supplier::technical_supplier(&lookup),
             file_storage: file_storage(&lookup, environment)?,
             scale_app_download_base_url: scale_app_download_base_url(&lookup, environment)?,
             fiscal_retention_purge_enabled: fiscal_retention_purge_enabled(&lookup)?,
@@ -1291,22 +1288,6 @@ mod tests {
     #[test]
     fn reads_the_certificate_key() {
         assert_eq!(load(variables(&[])).unwrap().certificate_key, [b'x'; 32]);
-    }
-
-    #[test]
-    fn a_half_filled_technical_supplier_never_stops_the_startup() {
-        let config = load(variables(&[
-            ("NFE_SUPPLIER_CNPJ", "11222333000182"),
-            ("NFE_CSRT_PR_PRODUCTION_CODE", "curto"),
-        ]))
-        .unwrap();
-
-        assert!(
-            config
-                .technical_supplier
-                .group_for("PR", fiscal::NfeEnvironment::Production)
-                .is_err()
-        );
     }
 
     #[test]

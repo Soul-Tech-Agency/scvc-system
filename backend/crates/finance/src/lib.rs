@@ -70,7 +70,7 @@ pub use infra::database::installment_backfill::{
 pub use infra::database::legacy_link::{
     LegacyLinkReport, LegacyLinkRun, LegacyLinking, legacy_link_report, link_legacy_money,
 };
-pub use infra::database::month_close_repository::{find_closed_months, find_live_month_closes};
+pub use infra::database::month_close_repository::find_closed_months;
 pub use infra::database::payroll_queries::{
     PayrollEmployeePayment, PayrollTitle, find_payroll_employee_payments, find_payroll_titles,
     find_unlinked_payroll_titles,
@@ -94,7 +94,6 @@ pub use infra::http::{
     card_preview_router, documents_router, intercompany_not_charged_router, not_charged_router,
     router, service_contracts_router, shareholder_router, sharing_router, statements_router,
     upload_prechecks, with_fiscal_notes, with_owner_directory, with_staged_uploads,
-    withholdings_router,
 };
 
 /// Asked before the stock undoes an operation: 422 `title_has_settlements` while one of the targets
@@ -291,10 +290,6 @@ pub const SERVICE_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 /// ADR 0042 D8.1: the sócio's position serves grain merchants only (#128 Q-8 default).
 pub const SHAREHOLDER_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
-/// The withheld taxes' router serves grain merchants only (user, 2026-12-29): a farm is withheld
-/// from, it doesn't withhold.
-pub const WITHHOLDING_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
-
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;
     Ok(())
@@ -417,9 +412,6 @@ mod tests {
             "shared_account:use",
             "shareholder_account:read",
             "shareholder_account:post",
-            "withholding_tax:create",
-            "withholding_tax:update",
-            "withholding_tax:delete",
         ] {
             assert!(
                 OWNER_GRANTED_PERMISSIONS.contains(&permission),
@@ -455,11 +447,6 @@ mod tests {
     #[test]
     fn the_shareholder_position_serves_grain_merchants_only() {
         assert_eq!(SHAREHOLDER_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
-    }
-
-    #[test]
-    fn the_withheld_taxes_serve_grain_merchants_only() {
-        assert_eq!(WITHHOLDING_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
     }
 
     #[sqlx::test(migrations = false)]

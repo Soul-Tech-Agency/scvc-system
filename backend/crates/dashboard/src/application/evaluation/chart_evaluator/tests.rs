@@ -189,7 +189,6 @@ fn category(name: &str, amounts: &[(&str, bool, i128)]) -> CategoryMonths {
                 month: day(month),
                 payroll: *payroll,
                 amount: *amount,
-                encontro: 0,
             })
             .collect(),
     }
@@ -869,14 +868,9 @@ fn with(world: &World, side: OpenSide, name: Option<&str>, amount: i128) -> Uuid
     let id = Uuid::now_v7();
     world.sources.change(|figures| {
         let partner_id = Some(id);
-        figures.open_by_partner.push((
-            side,
-            PartnerAmount {
-                partner_id,
-                amount,
-                encontro: 0,
-            },
-        ));
+        figures
+            .open_by_partner
+            .push((side, PartnerAmount { partner_id, amount }));
         if let Some(name) = name {
             figures.partner_names.insert(id, name.to_string());
         }
@@ -929,7 +923,6 @@ async fn who_was_removed_and_what_has_no_supplier_keep_their_bars_without_a_name
         let none = PartnerAmount {
             partner_id: None,
             amount: 10_000,
-            encontro: 0,
         };
         figures.open_by_partner.push((OpenSide::ToPay, none));
         figures.paid_by_partner = vec![none];
@@ -1383,7 +1376,6 @@ async fn who_sold_and_who_bought_the_grain_are_ranked_in_sacks() {
     let partner = |partner_id, sacks| PartnerAmount {
         partner_id,
         amount: grams(sacks),
-        encontro: 0,
     };
     world.sources.change(|figures| {
         figures.partner_names = HashMap::from([(known, "João".to_string())]);
@@ -1730,22 +1722,4 @@ async fn the_yield_of_each_field_is_in_sacks_per_hectare_and_never_added_up() {
         ]
     );
     assert_eq!((bars(&chart).rest, bars(&chart).total), (None, ("", false)));
-}
-
-#[tokio::test]
-async fn a_chart_says_how_much_of_it_was_an_encontro() {
-    let world = World::new();
-    let mut freight = category("Frete", &[("2026-11-01", false, 30_000)]);
-    freight.amounts[0].encontro = 12_345;
-    expenses(&world, vec![freight]);
-
-    let chart = of_owner(
-        &world,
-        ReadyChart::ExpensesByCategory {
-            period: ChartPeriod::ThisMonth,
-        },
-    )
-    .await;
-
-    assert_eq!(chart.encontro.as_deref(), Some("123.45"));
 }

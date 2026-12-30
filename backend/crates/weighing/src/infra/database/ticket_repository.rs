@@ -78,24 +78,6 @@ macro_rules! change_shown_in_review {
     };
 }
 
-macro_rules! awaiting_month {
-    () => {
-        concat!(
-            " FROM weighing.ticket_stock k
-             JOIN weighing.tickets t ON t.id = k.ticket_id
-             WHERE k.stock_status = 'rejected' AND k.stock_rejection = 'period_closed'
-               AND t.deleted_at IS NULL AND ",
-            not_held_at_scale!()
-        )
-    };
-}
-
-macro_rules! weighing_month {
-    () => {
-        "date_trunc('month', t.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date"
-    };
-}
-
 macro_rules! select_tickets {
     () => {
         "SELECT t.id, t.company_id, t.scale_id, t.external_id, t.scale_code, t.direction,
@@ -193,12 +175,7 @@ macro_rules! filter_tickets {
                   SELECT 1 FROM weighing.ticket_scale_changes g
                   WHERE g.ticket_id = t.id AND ",
             change_shown_in_review!(),
-            "))
-                 OR ($20 = 'month_closed' AND k.stock_status = 'rejected'
-                     AND k.stock_rejection = 'period_closed' AND NOT EXISTS (
-                  SELECT 1 FROM weighing.ticket_scale_removals r
-                  WHERE r.ticket_id = t.id
-                    AND r.status IN ('open', 'reverting', 'in_review', 'excluded'))))
+            ")))
             AND ($21::boolean IS NULL OR EXISTS (
                   SELECT 1 FROM weighing.ticket_scale_removals r
                   WHERE r.ticket_id = t.id AND r.status = 'kept') = $21)
@@ -213,13 +190,11 @@ macro_rules! filter_tickets {
             AND ($30::boolean IS NULL OR (k.stock_status = 'rejected'
                   AND k.stock_rejection IS NOT DISTINCT FROM 'possible_duplicate') = $30)
             AND ($31::boolean IS NULL OR (k.not_posted_at IS NOT NULL) = $31)
-            AND ($32::boolean IS NULL OR (k.stock_status = 'rejected'
-                  AND k.stock_rejection IS NOT DISTINCT FROM 'period_closed') = $32)
-            AND ($33::boolean IS NULL OR (t.warns_single_discount
+            AND ($32::boolean IS NULL OR (t.warns_single_discount
                   AND t.direction = 'inbound'
                   AND t.single_discount_approved_at IS NULL
                   AND (SELECT count(*) FROM weighing.ticket_discounts d
-                       WHERE d.ticket_id = t.id AND d.weight_grams > 0) = 1) = $33)"
+                       WHERE d.ticket_id = t.id AND d.weight_grams > 0) = 1) = $32)"
         )
     };
 }
@@ -2161,7 +2136,6 @@ impl TicketRepository for PgTicketRepository {
             .bind(partner_ids)
             .bind(filter.possible_duplicate)
             .bind(filter.do_not_post)
-            .bind(filter.awaiting_month)
             .bind(filter.single_discount_waiting)
             .fetch_all(&mut *conn)
             .await?;
@@ -2197,7 +2171,6 @@ impl TicketRepository for PgTicketRepository {
             .bind(partner_ids)
             .bind(filter.possible_duplicate)
             .bind(filter.do_not_post)
-            .bind(filter.awaiting_month)
             .bind(filter.single_discount_waiting)
             .fetch_one(&mut *conn)
             .await?;
@@ -2527,25 +2500,39 @@ impl TicketRepository for PgTicketRepository {
         old: &Ticket,
         around: DateTime<Utc>,
     ) -> Result<Vec<RedoCandidate>, RepositoryError> {
-        let rows: Vec<(Uuid, String, i64, bool, bool, bool)> = sqlx::query_as(concat!(
+        let rows: Vec<(Uuid, String, i64, bool, bool, bool)> = sqlx::query_as(
             "SELECT n.id, n.scale_code,
                     (n.gross_weight_kg - n.tare_weight_kg)::bigint * 1000 - n.discount_weight_grams,
                     n.scale_code = o.scale_code,
                     n.tractor_plate IS NOT NULL AND n.tractor_plate = o.tractor_plate,
                     abs(extract(epoch FROM n.first_weighing_at - o.first_weighing_at)) <= 86400
              FROM weighing.tickets o
-             JOIN weighing.tickets n ON n.company_id = o.company_id
-             WHERE o.id = $1 AND o.company_id = $2 AND n.deleted_at IS NULL
+             JOIN weighing.tickets n
+               ON n.company_id = o.company_id AND n.scale_id = o.scale_id
+              AND n.direction = o.direction AND n.id <> o.id AND n.deleted_at IS NULL
+             WHERE o.id = $1 AND o.company_id = $2
                AND n.created_at BETWEEN $3 - interval '48 hours' AND $3 + interval '48 hours'
+               AND (SELECT p.alias_id FROM weighing.ticket_participants p
+                    WHERE p.ticket_id = n.id AND p.partner_type = 'producer')
+                   IS NOT DISTINCT FROM
+                   (SELECT p.alias_id FROM weighing.ticket_participants p
+                    WHERE p.ticket_id = o.id AND p.partner_type = 'producer')
+               AND (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = n.id)
+                   IS NOT DISTINCT FROM
+                   (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = o.id)
                AND NOT EXISTS (
                  SELECT 1 FROM weighing.ticket_scale_removals r
                  WHERE r.ticket_id = n.id
                    AND r.status IN ('open', 'reverting', 'in_review', 'excluded'))
-               AND ",
-            may_redo!(),
-            " ORDER BY n.created_at, n.id
-             LIMIT 20"
-        ))
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.new_ticket_id = n.id AND d.status <> 'rejected')
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.old_ticket_id = o.id AND d.new_ticket_id = n.id)
+             ORDER BY n.created_at, n.id
+             LIMIT 20",
+        )
         .bind(old.id())
         .bind(old.company_id())
         .bind(around)
@@ -2805,19 +2792,10 @@ impl TicketRepository for PgTicketRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
-        let months_closed: i64 = sqlx::query_scalar(concat!(
-            "SELECT count(*)",
-            awaiting_month!(),
-            " AND t.company_id = $1"
-        ))
-        .bind(company_id)
-        .fetch_one(&self.pool)
-        .await?;
         let (awaiting_links, rejected, possible_duplicates): (i64, i64, i64) = sqlx::query_as(
             "SELECT count(*) FILTER (WHERE k.stock_status = 'awaiting_links'),
                     count(*) FILTER (WHERE k.stock_status = 'rejected'
-                      AND k.stock_rejection IS DISTINCT FROM 'possible_duplicate'
-                      AND k.stock_rejection IS DISTINCT FROM 'period_closed'),
+                      AND k.stock_rejection IS DISTINCT FROM 'possible_duplicate'),
                     count(*) FILTER (WHERE k.stock_status = 'rejected'
                       AND k.stock_rejection = 'possible_duplicate')
              FROM weighing.ticket_stock k
@@ -2832,7 +2810,6 @@ impl TicketRepository for PgTicketRepository {
             removals,
             changes,
             reasons_pending,
-            months_closed,
             awaiting_links,
             rejected,
             possible_duplicates,
@@ -2958,79 +2935,6 @@ impl TicketRepository for PgTicketRepository {
         .execute(&self.pool)
         .await?;
         Ok(())
-    }
-
-    async fn months_awaited(&self) -> Result<Vec<(Uuid, NaiveDate)>, RepositoryError> {
-        Ok(sqlx::query_as(concat!(
-            "SELECT DISTINCT t.company_id, ",
-            weighing_month!(),
-            " AS month",
-            awaiting_month!(),
-            no_old_one_in_review!(),
-            " ORDER BY 1, 2"
-        ))
-        .fetch_all(&self.pool)
-        .await?)
-    }
-
-    async fn awaiting_months(
-        &self,
-        months: &[(Uuid, NaiveDate)],
-        after: Option<&TicketKey>,
-        limit: i64,
-    ) -> Result<Vec<TicketKey>, RepositoryError> {
-        let (companies, months): (Vec<Uuid>, Vec<NaiveDate>) = months.iter().copied().unzip();
-        let rows: Vec<(Uuid, Uuid, DateTime<Utc>)> = sqlx::query_as(concat!(
-            "SELECT t.company_id, t.id, t.second_weighing_at",
-            awaiting_month!(),
-            no_old_one_in_review!(),
-            " AND (t.company_id, ",
-            weighing_month!(),
-            ") IN (SELECT * FROM unnest($1::uuid[], $2::date[]))
-               AND ($4::timestamptz IS NULL OR (t.second_weighing_at, t.id) > ($4, $5))
-             ORDER BY t.second_weighing_at, t.id
-             LIMIT $3"
-        ))
-        .bind(companies)
-        .bind(months)
-        .bind(limit)
-        .bind(after.map(|key| key.second_weighing_at))
-        .bind(after.map(|key| key.id))
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(company_id, id, second_weighing_at)| TicketKey {
-                company_id,
-                id,
-                second_weighing_at,
-            })
-            .collect())
-    }
-
-    async fn old_ones_in_review(
-        &self,
-        company_id: Uuid,
-        ids: &[Uuid],
-    ) -> Result<Vec<(Uuid, String)>, RepositoryError> {
-        let rows: Vec<(Uuid, Option<String>)> = sqlx::query_as(concat!(
-            "SELECT t.id, (SELECT o.scale_code",
-            old_one_in_review!(),
-            " ORDER BY o.second_weighing_at, o.id LIMIT 1)
-             FROM weighing.ticket_stock k
-             JOIN weighing.tickets t ON t.id = k.ticket_id
-             WHERE (k.stock_status = 'rejected' AND k.stock_rejection = 'period_closed'
-                    OR k.not_posted_at IS NOT NULL)
-               AND t.deleted_at IS NULL AND t.company_id = $1 AND t.id = ANY($2)"
-        ))
-        .bind(company_id)
-        .bind(ids)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|(id, old_code)| Some((id, old_code?)))
-            .collect())
     }
 
     async fn awaiting_alerts(
@@ -3485,7 +3389,7 @@ mod tests {
     async fn the_summary_counts_the_stock_situations_as_the_list_does(pool: PgPool) {
         let pg = PgWorld::new(pool.clone()).await;
         let mut tickets = Vec::new();
-        for external_id in ["1", "2", "3", "4", "5", "6", "7", "8", "9"] {
+        for external_id in ["1", "2", "3", "4", "5", "6", "7", "8"] {
             let mut request = pg.request();
             request.external_id = external_id.to_string();
             tickets.push(pg.import(request).await.id());
@@ -3494,13 +3398,11 @@ mod tests {
             "UPDATE weighing.ticket_stock
              SET stock_status = 'rejected',
                  stock_rejection = CASE WHEN ticket_id = ANY($2) THEN 'possible_duplicate'
-                   WHEN ticket_id = $3 THEN 'period_closed'
                    ELSE 'insufficient_stock' END
-             WHERE ticket_id = ANY($1 || $2) OR ticket_id = $3",
+             WHERE ticket_id = ANY($1 || $2)",
         )
         .bind(&tickets[..3])
-        .bind(&tickets[6..8])
-        .bind(tickets[8])
+        .bind(&tickets[6..])
         .execute(&pool)
         .await
         .unwrap();
@@ -3516,41 +3418,17 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(
-            (
-                summary.awaiting_links,
-                summary.rejected,
-                summary.months_closed,
-                summary.possible_duplicates,
-            ),
-            (2, 2, 1, 2)
-        );
-        for (status, possible_duplicate, awaiting_month, count) in [
-            (
-                StockStatus::AwaitingLinks,
-                None,
-                None,
-                summary.awaiting_links,
-            ),
-            (
-                StockStatus::Rejected,
-                Some(false),
-                Some(false),
-                summary.rejected,
-            ),
+        assert_eq!((summary.awaiting_links, summary.rejected), (2, 2));
+        assert_eq!(summary.possible_duplicates, 2);
+        for (status, possible_duplicate, count) in [
+            (StockStatus::AwaitingLinks, None, summary.awaiting_links),
+            (StockStatus::Rejected, Some(false), summary.rejected),
             (
                 StockStatus::Rejected,
                 Some(true),
-                None,
                 summary.possible_duplicates,
             ),
-            (
-                StockStatus::Rejected,
-                None,
-                Some(true),
-                summary.months_closed,
-            ),
-            (StockStatus::Rejected, None, None, 5),
+            (StockStatus::Rejected, None, 4),
         ] {
             let listed = pg
                 .tickets()
@@ -3559,17 +3437,13 @@ mod tests {
                     &TicketFilter {
                         stock_status: Some(status),
                         possible_duplicate,
-                        awaiting_month,
                         ..TicketFilter::default()
                     },
                     &PageRequest::new(None, None).unwrap(),
                 )
                 .await
                 .unwrap();
-            assert_eq!(
-                count, listed.total,
-                "{status:?} {possible_duplicate:?} {awaiting_month:?}"
-            );
+            assert_eq!(count, listed.total, "{status:?} {possible_duplicate:?}");
         }
         let elsewhere = pg
             .tickets()
@@ -3655,13 +3529,9 @@ mod tests {
         request.external_id = "9002".to_string();
         let other = pg.import(request).await;
         pg.link().await;
-        crate::infra::jobs::request_ticket_stock(
-            pool,
-            crate::infra::database::testing::open_months(),
-            None,
-        )
-        .await
-        .unwrap();
+        crate::infra::jobs::request_ticket_stock(pool, None)
+            .await
+            .unwrap();
         let balance = NegativeBalance::new(Some(pg.world.harvest), -2_540_500).unwrap();
         for (id, fact) in [(negative.id(), Some(balance)), (other.id(), None)] {
             let mut ticket = pg.stored(id).await;
@@ -3885,13 +3755,7 @@ mod race_tests {
     async fn requested(pg: &PgWorld) -> Ticket {
         let ticket = pg.import(pg.request()).await;
         pg.link().await;
-        request_ticket_stock(
-            pg.pool.clone(),
-            crate::infra::database::testing::open_months(),
-            None,
-        )
-        .await
-        .unwrap();
+        request_ticket_stock(pg.pool.clone(), None).await.unwrap();
         let ticket = pg.stored(ticket.id()).await;
         assert_eq!(ticket.stock().status(), StockStatus::Requested);
         ticket
@@ -4092,9 +3956,7 @@ mod race_tests {
         let rival = {
             let pool = pg.pool.clone();
             async move {
-                request_ticket_stock(pool, crate::infra::database::testing::open_months(), None)
-                    .await
-                    .unwrap();
+                request_ticket_stock(pool, None).await.unwrap();
             }
         };
 
@@ -4137,7 +3999,7 @@ mod race_tests {
 
         let first = RequestTicketStockUseCase::new(
             RacingTickets::new(pg.tickets(), rival),
-            alias_readers(&pool, crate::infra::database::testing::open_months()),
+            alias_readers(&pool),
         )
         .handle(&system_caller(), RequestTicketStockRequest)
         .await
@@ -4148,16 +4010,7 @@ mod race_tests {
         assert_eq!(waiting.stock().status(), StockStatus::AwaitingLinks);
         assert!(waiting.is_corrected());
         assert!(published::<TicketStockRequested>(&pool).await.is_empty());
-        assert_eq!(
-            request_ticket_stock(
-                pool.clone(),
-                crate::infra::database::testing::open_months(),
-                None
-            )
-            .await
-            .unwrap(),
-            1
-        );
+        assert_eq!(request_ticket_stock(pool.clone(), None).await.unwrap(), 1);
         let stored = pg.stored(ticket.id()).await;
         assert_eq!(stored.stock().status(), StockStatus::Requested);
         assert_eq!(stored.tractor_plate().unwrap().as_str(), "XYZ9A87");
@@ -4281,13 +4134,7 @@ mod race_tests {
             tickets.push(pg.import(request).await.id());
         }
         pg.link().await;
-        request_ticket_stock(
-            pool.clone(),
-            crate::infra::database::testing::open_months(),
-            None,
-        )
-        .await
-        .unwrap();
+        request_ticket_stock(pool.clone(), None).await.unwrap();
         let movements: Vec<Uuid> = tickets.iter().map(|_| Uuid::now_v7()).collect();
 
         let mut tasks = Vec::new();
@@ -4344,7 +4191,7 @@ mod race_tests {
             }));
             let job = pool.clone();
             tasks.push(tokio::spawn(async move {
-                request_ticket_stock(job, crate::infra::database::testing::open_months(), None)
+                request_ticket_stock(job, None)
                     .await
                     .map(|_| ())
                     .map_err(|error| format!("job: {error:?}"))
@@ -4458,9 +4305,7 @@ mod race_tests {
         let rival = {
             let pool = pg.pool.clone();
             async move {
-                request_ticket_stock(pool, crate::infra::database::testing::open_months(), None)
-                    .await
-                    .unwrap();
+                request_ticket_stock(pool, None).await.unwrap();
             }
         };
         let heavier = || {
@@ -4989,13 +4834,9 @@ mod resend_tests {
         let pg = PgWorld::new(pool.clone()).await;
         let first = pg.import(pg.request()).await;
         pg.link().await;
-        crate::infra::jobs::request_ticket_stock(
-            pool.clone(),
-            crate::infra::database::testing::open_months(),
-            None,
-        )
-        .await
-        .unwrap();
+        crate::infra::jobs::request_ticket_stock(pool.clone(), None)
+            .await
+            .unwrap();
 
         let again = send(&pg, pg.request()).await.unwrap();
         let requested = published::<TicketStockRequested>(&pool).await;

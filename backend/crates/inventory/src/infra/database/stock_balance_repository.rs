@@ -312,7 +312,7 @@ mod tests {
             )],
         })
         .unwrap();
-        PgMovementRepository::with_open_months(pool.clone())
+        PgMovementRepository::new(pool.clone())
             .register(&[movement], None, &records)
             .await
             .unwrap();
@@ -1185,7 +1185,7 @@ mod tests {
             .await
             .unwrap();
         let joao = Uuid::now_v7();
-        let movements = PgMovementRepository::with_open_months(pool.clone());
+        let movements = PgMovementRepository::new(pool.clone());
         let line = |quantity| {
             MovementLine::new(
                 company_id,

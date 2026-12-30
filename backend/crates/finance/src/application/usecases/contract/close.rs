@@ -10,8 +10,6 @@ use super::{contract_json, detail_label_ids, shortfall_description};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::{GeneratedTitle, generated};
 use crate::application::usecases::partner_contract::require_member;
-use crate::application::usecases::period_lock::due_months;
-use crate::application::usecases::reversal::number_reissue;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, rule, system_category_of,
 };
@@ -100,7 +98,6 @@ impl CloseContractUseCase {
                     .subject_ids(std::iter::once(contract.partner_id()).chain(broker_ids));
             let mut changes = Changes::audited(action);
             changes.contracts.push(Stored::Changed(contract.clone()));
-            changes.periods.extend(title.iter().flat_map(due_months));
             changes.titles.extend(title.map(Stored::New));
             self.repositories.unit_of_work.commit(changes).await?;
         }
@@ -179,7 +176,7 @@ impl CloseContractUseCase {
             SystemCategory::ContractShortfallReceivable,
         )
         .await?;
-        let mut title = generated(GeneratedTitle {
+        Ok(generated(GeneratedTitle {
             company_id,
             kind: TitleKind::Receivable,
             partner_id: contract.partner_id(),
@@ -190,9 +187,7 @@ impl CloseContractUseCase {
                 due_on: charge.due_on,
                 amount: charge.amount,
             }],
-        })?;
-        number_reissue(&self.repositories, &mut title).await?;
-        Ok(title)
+        })?)
     }
 }
 

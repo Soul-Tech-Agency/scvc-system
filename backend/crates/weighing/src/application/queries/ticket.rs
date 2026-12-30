@@ -36,8 +36,6 @@ pub struct RefusedExitSummary {
     pub quantity_grams: i64,
     pub customer_id: Option<Uuid>,
     pub second_weighing_at: DateTime<Utc>,
-    /// It may redo a ticket deleted at the scale and not reviewed: nothing posts it until then.
-    pub old_one_in_review: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

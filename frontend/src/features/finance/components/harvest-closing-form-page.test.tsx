@@ -315,18 +315,6 @@ describe("HarvestClosingFormPage", () => {
     expect(screen.queryByLabelText("Preço da sobra")).not.toBeInTheDocument();
   });
 
-  it.each([
-    [1, "1 ticket ficou de fora", /Ver o ticket.*abre em outra aba/],
-    [2, "2 tickets ficaram de fora", /Ver os tickets.*abre em outra aba/],
-  ])("says how many tickets the review of the old ones left out (%i)", async (tickets_in_review, words, link) => {
-    servePreview(() => aPreview({ tickets_in_review }));
-    serveClosings(() => []);
-    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
-
-    expect(await screen.findByText(new RegExp(`^${words}`))).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: link })).toHaveAttribute("href", "/balanca/revisao?aba=mes-fechado");
-  });
-
   it("tells a harvest closed and reopened before, with its history", async () => {
     servePreview(() => aPreview({ products: [aPreviewProduct({ carried_surplus_quantity: 20_799_000, carried_surplus_value: 4_159_800 })] }));
     serveClosings(() => [aClosing({ status: "reopened" })]);

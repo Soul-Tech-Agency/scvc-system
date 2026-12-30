@@ -1780,7 +1780,6 @@ fn listed(partners: &BTreeMap<Option<Uuid>, i64>) -> Vec<PartnerAmount> {
         .map(|(partner_id, amount)| PartnerAmount {
             partner_id: *partner_id,
             amount: *amount,
-            encontro: 0,
         })
         .collect()
 }

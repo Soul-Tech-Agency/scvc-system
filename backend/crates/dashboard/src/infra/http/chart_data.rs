@@ -547,10 +547,6 @@ pub enum DashboardBarsShapeData {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DashboardColumnsChartData {
-    /// How much of what is drawn was paid or received by encontro de contas, as a figure.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false, required = false)]
-    encontro_amount: Option<String>,
     shape: DashboardColumnsShapeData,
     empty: bool,
     notes: Vec<DashboardChartNoteData>,
@@ -562,10 +558,6 @@ pub struct DashboardColumnsChartData {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DashboardBarsChartData {
-    /// How much of what is drawn was paid or received by encontro de contas, as a figure.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false, required = false)]
-    encontro_amount: Option<String>,
     shape: DashboardBarsShapeData,
     empty: bool,
     notes: Vec<DashboardChartNoteData>,
@@ -597,7 +589,6 @@ pub enum DashboardChartData {
 impl From<&Chart> for DashboardChartData {
     fn from(chart: &Chart) -> Self {
         let empty = chart.empty;
-        let encontro_amount = chart.encontro.clone();
         let notes = chart.notes.iter().copied().map(Into::into).collect();
         let chosen = DashboardChartChosenData {
             product: chart.chosen.product.as_ref().map(Into::into),
@@ -606,7 +597,6 @@ impl From<&Chart> for DashboardChartData {
         match &chart.drawing {
             Drawing::Columns { columns, series } => Self::Columns(DashboardColumnsChartData {
                 shape: DashboardColumnsShapeData::Columns,
-                encontro_amount,
                 empty,
                 notes,
                 chosen,
@@ -622,7 +612,6 @@ impl From<&Chart> for DashboardChartData {
                 without_price,
             } => Self::Bars(DashboardBarsChartData {
                 shape: DashboardBarsShapeData::Bars,
-                encontro_amount,
                 empty,
                 notes,
                 chosen,

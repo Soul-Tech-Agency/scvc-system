@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ACCOUNTANT_PERMISSIONS,
   RESOURCE_LABELS,
   RESOURCE_MODULES,
   actionLabel,
@@ -162,7 +161,6 @@ describe("resource labels of the design system (6.10)", () => {
     ["tax_profile", "Perfis fiscais de cliente"],
     ["partner_tax_profile", "Perfis fiscais dos parceiros"],
     ["product_tax", "Dados fiscais dos produtos"],
-    ["fiscal_profile", "Perfil fiscal"],
     ["payroll", "Folha"],
   ])("names the resource %s as %s", (resource, label) => {
     expect(resourceLabel(resource)).toBe(label);
@@ -173,16 +171,6 @@ describe("resource labels of the design system (6.10)", () => {
     expect(`${actionLabel("integration_key", "delete")} ${resourceLabel("integration_key")}`).toBe(
       "Revogar Chaves de integração",
     );
-  });
-
-  it("gives the accountant no removal, no partner data and nothing outside the fiscal module", () => {
-    expect(ACCOUNTANT_PERMISSIONS).toHaveLength(9);
-    for (const code of ACCOUNTANT_PERMISSIONS) {
-      const parsed = parsePermission(code);
-      expect(parsed && RESOURCE_MODULES[parsed.resource]).toBe("fiscal");
-      expect(parsed?.action).not.toBe("delete");
-      expect(parsed?.resource).not.toBe("partner_tax_profile");
-    }
   });
 
   it("knows the module of every resource that has a label", () => {

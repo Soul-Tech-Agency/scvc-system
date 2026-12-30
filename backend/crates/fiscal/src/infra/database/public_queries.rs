@@ -34,8 +34,6 @@ pub struct NoteForTitle {
     pub invoice_id: Uuid,
     pub number: String,
     pub issued_on: NaiveDate,
-    /// The month it was recorded in when it came after its own month closed.
-    pub recorded_month: Option<NaiveDate>,
     pub total: i64,
     pub company_role: Option<String>,
     pub counterpart_document: Option<String>,
@@ -51,7 +49,6 @@ struct NoteRow {
     id: Uuid,
     number: String,
     issued_on: NaiveDate,
-    recorded_month: Option<NaiveDate>,
     total: i64,
     company_role: Option<String>,
     issuer_document: String,
@@ -69,8 +66,8 @@ pub async fn find_note_for_title(
     invoice_id: Uuid,
 ) -> Result<Option<NoteForTitle>, UseCaseError> {
     let row = sqlx::query_as::<_, NoteRow>(
-        "SELECT i.id, i.number, i.issued_on, i.recorded_month, i.total, d.company_role,
-                i.issuer_document, i.recipient_document, d.signature, d.source, o.operation, o.operation_id,
+        "SELECT i.id, i.number, i.issued_on, i.total, d.company_role, i.issuer_document,
+                i.recipient_document, d.signature, d.source, o.operation, o.operation_id,
                 i.deleted_at IS NULL AS active
          FROM fiscal.invoices i
          LEFT JOIN fiscal.received_invoice_details d ON d.invoice_id = i.id
@@ -102,7 +99,6 @@ pub async fn find_note_for_title(
         invoice_id: row.id,
         number: row.number,
         issued_on: row.issued_on,
-        recorded_month: row.recorded_month,
         total: row.total,
         company_role: row.company_role,
         counterpart_document,

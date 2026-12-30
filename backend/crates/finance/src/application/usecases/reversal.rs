@@ -1,23 +1,18 @@
 use chrono::NaiveDate;
 use serde_json::json;
-use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::Repositories;
-use super::commercial::add_reversals;
-use super::freight::freight_json;
 use super::settlement::settlement_json;
 use super::title::title_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::offset::{Offset, ReversalDraft};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::{add_months, first_of_month, today};
-use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
-use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// A member's act: dated today, and refused by the commit when today's month is closed.
 pub fn asked_by(actor: &Actor, reason: ReversalReason) -> ReversalCause {
@@ -26,7 +21,6 @@ pub fn asked_by(actor: &Actor, reason: ReversalReason) -> ReversalCause {
         settled_on: today(),
         month_closed: false,
         created_by: actor.user_id(),
-        offset_id: None,
     }
 }
 
@@ -55,16 +49,15 @@ pub async fn caused_by_event(
         settled_on: if month_closed { month } else { happened_on },
         month_closed,
         created_by: None,
-        offset_id: None,
     })
 }
 
-/// Reverses a generated bill instead of removing it: all of it, or a part of a fixation's: the amount,
+/// Reverses a receivable instead of removing it: all of it, or a part of a fixation's: the amount,
 /// taken first from the installment of that due date.
 pub fn reverse_title(
     mut title: Title,
     cause: ReversalCause,
-    sale_id: Option<Uuid>,
+    sale_id: Uuid,
     part: Option<(i64, NaiveDate)>,
     changes: &mut Changes,
 ) -> Result<(), DomainError> {
@@ -73,7 +66,7 @@ pub fn reverse_title(
         reason: cause.reason,
         month_closed: cause.month_closed,
         created_by: cause.created_by,
-        sale_id,
+        sale_id: Some(sale_id),
         amount: part.map(|(amount, _)| amount),
         due_on: part.map(|(_, due_on)| due_on),
     })?;
@@ -85,95 +78,6 @@ pub fn reverse_title(
         .settlements
         .extend(planned.settlements.into_iter().map(Stored::New));
     changes.titles.push(Stored::Changed(title));
-    Ok(())
-}
-
-fn undone_reason(origin: TitleOrigin) -> Option<ReversalReason> {
-    match origin {
-        TitleOrigin::Purchase(_) => Some(ReversalReason::PurchaseUndone),
-        TitleOrigin::InputPurchase(_) => Some(ReversalReason::InputPurchaseUndone),
-        TitleOrigin::Withdrawal(_) => Some(ReversalReason::WithdrawalUndone),
-        TitleOrigin::Freight(_) => Some(ReversalReason::FreightUndone),
-        _ => None,
-    }
-}
-
-async fn is_undone(
-    repositories: &Repositories,
-    company_id: Uuid,
-    origin: TitleOrigin,
-) -> Result<bool, UseCaseError> {
-    if let TitleOrigin::Freight(id) = origin {
-        return Ok(repositories
-            .input_purchases
-            .has_undone_freight(company_id, id)
-            .await?);
-    }
-    Ok(repositories
-        .titles
-        .origin_statuses(company_id, &[origin])
-        .await?
-        .into_values()
-        .any(|status| status == CommercialStatus::Reverted.as_str()))
-}
-
-/// The bill of an operation undone while paid stays until its last payment is reversed: the act
-/// that reverses that payment retires the bill in the same commit, and removes the freight an
-/// undone input purchase had kept.
-pub async fn retire_undone(
-    repositories: &Repositories,
-    actor: &Actor,
-    changes: &mut Changes,
-) -> Result<(), UseCaseError> {
-    for change in std::mem::take(&mut changes.titles) {
-        let title = change.entity();
-        let reason = undone_reason(title.origin()).filter(|_| {
-            matches!(change, Stored::Changed(_))
-                && !title.is_removed()
-                && !title.is_reversed()
-                && !title.has_settlements()
-        });
-        let Some(reason) = reason else {
-            changes.titles.push(change);
-            continue;
-        };
-        if !is_undone(repositories, title.company_id(), title.origin()).await? {
-            changes.titles.push(change);
-            continue;
-        }
-        let mut retired = Changes::default();
-        reverse_title(
-            title.clone(),
-            asked_by(actor, reason),
-            None,
-            None,
-            &mut retired,
-        )?;
-        let mut action = ActionPerformed::new(actor, "finance.title.reverse", "title", title.id())
-            .after(json!({ "reversals": reversals_json(&retired) }))
-            .subject_ids(title.partner_id());
-        action.company_id = Some(title.company_id());
-        changes.actions.push(action);
-        if let TitleOrigin::Freight(id) = title.origin()
-            && let Some(stored) = repositories.freights.find(title.company_id(), id).await?
-        {
-            let mut freight = stored.clone();
-            freight.remove();
-            let mut action =
-                ActionPerformed::new(actor, "finance.freight.remove", "freight", freight.id())
-                    .before(freight_json(&stored))
-                    .after(json!({
-                        "freight": freight_json(&freight),
-                        "title_id": title.id(),
-                        "reversals": reversals_json(&retired),
-                    }))
-                    .subject_ids([freight.carrier_id()]);
-            action.company_id = Some(title.company_id());
-            changes.actions.push(action);
-            changes.freights.push(Stored::Changed(freight));
-        }
-        add_reversals(retired, changes);
-    }
     Ok(())
 }
 

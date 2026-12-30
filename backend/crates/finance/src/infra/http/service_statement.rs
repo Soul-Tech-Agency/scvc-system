@@ -141,9 +141,6 @@ pub struct StatementData {
     #[serde(flatten)]
     title: TitleSummaryData,
     received_amount: i64,
-    /// The part of `received_amount` settled by an encontro de contas
-    #[schema(required = false)]
-    received_by_encontro_amount: i64,
     items: Vec<StatementItemData>,
     created_at: DateTime<Utc>,
 }
@@ -160,14 +157,8 @@ impl StatementData {
             total: statement.total(),
             status: statement.status().as_str(),
             reversed_at: statement.reversed_at(),
-            title: TitleSummaryData::of(
-                view.title.as_ref(),
-                view.title_not_charged,
-                0,
-                view.title_encontro,
-            ),
+            title: TitleSummaryData::of(view.title.as_ref(), view.title_not_charged, 0),
             received_amount: view.received_amount(),
-            received_by_encontro_amount: view.title_encontro,
             items: statement
                 .items()
                 .iter()

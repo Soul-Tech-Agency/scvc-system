@@ -13,7 +13,6 @@ import { formatDateTime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 import { useRefusedBill } from "../api/refused-bill";
-import { repostWarning, waitsForMonth } from "../lib/closed-month";
 import { isManualTicket } from "../lib/manual-ticket";
 import type { Ticket } from "../api/tickets";
 import { canBeCovered, duplicateLines, exitKindAndQuantity, exitWhenAndWho } from "../lib/do-not-post";
@@ -36,7 +35,6 @@ import {
   sentBeforeRule,
   stockWeightOf,
 } from "../lib/ticket-view";
-import { HeldChangeNotice, WaitingForMonth } from "./closed-month-notice";
 import { DO_NOT_POST_LABEL } from "./do-not-post-dialog";
 import { useExitHref } from "./do-not-post-parts";
 import type { LinkCode } from "./link-alias-dialog";
@@ -318,7 +316,6 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
         <p>{`Peso lançado: ${kilos(stockWeightOf(ticket))} (peso final)`}</p>
       )}
       <p>{harvest}</p>
-      <HeldChangeNotice ticket={ticket} />
       {canSeeMovements ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>Movimento:</span>
@@ -382,7 +379,6 @@ function RejectedContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
   const cause = rejectionCause(ticket.stock_rejection ?? "", ticket);
   const producer = participantOf(ticket, "producer");
   const product = productCode(ticket);
-  if (waitsForMonth(ticket) && ticket.closed_month) return <WaitingForMonth month={ticket.closed_month} />;
   let fix: ReactNode = null;
   let fixIsLink = false;
   if (cause.fix === "product" && product && canLinkProduct) {
@@ -595,7 +591,6 @@ export function TicketStatusBlock({
       content = (
         <>
           <p>O ticket não conta mais no estoque. Corrija o que for preciso e relance o ticket.</p>
-          {ticket.closed_month ? <p>{repostWarning(ticket.closed_month)}</p> : null}
           {canRepost ? (
             <Buttons>
               <Button type="button" className={BUTTON} onClick={actions.onRepost}>

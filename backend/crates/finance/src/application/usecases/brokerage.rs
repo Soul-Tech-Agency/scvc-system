@@ -6,7 +6,6 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::commercial::{GeneratedTitle, generated, title_of};
-use super::period_lock::{due_months, refuse_closed};
 use super::{Ports, Repositories, invalid, product_name, require_partner, rule, system_category};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms, describe};
@@ -253,7 +252,6 @@ fn reversal_json(reversal: &CommissionReversal) -> serde_json::Value {
         "reason": reversal.reason(),
         "reversed_on": reversal.reversed_on(),
         "created_by": reversal.created_by(),
-        "offset_id": reversal.offset_id(),
     })
 }
 
@@ -286,7 +284,6 @@ enum State {
 pub struct Book {
     contract: Contract,
     brokerage: Brokerage,
-    broker_before: Uuid,
     state: State,
     commissions: Vec<Commission>,
     stored: HashSet<Uuid>,
@@ -309,7 +306,6 @@ impl Book {
         let brokerage = Brokerage::new(contract.company_id(), contract.id(), terms);
         let mut book = Self {
             contract: contract.clone(),
-            broker_before: brokerage.broker_id(),
             brokerage,
             state: State::New,
             commissions: Vec::new(),
@@ -359,7 +355,6 @@ impl Book {
             contract: contract.clone(),
             stored: commissions.iter().map(Commission::id).collect(),
             commissions,
-            broker_before: brokerage.broker_id(),
             brokerage,
             state: State::Unchanged,
             changed: HashSet::new(),
@@ -384,15 +379,6 @@ impl Book {
 
     pub fn contract_id(&self) -> Uuid {
         self.contract.id()
-    }
-
-    pub fn commissions(&self) -> &[Commission] {
-        &self.commissions
-    }
-
-    /// What the commissions reversed now propose to take back from the broker.
-    pub fn proposed_debit(&self) -> i64 {
-        self.proposals.iter().map(BrokerDebitProposal::amount).sum()
     }
 
     pub fn is_live(&self) -> bool {
@@ -610,17 +596,6 @@ impl Book {
         self.commissions
             .iter()
             .any(|commission| commission.status().is_active())
-    }
-
-    /// The months of the commissions a new rate or broker would change.
-    fn earned_months(&self) -> Vec<PeriodTouch> {
-        self.commissions
-            .iter()
-            .filter(|commission| commission.status().is_active())
-            .map(|commission| {
-                PeriodTouch::month(self.contract.company_id(), commission.earned_on())
-            })
-            .collect()
     }
 
     pub fn end(&mut self) {
@@ -845,57 +820,6 @@ impl Book {
             || self.payable_changed()
     }
 
-    /// The due months of the broker's bill when an act on a delivery lowers it, moves it or takes it
-    /// away. One that only raises it is still accepted in a closed month (open with the user).
-    fn lowered_bill_months(&self) -> Vec<PeriodTouch> {
-        let Some(before) = &self.payable_before else {
-            return Vec::new();
-        };
-        let due_dates = |title: &Title| -> Vec<NaiveDate> {
-            title
-                .installments()
-                .iter()
-                .map(|installment| installment.due_on())
-                .collect()
-        };
-        if self.payable.as_ref().is_some_and(|after| {
-            after.amount() >= before.amount() && due_dates(after) == due_dates(before)
-        }) {
-            return Vec::new();
-        }
-        std::iter::once(before)
-            .chain(&self.payable)
-            .flat_map(due_months)
-            .collect()
-    }
-
-    /// The months of the commissions these changes add, value again, delete or give to another
-    /// broker, and of the due dates of his bill, old and new, when it changes.
-    pub fn touched_months(&self) -> Vec<PeriodTouch> {
-        let new_broker = self.broker_id() != self.broker_before;
-        let mut months: Vec<PeriodTouch> = self
-            .commissions
-            .iter()
-            .filter(|commission| {
-                self.changed.contains(&commission.id())
-                    || (new_broker && commission.status().is_active())
-            })
-            .chain(&self.deleted)
-            .map(|commission| {
-                PeriodTouch::month(self.contract.company_id(), commission.earned_on())
-            })
-            .collect();
-        if self.payable_changed() {
-            months.extend(
-                self.payable_before
-                    .iter()
-                    .chain(&self.payable)
-                    .flat_map(due_months),
-            );
-        }
-        months
-    }
-
     pub fn payable(&self) -> Option<&Title> {
         self.payable.as_ref()
     }
@@ -1036,12 +960,6 @@ pub fn brokers(books: &[Book]) -> Vec<Uuid> {
     ids.sort();
     ids.dedup();
     ids
-}
-
-/// The closed months an act on a delivery may not touch through the brokers' bills. Never for an
-/// event, which can't be refused.
-pub fn bill_months(books: &[Book]) -> Vec<PeriodTouch> {
-    books.iter().flat_map(Book::lowered_bill_months).collect()
 }
 
 pub fn write_books(books: &[Book], changes: &mut Changes) {
@@ -1206,7 +1124,7 @@ pub async fn earn(
     Ok(book.earn(delivery)?.map(|_| book))
 }
 
-pub async fn books_of_deliveries(
+async fn books_of_deliveries(
     repositories: &Repositories,
     company_id: Uuid,
     origins: &[CommissionOrigin],
@@ -1304,49 +1222,6 @@ pub async fn undo(
     move_deliveries(repositories, company_id, origins, cause, &[]).await
 }
 
-/// Before the stock undoes deliveries: refused when a broker's bill it would lower is due in a
-/// closed month. Writes nothing.
-pub async fn refuse_closed_bills(
-    repositories: &Repositories,
-    company_id: Uuid,
-    origins: &[CommissionOrigin],
-    cause: Option<ReversalCause>,
-) -> Result<(), UseCaseError> {
-    let mut books = undo(repositories, company_id, origins, cause).await?;
-    for book in &mut books {
-        book.reconcile()?;
-    }
-    refuse_closed(repositories, &bill_months(&books)).await
-}
-
-/// Takes the commissions of the deliveries `ended` back in their books.
-pub async fn take_back(
-    repositories: &Repositories,
-    company_id: Uuid,
-    books: &mut [Book],
-    ended: &[CommissionOrigin],
-    cause: Option<ReversalCause>,
-) -> Result<(), UseCaseError> {
-    for book in books {
-        let forgiven = match book.payable() {
-            Some(payable) if cause.is_some() && payable.settled() > 0 => {
-                repositories
-                    .settlements
-                    .live_not_charged_amount(company_id, payable.id())
-                    .await?
-            }
-            _ => 0,
-        };
-        for origin in ended {
-            match cause {
-                Some(cause) => book.reverse(*origin, cause, forgiven)?,
-                None => book.undo(*origin),
-            }
-        }
-    }
-    Ok(())
-}
-
 /// [`undo`] for `ended`, and the commissions `earned` on each contract, in the same books.
 pub async fn move_deliveries(
     repositories: &Repositories,
@@ -1361,7 +1236,23 @@ pub async fn move_deliveries(
         .filter(|origin| origin.id().is_some())
         .collect();
     let mut books = books_of_deliveries(repositories, company_id, &ended).await?;
-    take_back(repositories, company_id, &mut books, &ended, cause).await?;
+    for book in &mut books {
+        let forgiven = match book.payable() {
+            Some(payable) if cause.is_some() && payable.settled() > 0 => {
+                repositories
+                    .settlements
+                    .live_not_charged_amount(company_id, payable.id())
+                    .await?
+            }
+            _ => 0,
+        };
+        for origin in &ended {
+            match cause {
+                Some(cause) => book.reverse(*origin, cause, forgiven)?,
+                None => book.undo(*origin),
+            }
+        }
+    }
     for (contract, delivery) in earned {
         let Some(brokerage) = repositories
             .brokerages
@@ -1502,7 +1393,6 @@ pub async fn change_brokerage(
         && input.applies_to == Some(AppliesTo::Unpaid)
         && !(before.rate.is_fixed() && terms.rate.is_fixed())
     {
-        refuse_closed(repositories, &book.earned_months()).await?;
         return Err(invalid("brokerage_applies_to", ONLY_NEW_LOADS));
     }
     if book.has_settlements()
@@ -1510,16 +1400,9 @@ pub async fn change_brokerage(
         && terms.broker_id == before.broker_id
     {
         if terms.due_on != before.due_on {
-            let months: Vec<PeriodTouch> = [before.due_on, terms.due_on]
-                .into_iter()
-                .flatten()
-                .map(|due_on| PeriodTouch::month(contract.company_id(), due_on))
-                .collect();
-            refuse_closed(repositories, &months).await?;
             return Err(payable_refusal(repositories, &book).await);
         }
         if amount < book.paid() {
-            refuse_closed(repositories, &book.earned_months()).await?;
             return Err(below_paid(repositories, &book, amount).await);
         }
         book.retune(repositories, terms).await?;
@@ -1596,25 +1479,19 @@ pub async fn remove_brokerages(
     contract: &Contract,
 ) -> Result<Vec<Book>, UseCaseError> {
     let mut books = Vec::new();
-    let mut paid = None;
     for brokerage in repositories
         .brokerages
         .of_contract(contract.company_id(), contract.id())
         .await?
     {
         let mut book = Book::load(repositories, contract, brokerage).await?;
-        if paid.is_none() && book.has_settlements() {
-            paid = Some(payable_refusal(repositories, &book).await);
+        if book.has_settlements() {
+            return Err(payable_refusal(repositories, &book).await);
         }
         book.remove();
         books.push(book);
     }
-    let months: Vec<PeriodTouch> = books.iter().flat_map(Book::touched_months).collect();
-    refuse_closed(repositories, &months).await?;
-    match paid {
-        Some(refusal) => Err(refusal),
-        None => Ok(books),
-    }
+    Ok(books)
 }
 
 #[cfg(test)]

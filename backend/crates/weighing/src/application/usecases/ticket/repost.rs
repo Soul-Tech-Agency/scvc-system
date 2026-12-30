@@ -6,8 +6,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, ensure_old_one_reviewed,
-    possible_duplicate_message, rule, stock_json, stock_requested,
+    TicketAliasMap, TicketLabels, TicketSources, ensure_harvest_open, possible_duplicate_message,
+    rule, stock_json, stock_requested,
 };
 use crate::application::repositories::traits::ticket_repository::{
     Admission, PossibleDuplicate, TicketRepository,
@@ -55,7 +55,6 @@ impl RepostTicketUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
         ticket.ensure_repostable()?;
-        ensure_old_one_reviewed(self.ticket_repository.as_ref(), &ticket).await?;
         let harvest_id = match request.harvest_id {
             None => ticket.stock().harvest_id(),
             Some(None) => None,
@@ -295,13 +294,7 @@ mod tests {
         world.store.forget_writes();
 
         RevertTicketUseCase::new(world.store.clone(), world.sources())
-            .handle(
-                &clerk(&world),
-                RevertTicketRequest {
-                    id: ticket.id(),
-                    reason: "Peso errado".to_string(),
-                },
-            )
+            .handle(&clerk(&world), RevertTicketRequest { id: ticket.id() })
             .await
             .unwrap();
         let reversal = world.store.published::<TicketStockReversalRequested>();

@@ -19,9 +19,7 @@ use crate::application::usecases::period_close::months::{
     GetMonthRequest, GetMonthUseCase, HistoryEntry, ListMonthsRequest, ListMonthsUseCase,
     MonthAccountView, MonthDetail, MonthSummary,
 };
-use crate::application::usecases::period_close::reopened::{
-    ListChangedUseCase, ListReopenedUseCase, ReopenedPeriod,
-};
+use crate::application::usecases::period_close::reopened::{ListReopenedUseCase, ReopenedPeriod};
 
 fn yyyy_mm(month: NaiveDate) -> String {
     month.format("%Y-%m").to_string()
@@ -240,56 +238,6 @@ impl MonthMarkData {
             invoice_number: mark.invoice_number,
             occurred_at: mark.occurred_at,
         }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct ChangedMonthData {
-    #[schema(example = "2026-11")]
-    month: String,
-    invoice_id: Uuid,
-    #[schema(required = true)]
-    invoice_number: Option<i64>,
-    occurred_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct ChangedMonthsBody {
-    data: Vec<ChangedMonthData>,
-}
-
-#[utoipa::path(
-    get,
-    path = "/period-closes/changed",
-    operation_id = "finance_changed_months",
-    tag = "finance",
-    security(("session" = [])),
-    responses(
-        (status = 200, description = "Notes canceled at SEFAZ in the last 7 days whose month is still closed, newest first. Not paged", body = ChangedMonthsBody),
-        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
-        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Only an owner, signed in (`forbidden`)", body = ErrorBody),
-        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
-    )
-)]
-pub async fn changed(State(statements): StatementsState, actor: Actor) -> Response {
-    match ListChangedUseCase::new(statements.months.clone())
-        .handle(&actor)
-        .await
-    {
-        Ok(marks) => Json(ChangedMonthsBody {
-            data: marks
-                .iter()
-                .map(|mark| ChangedMonthData {
-                    month: yyyy_mm(mark.month),
-                    invoice_id: mark.invoice_id,
-                    invoice_number: mark.invoice_number,
-                    occurred_at: mark.occurred_at,
-                })
-                .collect(),
-        })
-        .into_response(),
-        Err(error) => error.into_response(),
     }
 }
 

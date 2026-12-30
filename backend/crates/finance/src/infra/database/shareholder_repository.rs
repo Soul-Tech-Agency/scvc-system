@@ -7,7 +7,7 @@ use shared_kernel::{DomainError, RepositoryError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::figure_rules::{encontro_shares, reversed_shares};
+use super::figure_rules::reversed_shares;
 use super::{conflict, corrupt, write_error};
 use crate::application::repositories::traits::shareholder_repository::{
     Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown, ShareholderChanges,
@@ -31,7 +31,6 @@ pub(super) const TITLE_LINES: &str = concat!(
           SUM(i.amount::numeric) AS amount,
           SUM(i.settled::numeric - COALESCE(v.amount, 0)) AS settled_amount,
           SUM(COALESCE(v.amount, 0)) AS reversed_amount,
-          SUM(COALESCE(x.amount, 0)) AS encontro_amount,
           SUM(i.amount::numeric - i.settled::numeric) AS open_amount,
           MIN(i.due_on) FILTER (WHERE i.settled < i.amount) AS next_due_on
    FROM finance.titles t
@@ -41,9 +40,6 @@ pub(super) const TITLE_LINES: &str = concat!(
    LEFT JOIN ",
     reversed_shares!(),
     " v ON v.title_id = i.title_id AND v.installment_number = i.number
-   LEFT JOIN ",
-    encontro_shares!(),
-    " x ON x.title_id = i.title_id AND x.installment_number = i.number
    LEFT JOIN finance.categories c ON c.id = t.category_id AND c.company_id = t.company_id
    WHERE t.company_id = $1 AND t.deleted_at IS NULL
      AND t.id IN (
@@ -97,7 +93,6 @@ struct TitleLineRow {
     payroll: bool,
     amount: Decimal,
     settled_amount: Decimal,
-    encontro_amount: Decimal,
     reversed_amount: Decimal,
     open_amount: Decimal,
     next_due_on: Option<NaiveDate>,
@@ -198,7 +193,6 @@ fn title_line(row: TitleLineRow) -> Result<TitleLine, RepositoryError> {
         next_due_on: row.next_due_on,
         amount: wide(row.amount)?,
         settled_amount: wide(row.settled_amount)?,
-        encontro_amount: wide(row.encontro_amount)?,
         reversed_amount: wide(row.reversed_amount)?,
         open_amount: wide(row.open_amount)?,
         purchase,
@@ -228,7 +222,7 @@ async fn title_lines(
            FROM lines
          )
          SELECT r.id, r.partner_id, r.kind, r.description, r.origin, r.category_name, r.amount,
-                r.settled_amount, r.encontro_amount, r.reversed_amount, r.open_amount, r.next_due_on,
+                r.settled_amount, r.reversed_amount, r.open_amount, r.next_due_on,
                 EXISTS (SELECT 1 FROM finance.payroll_titles y
                         WHERE y.company_id = $1 AND y.title_id = r.id) AS payroll,
                 p.id AS purchase_id, p.purchased_on,

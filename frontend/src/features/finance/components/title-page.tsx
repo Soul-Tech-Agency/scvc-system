@@ -23,14 +23,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan } from "@/lib/account/active-company-context";
 import { useActiveCompanyId, useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
-import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import type { Settlement } from "../api/settlements";
-import { ENCONTRO_LABEL } from "../lib/encontro-texts";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
@@ -96,8 +94,6 @@ import { counterpartCompanyOf } from "../shared-accounts/intercompany";
 import { BOTH_SIDES_TEXTS, alsoSettledIn } from "../shared-accounts/texts";
 import { BrokerageContractLink, OriginLink, TitleOrigin, useOriginHref } from "./title-origin";
 import { TitleSalaryLines } from "./salary-advances";
-import { ENCONTRO_SETTLED } from "../lib/encontro-texts";
-import { useTitleEncontros } from "./title-encontros";
 import { useTitleNotCharged } from "./title-not-charged";
 import {
   installmentMoney,
@@ -318,20 +314,6 @@ function PartnerValue({ title }: { title: TitleDetail }) {
   return <TextLink href={partnerPath(title.partner_id)}>{title.partner_name}</TextLink>;
 }
 
-function InstallmentMoney({ installment, kind }: { installment: Installment; kind: TitleKind }) {
-  const offset = installment.encontro ?? 0;
-  return (
-    <>
-      <Money value={installmentMoney(installment) - offset} />
-      {offset > 0 ? (
-        <span className="block text-xs text-muted-foreground">
-          {`${ENCONTRO_SETTLED[kind]}: ${formatMoney(offset)}`}
-        </span>
-      ) : null}
-    </>
-  );
-}
-
 function InstallmentStatus({
   installment,
   kind,
@@ -343,12 +325,7 @@ function InstallmentStatus({
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <TitleStatusBadge
-        status={installmentStatusOf(installment)}
-        kind={kind}
-        origin={origin}
-        offsetOnly={installment.encontro === installment.settled_money}
-      />
+      <TitleStatusBadge status={installmentStatusOf(installment)} kind={kind} origin={origin} />
       {installment.overdue ? <OverdueBadge /> : null}
     </span>
   );
@@ -469,7 +446,7 @@ function InstallmentsSection({
                     <Money value={installment.amount} />
                   </TableCell>
                   <TableCell className="px-3 text-right">
-                    <InstallmentMoney installment={installment} kind={kind} />
+                    <Money value={installmentMoney(installment)} />
                   </TableCell>
                   {showNotCharged ? (
                     <TableCell className="px-3 text-right">
@@ -510,7 +487,7 @@ function InstallmentsSection({
                 </dd>
                 <dt className="text-muted-foreground">{settledLabel}</dt>
                 <dd className="text-right">
-                  <InstallmentMoney installment={installment} kind={kind} />
+                  <Money value={installmentMoney(installment)} />
                 </dd>
                 {showNotCharged ? (
                   <>
@@ -579,7 +556,6 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
     );
   }
   if (settlement.card_label) return <>{paidWithLabelText(settlement.card_label.name)}</>;
-  if (settlement.offset_purpose === "encontro") return <>{ENCONTRO_LABEL}</>;
   if (offset) {
     return (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -618,7 +594,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
 }
 
 function MovedValue({ settlement }: { settlement: Settlement }) {
-  if (!settlement.offset && !settlement.card_label && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro") return <Money value={settlement.net} />;
+  if (!settlement.offset && !settlement.card_label && settlement.offset_purpose !== REFUND_SETTLEMENT) return <Money value={settlement.net} />;
   return (
     <>
       <span aria-hidden="true">—</span>
@@ -657,9 +633,9 @@ function SettlementsSection({
   const canRefund = useCan("settlement:create") && canUseShared;
   const canReadPayments = useCan("settlement:read");
   const showsReceiptLine = (settlement: Settlement) =>
-    !restrictedDocuments && settlement.offset === null && settlement.offset_purpose !== "encontro" && settlement.offset_purpose !== REFUND_SETTLEMENT && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
+    !restrictedDocuments && settlement.offset === null && settlement.offset_purpose !== REFUND_SETTLEMENT && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
   const reverseButton = (settlement: Settlement, wide: boolean) =>
-    canReverse && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro" && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
+    canReverse && settlement.offset_purpose !== REFUND_SETTLEMENT && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
         type="button"
         variant="outline"
@@ -971,7 +947,6 @@ function TitleView({
   const listPath = titleListPath(kind);
   const shareholderMark = useTitleShareholderMark(title);
   const notCharged = useTitleNotCharged(title, kind, companyId);
-  const encontros = useTitleEncontros(title, kind, settlementsHeading);
   const [markingOther, setMarkingOther] = useState(false);
   const [undoing, setUndoing] = useState<UndoTarget | null>(null);
   const [confirmingUndo, setConfirmingUndo] = useState(false);
@@ -998,7 +973,7 @@ function TitleView({
   };
   const listedSettlements = title.settlements.filter((settlement) => !isNotChargedSettlement(settlement));
 
-  const removeHint = title.has_settlements ? (notCharged.removeHint ?? encontros.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements) : null;
+  const removeHint = title.has_settlements ? (notCharged.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements) : null;
 
   const menu: RowAction[] = [
     ...(canSettle && installmentsForOther(title).length > 0 && (CREDIT_CARDS_OFFERED || !NOT_REIMBURSED_ORIGINS.includes(title.origin))
@@ -1033,12 +1008,7 @@ function TitleView({
         badges={
           <>
             <TitleKindBadge kind={kind} />
-            <TitleStatusBadge
-              status={title.status}
-              kind={kind}
-              origin={title.origin}
-              offsetOnly={title.encontro_amount === title.settled_amount}
-            />
+            <TitleStatusBadge status={title.status} kind={kind} origin={title.origin} />
             {notCharged.seal}
             {title.overdue ? <OverdueBadge /> : null}
           </>
@@ -1054,7 +1024,6 @@ function TitleView({
                 {TITLE_PAGE_TEXTS.settle}
               </Button>
             ) : null}
-            {encontros.button}
             {title.can_settle_both_sides ? (
               <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setSettlingBoth(true)}>
                 {BOTH_SIDES_TEXTS.action}
@@ -1109,13 +1078,7 @@ function TitleView({
           {title.author ? <LabeledValue label="Criada por" value={authorText(title.author)} /> : null}
           <TitleSalaryLines title={title} />
           <LabeledValue label="Total" value={<Money value={title.amount} />} />
-          <LabeledValue
-            label={texts.settledAmount}
-            value={<Money value={title.settled_amount - (title.encontro_amount ?? 0)} />}
-          />
-          {title.encontro_amount ? (
-            <LabeledValue label={ENCONTRO_SETTLED[kind]} value={<Money value={title.encontro_amount} />} />
-          ) : null}
+          <LabeledValue label={texts.settledAmount} value={<Money value={title.settled_amount} />} />
           {notCharged.row}
           <LabeledValue label="Em aberto" value={<Money value={title.open_amount} />} />
         </LabeledValueList>
@@ -1158,7 +1121,6 @@ function TitleView({
           setReverseRefundOpen(true);
         }}
       />
-      {encontros.section}
       {notCharged.section}
       <DocumentsSection title={title} />
       {canSeeHistory ? (
@@ -1166,7 +1128,6 @@ function TitleView({
           {TITLE_PAGE_TEXTS.history}
         </TextLink>
       ) : null}
-      {encontros.dialogs}
       <SettlementDialog
         open={settling !== null && !stillListed}
         onOpenChange={(open) => {

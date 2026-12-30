@@ -418,7 +418,7 @@ describe("settings api", () => {
       ),
       http.patch("/finance/settings", async ({ request, response }) => {
         bodies.push(await request.json());
-        return response(200).json({ data: someSettings(), meta: { withdrawals_in_closed_months: 0 } });
+        return response(200).json({ data: someSettings() });
       }),
       http.get("/withdrawals", ({ request, response }) => {
         withdrawalQuery = new URL(request.url).search;

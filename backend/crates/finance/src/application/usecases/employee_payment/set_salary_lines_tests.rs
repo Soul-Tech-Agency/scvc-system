@@ -3,13 +3,11 @@
 use shared_kernel::{DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::cancel::{CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase};
-use super::register::{RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase};
 use super::salary_advances_tests::{cancel, deduct, launch, pay_part, raise, salary, taken};
 use super::scheduled_salary::ChangeScheduledSalaryAmountOutcome;
 use super::set_salary_lines::{SalaryLineRequest, SetSalaryLinesRequest, SetSalaryLinesUseCase};
 use super::tests::recorded;
-use crate::application::usecases::fixtures::{Kit, date};
+use crate::application::usecases::fixtures::Kit;
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
 };
@@ -34,27 +32,6 @@ async fn set(
 ) -> Result<EmployeePayment, UseCaseError> {
     let version = version(kit, id);
     set_over(kit, granted, id, version, lines).await
-}
-
-async fn register(kit: &Kit, employee: Uuid, kind: &str) -> Result<EmployeePayment, UseCaseError> {
-    RegisterEmployeePaymentUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            &kit.owner(),
-            RegisterEmployeePaymentRequest {
-                retry: None,
-                employee_id: employee,
-                kind: Some(kind.to_string()),
-                reference_month: Some("2026-11".to_string()),
-                amount: 20_000,
-                days: None,
-                category_id: kit.category("Salários").id(),
-                notes: None,
-                due_on: Some(date("2026-12-05")),
-                paid_from: None,
-            },
-        )
-        .await
-        .map(|response| response.data)
 }
 
 fn version(kit: &Kit, id: Uuid) -> i64 {
@@ -124,63 +101,6 @@ async fn the_lines_and_the_advance_change_what_is_paid() {
         action.read_permission.as_deref(),
         Some("employee_payment:read")
     );
-}
-
-#[tokio::test]
-async fn the_salary_of_a_closed_month_keeps_its_lines_and_its_advances() {
-    let kit = Kit::new();
-    let jose = kit.employee("José");
-    let (launch_id, id) = launch(&kit, jose).await;
-    let advance = recorded(&kit, jose, "advance", "2026-11", 50_000).await;
-    let before = salary(&kit, id);
-    let closed = date("2026-11-01");
-    kit.store.close_month(kit.company_id, closed);
-
-    let lines = set(&kit, &WRITER, id, vec![line("Bônus", "add", 10_000)]).await;
-    let canceled = CancelEmployeePaymentUseCase::new(kit.repositories.clone())
-        .handle(
-            &kit.owner(),
-            CancelEmployeePaymentRequest { id: advance.id() },
-        )
-        .await
-        .map(|response| response.data);
-    let advanced = register(&kit, jose, "advance").await;
-
-    for refused in [lines, canceled, advanced] {
-        assert!(matches!(
-            refused,
-            Err(UseCaseError::PeriodClosed { month, .. }) if month == closed
-        ));
-    }
-    assert_eq!(
-        raise(&kit, launch_id, 400_000).await,
-        ChangeScheduledSalaryAmountOutcome::Refused {
-            code: "period_closed".to_string()
-        }
-    );
-    assert_eq!(salary(&kit, id), before);
-    pay_part(&kit, id).await;
-}
-
-#[tokio::test]
-async fn a_salary_of_a_closed_month_is_not_registered_nor_canceled() {
-    let kit = Kit::new();
-    let jose = kit.employee("José");
-    let payment = recorded(&kit, jose, "salary", "2026-11", 250_000).await;
-    kit.store.close_month(kit.company_id, date("2026-11-01"));
-
-    let registered = register(&kit, jose, "salary").await;
-    let canceled = CancelEmployeePaymentUseCase::new(kit.repositories.clone())
-        .handle(
-            &kit.owner(),
-            CancelEmployeePaymentRequest { id: payment.id() },
-        )
-        .await
-        .map(|response| response.data);
-
-    for refused in [registered, canceled] {
-        assert!(matches!(refused, Err(UseCaseError::PeriodClosed { .. })));
-    }
 }
 
 #[tokio::test]

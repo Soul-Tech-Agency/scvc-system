@@ -93,13 +93,9 @@ impl Bench {
         request.external_id = external_id.to_string();
         let ticket = self.pg.import(request).await;
         self.pg.link().await;
-        crate::infra::jobs::request_ticket_stock(
-            self.pg.pool.clone(),
-            crate::infra::database::testing::open_months(),
-            None,
-        )
-        .await
-        .unwrap();
+        crate::infra::jobs::request_ticket_stock(self.pg.pool.clone(), None)
+            .await
+            .unwrap();
         self.answer(
             ticket.id(),
             StockResult::PostedIn {
@@ -128,7 +124,6 @@ impl Bench {
         crate::infra::jobs::resolve_scale_removals(
             self.pg.pool.clone(),
             Arc::new(FakeTicketLinkDirectory::default()),
-            crate::infra::database::testing::open_months(),
             None,
         )
         .await
@@ -338,7 +333,6 @@ async fn the_routes_list_and_count_a_change_in_review_alike(pool: PgPool) {
         )),
         Arc::new(FakeClosedHarvests::default()),
         Arc::new(FakeManualExits::default()),
-        crate::infra::database::testing::open_months(),
     );
     let get = async |uri: &str| -> Value {
         let mut request = Request::get(uri).body(Body::empty()).unwrap();
@@ -361,7 +355,7 @@ async fn the_routes_list_and_count_a_change_in_review_alike(pool: PgPool) {
     let summary = get("/scale-reviews/summary").await;
     assert_eq!(
         summary["data"],
-        json!({ "removals": 0, "changes": 1, "reasons_pending": 0, "months_closed": 0,
+        json!({ "removals": 0, "changes": 1, "reasons_pending": 0,
                 "awaiting_links": 0, "rejected": 0,
                 "possible_duplicates": 0, "can_decide": true })
     );
@@ -918,4 +912,26 @@ async fn a_change_born_in_review_is_due_until_its_links_are_read(pool: PgPool) {
     let change = stored.pending_scale_change().unwrap();
     assert_eq!(change.status(), ScaleChangeStatus::InReview);
     assert!(change.links_checked_at().is_some());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_review_of_a_closed_month_the_next_release_writes_is_read_back(pool: PgPool) {
+    let bench = Bench::new(pool).await;
+    let ticket = bench.posted("9001").await;
+    in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
+    bench.run_jobs().await;
+    sqlx::query(
+        "UPDATE weighing.ticket_scale_changes SET reasons = '{month_closed}' WHERE ticket_id = $1",
+    )
+    .bind(ticket.id())
+    .execute(&bench.pg.pool)
+    .await
+    .unwrap();
+
+    let stored = bench.pg.stored(ticket.id()).await;
+
+    assert_eq!(
+        stored.pending_scale_change().unwrap().reasons(),
+        [ReviewReason::MonthClosed]
+    );
 }

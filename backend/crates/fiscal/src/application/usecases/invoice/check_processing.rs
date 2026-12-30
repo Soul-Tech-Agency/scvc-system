@@ -25,7 +25,7 @@ const ACTION: &str = "fiscal.invoice.check_processing";
 const WAIT: TimeDelta = TimeDelta::minutes(3);
 /// How long a question to SEFAZ may take here. Only questions are cut: a note being sent waits for
 /// its answer, however long SEFAZ takes, because it may have been authorized.
-pub(super) const ASK_AT_MOST: Duration = Duration::from_secs(30);
+const ASK_AT_MOST: Duration = Duration::from_secs(30);
 
 pub struct CheckProcessingInvoicesRequest {
     pub now: DateTime<Utc>,
@@ -59,7 +59,7 @@ impl Check {
     }
 }
 
-pub(super) async fn asked<T>(
+async fn asked<T>(
     question: impl Future<Output = Result<T, UseCaseError>>,
 ) -> Result<T, UseCaseError> {
     tokio::time::timeout(ASK_AT_MOST, question)
@@ -650,29 +650,6 @@ mod tests {
 
         assert_eq!(transmissions(&world), 1);
         assert_eq!(world.invoices.stored(sent.id()), Some(sent));
-    }
-
-    #[tokio::test]
-    async fn a_note_signed_before_the_suppliers_group_is_sent_again_as_it_was_signed() {
-        let world = world(ids(), |_| Options {
-            gateway: FakeNfeGateway::default()
-                .failing_transmission()
-                .answering_query(QueryReply::Unknown {
-                    code: "217".to_string(),
-                    message: "NF-e não consta na base de dados da SEFAZ".to_string(),
-                })
-                .transmitting(authorized()),
-            ..Options::default()
-        });
-        issue(&world).await;
-
-        check(&world, 4).await;
-
-        let transmitted = world.gateway.transmitted();
-        assert_eq!(transmitted.len(), 2);
-        assert_eq!(transmitted[0], transmitted[1]);
-        assert!(!transmitted[1].contains("infRespTec"));
-        assert_eq!(world.gateway.signed_documents().len(), 1);
     }
 
     #[tokio::test]

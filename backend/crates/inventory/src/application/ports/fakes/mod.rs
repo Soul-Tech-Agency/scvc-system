@@ -1,5 +1,4 @@
 pub mod board_price_directory;
-pub mod closed_months;
 pub mod company_directory;
 pub mod harvest_closing_directory;
 pub mod membership_directory;

@@ -35,8 +35,6 @@ export type TitleWithPaymentAccount = TitleDetail & {
   shareholder_mark?: components["schemas"]["TitleShareholderMark"] | null;
   contract_sales_open_amount?: number | null;
   author?: components["schemas"]["TitleAuthor"] | null;
-  can_encontro?: boolean;
-  encontros?: components["schemas"]["TitleEncontroData"][];
 };
 export type TitlePage = components["schemas"]["TitleListBody"];
 export type TitleRow = components["schemas"]["PayableData"];

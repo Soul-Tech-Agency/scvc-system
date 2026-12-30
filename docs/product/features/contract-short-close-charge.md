@@ -12,7 +12,7 @@ A contract is closed with less grain than agreed and nothing in the system recor
 |---|---|
 | `CloseContractUseCase`, `backend/crates/finance/src/application/usecases/contract/close.rs` | sets `closed_at` with `contract:update`; no body, no money, no warning of what is missing; closing again changes nothing |
 | `CloseContractDialog`, `frontend/src/features/finance/components/contract-dialogs.tsx` | one text, "Esta ação não pode ser desfeita."; doesn't say how much is missing |
-| Reopening | only the owner, with a reason (2026-12-29) |
+| Reopening | **doesn't exist** for purchase and sale contracts (only for service contracts and the sócios' contracts) |
 | Barter | the inputs' payable stays open in money, on its own date; "Troca não quitada: {n} sacas" (rule decided 2026-10-27; this part isn't built) |
 | Advances | the system has no advance on a grain contract; one paid is a manual payable or lançamento, not tied to the contract |
 | Title origins: `enterprise/value_objects/title_origin.rs`, `titles_origin_check` | none for this charge |
@@ -92,7 +92,7 @@ Assistant and keys:
 - What was charged, kept on the closing: sacas missing, contract price, lousa, value, direction, who. Nullable; old contracts stay empty.
 - Two system categories, one income and one expense, created when first needed as `Comissão de corretagem` is.
 - Contract `remove` refuses a contract with a live charge: today it only looks at allocations and fixations, and the charge's title would be left without its contract.
-- "Reabrir contrato" (built 2026-12-29): the unpaid charge becomes "Estornada" and stays in the history; with any payment or write-off on it, the reopening is refused until that is reversed (user, 2026-12-29).
+- If "reabrir contrato" is ever built, it must refuse while a charge is live.
 
 ## Compatibility
 
@@ -111,7 +111,7 @@ Old screen, new API: no body, closes as today. **New screen, old API: the charge
 
 ## Out of scope
 
-Automatic charges; interest and fines; the note of the charge (the accountant); the sócios' and service contracts. Contracts by value (#149) take this charge in their own slice 10, after this one is live: the user accepted it for "Preço fixo" (2026-12-27), see [Charging the difference](contract-by-value.md#charging-the-difference).
+Automatic charges; interest and fines; reopening a contract; the note of the charge (the accountant); the sócios' and service contracts. Contracts by value (#149) take this charge in their own slice 10, after this one is live: the user accepted it for "Preço fixo" (2026-12-27), see [Charging the difference](contract-by-value.md#charging-the-difference).
 
 ## Open questions
 

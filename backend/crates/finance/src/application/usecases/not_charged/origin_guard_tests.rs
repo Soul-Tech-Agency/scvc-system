@@ -8,7 +8,6 @@ use crate::enterprise::entities::title::{Title, title_has_settlements};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
-use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -509,7 +508,6 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
         .handle(
             &kit.owner(),
             RegisterPurchaseRequest {
-                farm: false,
                 retry: None,
                 confirm_negative_balance: false,
                 producer_id: kit.producer,
@@ -523,9 +521,8 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
                     premium: None,
                 }),
                 contract: None,
-                producer_note: Some(ProducerNote::WithNote),
+                producer_note: None,
                 withholding_tax_ids: None,
-                withholding_reason: None,
                 installments: None,
             },
         )
@@ -541,7 +538,6 @@ async fn changing_a_purchase_whose_payable_has_a_live_creditor_forgiveness_is_re
             UpdatePurchaseRequest {
                 id: purchase.id(),
                 withholding_tax_ids: Some(vec![]),
-                withholding_reason: Some("Produtor isento por liminar".to_string()),
                 ..UpdatePurchaseRequest::default()
             },
         )

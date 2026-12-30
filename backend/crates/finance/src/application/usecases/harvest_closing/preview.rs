@@ -11,8 +11,6 @@ pub struct PreviewHarvestClosingRequest {
 
 pub struct PreviewHarvestClosingResponse {
     pub data: ClosingView,
-    /// The refused tickets left out because the old ticket each may redo wasn't reviewed.
-    pub tickets_in_review: usize,
 }
 
 pub struct PreviewHarvestClosingUseCase {
@@ -46,7 +44,6 @@ impl PreviewHarvestClosingUseCase {
             Utc::now(),
         )
         .await?;
-        let tickets_in_review = prepared.tickets_in_review;
         let data = view(
             &self.ports,
             actor,
@@ -58,9 +55,6 @@ impl PreviewHarvestClosingUseCase {
             },
         )
         .await?;
-        Ok(PreviewHarvestClosingResponse {
-            data,
-            tickets_in_review,
-        })
+        Ok(PreviewHarvestClosingResponse { data })
     }
 }

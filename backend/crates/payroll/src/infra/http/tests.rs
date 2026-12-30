@@ -19,7 +19,6 @@ use super::staged::NoStagedUploads;
 use super::{Ports, routes, usecases};
 use crate::application::ports::clock::FixedClock;
 use crate::application::ports::fakes::FakeDirectories;
-use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::usecases::fixtures::{folha, member, minimal_pdf};
 use crate::application::usecases::import::tests::october_csv;
 use crate::farm_2026_10::{REPORTED_DEDUCTIONS, REPORTED_EARNINGS, REPORTED_NET, employees};
@@ -52,7 +51,6 @@ async fn app(pool: PgPool, now: &str) -> App {
             fields: directories.clone(),
             finance: directories,
             storage: storage.clone(),
-            closed_months: Arc::new(FakeClosedMonths::default()),
         },
         Arc::new(NoStagedUploads),
         Arc::new(FixedClock(now.parse::<DateTime<Utc>>().unwrap())),
@@ -343,7 +341,6 @@ async fn an_import_committed_after_24_hours_answers_410(pool: PgPool) {
                 fields: Arc::new(FakeDirectories::default()),
                 finance: Arc::new(FakeDirectories::default()),
                 storage: early.storage.clone(),
-                closed_months: Arc::new(FakeClosedMonths::default()),
             },
             Arc::new(NoStagedUploads),
             Arc::new(FixedClock("2026-11-03T12:00:00Z".parse().unwrap())),

@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use chrono::Utc;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, HarvestClosed, HarvestSurplus};
@@ -9,10 +9,8 @@ use super::{
     ClosingInput, ClosingView, Known, check_products, closing_json, prepare, subject_ids, view,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::{Ports, Repositories, invalid, period_lock};
+use crate::application::usecases::{Ports, Repositories, invalid};
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
-use crate::enterprise::value_objects::calendar::date_of;
-use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct CloseHarvestRequest {
     pub harvest_id: Option<Uuid>,
@@ -102,15 +100,7 @@ impl CloseHarvestUseCase {
             changes.events.push(EventEnvelope::new(actor, &event));
         }
         changes.harvest_closings.push(Stored::New(closing.clone()));
-        let months: BTreeSet<_> = closing
-            .tickets()
-            .iter()
-            .filter_map(|ticket| {
-                PeriodTouch::stock(actor.company_id(), date_of(ticket.second_weighing_at))
-            })
-            .collect();
-        changes.periods.extend(months);
-        period_lock::commit(&self.repositories, changes).await?;
+        self.repositories.unit_of_work.commit(changes).await?;
         let data = view(
             &self.ports,
             actor,

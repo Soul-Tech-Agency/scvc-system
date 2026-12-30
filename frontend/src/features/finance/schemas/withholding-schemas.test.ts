@@ -4,7 +4,7 @@ import { HARVEST_ID, PRODUCER_ID, SOY_ID, sacks } from "../test/factories";
 import { INSTALLMENT_MESSAGES } from "./installments-schema";
 import { purchaseFormSchema, EMPTY_PRICE, type PurchaseFormInput } from "./purchase-schema";
 import { purchaseWithholdingSchema } from "./purchase-withholding-schema";
-import { changedSettings, producerWithholdingDefaults, producerWithholdingSchema } from "./producer-withholding-schema";
+import { changedSettings, producerWithholdingDefaults } from "./producer-withholding-schema";
 import { dueDayOf, withholdingTaxFormSchema, type WithholdingTaxFormInput } from "./withholding-tax-schema";
 
 const TODAY = "2026-03-10";
@@ -18,13 +18,11 @@ function taxInput(overrides: Partial<WithholdingTaxFormInput> = {}): Withholding
   return {
     name: " Funrural ",
     rate: "1.63",
-    rateReason: "",
     withheldByDefault: "true",
     payee: "p1",
     dueDay: "20",
     dueDayAdjustment: "previous_business_day",
     active: true,
-    stopReason: "",
     ...overrides,
   };
 }
@@ -48,8 +46,6 @@ function purchaseInput(overrides: Partial<PurchaseFormInput> = {}): PurchaseForm
     payment: "single",
     installments: [{ due_on: TODAY, amount: null }],
     withholdings: null,
-    usualTaxes: [],
-    withholdingReason: "",
     ...overrides,
   };
 }
@@ -96,37 +92,6 @@ describe("withholdingTaxFormSchema", () => {
     expect(dueDayOf("1")).toBe(1);
   });
 
-  it("asks why the rate changed, only when it did", () => {
-    const edit = withholdingTaxFormSchema({ payeeRequired: true, savedRate: "1.63" });
-    expect(edit.parse(taxInput())).not.toHaveProperty("rate_reason");
-    expect(issues(edit.safeParse(taxInput({ rate: "1.5" })))).toEqual({
-      rateReason: "Diga por que o percentual mudou.",
-    });
-    expect(edit.parse(taxInput({ rate: "1.5", rateReason: "Nova lei do Funrural" }))).toMatchObject({
-      rate: "1.50",
-      rate_reason: "Nova lei do Funrural",
-    });
-  });
-
-  it("asks why the tax stops being withheld, only when it does", () => {
-    const on = { withheld_by_default: true, active: true };
-    const edit = withholdingTaxFormSchema({ payeeRequired: true, saved: on });
-    expect(edit.parse(taxInput())).not.toHaveProperty("withholding_reason");
-    for (const stopped of [{ active: false }, { withheldByDefault: "false" }] as const) {
-      expect(issues(edit.safeParse(taxInput(stopped)))).toEqual({
-        stopReason: "Diga por que o imposto deixa de ser retido.",
-      });
-      expect(edit.parse(taxInput({ ...stopped, stopReason: " Lei nova dispensou " })).withholding_reason).toBe(
-        "Lei nova dispensou",
-      );
-    }
-    const turnedOn = withholdingTaxFormSchema({
-      payeeRequired: true,
-      saved: { withheld_by_default: false, active: false },
-    });
-    expect(turnedOn.parse(taxInput())).not.toHaveProperty("withholding_reason");
-  });
-
   it("does not ask for the payee when the member cannot choose one", () => {
     const result = withholdingTaxFormSchema({ payeeRequired: false }).parse(taxInput({ payee: null }));
     expect(result.payee_id).toBeNull();
@@ -142,26 +107,12 @@ describe("purchaseFormSchema with taxes", () => {
     expect(schema.parse(purchaseInput()).withholding_tax_ids).toBeUndefined();
   });
 
-  it("asks why a usual tax is left out, except without a note", () => {
-    const leftOut = purchaseInput({ withholdings: [], usualTaxes: [funrural] });
-    expect(issues(schema.safeParse(leftOut))).toEqual({
-      withholdingReason: "Diga por que esta compra fica sem o imposto.",
-    });
-    expect(schema.parse({ ...leftOut, withholdingReason: "Produtor isento por liminar" })).toMatchObject({
-      withholding_tax_ids: [],
-      withholding_reason: "Produtor isento por liminar",
-    });
-    expect(
-      schema.parse({ ...leftOut, producerNote: "without", noWithholdingConfirmed: true }),
-    ).not.toHaveProperty("withholding_reason");
-  });
-
-  it("asks whether there is a note, and tells the note yet to come apart", () => {
+  it("asks whether there is a note, and keeps the note yet to come as one", () => {
     expect(issues(schema.safeParse(purchaseInput({ producerNote: null })))).toEqual({
       producerNote: "Diga se a compra tem nota do produtor.",
     });
     expect(schema.parse(purchaseInput({ producerNote: "coming", withholdings: [funrural] }))).toMatchObject({
-      producer_note: "note_to_come",
+      producer_note: "with_note",
       withholding_tax_ids: ["f"],
     });
   });
@@ -222,15 +173,14 @@ describe("purchaseFormSchema with taxes", () => {
 });
 
 describe("purchaseWithholdingSchema", () => {
-  const unanswered = { producerNote: null, noWithholdingConfirmed: false, withholdingReason: "" };
+  const unanswered = { producerNote: null, noWithholdingConfirmed: false };
 
   it("sends the note only when it changed, and no tax without a note once confirmed", () => {
-    const schema = purchaseWithholdingSchema({ gross: 3_000_000, split: true, savedNote: "with_note", expected: [funrural] });
+    const schema = purchaseWithholdingSchema({ gross: 3_000_000, split: true, savedNote: "with_note" });
     const input = {
       producerNote: "without_note" as const,
       noWithholdingConfirmed: true,
       withholdings: [funrural],
-      withholdingReason: "",
       installments: [{ due_on: "2026-04-10", amount: 3_000_000 }],
     };
     expect(schema.parse(input)).toEqual({
@@ -251,9 +201,9 @@ describe("purchaseWithholdingSchema", () => {
   });
 
   it("sends the whole list of taxes and, only with several parcelas, the new ones", () => {
-    const single = purchaseWithholdingSchema({ gross: 3_000_000, split: false, savedNote: null, expected: [] });
+    const single = purchaseWithholdingSchema({ gross: 3_000_000, split: false, savedNote: null });
     expect(single.parse({ ...unanswered, withholdings: [], installments: [] })).toEqual({ withholding_tax_ids: [] });
-    const split = purchaseWithholdingSchema({ gross: 3_000_000, split: true, savedNote: null, expected: [] });
+    const split = purchaseWithholdingSchema({ gross: 3_000_000, split: true, savedNote: null });
     expect(
       split.parse({
         ...unanswered,
@@ -272,27 +222,8 @@ describe("purchaseWithholdingSchema", () => {
     });
   });
 
-  it("asks why a tax leaves, and sends the reason only then", () => {
-    const schema = purchaseWithholdingSchema({ gross: 3_000_000, split: false, savedNote: null, expected: [funrural] });
-    const input = { ...unanswered, withholdings: [], installments: [] };
-    expect(issues(schema.safeParse(input))).toEqual({
-      withholdingReason: "Diga por que esta compra fica sem o imposto.",
-    });
-    expect(issues(schema.safeParse({ ...input, withholdingReason: "curto" }))).toEqual({
-      withholdingReason: "Escreva o motivo com pelo menos 10 caracteres.",
-    });
-    const reason = "Produtor isento por liminar";
-    expect(schema.parse({ ...input, withholdingReason: ` ${reason} ` })).toEqual({
-      withholding_tax_ids: [],
-      withholding_reason: reason,
-    });
-    expect(schema.parse({ ...input, withholdings: [funrural], withholdingReason: reason })).toEqual({
-      withholding_tax_ids: ["f"],
-    });
-  });
-
   it("asks the parcelas to close the new net and the rates to stay below 100%", () => {
-    const split = purchaseWithholdingSchema({ gross: 3_000_000, split: true, savedNote: null, expected: [] });
+    const split = purchaseWithholdingSchema({ gross: 3_000_000, split: true, savedNote: null });
     const result = split.safeParse({
       ...unanswered,
       withholdings: [{ tax_id: "a", name: "A", rate: "100" }],
@@ -319,28 +250,12 @@ describe("producer withholding settings", () => {
           { tax_id: "a", choice: "payroll" },
           { tax_id: "b", choice: "default" },
         ],
-        reason: " Paga na folha ",
       }),
     ).toEqual({
       taxes: [
         { tax_id: "a", withheld: false },
         { tax_id: "b", withheld: null },
       ],
-      withholding_reason: "Paga na folha",
     });
-  });
-
-  it("asks why the producer is left without a tax, and nothing when it is withheld again", () => {
-    const schema = producerWithholdingSchema(taxes);
-    const left = (choices: { tax_id: string; choice: "default" | "withheld" | "payroll" }[], reason = "") =>
-      issues(schema.safeParse({ taxes: choices, reason }));
-    const missing = { reason: "Diga por que este produtor fica sem o imposto." };
-    expect(left([{ tax_id: "a", choice: "payroll" }])).toEqual(missing);
-    expect(left([{ tax_id: "b", choice: "default" }])).toEqual(missing);
-    expect(left([{ tax_id: "a", choice: "payroll" }], "curto")).toEqual({
-      reason: "Escreva o motivo com pelo menos 10 caracteres.",
-    });
-    expect(left([{ tax_id: "a", choice: "payroll" }], "Paga na folha")).toEqual({});
-    expect(left([{ tax_id: "a", choice: "withheld" }])).toEqual({});
   });
 });

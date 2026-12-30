@@ -21,7 +21,7 @@ use crate::application::repositories::traits::movement_repository::{
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::movement::{
-    balance_overflow, movement_json, movement_registered_payload, period_closed,
+    balance_overflow, movement_json, movement_registered_payload,
 };
 use crate::application::usecases::{LabelIds, load_labels, rule};
 use crate::enterprise::entities::grain_debt_action::{GrainDebtAction, OffsetDraft};
@@ -288,7 +288,6 @@ impl OffsetGrainDebtUseCase {
             ChargeOutcome::Overflow(line) => Err(balance_overflow(line)),
             ChargeOutcome::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
             ChargeOutcome::Residue => Err(UseCaseError::NotFound(GRAIN_DEBT)),
-            ChargeOutcome::PeriodClosed(closed) => Err(period_closed(closed, None)),
         }
     }
 }

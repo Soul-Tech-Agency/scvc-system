@@ -457,9 +457,6 @@ export const COMPANY_STOCK = {
 };
 export const SCALE_NOTE = "Pelo peso final, sem as pesagens avulsas.";
 
-export const ENCONTRO_PART = (amount: string) =>
-  `Inclui ${amount} por encontro de contas, sem passar por banco ou caixa.`;
-
 export const CHART_NOTES: Record<Exclude<ChartNote, "offsets_included" | "company_stock">, string> = {
   transfers_left_out: "Transferências entre as suas contas não entram.",
   one_account: "Com uma conta só, as transferências contam como entrada ou saída.",

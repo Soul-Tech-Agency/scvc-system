@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -8,11 +7,7 @@ use shared_kernel::{DomainError, RepositoryError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::open_month::ensure_open;
 use super::{conflict, corrupt};
-use crate::application::ports::closed_months::ClosedMonths;
-#[cfg(test)]
-use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::repositories::traits::guide_repository::GuideRepository;
 use crate::enterprise::entities::charge_profile::Stamp;
 use crate::enterprise::entities::guide::{Guide, GuideLine, GuideTitle};
@@ -20,20 +15,11 @@ use crate::enterprise::value_objects::competence::Competence;
 
 pub struct PgGuideRepository {
     pool: PgPool,
-    closed_months: Arc<dyn ClosedMonths>,
 }
 
 impl PgGuideRepository {
-    pub fn new(pool: PgPool, closed_months: Arc<dyn ClosedMonths>) -> Self {
-        Self {
-            pool,
-            closed_months,
-        }
-    }
-
-    #[cfg(test)]
-    pub fn with_open_months(pool: PgPool) -> Self {
-        Self::new(pool, Arc::new(FakeClosedMonths::default()))
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
     }
 }
 
@@ -237,14 +223,6 @@ impl GuideRepository for PgGuideRepository {
 
     async fn add(&self, guide: &Guide, action: &ActionPerformed) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let month = guide.competence().first_day();
-        ensure_open(
-            &mut tx,
-            self.closed_months.as_ref(),
-            guide.company_id(),
-            month,
-        )
-        .await?;
         sqlx::query(
             "INSERT INTO payroll.guides
                (id, company_id, competence, guide_kind, period, version, created_by, created_at)
@@ -284,14 +262,6 @@ impl GuideRepository for PgGuideRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        let month = guide.competence().first_day();
-        ensure_open(
-            &mut tx,
-            self.closed_months.as_ref(),
-            guide.company_id(),
-            month,
-        )
-        .await?;
         let bumped = sqlx::query(
             "UPDATE payroll.guides SET version = version + 1, removed_at = $4, removed_by = $5
              WHERE company_id = $1 AND id = $2 AND version = $3 AND removed_at IS NULL",

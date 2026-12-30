@@ -139,7 +139,7 @@ async fn pricing_again_after_a_reversal_leaves_one_active_receivable_numbered_af
     reverse_title(
         first,
         asked_by(&kit.owner(), ReversalReason::RemainderRepriced),
-        Some(sale.id()),
+        sale.id(),
         None,
         &mut changes,
     )

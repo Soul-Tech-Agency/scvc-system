@@ -30,7 +30,7 @@ import {
   sacks,
   someSettings,
 } from "@/features/finance/test/factories";
-import { aCompany, aHarvest, aPartner, aProduct, aStockBalance, anInvoice, anInvoicePreview, errorBody, pageOf } from "@/test/factories";
+import { aCompany, aHarvest, aPartner, aProduct, aStockBalance, anInvoice, errorBody, pageOf } from "@/test/factories";
 
 import { waitForAnimations, wcagViolations } from "./support/axe";
 import { waitForContent } from "./support/loading";
@@ -525,7 +525,6 @@ export function baseHandlers(w: World, extra: Handlers = {}): Handlers {
     "POST /withdrawals/*/cancel": () => ({ status: 200, body: { data: w.canceledWithdrawal } }),
     "GET /finance/settings": () => ({ status: 200, body: { data: someSettings({ drying_cleaning_fee_per_sack: null }) } }),
     "GET /invoices": () => ({ status: 200, body: pageOf([]) }),
-    "POST /invoices/issue/preview": () => ({ status: 200, body: { data: anInvoicePreview() } }),
     "GET /fiscal-profile": () => ({ status: 200, body: { data: aFiscalProfile({ environment: "homologation" }) } }),
     "GET /tickets/*": () => ({ status: 200, body: { data: aTicket() } }),
     "GET /movements/*": () => ({ status: 404, body: errorBody("not_found", "Registro não encontrado.") }),

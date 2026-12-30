@@ -12,7 +12,7 @@ use super::get::{GetHarvestClosingRequest, GetHarvestClosingUseCase};
 use super::list::{ListHarvestClosingsRequest, ListHarvestClosingsUseCase};
 use super::preview::{PreviewHarvestClosingRequest, PreviewHarvestClosingUseCase};
 use super::reopen::{ReopenHarvestClosingRequest, ReopenHarvestClosingUseCase};
-use super::{ClosingInput, ClosingTicketView, ClosingView};
+use super::{ClosingInput, ClosingView};
 use crate::application::ports::ticket_directory::RefusedExit;
 use crate::application::usecases::fixtures::{
     Kit, PARTNER_NAMES, date, decode, inbox, moment, sacks,
@@ -71,7 +71,6 @@ fn refuse(kit: &Kit, code: &str, grams: i64, weighed_at: &str, harvest_id: Optio
             quantity_grams: grams,
             customer_id: Some(kit.buyer),
             second_weighing_at: moment(weighed_at),
-            old_one_in_review: false,
         },
     );
     id
@@ -1265,7 +1264,6 @@ async fn only_the_product_without_a_lousa_has_its_sobra_unvalued_and_the_total_w
             quantity_grams: 6_000_000,
             customer_id: Some(kit.buyer),
             second_weighing_at: moment("2026-04-22T10:00:00Z"),
-            old_one_in_review: false,
         },
     );
 
@@ -1381,85 +1379,4 @@ async fn the_audit_of_the_stock_answer_marks_the_reopen_reason_as_personal() {
         .find(|action| action.action == "finance.harvest_closing.apply_surplus_result")
         .unwrap();
     assert_eq!(action.personal_fields, ["/reopen_reason"]);
-}
-
-#[tokio::test]
-async fn a_harvest_with_a_ticket_of_a_closed_month_is_not_closed_at_all() {
-    let example = example();
-    let kit = &example.kit;
-    kit.store.close_month(kit.company_id, date("2026-04-01"));
-    let commits = kit.store.commits();
-
-    let refused = close(kit, &example.owner, priced(kit, 12_000)).await;
-
-    assert!(matches!(
-        refused,
-        Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
-    ));
-    assert_eq!(kit.store.commits(), commits);
-    assert!(closed_events(kit).is_empty());
-    let without_tickets = vec![ClosingInput {
-        product_id: kit.soybean.id,
-        surplus_price_per_sack: None,
-        excluded_ticket_ids: vec![example.ticket_1201, example.ticket_1202],
-    }];
-    let closed = close(kit, &example.owner, without_tickets).await.unwrap();
-    assert!(closed.closing.tickets().is_empty());
-}
-
-#[tokio::test]
-async fn one_ticket_of_a_closed_month_among_the_others_keeps_the_harvest_open() {
-    let example = example();
-    let kit = &example.kit;
-    refuse(kit, "1100", 1_000_000, "2026-03-31T23:00:00Z", None);
-    kit.store.close_month(kit.company_id, date("2026-03-01"));
-
-    let refused = close(kit, &example.owner, priced(kit, 12_000)).await;
-
-    assert!(matches!(
-        refused,
-        Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
-    ));
-    assert!(closed_events(kit).is_empty());
-}
-
-#[tokio::test]
-async fn a_ticket_held_by_the_review_of_the_old_one_is_counted_and_never_taken() {
-    let example = example();
-    let kit = &example.kit;
-    let held = Uuid::now_v7();
-    kit.tickets.refuse(
-        kit.company_id,
-        None,
-        RefusedExit {
-            id: held,
-            scale_code: "1301".to_string(),
-            product_id: kit.soybean.id,
-            quantity_grams: 9_000_000,
-            customer_id: Some(kit.buyer),
-            second_weighing_at: moment("2026-04-22T10:00:00Z"),
-            old_one_in_review: true,
-        },
-    );
-
-    let preview = PreviewHarvestClosingUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            &example.owner,
-            PreviewHarvestClosingRequest {
-                harvest_id: Some(kit.harvest.id),
-            },
-        )
-        .await
-        .unwrap();
-    let closed = close(kit, &example.owner, priced(kit, 12_000))
-        .await
-        .unwrap();
-
-    let ids = |tickets: &[ClosingTicketView]| -> Vec<Uuid> {
-        tickets.iter().map(|line| line.ticket.ticket_id).collect()
-    };
-    let taken = [example.ticket_1201, example.ticket_1202];
-    assert_eq!(preview.tickets_in_review, 1);
-    assert_eq!(ids(&preview.data.tickets), taken);
-    assert_eq!(ids(&closed.tickets), taken);
 }

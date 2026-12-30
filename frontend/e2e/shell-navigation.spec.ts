@@ -100,7 +100,6 @@ test.describe("Menu and home by kind of company and permission", () => {
       "Fretes",
       "Impostos retidos",
       "Comissões",
-      "Encontros de contas",
       "Pagamentos a funcionários",
       "Categorias",
       "Configurações",
@@ -205,7 +204,7 @@ test.describe("Menu and home by kind of company and permission", () => {
     expect(texts(groups, "Financeiro")).toEqual(["Configurações"]);
   });
 
-  test("keeps the fiscal profile for who may read it and offers the fiscal pages by their own permissions", async ({
+  test("keeps the fiscal profile for owners and offers the fiscal pages by their own permissions", async ({
     page,
   }) => {
     const company = restricted("k5", "farm", ["invoice:read", "tax_rule:read", "partner_tax_profile:read"]);

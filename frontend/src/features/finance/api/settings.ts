@@ -7,7 +7,6 @@ import { financeSettingsKeys, titleKeys, withdrawalKeys, type WithdrawalListPara
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 
 export type FinanceSettings = components["schemas"]["SettingsData"];
-export type FinanceSettingsUpdate = components["schemas"]["SettingsUpdateBody"];
 export type UpdateSettingsBody = components["schemas"]["UpdateSettingsBody"];
 
 export const PENDING_WITHDRAWALS_PARAMS: WithdrawalListParams = {
@@ -20,8 +19,8 @@ export async function fetchFinanceSettings(signal?: AbortSignal): Promise<Financ
   return dataOf(await api.GET("/finance/settings", { signal })).data;
 }
 
-export async function updateFinanceSettings(body: UpdateSettingsBody): Promise<FinanceSettingsUpdate> {
-  return dataOf(await api.PATCH("/finance/settings", { body }));
+export async function updateFinanceSettings(body: UpdateSettingsBody): Promise<FinanceSettings> {
+  return dataOf(await api.PATCH("/finance/settings", { body })).data;
 }
 
 export async function countWithdrawals(
@@ -54,8 +53,8 @@ export function useUpdateFinanceSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: updateFinanceSettings,
-    onSuccess: (saved) => {
-      queryClient.setQueryData(financeSettingsKeys.detail(), saved.data);
+    onSuccess: (settings) => {
+      queryClient.setQueryData(financeSettingsKeys.detail(), settings);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: withdrawalKeys.all }),
         queryClient.invalidateQueries({ queryKey: titleKeys.all }),

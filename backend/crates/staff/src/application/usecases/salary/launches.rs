@@ -21,7 +21,6 @@ pub const REJECTION_CODES: &[&str] = &[
     "not_found",
     "category_kind_mismatch",
     "invalid",
-    "period_closed",
     "salary_deductions_exceed",
     "another_salary_paid",
     "waiting_cancellation",
@@ -42,9 +41,6 @@ pub fn failure_message(code: &str) -> &'static str {
         }
         "invalid" => {
             "O financeiro recusou o valor ou a data do salário. Confira o salário no cadastro do funcionário."
-        }
-        "period_closed" => {
-            "O mês deste salário está fechado no financeiro. Depois que o dono reabrir o mês, ele é lançado na próxima rotina diária."
         }
         "another_salary_paid" => {
             "Outro salário desta pessoa neste mês já tem pagamento, então este não foi lançado para não pagar duas vezes. Se a pessoa foi recontratada neste mês, o salário deste cadastro precisa ser registrado à mão, em Financeiro, Pagamentos a funcionários."

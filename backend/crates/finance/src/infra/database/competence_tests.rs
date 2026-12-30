@@ -13,9 +13,7 @@ use super::document_tests::{Docs, fields, form, pdf};
 use crate::application::repositories::traits::competence_mover::{
     ApplyRequest, CompetenceMover, PlanRequest, RecomputeScope, Recomputed,
 };
-use crate::application::repositories::traits::unit_of_work::{
-    Changes, MonthlyWithholdingChange, Stored,
-};
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::document::fields::{
     UpdateDocumentRequest, UpdateDocumentUseCase,
 };
@@ -32,26 +30,14 @@ use crate::application::usecases::purchase::reject::{
 use crate::application::usecases::withholding_competence::refresh::RefreshCompetenceUseCase;
 use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
 use crate::enterprise::entities::document::LinkTarget;
-use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::title::Title;
-use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
 use crate::enterprise::value_objects::competence::tests::nfe_key;
 use crate::enterprise::value_objects::doc_type::DocType;
-use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
-use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
 
 const FUNRURAL: i64 = 48_900;
-const STOPS_UP: &str =
-    include_str!("../../../migrations/20270127120000_add_withholding_notices_stops.up.sql");
-const STOPS_DOWN: &str =
-    include_str!("../../../migrations/20270127120000_add_withholding_notices_stops.down.sql");
-const NOTICES_UP: &str =
-    include_str!("../../../migrations/20270127110000_create_withholding_notices.up.sql");
-const NOTICES_DOWN: &str =
-    include_str!("../../../migrations/20270127110000_create_withholding_notices.down.sql");
 
 struct Case {
     docs: Docs,
@@ -134,7 +120,6 @@ impl Case {
             .handle(
                 &self.docs.owner(),
                 RegisterPurchaseRequest {
-                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: self.docs.kit.producer,
@@ -148,9 +133,8 @@ impl Case {
                         premium: None,
                     }),
                     contract: None,
-                    producer_note: Some(ProducerNote::WithNote),
+                    producer_note: None,
                     withholding_tax_ids: None,
-                    withholding_reason: None,
                     installments: None,
                 },
             )
@@ -244,8 +228,6 @@ impl Case {
                     version,
                     issued_on: issued_on.map(date),
                     replay,
-                    number: None,
-                    homologation: false,
                 },
             )
             .await
@@ -283,21 +265,6 @@ impl Case {
         .into_iter()
         .map(|payload| serde_json::from_value(payload).unwrap())
         .collect()
-    }
-
-    async fn notices(&self) -> Vec<WithholdingNotice> {
-        self.docs
-            .repositories
-            .withholding_taxes
-            .notices(
-                self.docs.company_id(),
-                date("2026-01-01")
-                    .and_time(chrono::NaiveTime::MIN)
-                    .and_utc(),
-                false,
-            )
-            .await
-            .unwrap()
     }
 
     async fn settle_month(&self, month: &str, amount: i64) {
@@ -366,150 +333,6 @@ async fn a_fiscal_invoice_of_october_moves_a_september_purchase_in_the_same_tran
     assert_eq!(october.amount(), FUNRURAL);
     assert_eq!(october.installments()[0].due_on(), date("2026-11-20"));
     assert_eq!(case.audits("finance.purchase.competence_change").await, 1);
-    let notices = case.notices().await;
-    assert_eq!(notices.len(), 1);
-    assert_eq!(notices[0].tax_name, "Funrural");
-    assert_eq!(
-        notices[0].change,
-        WithholdingChange::MonthMoved {
-            purchase_id: purchase.id(),
-            previous: month("2026-09-01"),
-            month: month("2026-10-01"),
-        }
-    );
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_note_never_moves_a_purchase_out_of_or_into_a_guide_with_any_payment(pool: PgPool) {
-    let case = Case::new(&pool).await;
-    for day in ["2026-09-05", "2026-09-10"] {
-        case.purchase(day).await;
-    }
-    let leaving = case.purchase("2026-09-28").await;
-    case.settle_month("2026-09-01", 1).await;
-    let entering = case.purchase("2026-08-28").await;
-
-    case.note(&leaving, Some("2026-10-02"), 1, false).await;
-    case.note(&entering, Some("2026-09-02"), 1, false).await;
-
-    for (purchase, stays, reason) in [
-        (&leaving, "2026-09-01", "held_leaving_settled"),
-        (&entering, "2026-08-01", "held_entering_settled"),
-    ] {
-        let stored = case.stored(purchase).await;
-        assert_eq!(stored.competence().month(), month(stays));
-        assert_eq!(
-            stored.competence().pending().unwrap().reason().as_str(),
-            reason
-        );
-    }
-    assert_eq!(case.amount("2026-09-01").await, 3 * FUNRURAL);
-    assert!(case.notices().await.is_empty());
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_closed_month_holds_the_note_until_the_owner_recomputes_after_the_reopen(pool: PgPool) {
-    let case = Case::new(&pool).await;
-    let purchase = case.purchase("2026-09-28").await;
-    sqlx::query(
-        "INSERT INTO finance.month_closes
-           (id, company_id, month, closed_by, closed_at, close_cause)
-         VALUES ($1, $2, '2026-10-01', $1, now(), 'manual')",
-    )
-    .bind(Uuid::now_v7())
-    .bind(case.docs.company_id())
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    case.note(&purchase, Some("2026-10-02"), 1, false).await;
-
-    let stored = case.stored(&purchase).await;
-    assert_eq!(stored.competence().month(), month("2026-09-01"));
-    assert_eq!(
-        stored.competence().pending().unwrap().reason().as_str(),
-        "held_period_closed"
-    );
-    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
-    assert!(case.notices().await.is_empty());
-
-    sqlx::query(
-        "UPDATE finance.month_closes SET reopened_by = closed_by, reopened_at = now(),
-           reopen_reason = 'Nota chegou atrasada', reopen_cause = 'month_reopen'",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    let Recomputed::Planned(dry) = case
-        .mover()
-        .dry_run(&case.plan_request(false))
-        .await
-        .unwrap()
-    else {
-        panic!("expected a plan");
-    };
-    case.apply(false, &dry.digest).await;
-
-    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
-    assert!(case.notices().await.is_empty());
-}
-
-#[sqlx::test(migrations = false)]
-async fn the_notices_migration_is_undone_only_while_it_keeps_nothing(pool: PgPool) {
-    let case = Case::new(&pool).await;
-    let purchase = case.purchase("2026-09-28").await;
-    let mut tx = pool.begin().await.unwrap();
-    for sql in [STOPS_DOWN, NOTICES_DOWN, NOTICES_UP, STOPS_UP] {
-        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-    }
-    tx.commit().await.unwrap();
-    assert_eq!(case.stored(&purchase).await, purchase);
-    case.note(&purchase, Some("2026-10-02"), 1, false).await;
-
-    let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(NOTICES_DOWN))
-        .execute(&pool)
-        .await;
-
-    let message = refused.unwrap_err().to_string();
-    assert!(message.contains("undoing would lose it"), "{message}");
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_tax_and_a_producer_no_longer_withheld_are_kept_and_block_the_undoing(pool: PgPool) {
-    let case = Case::new(&pool).await;
-    let reason = || WithholdingReason::parse("reason", "Produtor isento por liminar").unwrap();
-    let producer_id = Uuid::now_v7();
-    let kept: Vec<WithholdingNotice> = [
-        WithholdingChange::TaxStopped { reason: reason() },
-        WithholdingChange::ProducerStopped {
-            producer_id,
-            reason: reason(),
-        },
-    ]
-    .map(|change| WithholdingNotice::new(case.docs.company_id(), &["Funrural"], change, None))
-    .into();
-    case.docs
-        .repositories
-        .unit_of_work
-        .commit(Changes {
-            withholding_notices: kept.clone(),
-            ..Changes::default()
-        })
-        .await
-        .unwrap();
-
-    let mut stored = case.notices().await;
-    stored.sort_by_key(|notice| notice.id);
-    assert_eq!(stored, kept);
-    let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(STOPS_DOWN))
-        .execute(&pool)
-        .await;
-
-    let message = refused.unwrap_err().to_string();
-    assert!(message.contains("undoing would lose it"), "{message}");
 }
 
 #[sqlx::test(migrations = false)]
@@ -567,151 +390,6 @@ async fn a_replayed_note_marks_awaiting_recompute_without_moving_money(pool: PgP
     assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
     assert_eq!(case.amount("2026-10-01").await, 0);
     assert_eq!(case.audits("finance.purchase.competence_change").await, 1);
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_closed_month_holds_the_note_the_document_and_the_forced_recompute(pool: PgPool) {
-    let case = Case::new(&pool).await;
-    let noted = case.purchase("2026-10-28").await;
-    let attached = case.purchase("2026-10-29").await;
-    sqlx::query(
-        "INSERT INTO finance.month_closes
-           (id, company_id, month, closed_by, closed_at, close_cause)
-         VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')",
-    )
-    .bind(case.docs.company_id())
-    .bind(month("2026-10-01"))
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    case.note(&noted, Some("2026-11-02"), 1, false).await;
-    case.attach_key(&attached, &nfe_key("2611", "55")).await;
-    let Recomputed::Planned(planned) = case
-        .mover()
-        .dry_run(&case.plan_request(true))
-        .await
-        .unwrap()
-    else {
-        panic!("expected a plan");
-    };
-    case.apply(true, &planned.digest).await;
-
-    for purchase in [&noted, &attached] {
-        let stored = case.stored(purchase).await;
-        assert_eq!(stored.competence().month(), month("2026-10-01"));
-        let pending = stored.competence().pending().unwrap();
-        assert_eq!(pending.month(), month("2026-11-01"));
-        assert_eq!(pending.reason().as_str(), "held_period_closed");
-    }
-    assert_eq!(case.amount("2026-10-01").await, 2 * FUNRURAL);
-    assert_eq!(case.amount("2026-11-01").await, 0);
-}
-
-/// Two purchases of October, one undone after the month closed with `paid` on its guide.
-async fn undone_in_a_closed_october(case: &Case, paid: i64) -> (Purchase, Purchase) {
-    let kept = case.purchase("2026-10-28").await;
-    let undone = case.purchase("2026-10-29").await;
-    if paid > 0 {
-        case.settle_month("2026-10-01", paid).await;
-    }
-    sqlx::query(
-        "INSERT INTO finance.month_closes
-           (id, company_id, month, closed_by, closed_at, close_cause)
-         VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')",
-    )
-    .bind(case.docs.company_id())
-    .bind(month("2026-10-01"))
-    .execute(case.pool())
-    .await
-    .unwrap();
-
-    RejectPurchaseUseCase::new(case.docs.repositories.clone())
-        .handle(
-            &Actor::system(None, case.docs.company_id()),
-            RejectPurchaseRequest {
-                purchase_id: undone.id(),
-                code: "insufficient_stock".to_string(),
-                inbox: inbox("finance.PurchaseRejected"),
-            },
-        )
-        .await
-        .unwrap();
-    (kept, undone)
-}
-
-async fn reopen_october(case: &Case) {
-    sqlx::query(
-        "UPDATE finance.month_closes
-         SET reopened_by = gen_random_uuid(), reopened_at = now(),
-             reopen_reason = 'Compra desfeita depois', reopen_cause = 'month_reopen'
-         WHERE company_id = $1",
-    )
-    .bind(case.docs.company_id())
-    .execute(case.pool())
-    .await
-    .unwrap();
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_purchase_undone_in_a_closed_month_leaves_it_by_the_recompute_after_the_reopen(
-    pool: PgPool,
-) {
-    let case = Case::new(&pool).await;
-    let (kept, undone) = undone_in_a_closed_october(&case, 0).await;
-
-    let pending = case.stored(&undone).await.competence().pending().unwrap();
-    assert_eq!(pending.month(), month("2026-10-01"));
-    assert_eq!(pending.reason().as_str(), "held_period_closed");
-    assert_eq!(case.amount("2026-10-01").await, 2 * FUNRURAL);
-
-    reopen_october(&case).await;
-    let Recomputed::Planned(planned) = case
-        .mover()
-        .dry_run(&case.plan_request(false))
-        .await
-        .unwrap()
-    else {
-        panic!("expected a plan");
-    };
-    case.apply(false, &planned.digest).await;
-
-    let stored = case.stored(&undone).await;
-    assert_eq!(stored.competence().pending(), None);
-    assert_eq!(stored.withholdings()[0].status().as_str(), "canceled");
-    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
-    assert_eq!(case.stored(&kept).await.competence().pending(), None);
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_forced_recompute_keeps_what_was_paid_for_an_undone_purchase_as_reverted(pool: PgPool) {
-    let case = Case::new(&pool).await;
-    let (_, undone) = undone_in_a_closed_october(&case, 2 * FUNRURAL).await;
-    reopen_october(&case).await;
-
-    for (force, status, pending) in [
-        (false, "withheld", Some("held_leaving_settled")),
-        (true, "reverted", None),
-    ] {
-        let Recomputed::Planned(planned) = case
-            .mover()
-            .dry_run(&case.plan_request(force))
-            .await
-            .unwrap()
-        else {
-            panic!("expected a plan");
-        };
-        case.apply(force, &planned.digest).await;
-
-        let stored = case.stored(&undone).await;
-        let reason = stored
-            .competence()
-            .pending()
-            .map(|pending| pending.reason().as_str());
-        assert_eq!(stored.withholdings()[0].status().as_str(), status);
-        assert_eq!(reason, pending);
-        assert_eq!(case.amount("2026-10-01").await, 2 * FUNRURAL);
-    }
 }
 
 #[sqlx::test(migrations = false)]
@@ -953,51 +631,6 @@ async fn a_competence_move_never_leaves_a_paid_month_below_what_was_paid(pool: P
         case.stored(&kept).await.competence().month(),
         month("2026-09-01")
     );
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_live_link_never_takes_a_purchase_off_a_guide_paid_in_part(pool: PgPool) {
-    let case = Case::new(&pool).await;
-    case.purchase("2026-09-10").await;
-    let moved = case.purchase("2026-09-28").await;
-    case.settle_month("2026-09-01", 1_000).await;
-
-    case.note(&moved, Some("2026-10-02"), 1, false).await;
-
-    let stored = case.stored(&moved).await;
-    assert_eq!(stored.competence().month(), month("2026-09-01"));
-    let pending = stored.competence().pending().unwrap();
-    assert_eq!(
-        (pending.month(), pending.reason().as_str()),
-        (month("2026-10-01"), "held_leaving_settled")
-    );
-    assert_eq!(case.amount("2026-09-01").await, 2 * FUNRURAL);
-    assert_eq!(case.amount("2026-10-01").await, 0);
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_purchase_undone_with_its_guide_paid_in_part_leaves_the_guide_as_it_is(pool: PgPool) {
-    let case = Case::new(&pool).await;
-    case.purchase("2026-09-10").await;
-    let undone = case.purchase("2026-09-28").await;
-    case.settle_month("2026-09-01", 1_000).await;
-
-    RejectPurchaseUseCase::new(case.docs.repositories.clone())
-        .handle(
-            &Actor::system(None, case.docs.company_id()),
-            RejectPurchaseRequest {
-                purchase_id: undone.id(),
-                code: "insufficient_stock".to_string(),
-                inbox: inbox("finance.PurchaseRejected"),
-            },
-        )
-        .await
-        .unwrap();
-
-    let stored = case.stored(&undone).await;
-    assert_eq!(stored.withholdings()[0].status().as_str(), "reverted");
-    let guide = case.month("2026-09-01").await.unwrap();
-    assert_eq!((guide.amount(), guide.settled()), (2 * FUNRURAL, 1_000));
 }
 
 #[sqlx::test(migrations = false)]
@@ -1250,65 +883,6 @@ async fn a_purchase_write_read_before_a_move_fails_its_version_check(pool: PgPoo
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_tax_taken_off_a_guide_paid_after_it_was_read_answers_conflict_and_writes_nothing(
-    pool: PgPool,
-) {
-    let case = Case::new(&pool).await;
-    for (day, guide, paid) in [
-        ("2026-08-10", "2026-08-01", 0),
-        ("2026-09-10", "2026-09-01", 1_000),
-    ] {
-        case.purchase(day).await;
-        let purchase = case.purchase(day).await;
-        let read = case.stored(&purchase).await;
-        let payable_id = case.payable_of(&purchase).await;
-        let titles = &case.docs.repositories.titles;
-        let company_id = case.docs.company_id();
-        let payable = titles.find(company_id, payable_id).await.unwrap().unwrap();
-        assert_eq!(case.month(guide).await.unwrap().settled(), 0);
-        let mut without = read.clone();
-        without.withhold(&[]).unwrap();
-        let mut gross = payable.clone();
-        gross.adjust(FUNRURAL).unwrap();
-        let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
-            &shared_kernel::Caller::system(None),
-            "finance.test",
-            "purchase",
-            purchase.id(),
-        ));
-        changes.purchases.push(Stored::Changed(without));
-        changes.titles.push(Stored::Changed(gross));
-        changes.monthly_withholdings.push(MonthlyWithholdingChange {
-            month: MonthlyWithholding::new(&case.funrural, month(guide)),
-            delta: -FUNRURAL,
-            payable: None,
-        });
-        if paid > 0 {
-            case.settle_month(guide, paid).await;
-        }
-
-        let saved = case.docs.repositories.unit_of_work.commit(changes).await;
-
-        if paid == 0 {
-            assert!(saved.unwrap());
-            assert_eq!(case.amount(guide).await, FUNRURAL);
-            continue;
-        }
-        assert!(matches!(
-            saved,
-            Err(shared_kernel::RepositoryError::Conflict(_))
-        ));
-        assert_eq!(case.stored(&purchase).await, read);
-        assert_eq!(
-            titles.find(company_id, payable_id).await.unwrap().unwrap(),
-            payable
-        );
-        let kept = case.month(guide).await.unwrap();
-        assert_eq!((kept.amount(), kept.settled()), (2 * FUNRURAL, paid));
-    }
-}
-
-#[sqlx::test(migrations = false)]
 async fn a_purchase_write_waiting_on_a_locked_month_answers_conflict_after_the_timeout(
     pool: PgPool,
 ) {
@@ -1325,7 +899,6 @@ async fn a_purchase_write_waiting_on_a_locked_month_answers_conflict_after_the_t
             .handle(
                 &case.docs.owner(),
                 RegisterPurchaseRequest {
-                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: case.docs.kit.producer,
@@ -1339,9 +912,8 @@ async fn a_purchase_write_waiting_on_a_locked_month_answers_conflict_after_the_t
                         premium: None,
                     }),
                     contract: None,
-                    producer_note: Some(ProducerNote::WithNote),
+                    producer_note: None,
                     withholding_tax_ids: None,
-                    withholding_reason: None,
                     installments: None,
                 },
             )
@@ -1503,7 +1075,6 @@ async fn a_link_racing_a_purchase_update_never_deadlocks_and_keeps_the_months_co
             UpdatePurchaseRequest {
                 id: purchase.id(),
                 withholding_tax_ids: Some(vec![]),
-                withholding_reason: Some("Produtor isento por liminar".to_string()),
                 ..UpdatePurchaseRequest::default()
             },
         );

@@ -869,7 +869,6 @@ fn category_months(category: finance::CategoryMonths) -> CategoryMonths {
                 month: amount.month,
                 payroll: amount.payroll,
                 amount: amount.amount.into(),
-                encontro: amount.encontro.into(),
             })
             .collect(),
     }
@@ -879,7 +878,6 @@ fn partner_amount(partner: finance::PartnerAmount) -> PartnerAmount {
     PartnerAmount {
         partner_id: partner.partner_id,
         amount: partner.amount.into(),
-        encontro: partner.encontro.into(),
     }
 }
 

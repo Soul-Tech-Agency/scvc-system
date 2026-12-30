@@ -48,7 +48,6 @@ import { MONTH_TEXTS, formatShortInstant, historyText, lockLines } from "../lib/
 import { CloseAccountDialog } from "./close-account-dialog";
 import { CloseMonthDialog } from "./close-month-dialog";
 import { CloseSettingsDialog } from "./close-settings-dialog";
-import { FunruralRecompute } from "./funrural-recompute";
 import { MissingAccounts } from "./missing-accounts";
 import { PERIOD_CLOSE_READ } from "./months-page";
 import { AccountStateBadge, ChangedMark, MonthStateBadge, NoStatementBadge, NotRequiredBadge } from "./period-badges";
@@ -280,15 +279,15 @@ function MonthAction({ detail, onOpen }: { detail: MonthDetail; onOpen: (state: 
   );
 }
 
-function Notices({ detail }: { detail: MonthDetail }) {
+function Notices({ detail, withFunrural }: { detail: MonthDetail; withFunrural: boolean }) {
   const aboutToClose = detail.state !== "closed" && openRequired(detail).length === 1;
-  const showNotLocked = !detail.locks.stock && (detail.state === "closed" || aboutToClose);
+  const showNotLocked = detail.state === "closed" || aboutToClose;
   return (
     <div className="flex flex-col gap-3">
       {showNotLocked ? (
         <Alert variant="info" role="status">
           <Info aria-hidden="true" />
-          <AlertDescription>{MONTH_TEXTS.stockNotLocked}</AlertDescription>
+          <AlertDescription>{MONTH_TEXTS.notLockedYet(withFunrural, detail.locks.stock)}</AlertDescription>
         </Alert>
       ) : null}
       {detail.changed_after_close ? (
@@ -392,7 +391,6 @@ function MonthSkeleton() {
 function MonthView({ month }: { month: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const isOwner = useIsOwner();
   const canOpenPage = useCanOpenReconciliation();
   const company = useActiveCompany();
   const withFunrural = company?.company.kind === "grain_merchant";
@@ -511,7 +509,7 @@ function MonthView({ month }: { month: string }) {
       <p className="sr-only" role="status" aria-live="polite">
         {status}
       </p>
-      <Notices detail={detail} />
+      <Notices detail={detail} withFunrural={withFunrural} />
       <section aria-labelledby="month-accounts" className="flex flex-col gap-3">
         <h2 id="month-accounts" className="text-lg font-semibold">
           {MONTH_TEXTS.accounts}
@@ -554,7 +552,6 @@ function MonthView({ month }: { month: string }) {
           )}
         />
       </section>
-      {isOwner && withFunrural && detail.state === "reopened" ? <FunruralRecompute key={month} month={month} /> : null}
       <LocksList detail={detail} withFunrural={withFunrural} />
       <History detail={detail} />
 
@@ -585,6 +582,7 @@ function MonthView({ month }: { month: string }) {
           mode={statementModeOf(target.statement_mode)}
           balanceCents={target.balances.system_cents}
           isLastAccount={isLastOpenAccount(detail, target.account.id)}
+          withFunrural={withFunrural}
           stockLocked={detail.locks.stock}
           onClosed={() => afterWrite(MONTH_TEXTS.accountClosedStatus(target.account.name))}
           onRefresh={refresh}
@@ -601,7 +599,6 @@ function MonthView({ month }: { month: string }) {
           closedAt={target.close?.closed_at ?? null}
           closedByName={target.close?.closed_by_name ?? null}
           preview={target.reopen_preview}
-          stockLocked={detail.locks.stock}
           ownerCount={detail.owner_count}
           onReopened={() => afterWrite("")}
           onRefresh={refresh}
@@ -629,6 +626,7 @@ function MonthView({ month }: { month: string }) {
           open={open}
           onOpenChange={setOpen}
           month={month}
+          withFunrural={withFunrural}
           stockLocked={detail.locks.stock}
           onClosed={() => afterWrite(MONTH_TEXTS.monthClosedStatus)}
           onRefresh={refresh}

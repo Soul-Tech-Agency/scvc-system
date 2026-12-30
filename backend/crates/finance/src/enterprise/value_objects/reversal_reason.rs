@@ -16,7 +16,6 @@ pub enum ReversalReason {
     FreightUndone,
     StatementReversed,
     ContractReopened,
-    NotCharged,
 }
 
 text_enum!(ReversalReason, "reason_code", "Motivo do estorno inválido.", {
@@ -34,7 +33,6 @@ text_enum!(ReversalReason, "reason_code", "Motivo do estorno inválido.", {
     FreightUndone => "freight_undone",
     StatementReversed => "statement_reversed",
     ContractReopened => "contract_reopened",
-    NotCharged => "not_charged",
 });
 
 impl ReversalReason {
@@ -54,7 +52,6 @@ impl ReversalReason {
             Self::FreightUndone => "Frete desfeito",
             Self::StatementReversed => "Medição de serviço estornada",
             Self::ContractReopened => "Contrato reaberto",
-            Self::NotCharged => "Não cobrado",
         }
     }
 
@@ -86,7 +83,7 @@ mod tests {
     }
 
     #[test]
-    fn the_codes_are_the_ones_of_the_database_checks() {
+    fn the_codes_are_the_ones_of_the_database_check() {
         let codes: Vec<&str> = ReversalReason::ALL
             .iter()
             .map(|code| code.as_str())
@@ -107,8 +104,7 @@ mod tests {
                 "withdrawal_canceled",
                 "freight_undone",
                 "statement_reversed",
-                "contract_reopened",
-                "not_charged"
+                "contract_reopened"
             ]
         );
     }

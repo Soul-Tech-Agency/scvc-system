@@ -9,11 +9,10 @@ import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { PageHeader } from "@/components/shared/page-header";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useActiveCompany, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatDate } from "@/lib/formatters";
 import { fiscalProfileKeys, type FiscalProfile } from "@/lib/records/fiscal-profile";
@@ -22,12 +21,9 @@ import { useNow } from "@/lib/use-now";
 import { useFiscalProfile } from "../api/fiscal-profile";
 import { certificateState } from "../lib/certificate";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { PRODUCTION_ISSUING_OPEN } from "../lib/production-issuing";
 import type { IssuerDocumentKind } from "../schemas/fiscal-profile-schema";
 import { CertificateDialog } from "./certificate-dialog";
 import { CertificateBadge, EnvironmentBadge } from "./fiscal-badges";
-import { HOMOLOGATION_TEXTS, HomologationDialog } from "./homologation-dialog";
-import { IssuerDetails } from "./issuer-details";
 import { IssuerForm } from "./issuer-form";
 import { ProductionDialog } from "./production-dialog";
 import { StatusBlock } from "./status-block";
@@ -46,36 +42,23 @@ export const PROFILE_TEXTS = {
   sendCertificate: "Enviar certificado",
   sendNewCertificate: "Enviar novo certificado",
   replaceCertificate: "Trocar certificado",
-  testIssuing:
-    "A emissão de notas de teste está disponível para companhias do regime normal, com a regra fiscal, os produtos e o comprador preenchidos. Elas não têm valor fiscal. A emissão real ainda não está disponível.",
-  realIssuingClosed: "A emissão real ainda não está disponível, e em produção nenhuma nota sai. As notas de teste são emitidas em homologação.",
+  notIssuingYet: "A emissão de notas por este sistema ainda não está disponível, nem a de teste.",
   currentEnvironment: "Ambiente atual",
   homologation:
     "As notas vão para o ambiente de testes da SEFAZ e não têm valor fiscal. Antes de passar para produção, preencha as regras fiscais com o seu contador.",
   production: "As notas vão para a SEFAZ de produção e têm valor fiscal.",
-  productionStillClosed: "Nenhuma nota sai em produção, porque a emissão ainda não está liberada neste sistema.",
   toProduction: "Passar para produção",
-  productionClosed: "A emissão em produção ainda não está liberada neste sistema.",
   needsCertificate: "Envie o certificado digital para passar para produção.",
   certificateExpired: "O certificado venceu. Envie um novo para passar para produção.",
   environmentStatus: "Ambiente: Produção.",
-  homologationStatus: "Ambiente: Homologação.",
-  readOnly: "Você pode ver estes dados, mas só um dono pode alterá-los.",
-  notFilledYet: "O perfil fiscal ainda não foi preenchido. Só um dono pode preencher.",
 } as const;
 
-type Situation =
-  | "missing_profile"
-  | "missing_certificate"
-  | "expired"
-  | "missing_payment_means"
-  | "homologation" | "production";
+type Situation = "missing_profile" | "missing_certificate" | "expired" | "homologation" | "production";
 
 function situationOf(profile: FiscalProfile | null, now: number): Situation {
   if (!profile) return "missing_profile";
   if (!profile.certificate) return "missing_certificate";
   if (certificateState(profile.certificate.expires_at, now).kind === "expired") return "expired";
-  if (!profile.payment_means) return "missing_payment_means";
   return profile.environment === "production" ? "production" : "homologation";
 }
 
@@ -131,22 +114,16 @@ function ProfileStatus({
           {sendButton(PROFILE_TEXTS.sendNewCertificate)}
         </StatusBlock>
       );
-    case "missing_payment_means":
-      return (
-        <StatusBlock variant="warning" icon={TriangleAlert} title="Falta o meio de pagamento na nota">
-          <p>Sem ele, nenhuma nota é emitida. Escolha em Dados do emitente, no campo Meio de pagamento na nota.</p>
-        </StatusBlock>
-      );
     case "homologation":
       return (
-        <StatusBlock variant="info" icon={Info} title="Pronto para emitir notas de teste">
-          <p>{PROFILE_TEXTS.testIssuing}</p>
+        <StatusBlock variant="info" icon={Info} title="Cadastro completo, em homologação">
+          <p>{PROFILE_TEXTS.notIssuingYet}</p>
         </StatusBlock>
       );
     case "production":
       return (
-        <StatusBlock variant="info" icon={Info} title="Emissão em produção ainda não liberada">
-          <p>{PROFILE_TEXTS.realIssuingClosed}</p>
+        <StatusBlock variant="info" icon={Info} title="Cadastro completo">
+          <p>{PROFILE_TEXTS.notIssuingYet}</p>
         </StatusBlock>
       );
   }
@@ -189,7 +166,7 @@ function ProfileSkeleton() {
   );
 }
 
-function ProfileContent({ canChange }: { canChange: boolean }) {
+function ProfileContent() {
   const queryClient = useQueryClient();
   const companyDocument = useActiveCompany()?.company.document ?? "";
   const now = useNow();
@@ -200,7 +177,6 @@ function ProfileContent({ canChange }: { canChange: boolean }) {
   );
   const [sending, setSending] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [goingBack, setGoingBack] = useState(false);
   const [changed, setChanged] = useState(false);
   const focusCertificateHeading = useRef(false);
   const [announcement, setAnnouncement] = useState("");
@@ -233,25 +209,13 @@ function ProfileContent({ canChange }: { canChange: boolean }) {
   }
 
   const profile = missing ? null : (profileQuery.data ?? null);
-  if (!profile && !canChange) {
-    return (
-      <div className="mx-auto w-full max-w-3xl">
-        {header}
-        <Alert variant="info" role="note">
-          <Info aria-hidden="true" />
-          <AlertDescription>{PROFILE_TEXTS.notFilledYet}</AlertDescription>
-        </Alert>
-      </div>
-    );
-  }
   const situation = situationOf(profile, now);
   const documentKind = documentKindOf(profile, companyDocument);
   const certificate = profile?.certificate ?? null;
   const state = certificate && now > 0 ? certificateState(certificate.expires_at, now) : null;
-  const dialogOpen = canChange && profile !== null && (sending || certificateParam === "enviar");
-  const certificateBlock =
+  const dialogOpen = profile !== null && (sending || certificateParam === "enviar");
+  const productionBlock =
     !certificate ? PROFILE_TEXTS.needsCertificate : state?.kind === "expired" ? PROFILE_TEXTS.certificateExpired : null;
-  const productionBlock = PRODUCTION_ISSUING_OPEN ? certificateBlock : PROFILE_TEXTS.productionClosed;
 
   const openCertificate = () => {
     focusCertificateHeading.current = false;
@@ -268,25 +232,14 @@ function ProfileContent({ canChange }: { canChange: boolean }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-8">
       <PageHeader title={PROFILE_TEXTS.title} description={PROFILE_TEXTS.description} className="pb-0" />
-      {canChange ? (
-        <ProfileStatus situation={situation} profile={profile} onSendCertificate={openCertificate} />
-      ) : (
-        <Alert variant="info" role="note">
-          <Info aria-hidden="true" />
-          <AlertDescription>{PROFILE_TEXTS.readOnly}</AlertDescription>
-        </Alert>
-      )}
+      <ProfileStatus situation={situation} profile={profile} onSendCertificate={openCertificate} />
       <Section id={ids.issuer} title={PROFILE_TEXTS.issuer}>
-        {profile && !canChange ? (
-          <IssuerDetails profile={profile} documentKind={documentKind} />
-        ) : (
-          <IssuerForm
-            profile={profile}
-            companyDocument={profile?.document ?? companyDocument}
-            documentKind={documentKind}
-            productionInputRef={productionInput}
-          />
-        )}
+        <IssuerForm
+          profile={profile}
+          companyDocument={profile?.document ?? companyDocument}
+          documentKind={documentKind}
+          productionInputRef={productionInput}
+        />
       </Section>
       <Separator />
       <Section id={ids.certificate} title={PROFILE_TEXTS.certificate} headingRef={certificateHeading}>
@@ -307,24 +260,20 @@ function ProfileContent({ canChange }: { canChange: boolean }) {
               />
             </LabeledValueList>
             <p className="text-sm text-muted-foreground">{PROFILE_TEXTS.sealed}</p>
-            {canChange ? (
-              <div className="flex md:justify-end">
-                <Button type="button" variant="outline" onClick={openCertificate} className="max-md:w-full">
-                  {PROFILE_TEXTS.replaceCertificate}
-                </Button>
-              </div>
-            ) : null}
+            <div className="flex md:justify-end">
+              <Button type="button" variant="outline" onClick={openCertificate} className="max-md:w-full">
+                {PROFILE_TEXTS.replaceCertificate}
+              </Button>
+            </div>
           </>
         ) : (
           <>
             <p className="text-muted-foreground">{PROFILE_TEXTS.noCertificate}</p>
-            {canChange ? (
-              <div className="flex md:justify-end">
-                <Button type="button" variant="outline" onClick={openCertificate} className="max-md:w-full">
-                  {PROFILE_TEXTS.sendCertificate}
-                </Button>
-              </div>
-            ) : null}
+            <div className="flex md:justify-end">
+              <Button type="button" variant="outline" onClick={openCertificate} className="max-md:w-full">
+                {PROFILE_TEXTS.sendCertificate}
+              </Button>
+            </div>
           </>
         )}
       </Section>
@@ -341,51 +290,30 @@ function ProfileContent({ canChange }: { canChange: boolean }) {
               />
             </LabeledValueList>
             {profile.environment === "production" ? (
-              <>
-                <p className="max-w-prose">
-                  {PRODUCTION_ISSUING_OPEN ? PROFILE_TEXTS.production : PROFILE_TEXTS.productionStillClosed}
-                </p>
-                {canChange && !PRODUCTION_ISSUING_OPEN ? (
-                  <div className="flex md:justify-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        setChanged(false);
-                        setGoingBack(true);
-                      }}
-                      className="max-md:w-full"
-                    >
-                      {HOMOLOGATION_TEXTS.confirm}
-                    </Button>
-                  </div>
-                ) : null}
-              </>
+              <p className="max-w-prose">{PROFILE_TEXTS.production}</p>
             ) : (
               <>
                 <p className="max-w-prose">{PROFILE_TEXTS.homologation}</p>
-                {canChange ? (
-                  <div className="flex flex-col gap-2 md:items-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={productionBlock !== null}
-                      aria-describedby={productionBlock ? ids.reason : undefined}
-                      onClick={() => {
-                        setChanged(false);
-                        setConfirming(true);
-                      }}
-                      className="max-md:w-full"
-                    >
-                      {PROFILE_TEXTS.toProduction}
-                    </Button>
-                    {productionBlock ? (
-                      <p id={ids.reason} className="text-sm text-muted-foreground">
-                        {productionBlock}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
+                <div className="flex flex-col gap-2 md:items-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={productionBlock !== null}
+                    aria-describedby={productionBlock ? ids.reason : undefined}
+                    onClick={() => {
+                      setChanged(false);
+                      setConfirming(true);
+                    }}
+                    className="max-md:w-full"
+                  >
+                    {PROFILE_TEXTS.toProduction}
+                  </Button>
+                  {productionBlock ? (
+                    <p id={ids.reason} className="text-sm text-muted-foreground">
+                      {productionBlock}
+                    </p>
+                  ) : null}
+                </div>
               </>
             )}
           </>
@@ -411,19 +339,6 @@ function ProfileContent({ canChange }: { canChange: boolean }) {
           }}
         />
       ) : null}
-      <HomologationDialog
-        open={goingBack}
-        onOpenChange={setGoingBack}
-        onChanged={() => {
-          setChanged(true);
-          setAnnouncement(PROFILE_TEXTS.homologationStatus);
-        }}
-        onCloseAutoFocus={(event) => {
-          if (!changed) return;
-          event.preventDefault();
-          environmentHeading.current?.focus();
-        }}
-      />
       <ProductionDialog
         open={confirming}
         onOpenChange={setConfirming}
@@ -449,6 +364,5 @@ function ProfileContent({ canChange }: { canChange: boolean }) {
 
 export function ProfilePage() {
   const isOwner = useIsOwner();
-  const canRead = useCan("fiscal_profile:read");
-  return canRead ? <ProfileContent canChange={isOwner} /> : <ForbiddenState />;
+  return isOwner ? <ProfileContent /> : <ForbiddenState />;
 }

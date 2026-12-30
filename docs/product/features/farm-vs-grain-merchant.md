@@ -43,7 +43,7 @@ The menu shows Lousa, Retiradas, grain Compras, Impostos retidos, the finance Co
 
 ## Out of scope
 
-- Enforcing the restriction in the API (backlog #59), except for the withheld taxes, enforced since 2026-12-29 (user).
+- Enforcing the restriction in the API (backlog #59).
 - A farm buying third parties' grain.
 - The farm's balance at the cerealista (backlog #61, Pending in `finance`).
 - Barter, a sale contract paid in inputs (backlog #60).

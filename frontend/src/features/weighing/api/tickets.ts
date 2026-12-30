@@ -43,22 +43,8 @@ export async function repostTicket(id: string, body: RepostTicketBody): Promise<
   return dataOf(await api.POST("/tickets/{id}/repost", { params: { path: { id } }, body })).data;
 }
 
-export async function revertTicket(id: string, reason: string): Promise<Ticket> {
-  return dataOf(await api.POST("/tickets/{id}/revert", { params: { path: { id } }, body: { reason } })).data;
-}
-
-export async function fetchTicketLinks(id: string, signal?: AbortSignal) {
-  return dataOf(await api.GET("/tickets/{id}/links", { params: { path: { id } }, signal })).data;
-}
-
-export function useTicketLinks(id: string, enabled: boolean) {
-  return useQuery({
-    queryKey: ticketKeys.links(id),
-    queryFn: ({ signal }) => fetchTicketLinks(id, signal),
-    enabled,
-    staleTime: 0,
-    gcTime: 0,
-  });
+export async function revertTicket(id: string): Promise<Ticket> {
+  return dataOf(await api.POST("/tickets/{id}/revert", { params: { path: { id } } })).data;
 }
 
 export async function removeTicket(id: string, reason: string): Promise<Ticket> {
@@ -132,7 +118,7 @@ export function useRepostTicket() {
 export function useRevertTicket() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => revertTicket(id, reason),
+    mutationFn: revertTicket,
     onSuccess: (ticket) => settle(queryClient, ticket),
   });
 }

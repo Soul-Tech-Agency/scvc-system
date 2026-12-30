@@ -6,7 +6,7 @@ import { Info, Percent } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Controller, useForm, useWatch, type Control } from "react-hook-form";
+import { Controller, useForm, type Control } from "react-hook-form";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -39,10 +39,8 @@ import {
 } from "../api/withholdings";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { WITHHOLDING_PATHS, partnerPath } from "../lib/paths";
-import { WITHHOLDING_REASON_TEXTS } from "../lib/withholdings";
 import {
   changedSettings,
-  leavesWithoutTax,
   producerWithholdingDefaults,
   producerWithholdingSchema,
   type ProducerWithholdingFormInput,
@@ -50,7 +48,6 @@ import {
 import { READ_ONLY_TEXT, RefreshAlert } from "./detail-parts";
 import { TaxActiveBadge } from "./finance-badges";
 import { ChoiceOption } from "@/components/shared/radio-field";
-import { WithholdingReasonField } from "./withholding-reason-field";
 
 const PARTNERS_PATH = "/parceiros";
 const TRAIL = [{ label: "Parceiros", href: PARTNERS_PATH }] as const;
@@ -75,7 +72,6 @@ export const PRODUCER_WITHHOLDINGS_TEXTS = {
 
 const API_ERRORS: ApiErrorOptions<ProducerWithholdingFormInput> = {
   codes: { not_found: "alert", conflict: "none" },
-  fields: { withholding_reason: "reason" },
 };
 
 function orderedTaxes(taxes: readonly ProducerWithholdingTax[]): ProducerWithholdingTax[] {
@@ -165,13 +161,11 @@ function ProducerWithholdingsForm({
   const alertRef = useRef<HTMLDivElement>(null);
   const [conflict, setConflict] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const schema = useMemo(() => producerWithholdingSchema(taxes), [taxes]);
   const form = useForm<ProducerWithholdingFormInput>({
-    resolver: zodResolver(schema),
+    resolver: zodResolver(producerWithholdingSchema),
     defaultValues: producerWithholdingDefaults(taxes),
   });
   const texts = PRODUCER_WITHHOLDINGS_TEXTS;
-  const asksReason = leavesWithoutTax(taxes, useWatch({ control: form.control, name: "taxes" }));
 
   useEffect(() => {
     if (conflict) alertRef.current?.focus();
@@ -214,13 +208,6 @@ function ProducerWithholdingsForm({
           payee={payees.get(tax.tax_id) ?? null}
         />
       ))}
-      {asksReason ? (
-        <WithholdingReasonField
-          control={form.control}
-          name="reason"
-          label={WITHHOLDING_REASON_TEXTS.producerStopped}
-        />
-      ) : null}
       <FormActions submitLabel={texts.save} pendingLabel={texts.saving} onCancel={() => router.push(partnerPath(partnerId))} />
     </Form>
   );

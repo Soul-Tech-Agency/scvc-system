@@ -80,7 +80,7 @@ flowchart TD
 **Rules shown by the screen** (the API enforces them):
 
 - `integration_key:*` permissions never appear in the matrix: a key cannot manage keys. The helper under the matrix says it.
-- A member who is not an owner sees disabled every permission they do not hold, with the helper "Você só pode liberar permissões que você mesmo tem.", except the ones ticked on the key: those they may untick, and once unticked only someone who may give them ticks them again. The owner has no such limit.
+- A member who is not an owner sees disabled every permission they do not hold, with the helper "Você só pode liberar permissões que você mesmo tem." The owner has no such limit.
 - Owner-only operations (removing the company, purges) are not permissions and never appear.
 - The name must be unique among the company's keys that are not revoked.
 
@@ -134,4 +134,4 @@ None (no feature spec). Derived: the full key (`<id>.<secret>`) is returned only
 ## Open points
 
 - The matrix reads `GET /permissions` (Q2, answered) and leaves out `integration_key:*`. The catalog lists every module's permissions whatever the company's kind, and the matrix hides the resources of modules the active company's kind does not serve (6.10, Q66 decided): a farm's matrix has no Balanças, Tickets, or codes of the scale, so a key for a farm cannot be given "Criar" in Tickets. The key of the scale automation is for a cerealista.
-- A member who may edit the key but does not hold all of its permissions may only reduce it: the API refuses any change while the key keeps one they do not hold, so the screen lets them untick it.
+- Whether a key's permissions may be reduced after creation by a member who does not hold all of them is not in the docs; the screen keeps the ones the editor does not hold checked and disabled.

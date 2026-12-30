@@ -49,21 +49,12 @@ impl RepostSurplusTicketsUseCase {
                 .await?
                 .filter(|ticket| {
                     ticket.stock().status() == StockStatus::Rejected
-                        && matches!(
-                            ticket.stock().rejection(),
-                            Some("insufficient_stock" | "period_closed")
-                        )
+                        && ticket.stock().rejection() == Some("insufficient_stock")
                 })
             {
                 tickets.push(ticket);
             }
         }
-        let ids: Vec<Uuid> = tickets.iter().map(Ticket::id).collect();
-        let held = self
-            .ticket_repository
-            .old_ones_in_review(actor.company_id(), &ids)
-            .await?;
-        tickets.retain(|ticket| held.iter().all(|(id, _)| *id != ticket.id()));
         let aliases = TicketAliasMap::load(
             &self.aliases,
             actor.company_id(),

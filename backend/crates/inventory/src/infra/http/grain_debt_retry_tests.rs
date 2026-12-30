@@ -1,14 +1,10 @@
-use std::sync::Arc;
-
 use axum::http::{Method, StatusCode};
-use chrono::{Datelike, Utc};
 use serde_json::{Value, json};
 use shared_kernel::Actor;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::movement_retry_tests::{Http, router_with};
-use crate::application::ports::fakes::closed_months::FakeClosedMonths;
+use super::movement_retry_tests::{Http, router_of};
 use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
@@ -23,20 +19,17 @@ struct Debt {
     partner: Uuid,
     soybean: Uuid,
     harvest: Uuid,
-    closed_months: Arc<FakeClosedMonths>,
 }
 
 impl Debt {
     async fn new(pool: &PgPool) -> Self {
         let mut http = Http::new(pool).await;
         let partner = Uuid::now_v7();
-        let closed_months = Arc::<FakeClosedMonths>::default();
-        http.router = router_with(
+        http.router = router_of(
             pool,
             FakePartnerDirectory::default().with(http.company_id, partner, "P1"),
             FakeMembershipDirectory::default(),
             FakeCompanyDirectory::default(),
-            closed_months.clone(),
         );
         let owner = owner(http.company_id);
         let mut ids = Vec::new();
@@ -59,7 +52,6 @@ impl Debt {
             partner,
             soybean: ids[0],
             harvest: ids[1],
-            closed_months,
             http,
         };
         for (owner_id, quantity) in [(Some(partner), -OWED), (None, 2 * OWED)] {
@@ -198,74 +190,6 @@ async fn a_charge_that_was_refused_leaves_its_key_free(pool: PgPool) {
 
     let fresh = debt.body(100 * SACK, OWED);
     let (status, answer) = debt.charge(&debt.owner, key, &fresh).await;
-    assert_eq!(status, StatusCode::CREATED, "{answer}");
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_charge_in_a_closed_month_is_refused_with_period_closed_and_writes_nothing(pool: PgPool) {
-    let debt = Debt::new(&pool).await;
-    let (key, body) = (Some(Uuid::now_v7()), debt.body(100 * SACK, OWED));
-    let before = debt.written().await;
-    let today = Utc::now()
-        .with_timezone(&chrono_tz::America::Sao_Paulo)
-        .date_naive();
-    let month = today.with_day(1).unwrap();
-    debt.closed_months.close(debt.http.company_id, month);
-
-    let (status, answer) = debt.charge(&debt.owner, key, &body).await;
-
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
-    assert_eq!(code(&answer), "period_closed");
-    assert_eq!(debt.written().await, before);
-
-    debt.closed_months.reopen(debt.http.company_id, month);
-    let (status, answer) = debt.charge(&debt.owner, key, &body).await;
-    assert_eq!(status, StatusCode::CREATED, "{answer}");
-}
-
-#[sqlx::test(migrations = false)]
-async fn a_debt_is_not_paid_with_other_grain_in_a_closed_month(pool: PgPool) {
-    let debt = Debt::new(&pool).await;
-    sqlx::query(
-        "INSERT INTO inventory.stock_balances
-           (company_id, product_id, owner_id, harvest_id, quantity, value)
-         VALUES ($1, $2, $3, NULL, $4, 0)",
-    )
-    .bind(debt.http.company_id)
-    .bind(debt.soybean)
-    .bind(debt.partner)
-    .bind(100 * SACK)
-    .execute(&pool)
-    .await
-    .unwrap();
-    let body = json!({
-        "owner_id": debt.partner, "product_id": debt.soybean, "harvest_id": debt.harvest,
-        "from_harvest_id": null, "quantity": 100 * SACK, "expected_open_quantity": OWED
-    });
-    let offset = || {
-        debt.http.send(
-            &debt.owner,
-            Method::POST,
-            "/grain-debts/offset",
-            None,
-            &body,
-        )
-    };
-    let before = debt.written().await;
-    let today = Utc::now()
-        .with_timezone(&chrono_tz::America::Sao_Paulo)
-        .date_naive();
-    let month = today.with_day(1).unwrap();
-    debt.closed_months.close(debt.http.company_id, month);
-
-    let (status, answer) = offset().await;
-
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
-    assert_eq!(code(&answer), "period_closed");
-    assert_eq!(debt.written().await, before);
-
-    debt.closed_months.reopen(debt.http.company_id, month);
-    let (status, answer) = offset().await;
     assert_eq!(status, StatusCode::CREATED, "{answer}");
 }
 

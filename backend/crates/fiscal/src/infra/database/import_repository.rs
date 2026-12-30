@@ -5,12 +5,10 @@ use shared_kernel::nfe::AccessKey;
 use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgPool};
-use std::sync::Arc;
 use uuid::Uuid;
 
 use super::corrupt;
 use super::note_writes::{apply, caller_of};
-use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::repositories::traits::import_repository::{
     BatchChange, BatchChanges, ClaimOutcome, CreateOutcome, IdempotencyEntry, ImportRepository,
     ItemCommit, ItemOutcome, KeyedNote, PendingDeletion, idempotency_reused,
@@ -209,20 +207,11 @@ pub(crate) async fn keyed_notes(
 
 pub struct PgImportRepository {
     pool: PgPool,
-    closed_months: Option<Arc<dyn ClosedMonths>>,
 }
 
 impl PgImportRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self {
-            pool,
-            closed_months: None,
-        }
-    }
-
-    pub fn with_closed_months(mut self, closed_months: Arc<dyn ClosedMonths>) -> Self {
-        self.closed_months = Some(closed_months);
-        self
+        Self { pool }
     }
 }
 
@@ -714,24 +703,7 @@ impl ImportRepository for PgImportRepository {
                 .as_ref()
                 .map(caller_of)
                 .unwrap_or_else(|| shared_kernel::Caller::system(None));
-            let applied = apply(
-                &mut tx,
-                &caller,
-                item.company_id,
-                write,
-                item.guard,
-                self.closed_months.as_deref(),
-            )
-            .await;
-            let applied = match applied {
-                Err(UseCaseError::PeriodClosed { .. }) => {
-                    tx.rollback().await.map_err(RepositoryError::from)?;
-                    return Ok(ItemOutcome::Committed(
-                        crate::application::repositories::traits::import_repository::NoteOutcome::MonthClosed,
-                    ));
-                }
-                other => other?,
-            };
+            let applied = apply(&mut tx, &caller, item.company_id, write, item.guard).await?;
             if let crate::application::repositories::traits::import_repository::NoteOutcome::Written {
                 invoice_id,
                 ..

@@ -23,7 +23,7 @@ configure({ asyncUtilTimeout: 8_000 });
 function serveSummary() {
   server.use(
     http.get("/scale-reviews/summary", ({ response }) =>
-      response(200).json({ data: { removals: 1, changes: 1, reasons_pending: 0, months_closed: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
+      response(200).json({ data: { removals: 1, changes: 1, reasons_pending: 0, awaiting_links: 0, rejected: 0, possible_duplicates: 0, can_decide: true } }),
     ),
   );
 }

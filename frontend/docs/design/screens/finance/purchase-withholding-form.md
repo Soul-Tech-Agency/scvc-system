@@ -38,7 +38,7 @@ A priced purchase whose conta has two parcelas (gross R$ 30.000,00, the Funrural
 |                                                                  |
 | A compra tem nota do produtor?                                   |
 | (•) Sim, tem nota                                                |
-| ( ) Sim, a nota ainda vai chegar                                 |
+|     Já está aqui ou ainda vai chegar.                            |
 | ( ) Não tem nota                                                 |
 |                                                                  |
 | Impostos retidos nesta compra                                    |
@@ -84,10 +84,9 @@ Local to `features/finance`; the purchase form (`purchase-form.md`) uses the sam
 
 | Label | Type | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
-| A compra tem nota do produtor? | `RadioField`: "Sim, tem nota", "Sim, a nota ainda vai chegar", and "Não tem nota"; the first says nothing of where the note is, because an older purchase saved both as `with_note` | no | what the purchase has; nothing chosen for an old one | from the API: `invalid` on `producer_note` | `producer_note` (`with_note`, `note_to_come`, `without_note`), sent only when it changed |
+| A compra tem nota do produtor? | `RadioField`: "Sim, tem nota" ("Já está aqui ou ainda vai chegar.") and "Não tem nota"; two answers, because the API keeps no more than that | no | what the purchase has; nothing chosen for an old one | from the API: `invalid` on `producer_note` | `producer_note` (`with_note`, `without_note`), sent only when it changed |
 | Confirmar que não haverá retenção de Funrural | the button of `purchase-form.md`, with its text; only with "Não tem nota" | yes, when shown | pressed when the purchase was saved without a note | "Confirme que não haverá retenção de Funrural." | none |
 | Impostos retidos nesta compra | `WithholdingTaxesField`; hidden with "Não tem nota", which sends an empty list. From "Não tem nota" to "Sim, tem nota" it starts with the producer's defaults | no (none is a valid choice) | the taxes the purchase withholds now, active or not | "Os impostos retidos somam 100% ou mais do valor da compra." · from the API: `withholding_tax_inactive` ("O imposto {nome} está inativo e não é retido em novas compras.": a tax deactivated or removed while the page was open, and that the purchase did not have) | `withholding_tax_ids` (the whole list; empty when none) |
-| Por que esta compra fica sem o imposto? | `WithholdingReasonField`: one line, no limit shown, right under the taxes, with "Pelo menos 10 caracteres. Os donos da companhia recebem um aviso com este motivo." Shown only while a tax the purchase has (or, from "Não tem nota" to an answer with a note, one the producer would have withheld) is unchecked; never with "Não tem nota", which is its own reason (user, 2026-12-29) | while shown | empty | "Diga por que esta compra fica sem o imposto." · "Escreva o motivo com pelo menos 10 caracteres." | `withholding_reason` (sent only while shown) |
 | Parcelas (only a priced purchase whose conta has more than one) | `InstallmentsField` (6.14), expected total = the new net value; **not** in automatic mode: it starts with the conta's own parcelas (due date and value of each) and the sum line says what is missing | yes, adding up to the new net | the conta's parcelas | the messages of 6.14 · "A soma das parcelas deve ser igual a R$ 30.000,00." · from the API: `installments_total_mismatch` ("O total das parcelas deve ser igual ao valor a pagar ao produtor (o valor da compra menos os impostos retidos).") | `installments[]` (`due_on`, `amount`) |
 
 The request always names the whole list of taxes and, only when the conta has several parcelas, the new parcelas; with one parcela the API keeps its due date and takes the new value, so none is sent.

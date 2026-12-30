@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::{AFTER_STARTUP, Job, MINUTE};
-use crate::adapters::{FinanceClosedMonths, FinanceTicketLinkDirectory};
+use crate::adapters::FinanceTicketLinkDirectory;
 
 pub fn job() -> Job {
     Job::new(
@@ -10,13 +10,7 @@ pub fn job() -> Job {
         MINUTE,
         |pool, request_id| {
             let links = Arc::new(FinanceTicketLinkDirectory::new(pool.clone()));
-            let closed_months = Arc::new(FinanceClosedMonths::new(pool.clone()));
-            Box::pin(weighing::resolve_scale_removals(
-                pool,
-                links,
-                closed_months,
-                request_id,
-            ))
+            Box::pin(weighing::resolve_scale_removals(pool, links, request_id))
         },
     )
     .quick()

@@ -52,6 +52,7 @@ pub struct WithholdingNotice {
     pub created_at: DateTime<Utc>,
 }
 
+#[cfg(test)]
 impl WithholdingNotice {
     pub fn new(
         company_id: Uuid,

@@ -270,10 +270,7 @@ const CASES: FieldCase[] = [
     filled: "1,63",
     typed: "7,55",
     start: (page, keep) => openWithholdings(page, `/financeiro/impostos-retidos/impostos/${FUNRURAL_ID}`, { "PATCH /withholding-taxes/*": keep }),
-    save: async (page) => {
-      await page.getByRole("textbox", { name: "Por que o percentual mudou?" }).fill("Nova lei do Funrural");
-      await save("Salvar")(page);
-    },
+    save: save("Salvar"),
     sent: '"rate":"7.55"',
   },
   {

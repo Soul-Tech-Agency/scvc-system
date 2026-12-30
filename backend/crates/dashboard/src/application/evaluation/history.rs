@@ -122,7 +122,6 @@ pub async fn evaluate_history(
     Ok(Some(History {
         today,
         chart: Chart {
-            encontro: None,
             unit,
             chosen: Chosen::default(),
             empty: !has_value,

@@ -10,11 +10,8 @@ use crate::application::repositories::traits::commission_repository::{
 };
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::{Commission, CommissionMark, paid_shares};
-use crate::enterprise::entities::commission_reversal::CommissionReversal;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
-use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
-use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 fn settled_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
@@ -62,46 +59,8 @@ fn live_marks(state: &State, company_id: Uuid) -> Vec<CommissionMark> {
         .collect()
 }
 
-/// What a live encontro settled of each commission: the same oldest-first split, of that money only.
-fn encontro_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
-    let paid: HashMap<Uuid, i64> = state
-        .titles
-        .iter()
-        .filter(|title| !title.is_removed())
-        .filter_map(|title| {
-            let TitleOrigin::Brokerage(id) = title.origin() else {
-                return None;
-            };
-            let settled = state
-                .settlements
-                .iter()
-                .filter(|settlement| {
-                    settlement.title_id() == title.id() && !settlement.is_removed()
-                })
-                .filter(|settlement| {
-                    state.offsets.iter().any(|offset| {
-                        settlement.offset_id() == Some(offset.id())
-                            && offset.purpose() == OffsetPurpose::Encontro
-                    })
-                })
-                .map(|settlement| settlement.amount())
-                .sum::<i64>();
-            Some((id, settled))
-        })
-        .collect();
-    paid_shares(
-        state
-            .commissions
-            .iter()
-            .filter(|commission| commission.company_id() == company_id),
-        &paid,
-        &[],
-    )
-}
-
 fn totals(state: &State, company_id: Uuid, listed: &[Commission]) -> CommissionTotals {
     let shares = settled_shares(state, company_id);
-    let by_encontro = encontro_shares(state, company_id);
     let dated = |commission: &Commission| {
         state
             .brokerages
@@ -120,7 +79,6 @@ fn totals(state: &State, company_id: Uuid, listed: &[Commission]) -> CommissionT
         if dated(commission) {
             let share = shares.get(&commission.id()).copied().unwrap_or(0);
             totals.settled += share;
-            totals.settled_by_encontro += by_encontro.get(&commission.id()).copied().unwrap_or(0);
             totals.open += value - share;
         } else {
             totals.without_due_date += value;
@@ -179,23 +137,10 @@ impl CommissionRepository for FakeFinance {
 
     async fn not_charged(
         &self,
-        company_id: Uuid,
-        brokerage_ids: &[Uuid],
+        _company_id: Uuid,
+        _brokerage_ids: &[Uuid],
     ) -> Result<HashSet<Uuid>, RepositoryError> {
-        let state = self.state();
-        Ok(state
-            .commission_reversals
-            .iter()
-            .filter(|reversal| reversal.reason_code() == ReversalReason::NotCharged)
-            .map(CommissionReversal::commission_id)
-            .filter(|id| {
-                state.commissions.iter().any(|commission| {
-                    commission.id() == *id
-                        && commission.company_id() == company_id
-                        && brokerage_ids.contains(&commission.brokerage_id())
-                })
-            })
-            .collect())
+        Ok(HashSet::new())
     }
 
     async fn list(

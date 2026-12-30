@@ -1114,9 +1114,7 @@ async fn a_reversal_of_an_undone_operation_is_stored_and_holds_the_down(pool: Pg
     let undone: Vec<&str> = ReversalReason::ALL
         .iter()
         .map(|reason| reason.as_str())
-        .filter(|code| {
-            !BASE_CODES.contains(code) && !["not_charged", "contract_reopened"].contains(code)
-        })
+        .filter(|code| !BASE_CODES.contains(code) && *code != "contract_reopened")
         .collect();
     assert_eq!(undone.len(), 7);
     let reverse = |code: &str| {

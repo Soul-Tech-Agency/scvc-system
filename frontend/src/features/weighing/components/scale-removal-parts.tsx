@@ -2,7 +2,6 @@
 
 import { CircleHelp, Hourglass, Info, Pin, Trash2, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
 
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
 
 import type { ScaleRemoval, TicketLink } from "../api/scale-removals";
-import { MONTH_CLOSED } from "../lib/closed-month";
 import {
   LINKED_RECORDS,
   LINKS_NOT_READ,
@@ -114,9 +112,7 @@ export function LinksNotRead() {
 export function ReviewReasons({
   removal,
   stockRejection,
-  monthClosed,
 }: {
-  monthClosed?: ReactNode;
   removal: { reasons: readonly string[]; links?: readonly TicketLink[] };
   stockRejection: string | null;
 }) {
@@ -130,7 +126,7 @@ export function ReviewReasons({
           <li key={code} className="flex flex-col gap-1.5">
             <span className={known ? "flex items-start gap-2" : "flex items-start gap-2 text-muted-foreground"}>
               <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <span>{code === MONTH_CLOSED && monthClosed ? monthClosed : text}</span>
+              <span>{text}</span>
             </span>
             {withChips ? <LinkChips links={links} /> : null}
             {code === "insufficient_stock" ? (

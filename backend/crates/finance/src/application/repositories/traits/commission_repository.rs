@@ -24,8 +24,6 @@ pub struct CommissionTotals {
     pub without_due_date: i64,
     pub open: i64,
     pub settled: i64,
-    /// The part of `settled` an encontro de contas settled, oldest commission first.
-    pub settled_by_encontro: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

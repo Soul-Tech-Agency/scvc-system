@@ -15,9 +15,7 @@ import type {
   ChartSeries,
 } from "../api/chart-types";
 import { CHART_DEFINITIONS } from "./chart-model";
-import { MONEY } from "./chart-scale";
-import { formatFigure } from "./figure";
-import { CARD, CHART, CHART_NOTES, COMPANY_STOCK, EMPTY_CHARTS, ENCONTRO_PART, OFFSETS, SCALE_NOTE, SERIES, WORDS } from "./texts";
+import { CARD, CHART, CHART_NOTES, COMPANY_STOCK, EMPTY_CHARTS, OFFSETS, SCALE_NOTE, SERIES, WORDS } from "./texts";
 
 const SHORT_NAME = 3;
 const LEFT_OUT: readonly ChartNote[] = [
@@ -43,12 +41,7 @@ function categoryKind({ ready }: ChartCard, names: ChartNames): CategoryKind | u
 }
 
 export function noteTexts(
-  {
-    notes,
-    empty,
-    chosen,
-    encontro_amount,
-  }: Pick<ChartData, "notes" | "empty"> & Partial<Pick<ChartData, "chosen" | "encontro_amount">>,
+  { notes, empty, chosen }: Pick<ChartData, "notes" | "empty"> & Partial<Pick<ChartData, "chosen">>,
   card: ChartCard,
   names: ChartNames,
 ): string[] {
@@ -60,7 +53,6 @@ export function noteTexts(
       if (note !== "company_stock") return [CHART_NOTES[note]];
       return [chosen?.harvest ? COMPANY_STOCK.of(nameText(chosen.harvest)) : COMPANY_STOCK.all];
     });
-  if (encontro_amount) texts.push(ENCONTRO_PART(formatFigure(encontro_amount, MONEY.unit, MONEY.format).text));
   return card.ready.chart === "scale_movement_by_month" ? [...texts, SCALE_NOTE] : texts;
 }
 
