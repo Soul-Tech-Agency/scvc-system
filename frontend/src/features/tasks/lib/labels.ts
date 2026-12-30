@@ -26,7 +26,6 @@ export const REFRESH_LABEL = "Atualizar";
 export const RETRY_LABEL = "Tentar de novo";
 export const TEXT_MAX = 200;
 export const LONG_TEXT_MAX = 10_000;
-/** The database still holds a comment to 2,000 characters. */
 export const COMMENT_MAX = 2000;
 export const TOO_LONG = "Use até 200 caracteres.";
 export const LONG_TOO_LONG = "Use até 10.000 caracteres.";

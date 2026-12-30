@@ -126,6 +126,8 @@ impl From<OpenTicketEntry> for OpenTicketData {
 pub struct OpenTicketListBody {
     data: Vec<OpenTicketData>,
     meta: PageMeta,
+    #[schema(required = true)]
+    last_reported_at: Option<DateTime<Utc>>,
 }
 
 #[utoipa::path(
@@ -193,7 +195,7 @@ pub async fn report(
     security(("session" = []), ("integration_key" = [])),
     params(OpenTicketListQuery),
     responses(
-        (status = 200, description = "The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets and the lists not reported for 2 days; the oldest first weighing first. Empty for a scale whose program does not report them", body = OpenTicketListBody),
+        (status = 200, description = "The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets and the lists not reported for 2 days; the oldest first weighing first. `last_reported_at` is the latest report of the scales asked for, an empty list included, and null while none of them ever reported", body = OpenTicketListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -220,5 +222,6 @@ pub async fn list(
     Ok(Json(OpenTicketListBody {
         data: response.data.into_iter().map(Into::into).collect(),
         meta: response.meta,
+        last_reported_at: response.last_reported_at,
     }))
 }

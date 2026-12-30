@@ -183,7 +183,7 @@ function StatusBlockView({
         </h2>
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1 text-foreground">
+        <div className="flex flex-col gap-1 wrap-anywhere text-foreground">
           {block.lines.map((line) => (
             <p key={line}>{line}</p>
           ))}

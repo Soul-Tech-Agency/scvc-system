@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use rust_decimal::Decimal;
 use scale_core::{
-    DEFAULT_TIME_ZONE, Direction, PartnerType, ReadNote, SkipReason, SourceRead, TicketProblem,
-    texts,
+    DEFAULT_TIME_ZONE, Direction, OpenDetails, PartnerType, ReadNote, SkipReason, SourceRead,
+    TicketProblem, texts,
 };
 use scale_source_bj::{
     MapOptions, RawDiscount, RawProduct, RawTicket, Related, is_finished, map_ticket, unreadable,
@@ -135,14 +135,72 @@ fn unfinished_tickets_are_open() {
     ] {
         let mut raw = inbound();
         edit(&mut raw);
-        assert_eq!(
+        assert!(matches!(
             map_ticket(&raw, &related(), &options()),
             SourceRead::Open {
-                external_id: "1".to_owned(),
                 closing_since: None,
+                details: Some(_),
+                ..
             }
-        );
+        ));
     }
+}
+
+fn open_details(read: SourceRead) -> Option<OpenDetails> {
+    match read {
+        SourceRead::Open { details, .. } => details,
+        other => panic!("expected Open, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_open_ticket_carries_only_what_the_scale_knows() {
+    let mut raw = inbound();
+    raw.tare = 0;
+    raw.net = 0;
+    raw.final_total = None;
+    let first = DEFAULT_TIME_ZONE
+        .from_local_datetime(&at(13, 14, 20).unwrap())
+        .unwrap()
+        .fixed_offset();
+    assert_eq!(
+        open_details(map_ticket(&raw, &related(), &options())),
+        Some(OpenDetails {
+            scale_code: Some("T001".to_owned()),
+            direction: Some(Direction::Inbound),
+            product_name: Some("Soja".to_owned()),
+            producer_name: Some("Produtor Teste A".to_owned()),
+            customer_name: Some("Comprador Teste B".to_owned()),
+            tractor_plate: Some("ABC1D23".to_owned()),
+            gross_weight_kg: Some(48000),
+            tare_weight_kg: None,
+            first_weighing_at: Some(first),
+        })
+    );
+
+    raw.gross = 0;
+    raw.code = Some(" ".to_owned());
+    raw.ticket_type = None;
+    raw.plate = None;
+    raw.producer_id = None;
+    raw.customer_id = None;
+    let nothing_known = Related {
+        products: vec![],
+        ..related()
+    };
+    assert_eq!(
+        open_details(map_ticket(&raw, &nothing_known, &options())),
+        Some(OpenDetails::default())
+    );
+}
+
+#[test]
+fn an_open_ticket_of_an_excluded_product_never_shows_in_the_system() {
+    let mut raw = inbound();
+    raw.tare = 0;
+    let mut rel = related();
+    rel.products = vec![product(2)];
+    assert_eq!(open_details(map_ticket(&raw, &rel, &options())), None);
 }
 
 fn product(id: i64) -> RawProduct {
@@ -800,22 +858,19 @@ fn a_missing_inbound_final_total_waits_and_is_not_an_error() {
         .from_local_datetime(&at(13, 14, 35).unwrap())
         .unwrap()
         .fixed_offset();
-    assert_eq!(
+    assert!(matches!(
         read,
-        SourceRead::Open {
-            external_id: "1".to_owned(),
-            closing_since: Some(tare_at),
-        }
-    );
+        SourceRead::Open { closing_since: Some(since), details: Some(_), .. } if since == tare_at
+    ));
     assert!(!is_finished(&raw));
     raw.tare_at = None;
-    assert_eq!(
+    assert!(matches!(
         map_ticket(&raw, &related(), &options()),
         SourceRead::Open {
-            external_id: "1".to_owned(),
             closing_since: None,
+            ..
         }
-    );
+    ));
     raw.final_total = Some(dec("32000"));
     assert!(is_finished(&raw));
 }

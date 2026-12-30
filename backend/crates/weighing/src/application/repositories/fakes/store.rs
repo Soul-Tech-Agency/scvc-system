@@ -54,6 +54,7 @@ pub struct FakeStore {
     pub(super) covered: Mutex<std::collections::HashMap<Uuid, (Uuid, String)>>,
     pub(super) exits: Mutex<Vec<CoveringExit>>,
     pub(super) open_tickets: Mutex<Vec<OpenTicketEntry>>,
+    pub(super) open_tickets_reports: Mutex<std::collections::HashMap<Uuid, DateTime<Utc>>>,
     inbox: Mutex<HashSet<(Uuid, &'static str)>>,
 }
 

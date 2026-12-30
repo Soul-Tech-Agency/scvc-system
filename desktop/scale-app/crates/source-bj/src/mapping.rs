@@ -4,8 +4,8 @@ use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use rust_decimal::{Decimal, RoundingStrategy};
 use scale_core::{
-    Code, Direction, Discount, Participant, PartnerType, ReadNote, ScaleTicket, SkipReason,
-    SourceRead, TicketProblem,
+    Code, Direction, Discount, OpenDetails, Participant, PartnerType, ReadNote, ScaleTicket,
+    SkipReason, SourceRead, TicketProblem,
 };
 
 use crate::schema;
@@ -325,6 +325,48 @@ fn choose_product(products: &[RawProduct], skip: &[String]) -> ProductChoice {
     }
 }
 
+fn known_direction(ticket: &RawTicket) -> Option<Direction> {
+    match ticket.ticket_type {
+        Some(schema::TYPE_INBOUND) => Some(Direction::Inbound),
+        Some(schema::TYPE_OUTBOUND) => Some(Direction::Outbound),
+        _ => None,
+    }
+}
+
+/// `None` for an excluded product: the system never knows of it.
+fn open_details(
+    ticket: &RawTicket,
+    related: &Related,
+    options: &MapOptions,
+) -> Option<OpenDetails> {
+    let product_name = match choose_product(&related.products, &options.skip_product_ids) {
+        ProductChoice::Skipped(_) => return None,
+        ProductChoice::One { product, .. } => product.name,
+        ProductChoice::None | ProductChoice::Several => None,
+    };
+    let person = |id: Option<i64>| id.and_then(|id| related.people.get(&id)).and_then(clean);
+    let weighed = |weight: i32| (weight > 0).then_some(weight);
+    Some(OpenDetails {
+        scale_code: trim_code(&ticket.code),
+        direction: known_direction(ticket),
+        product_name,
+        producer_name: person(ticket.producer_id),
+        customer_name: person(ticket.customer_id),
+        tractor_plate: clean(&ticket.plate),
+        gross_weight_kg: weighed(ticket.gross),
+        tare_weight_kg: weighed(ticket.tare),
+        first_weighing_at: [
+            (ticket.gross, ticket.gross_at),
+            (ticket.tare, ticket.tare_at),
+        ]
+        .into_iter()
+        .filter(|(weight, _)| *weight > 0)
+        .filter_map(|(_, at)| at)
+        .min()
+        .and_then(|at| localize(options.zone, at)),
+    })
+}
+
 pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -> SourceRead {
     let external_id = ticket.id.to_string();
     // AC-16a: the type comes first; a type 3 or 4 ticket is skipped whatever else is wrong with it.
@@ -341,12 +383,14 @@ pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -
         return SourceRead::Open {
             external_id,
             closing_since: None,
+            details: open_details(ticket, related, options),
         };
     };
     if ticket.gross <= 0 || ticket.tare <= 0 || ticket.net <= 0 {
         return SourceRead::Open {
             external_id,
             closing_since: None,
+            details: open_details(ticket, related, options),
         };
     }
     if waits_for_final_total(ticket) {
@@ -354,6 +398,7 @@ pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -
         return SourceRead::Open {
             external_id,
             closing_since: ticket.tare_at.and_then(|at| localize(options.zone, at)),
+            details: open_details(ticket, related, options),
         };
     }
     let invalid = |problem| SourceRead::Invalid {
@@ -389,14 +434,12 @@ pub fn map_ticket(ticket: &RawTicket, related: &Related, options: &MapOptions) -
         ),
     };
 
-    let direction = match ticket.ticket_type {
-        Some(schema::TYPE_INBOUND) => Direction::Inbound,
-        Some(schema::TYPE_OUTBOUND) => Direction::Outbound,
-        other => {
-            return invalid(TicketProblem::UnknownDirection {
-                value: other.map_or_else(|| "vazio".to_owned(), |v| v.to_string()),
-            });
-        }
+    let Some(direction) = known_direction(ticket) else {
+        return invalid(TicketProblem::UnknownDirection {
+            value: ticket
+                .ticket_type
+                .map_or_else(|| "vazio".to_owned(), |v| v.to_string()),
+        });
     };
 
     if i64::from(ticket.net) != i64::from(ticket.gross) - i64::from(ticket.tare) {

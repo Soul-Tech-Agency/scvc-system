@@ -81,7 +81,7 @@ field_cost:read
 The standard routes (`/properties`, `/machines`, `/fields`, `/plantings`, `/field-applications`, `/harvest-records`), plus `POST /field-applications/{id}/resend`, `POST /field-applications/{id}/cancel`, `GET /plantings/{id}/costs`, and `GET /farming/reports/harvest?harvest_id=`. Applications have no update, remove, or purge route; machines only register, list, and update.
 
 - `PATCH` bodies carry only the fields that change; an unknown field answers 400 `bad_request`; an update that changes nothing writes nothing.
-- Names, the cultivar, the ticket code, and notes are trimmed, and are `invalid` when they hold a control character or exceed 200 characters, the same technical guard as the other modules'.
+- Names, the cultivar, the ticket code, and notes are trimmed, and are `invalid` when they hold a control character, exceed 200 characters, or exceed 10,000 (notes).
 - Responses embed the names the screens show as flat fields: `property_name`, `field_name`, `harvest_name`, `crop`, `season` (`HarvestCatalog`), `product_name`, `product_category`, `product_subcategory`, `product_unit` (`ProductCatalog`), and `destination_name` (`PartnerDirectory`). A safra, product, or partner the other module no longer finds has its name `null`.
 
 ## Errors
