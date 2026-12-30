@@ -33,6 +33,8 @@ const october = aSheet({
 
 const complete = aSheet({ ...october, days: october.days.filter((day) => !day.incomplete) });
 const NIGHT = aPair("2026-10-20T16:00:00Z", "2026-10-21T10:00:00Z", { long: true });
+const MISSING = aDay("2026-10-09", [aPair("2026-10-09T10:58:00Z", null, { incomplete: true })], { incomplete: true });
+const PICKED = aDay("2026-10-16", [{ ...OCT_16_PAIRS[0], entrada: { ...OCT_16_PAIRS[0].entrada, to_check: true } }]);
 
 async function openClosing(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: "Fechar o mês de outubro de 2026" }));
@@ -162,6 +164,11 @@ describe("EmployeeTimeSheetPage", () => {
     const user = userEvent.setup();
     const dialog = await openClosing(user);
     expect(within(dialog).getByText("Falta marcação nestes dias. Corrija o ponto e feche o mês de novo:")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "O mês só fecha com todas as entradas e saídas marcadas. Toque em “Voltar” e, nas ações do dia (três pontos), em “Incluir marcação”.",
+      ),
+    ).toBeInTheDocument();
     expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["09/10/2026"]);
     expect(within(dialog).queryByRole("button", { name: "Fechar mês" })).not.toBeInTheDocument();
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
@@ -336,17 +343,56 @@ describe("TimeSheetPrintPage", () => {
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
+  it("tells on the page which day misses a punch, instead of asking for the signature", async () => {
+    serveSheet(aSheet({ days: [MISSING] }), NOVEMBER);
+    renderPage(<TimeSheetPrintPage id={EMPLOYEE_ID} month="2026-10" />);
+
+    expect(
+      await screen.findByText(
+        "Falta marcação em: 09/10/2026. As horas ainda podem mudar. Toque em “Voltar ao ponto” e confira antes de imprimir.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/feche o mês/)).not.toBeInTheDocument();
+  });
+
   it.each([
-    { sheet: "an open month with nothing to check", to_check: false, closing: null },
-    { sheet: "a closed month, whose hours no longer change", to_check: true, closing: aClosing({ month: "2026-10" }) },
-  ])("has no such warning in $sheet", async ({ to_check, closing }) => {
-    const [first, ...others] = OCT_16_PAIRS;
-    const pair = { ...first, entrada: { ...first.entrada, to_check } };
-    serveSheet(aSheet({ closing, days: [aDay("2026-10-16", [pair, ...others])] }), NOVEMBER);
+    {
+      sheet: "a missing punch and a picked role",
+      now: NOVEMBER,
+      days: [MISSING, PICKED],
+      line: "Falta marcação em: 09/10/2026. Falta conferir a Entrada ou Saída escolhida pelo funcionário em: 16/10/2026. As horas ainda podem mudar.",
+    },
+    {
+      sheet: "the last day's night shift, printed on the morning of the 1st",
+      now: "2026-11-01T08:00:00Z",
+      days: [aDay("2026-10-31", [aPair("2026-11-01T01:00:00Z", null, { in_progress: true })])],
+      line: "Falta marcação em: 31/10/2026. As horas ainda podem mudar.",
+    },
+    {
+      sheet: "a missing punch in a month not ended, but not the shift in progress",
+      now: "2026-10-16T17:30:00Z",
+      days: [MISSING, aDay("2026-10-16", [aPair("2026-10-16T16:00:00Z", null, { in_progress: true })])],
+      line: "Falta marcação em: 09/10/2026. As horas ainda podem mudar.",
+    },
+  ])("tells on the paper, before the signatures, of $sheet", async ({ now, days, line }) => {
+    vi.setSystemTime(new Date(now));
+    serveSheet(aSheet({ days }), now);
+    renderPage(<TimeSheetPrintPage id={EMPLOYEE_ID} month="2026-10" />);
+
+    const paper = await screen.findByRole("article");
+    const signature = within(paper).getByText("Empregador");
+    expect(within(paper).getByText(line).compareDocumentPosition(signature)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it.each([
+    { sheet: "an open month with nothing to check", days: [aDay("2026-10-16", OCT_16_PAIRS)], closing: null },
+    { sheet: "a closed month, whose hours no longer change", days: [MISSING, PICKED], closing: aClosing({ month: "2026-10" }) },
+  ])("has no such warning in $sheet", async ({ days, closing }) => {
+    serveSheet(aSheet({ days, closing }), NOVEMBER);
     renderPage(<TimeSheetPrintPage id={EMPLOYEE_ID} month="2026-10" />);
 
     expect(await screen.findByRole("article")).toBeInTheDocument();
-    expect(screen.queryByText(/Falta conferir/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Falta (marcação|conferir)/)).not.toBeInTheDocument();
   });
 
   it("marks a sheet of a month not ended as partial", async () => {

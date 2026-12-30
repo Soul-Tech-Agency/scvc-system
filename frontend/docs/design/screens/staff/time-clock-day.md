@@ -20,7 +20,7 @@ Desktop:
 | O que cada funcionário registrou no dia.                                     |
 |                                                                              |
 | (!) Marcações para conferir (2)                                              |
-|     José da Silva · 13/10/2026 · jornada de 18h00 (mais de 12 horas)         |
+|     José da Silva · 13/10/2026 · jornada com mais de 12 horas                |
 |       Confira se faltou uma Saída                          [ Ver o dia ]     |
 |     Pedro Alves · 09/10/2026 · marcação incompleta        [ Ver o dia ]     |
 |                                                                              |

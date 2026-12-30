@@ -65,11 +65,16 @@ function legendOf(days: readonly SheetDay[]): string[] {
   ];
 }
 
-function toCheckText(sheet: TimeSheet): string | null {
-  const dates = isClosed(sheet.closing) ? [] : closingChecks(sheet.days).roleDays;
-  return dates.length > 0
-    ? `Falta conferir a Entrada ou Saída escolhida pelo funcionário em: ${dates.map((date) => formatCalendarDate(date)).join(", ")}. As horas ainda podem mudar.`
-    : null;
+function toCheckText(sheet: TimeSheet, ended: boolean): string | null {
+  if (isClosed(sheet.closing)) return null;
+  const { missing, roleDays } = closingChecks(sheet.days);
+  const incomplete = ended ? missing : sheet.days.filter((day) => day.incomplete).map((day) => day.date);
+  const datesText = (dates: readonly string[]) => dates.map((date) => formatCalendarDate(date)).join(", ");
+  const lines = [
+    ...(incomplete.length > 0 ? [`Falta marcação em: ${datesText(incomplete)}.`] : []),
+    ...(roleDays.length > 0 ? [`Falta conferir a Entrada ou Saída escolhida pelo funcionário em: ${datesText(roleDays)}.`] : []),
+  ];
+  return lines.length > 0 ? `${lines.join(" ")} As horas ainda podem mudar.` : null;
 }
 
 export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; serverTime: string }) {
@@ -77,7 +82,7 @@ export function TimeSheetPaper({ sheet, serverTime }: { sheet: TimeSheet; server
   const name = sheetName(sheet);
   const dayLaborer = sheet.employee_kind === "day_laborer";
   const closing = isClosed(sheet.closing) ? sheet.closing : null;
-  const toCheck = toCheckText(sheet);
+  const toCheck = toCheckText(sheet, monthEnded(sheet.month, serverTime));
   const total = `Total do mês: ${formatDuration(sheet.total_minutes)} em ${sheet.days_with_punches} dias com marcação${dayLaborer ? " (dias trabalhados)" : ""}`;
   return (
     <article className={`${PAPER_CLASS} mx-auto w-full max-w-[180mm] border bg-background p-6 text-sm text-foreground print:max-w-none`}>
@@ -192,7 +197,7 @@ function PrintView({ id, month }: { id: string; month: string }) {
   ];
   const closing = data && isClosed(data.closing) ? data.closing : null;
   const ended = serverTime ? monthEnded(month, serverTime) : true;
-  const toCheck = data ? toCheckText(data) : null;
+  const toCheck = data ? toCheckText(data, ended) : null;
 
   return (
     <div className="flex flex-col gap-4">

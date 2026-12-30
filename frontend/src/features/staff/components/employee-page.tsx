@@ -372,7 +372,13 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
           />
           <LabeledValue
             label="Ponto do dia"
-            value={showsWithoutPunches(employee) ? "Aparece mesmo sem marcação" : "Aparece só quando bate o ponto"}
+            value={
+              employee.expected_to_punch === null
+                ? `Conforme o tipo: ${showsWithoutPunches(employee) ? "aparece mesmo sem marcação" : "aparece só quando bate o ponto"}`
+                : showsWithoutPunches(employee)
+                  ? "Aparece mesmo sem marcação"
+                  : "Aparece só quando bate o ponto"
+            }
           />
           {dayLaborer ? null : <LabeledValue label="Setor" value={<Sector id={employee.cost_center_id ?? null} />} />}
           <LabeledValue label="Observações" value={employee.notes || <EmptyValue />} />

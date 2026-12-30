@@ -26,7 +26,7 @@ export function ExpectedToPunchField<T extends { expected_to_punch: boolean | nu
       name={"expected_to_punch" as Path<T>}
       label={LABEL}
       hideLabel
-      description="Quem bate o ponto sempre aparece. Esta escolha não muda horas nem salário."
+      description="Na tela Ponto, quem bate o ponto sempre aparece. Esta escolha não muda horas nem salário."
       render={({ field, controlProps }) => (
         <FieldSet className="gap-2">
           <FieldLegend variant="label">{LABEL}</FieldLegend>
