@@ -332,6 +332,7 @@ mod tests {
                     month: last_month.label(),
                     signed_on: Some(days_ago(0)),
                     confirm_long_days: false,
+                    confirm_roles_to_check: false,
                     long_nights: Vec::new(),
                 },
             )

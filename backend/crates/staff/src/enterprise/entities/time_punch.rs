@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
@@ -132,6 +132,10 @@ impl TimePunch {
 
     pub fn id(&self) -> Uuid {
         self.id
+    }
+
+    pub fn counts_after(&self, last_day: Option<NaiveDate>) -> bool {
+        !self.disregarded && last_day.is_some_and(|last_day| date_of(self.punched_at) > last_day)
     }
 
     pub fn company_id(&self) -> Uuid {

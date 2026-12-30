@@ -40,16 +40,17 @@ Close a month once the employee has signed the printed sheet, so the paper and t
 | an Entrada without Saída | no form: `Alert` (`warning`) "Falta marcação nestes dias. Corrija o ponto e feche o mês de novo:" with the dates, and only "Voltar" |
 | a pair over 12 hours that crosses midnight | one required `Textarea` for each, "Motivo da jornada de 20/10/2026", with its times and "mais de 12 horas, passando da meia-noite. Se faltou uma marcação, volte e corrija o ponto."; empty: "Informe o motivo da jornada." |
 | any other pair over 12 hours | one required `Checkbox`, "Conferi a jornada com mais de 12 horas em: 13/10/2026."; unchecked: "Confira essas jornadas e marque para fechar o mês." |
+| a role the employee picked, not checked | one required `Checkbox` with the count, "2 marcações têm Entrada ou Saída escolhida pelo funcionário sem conferir. Fechar o mês assim mesmo."; unchecked: "Confira as escolhas ou marque para fechar assim mesmo." |
 
 The screen does not check the lower bound itself: the API's message is the one the person reads.
 
-Call: `POST /employees/{id}/time-sheets/{yyyy-mm}/close` `{ signed_on, confirm_long_days, long_nights }` (`staff_time_sheet_close`) → 200/201 with the closing. Pending "Fechando…"; toast "Mês fechado."; the page reads the sheet again and its block turns into "mês fechado".
+Call: `POST /employees/{id}/time-sheets/{yyyy-mm}/close` `{ signed_on, confirm_long_days, confirm_roles_to_check, long_nights }` (`staff_time_sheet_close`) → 200/201 with the closing. Pending "Fechando…"; toast "Mês fechado."; the page reads the sheet again and its block turns into "mês fechado".
 
 | State | What the user sees |
 |---|---|
 | 422 `invalid` on `signed_on` | `FieldError` under the date with the API's message; focus on it |
 | 422 `month_not_ended` | `Alert` destructive in the dialog with the API's message, "O mês ainda não terminou." (the button is not offered for the current month, so this is the net for a month that changed under the person) |
-| 422 `month_incomplete`, `long_nights_unconfirmed`, `long_days_unconfirmed` (the punches changed since the page was read) | `Alert` destructive with the API's message; the page reads the sheet again and the dialog shows the days above, keeping the warning, the date, and the reasons already typed |
+| 422 `month_incomplete`, `long_nights_unconfirmed`, `long_days_unconfirmed`, `roles_to_check_unconfirmed` (the punches changed since the page was read) | `Alert` destructive with the API's message; the page reads the sheet again and the dialog shows the days above, keeping the warning, the date, and the reasons already typed |
 | 409 `month_already_closed` | `Alert` destructive with the API's message, "Este mês já foi fechado."; the page reads the sheet again and the dialog's button becomes "Fechar" |
 | 403 / 404 | `Alert` destructive with the API's message |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo."; the date stays |

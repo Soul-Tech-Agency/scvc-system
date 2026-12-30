@@ -70,7 +70,7 @@ A month closed after the employee signed its printed sheet.
 - **The employee's choice (FOL-08, user 2026-12-29):** the screen shows the suggestion and lets him pick the other role. Only a choice different from the suggestion at the server's time is stored (`chosen_role`), so the punches without one keep following the order. It decides the pair at once and is marked "Conferir":
   - an Entrada he picked, with another Entrada open, leaves that one incomplete and starts a new pair;
   - a Saída he picked closes the open Entrada under the usual rules (24 hours, closed month). With none to close, it stands alone: `without_entrada`, incomplete, zero hours, on its own day, and it blocks the closing like any incomplete pair.
-  - Who has `time_punch:update` checks it once: accepts it, or goes back to the system's order with a reason. What he picked stays recorded, with who checked it and when. A closed month refuses the check (`month_closed`).
+  - Who has `time_punch:update` checks it once: accepts it, or goes back to the system's order with a reason. What he picked stays recorded, with who checked it and when. A closed month still takes the acceptance, which changes no pair, and refuses going back to the order (`month_closed`): reopen it first.
 - **Long pair:** a pair over 12 hours is marked "Jornada com mais de 12 horas" on the screens, for the manager to check. It counts in full. The mark is how a forgotten Saída shows up: without it, the next punch would silently close the Entrada as a long shift and shift the order of the punches after it. Adding the missing punch (an `Add` adjustment) sets them right, because pairs are always computed again from the punches.
 - **The day of a pair** is the Brasília date of its Entrada, also when its Saída is on the next day (a night shift at the dryer counts on the night it began). A month's sheet shows the pairs whose Entrada is in that month.
 - **Hours:** a pair counts its Saída minus its Entrada, both truncated to the minute ("8h04"). A day sums its pairs, and a month sums its days.
@@ -97,8 +97,9 @@ The screen prints it on A4, never cutting a line between pages, with a legend fo
 - **An Entrada without Saída**, in progress or incomplete, refuses the closing (`month_incomplete`). The message names the employee and lists the days.
 - **A pair over 12 hours that crosses midnight** (13:00 to 07:00: how a day with 3 punches looks once the next day's punch closes its last Entrada) must be corrected, or confirmed on its own with a reason, in `long_nights` (`long_nights_unconfirmed`). The reasons are kept in the closing's audit record, in `long_nights`.
 - **Any other pair over 12 hours** only asks for one confirmation, `confirm_long_days` (`long_days_unconfirmed`).
+- **A role the employee picked and nobody checked** asks for a confirmation with the count, `confirm_roles_to_check` (`roles_to_check_unconfirmed`); the count is kept in the audit record. Whether it must refuse the closing instead is with the user: `ROLES_TO_CHECK_REFUSE` in `close.rs`.
 
-Months closed before this rule stay closed and unchanged. A punch recorded or adjusted while the month is being closed answers 409 `conflict` to whichever of the two comes second: the closing compares the punches it read with the ones stored, under the employee's lock.
+Months closed before this rule stay closed and unchanged. A punch recorded or adjusted while the month is being closed answers 409 `conflict` to whichever of the two comes second. So do a punch and a dismissal (or "Mudar tipo") that would leave the punch after the last day of the record; punching again goes to the new record. The closing compares the punches it read with the ones stored, under the employee's lock.
 
 **Reopening:** only an owner reopens (user, 2026-12-29); `time_punch:update` is not enough. A punch recorded after a closing is held only while that closing stands. After a reopening and a new closing, it counts as usual: it was recorded before the new closing, so it closes the Entrada again, and the sheet changes at the new closing.
 
@@ -158,7 +159,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 `GET /time-sheets/day?date=` answers, for the manager's screen:
 
 - **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, and its minutes. Who punched that day always appears. Who didn't appears according to the choice made for the person (`expected_to_punch`, see `docs/employees.md`), so a missing one shows; without a choice, registered employees appear, and a PJ or a diarista doesn't, because a diarista who didn't come isn't missing. Ordered by name in pt-BR collation (case and accents ignored: "Álvaro" before "Bruno"), then by id.
-- **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, or a picked role not checked, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete" | "chosen_role"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore.
+- **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, or a picked role not checked, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete" | "chosen_role"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore. A picked role not checked is the exception: it stays listed, closed month or older than 30 days, until someone checks it.
 - Not paginated: a company's employees fit one answer. `meta.server_time` as above.
 
 ## The notices
@@ -180,6 +181,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 | `month_incomplete` | 422 | Falta marcação de {nome} em: {dias}. Corrija antes de fechar o mês. | `close` of a month with an Entrada without Saída |
 | `long_nights_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas que passa da meia-noite em: {dias}. Corrija ou confirme cada uma com o motivo. | `close` with such a pair and no reason for it |
 | `long_days_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas em: {dias}. Confira e confirme para fechar o mês. | `close` with such a pair and without `confirm_long_days` |
+| `roles_to_check_unconfirmed` | 422 | {nome} tem {n} marcações com Entrada ou Saída escolhida no ponto e ainda sem conferir. Confira ou confirme para fechar o mês. | `close` with a picked role not checked and without `confirm_roles_to_check` |
 | `invalid` (`reason`) | 422 | Informe o motivo da jornada. | `close` with a reason in `long_nights` empty or under 3 characters |
 | `month_already_closed` | 409 | Este mês já foi fechado. | `close` of a month already closed and not reopened |
 | `role_not_to_check` | 422 | Esta marcação não tem escolha para conferir. | `check_role` of a punch without a picked role, or already checked |
