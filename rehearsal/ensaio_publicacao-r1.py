@@ -653,6 +653,14 @@ class Estado(Comum):
 
     # ---------- provas de cada estado ----------
 
+    @classmethod
+    def campos_da_antiga(cls, nova, antiga):
+        if isinstance(nova, dict) and isinstance(antiga, dict):
+            return {c: cls.campos_da_antiga(v, antiga[c]) for c, v in nova.items() if c in antiga}
+        if isinstance(nova, list) and isinstance(antiga, list) and antiga:
+            return [cls.campos_da_antiga(v, antiga[min(i, len(antiga) - 1)]) for i, v in enumerate(nova)]
+        return nova
+
     def prova_recusa(self):
         """A antiga pura, com o banco ja migrado: sobe como num Deploy e tem de dar o erro que o guia descreve."""
         antiga, antes = self.versoes["antiga"], self.aplicadas()
@@ -750,7 +758,7 @@ class Estado(Comum):
         vazias = [t for t in (*base.COM_DADOS, *TOCADAS) if not self.dados_antes.get(t)]
         if vazias:
             raise Parada(f"sem nenhuma linha na antiga: {', '.join(vazias)}")
-        self.respostas_antes = self.respostas()
+        self.respostas_antes = da_antiga = self.respostas()
         self.marca(self.item("dados criados na antiga"), True, ", ".join(
             f"{t} {len(self.dados_antes[t])}" for t in TOCADAS))
         sem_conferir = self.sem_conferir()
@@ -764,7 +772,9 @@ class Estado(Comum):
             na_nova = self.abre_tudo()
             repetida = self.abre_tudo()
             instaveis = {chave for chave, valor in repetida.items() if na_nova.get(chave) != valor}
-            self.dados_antes, self.respostas_antes = self.foto_quieta(), self.respostas()
+            # A volta e a antiga: responde tudo o que ela respondia, e nao os campos que so a nova tem.
+            self.dados_antes, na_nova_agora = self.foto_quieta(), self.respostas()
+            self.respostas_antes = {k: self.campos_da_antiga(r, da_antiga[k]) for k, r in na_nova_agora.items()}
             self.troca("a", volta, nova, de_volta)
             self.compara("volta", "", na_nova, instaveis)
             caso = self.casos[0]
