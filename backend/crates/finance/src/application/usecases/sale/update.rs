@@ -239,6 +239,10 @@ impl UpdateSaleUseCase {
                 .after(json!({
                     "sale": sale_json(&sale),
                     "title_id": title.as_ref().map(|title| title.id()),
+                    "due_on": title
+                        .as_ref()
+                        .and_then(|title| title.installments().first())
+                        .map(|installment| installment.due_on()),
                     "commissions": books_json(&books),
                 }))
                 .subject_ids(subjects),

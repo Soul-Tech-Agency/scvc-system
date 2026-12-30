@@ -726,6 +726,7 @@ mod tests {
             created_at: stored.created_at(),
             deleted_at: None,
             reversal_reason: None,
+            adjustment_reason: None,
         })
         .unwrap();
         kit.store.seed(|state| state.settlements = vec![legacy]);

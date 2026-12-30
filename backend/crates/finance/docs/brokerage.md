@@ -111,3 +111,7 @@ A broker without a rate is `invalid` on `rate` ("Informe a comissão do corretor
 ## Paying before the buyer paid
 
 `GET /titles/{id}` of a broker's payable of a sale contract answers `contract_sales_open_amount` to who has `sale:read`: the open amount of the receivables of the contract's sales and fixations. The "Dar baixa" dialog warns when it is above zero and never blocks (COR K4). A purchase contract answers nothing.
+
+## Asked when the contract closes (COR-06, K5)
+
+"Encerrar contrato" asks the payment date when the current broker's commission is a percentage with no date. It may be left empty. A typed date is saved by `PATCH /contracts/{id}` before the close; the server has no new rule.

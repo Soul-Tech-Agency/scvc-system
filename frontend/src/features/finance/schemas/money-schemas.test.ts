@@ -300,3 +300,12 @@ describe("freightFormSchema", () => {
     expect(result.data?.payment).toBeNull();
   });
 });
+
+it("asks why a payment has interest or discount", () => {
+  const schema = settlementFormSchema({ owedOf: () => 1_000, direction: "in", asksReason: () => true });
+  const typed = { installment: "1", account: "a", amount: 1_000, date: "2026-01-02", interest: 5, discount: 0 };
+
+  expect(schema.safeParse(typed).success).toBe(false);
+  expect(schema.safeParse({ ...typed, reason: " Peso " }).data).toMatchObject({ reason: "Peso" });
+  expect(schema.safeParse({ ...typed, interest: 0 }).success).toBe(true);
+});

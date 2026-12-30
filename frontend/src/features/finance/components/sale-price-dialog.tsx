@@ -33,6 +33,7 @@ import { partnerKeys } from "@/lib/records/partners";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { isCalendarDate } from "@/lib/validators";
 
+import { useBoardPricesInEffectNow } from "../api/board-prices";
 import { useContractCandidates, type Contract } from "../api/contracts";
 import { contractKeys, saleKeys } from "../api/keys";
 import { saleQueryOptions, useUpdateSale, type Sale } from "../api/sales";
@@ -75,7 +76,18 @@ export const SALE_PRICE_TEXTS = {
   saved: "Alterações salvas.",
   typedShown: "Campos do preço digitado mostrados",
   contractShown: "Campos do contrato mostrados",
+  confirmFar: "Salvar mesmo assim",
 };
+
+/** How far from the lousa a typed price warns, in percent; our choice until the user names one (CVR-17). */
+const FAR_FROM_BOARD_PERCENT = 10;
+
+export function farFromBoardText(price: number, board: number): string | null {
+  const percent = (Math.abs(price - board) * 100) / board;
+  if (percent <= FAR_FROM_BOARD_PERCENT) return null;
+  const side = price < board ? "abaixo" : "acima";
+  return `Preço ${Math.round(percent)}% ${side} da lousa (${formatMoney(board)} por saca). Confira antes de salvar.`;
+}
 
 export function noContractText(buyer: string | null, harvest: string | null): string {
   return `Nenhum contrato aberto de ${buyer ?? REMOVED_PARTNER_LABEL} para a safra ${harvest ?? "Safra removida"}.`;
@@ -171,6 +183,13 @@ function SalePriceForm({
   );
   const noCandidates = candidates.data !== undefined && selectableContracts(candidates.data.data).length === 0;
   const chosen = useChosenContract(mode === "contract" ? contract : null).data ?? null;
+  const canReadBoardPrices = useCan("board_price:read");
+  const boardPrices = useBoardPricesInEffectNow({ enabled: canReadBoardPrices });
+  const board = boardPrices.data?.data.find((each) => each.product_id === sale.product_id)?.price_per_sack ?? null;
+  const farText = (typed: unknown) =>
+    board !== null && typeof typed === "number" && typed > 0 ? farFromBoardText(typed, board) : null;
+  const farFromBoard = mode === "typed" ? farText(price) : null;
+  const [confirmedPrice, setConfirmedPrice] = useState<number | null>(null);
   const terms = chosen ? termsOf(chosen) : null;
 
   useEffect(() => {
@@ -218,7 +237,7 @@ function SalePriceForm({
     }
   }
   const overContract = overContractText(sale, chosen);
-  const polite = usePoliteText([line, overContract].filter(Boolean).join(" "));
+  const polite = usePoliteText([line, overContract, farFromBoard].filter(Boolean).join(" "));
 
   const refresh = async () => {
     const shown = blocking;
@@ -243,6 +262,11 @@ function SalePriceForm({
     if (!changed) {
       notify.success(SALE_PRICE_TEXTS.saved);
       onDone();
+      return;
+    }
+    const sent = changed.price_per_sack ?? null;
+    if (sent !== null && farText(sent) && sent !== confirmedPrice) {
+      setConfirmedPrice(sent);
       return;
     }
     let updated: Sale;
@@ -388,6 +412,7 @@ function SalePriceForm({
       ) : null}
       {line ? <p className="text-sm tabular-nums">{line}</p> : null}
       {overContract ? <WarningNote>{overContract}</WarningNote> : null}
+      {farFromBoard ? <WarningNote>{farFromBoard}</WarningNote> : null}
       <p role="status" className="sr-only">
         {polite}
       </p>
@@ -402,7 +427,7 @@ function SalePriceForm({
           pendingLabel={SALE_PRICE_TEXTS.pending}
           disabled={blocking?.refresh === "close"}
         >
-          {SALE_PRICE_TEXTS.submit}
+          {farFromBoard && confirmedPrice === price ? SALE_PRICE_TEXTS.confirmFar : SALE_PRICE_TEXTS.submit}
         </SubmitButton>
       </DialogFooter>
     </Form>

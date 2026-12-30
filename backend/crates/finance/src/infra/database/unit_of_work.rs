@@ -1058,8 +1058,8 @@ async fn write_settlement(
                 "INSERT INTO finance.settlements
                    (id, company_id, title_id, installment_number, account_id, amount, interest,
                     discount, settled_on, created_at, deleted_at, kind, offset_id,
-                    intercompany_payment_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+                    intercompany_payment_id, adjustment_reason)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
             )
             .bind(settlement.id())
             .bind(settlement.company_id())
@@ -1075,6 +1075,7 @@ async fn write_settlement(
             .bind(settlement.kind().as_str())
             .bind(settlement.offset_id())
             .bind(settlement.intercompany_payment_id())
+            .bind(settlement.adjustment_reason())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;

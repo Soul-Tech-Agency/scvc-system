@@ -17583,6 +17583,8 @@ export interface components {
             contact: string;
         };
         RegisterSettlementBody: {
+            /** @description Why there is interest or a discount; up to 500 characters, only with one of them */
+            adjustment_reason?: string | null;
             /** Format: uuid */
             account_id: string;
             /**
@@ -19375,6 +19377,8 @@ export interface components {
             name: string;
         };
         SettlementData: {
+            /** @description Why the payment carries interest or a discount, when it was typed */
+            adjustment_reason?: string | null;
             /** Format: uuid */
             account_id: string | null;
             /**

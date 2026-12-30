@@ -1,15 +1,20 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useId, useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { DateInput } from "@/components/shared/date-input";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { useCan } from "@/lib/account/active-company-context";
+import { DATE_MESSAGES } from "@/lib/form-schemas";
 import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { GRAMS_PER_SACA } from "@/lib/units";
+import { isCalendarDate } from "@/lib/validators";
 
 import { useRemoveContractLink } from "../api/contract-links";
-import { contractQueryOptions, useCloseContract, useRemoveContract, type Contract } from "../api/contracts";
+import { contractQueryOptions, useCloseContract, useRemoveContract, useUpdateContract, type Contract } from "../api/contracts";
 import { useRemoveFixation, type Fixation } from "../api/fixations";
 import { contractInSentence } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
@@ -24,6 +29,8 @@ export const CONTRACT_DIALOG_TEXTS = {
   closeConfirm: "Encerrar contrato",
   closePending: "Encerrando…",
   closed: "Contrato encerrado.",
+  brokerDate: "Data de pagamento ao corretor (opcional)",
+  brokerDateHint: "A comissão percentual ainda não tem data. Pode deixar em branco e definir depois.",
   removeText:
     "Ele sai da lista de contratos, e as ligações dele também. Só é possível sem entregas nem fixações. Esta ação não pode ser desfeita.",
   removed: "Contrato removido.",
@@ -103,6 +110,13 @@ export function CloseContractDialog({
   const tolerated = Boolean((latest.data ?? target)?.tolerated);
   const missing = sacks(tolerated ? 0 : ((latest.data ?? target)?.missing ?? 0));
   const missingValue = tolerated ? 0 : ((latest.data ?? target)?.missing_value ?? 0);
+  const brokerage = (latest.data ?? target)?.brokerage;
+  const asksDate = brokerage?.rate.kind === "percentage" && !brokerage.due_on;
+  const update = useUpdateContract(target?.id ?? "");
+  const dateId = useId();
+  const [typedDate, setTypedDate] = useState({ contract: "", value: "" });
+  const dueOn = open && typedDate.contract === target?.id ? typedDate.value.trim() : "";
+  const invalidDate = asksDate && dueOn !== "" && !isCalendarDate(dueOn);
   return (
     <ConfirmDialog
       open={open && target !== null}
@@ -124,9 +138,28 @@ export function CloseContractDialog({
       confirmLabel={CONTRACT_DIALOG_TEXTS.closeConfirm}
       pendingLabel={CONTRACT_DIALOG_TEXTS.closePending}
       variant="default"
+      confirmDisabled={invalidDate}
+      notice={
+        asksDate && target ? (
+          <Field data-invalid={(invalidDate && dueOn.length >= 10) || undefined}>
+            <FieldLabel htmlFor={dateId}>{CONTRACT_DIALOG_TEXTS.brokerDate}</FieldLabel>
+            <DateInput
+              id={dateId}
+              value={dueOn}
+              aria-describedby={`${dateId}-hint`}
+              aria-invalid={(invalidDate && dueOn.length >= 10) || undefined}
+              onChange={(value) => setTypedDate({ contract: target.id, value })}
+              className="sm:max-w-60"
+            />
+            <FieldDescription id={`${dateId}-hint`}>{CONTRACT_DIALOG_TEXTS.brokerDateHint}</FieldDescription>
+            {invalidDate && dueOn.length >= 10 ? <FieldError>{DATE_MESSAGES.invalid}</FieldError> : null}
+          </Field>
+        ) : null
+      }
       onConfirm={async () => {
         if (!target) return;
         try {
+          if (asksDate && dueOn !== "") await update.mutateAsync({ brokerage: { due_on: dueOn } });
           await close.mutateAsync(target.id);
         } catch (error) {
           if (!isNotFound(error)) throw error;

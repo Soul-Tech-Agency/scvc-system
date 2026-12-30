@@ -179,3 +179,5 @@ Sales and withdrawals are never created through the API: they follow the stock. 
 | `finance.offsets` | a barter's offsets (see Barter in `docs/contracts.md`); `allocation_id` (foreign key `(allocation_id, sale_id)` → `finance.sale_allocations`), and the composite foreign key `offsets_sale_company_fkey` `(sale_id, company_id)` → `finance.sales (id, company_id)` (#121 B2, migration `20261211120000`, added `NOT VALID` after a `DO` block that refuses an offset naming another company's sale ("empresa divergente"), then validated by migration `20261211120100`; a row with `sale_id` `NULL` is not checked) |
 | `finance.withdrawals` | withdrawals; with `version`; unique `(company_id, movement_id)` |
 | `finance.withdrawal_charges` | the fee of each withdrawal that has one, 1:1 (primary key `withdrawal_id`) |
+
+**A sale far from the lousa (CVR-17).** The screen warns beyond 10% and asks to confirm; the server refuses nothing. The percentage is our choice until the user names one. The sale's audit records the due date of the receivable it generated.

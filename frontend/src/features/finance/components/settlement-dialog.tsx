@@ -127,6 +127,7 @@ export const SETTLEMENT_TEXTS = {
   extras: "Juros, multa ou desconto",
   interest: "Juros e multa",
   discount: "Desconto",
+  reason: "Motivo dos juros ou do desconto",
   date: "Data da baixa",
   done: "Baixa registrada.",
   conflict: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo.",
@@ -175,6 +176,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     settled_on: "date",
     interest: "interest",
     discount: "discount",
+    adjustment_reason: "reason",
     account_id: "account",
     card_id: "account",
     installments: "cardInstallments",
@@ -302,8 +304,15 @@ function SettlementForm({
     [kind, offerOf, everyCard, sentCard],
   );
   const schema = useMemo(
-    () => settlementFormSchema({ owedOf, direction: texts.direction, withCards, isCreditCard: isCreditChoice }),
-    [owedOf, texts.direction, withCards, isCreditChoice],
+    () =>
+      settlementFormSchema({
+        owedOf,
+        direction: texts.direction,
+        withCards,
+        isCreditCard: isCreditChoice,
+        asksReason: (choice) => !offerOf(choice ?? undefined),
+      }),
+    [owedOf, texts.direction, withCards, isCreditChoice, offerOf],
   );
   const [today] = useState(() => todayInBrasilia());
   const form = useForm<SettlementFormInput, unknown, SettlementFormValues>({
@@ -317,6 +326,7 @@ function SettlementForm({
       interest: 0,
       discount: 0,
       cardInstallments: "1",
+      reason: "",
     },
   });
   const values = useWatch({ control: form.control });
@@ -346,7 +356,7 @@ function SettlementForm({
   const staleAccount =
     Boolean(values.account) && accounts.data !== undefined && account === null && !cardChoice && !cards.isPending && !offeredChoice && offeredSettled;
   const showExtras =
-    extrasOpen || interest > 0 || discount > 0 || Boolean(errors.interest) || Boolean(errors.discount);
+    extrasOpen || interest > 0 || discount > 0 || Boolean(errors.interest) || Boolean(errors.discount) || Boolean(errors.reason);
   const missing = chosen && amount !== null && amount > 0 && amount < chosen.open ? chosen.open - amount : null;
   const pickInstallment = open.length > 1 && startOn === null;
 
@@ -475,6 +485,7 @@ function SettlementForm({
         title_id: title.id,
         installment_number: valid.installment,
         ...paid,
+        ...(valid.reason ? { adjustment_reason: valid.reason } : {}),
         amount: valid.amount,
         interest: valid.interest,
         discount: valid.discount,
@@ -761,6 +772,17 @@ function SettlementForm({
                   />
                 )}
               />
+              {(interest > 0 || discount > 0) && !offeredChoice ? (
+                <FormField
+                  control={form.control}
+                  name="reason"
+                  label={SETTLEMENT_TEXTS.reason}
+                  className="sm:col-span-2"
+                  render={({ field, controlProps }) => (
+                    <Input {...controlProps} {...field} value={field.value ?? ""} maxLength={500} autoComplete="off" />
+                  )}
+                />
+              ) : null}
             </CollapsibleContent>
           </Collapsible>
           {showReceipt && !offeredChoice ? <ReceiptPart draft={receipt} disabled={isSubmitting} /> : null}

@@ -328,3 +328,7 @@ Inline, warning color with the `TriangleAlert` icon and text (`components/shared
 The over-contract warning counts once what this sale, split, already has on the chosen contract.
 
 With `movement:create`, the cancel dialog links the exit to undo: "Ir para o ticket da saída" (`ticket:read`), or "Ir para o movimento da saída" (`movement:read`) when there is no ticket.
+
+## A price far from the lousa (CVR-17)
+
+In "Definir o comprador e o preço", a typed price more than 10% above or below the product's lousa in effect shows "Preço {n}% abaixo (acima) da lousa ({R$} por saca). Confira antes de salvar.". The first press on the button does not send; it becomes "Salvar mesmo assim". Never refused. No lousa, or no `board_price:read`: no warning.

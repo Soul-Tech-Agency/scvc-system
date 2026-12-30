@@ -59,6 +59,8 @@ pub struct RegisterSettlementBody {
     /// `settled_on` is the payment date: the day the money entered or left the account (PIX, bank transfer, boleto), as on the bank statement. It is never the invoice (NF-e) issue date nor the installment's due date. When the member has not given the payment date, ask for it; do not take it from a note. Tell the member, before the preview: "A data da baixa é a data do pagamento: o dia em que o dinheiro entrou ou saiu da conta (PIX, transferência, boleto), como no extrato do banco. Não é a data de emissão da nota nem o vencimento da parcela."
     #[schema(example = "2026-04-10")]
     settled_on: NaiveDate,
+    /// Why there is interest or a discount; up to 500 characters, only with one of them
+    adjustment_reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -174,6 +176,10 @@ pub struct SettlementData {
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
+    /// Why the payment carries interest or a discount, when it was typed
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    adjustment_reason: Option<String>,
 }
 
 impl SettlementData {
@@ -248,6 +254,7 @@ impl SettlementData {
             settled_on: settlement.settled_on(),
             created_at: settlement.created_at(),
             deleted_at: settlement.deleted_at(),
+            adjustment_reason: settlement.adjustment_reason().map(str::to_string),
         }
     }
 }
@@ -306,6 +313,7 @@ pub async fn register(
 ) -> Result<(StatusCode, Json<SettlementBody>), UseCaseError> {
     let response =
         RegisterSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .with_adjustment_reason(body.adjustment_reason)
             .handle(
                 &actor,
                 RegisterSettlementRequest {

@@ -44,6 +44,9 @@ pub const REVERSAL_REASON_MISSING: &str = "Informe o motivo do estorno.";
 /// A technical ceiling against abuse, never shown as a limit of the field.
 const REVERSAL_REASON_CEILING: usize = 5_000;
 
+/// Why a payment carries interest or a discount: optional, and only when it has one of them.
+const ADJUSTMENT_REASON_MAX: usize = 500;
+
 /// Why a person reverses a payment: any text, with line breaks, trimmed.
 pub fn reversal_reason(input: &str) -> Result<String, DomainError> {
     let text = input.trim_matches(is_reason_space);
@@ -76,6 +79,7 @@ pub struct Settlement {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     reversal_reason: Option<String>,
+    adjustment_reason: Option<String>,
 }
 
 pub struct SettlementDraft {
@@ -104,6 +108,7 @@ pub struct SettlementRecord {
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub reversal_reason: Option<String>,
+    pub adjustment_reason: Option<String>,
 }
 
 pub struct IntercompanySettlementDraft {
@@ -165,6 +170,7 @@ impl Settlement {
             created_at: Utc::now(),
             deleted_at: None,
             reversal_reason: None,
+            adjustment_reason: None,
         })
     }
 
@@ -199,6 +205,7 @@ impl Settlement {
             created_at: Utc::now(),
             deleted_at: None,
             reversal_reason: None,
+            adjustment_reason: None,
         })
     }
 
@@ -219,6 +226,7 @@ impl Settlement {
             created_at: Utc::now(),
             deleted_at: None,
             reversal_reason: None,
+            adjustment_reason: None,
         })
     }
 
@@ -249,6 +257,7 @@ impl Settlement {
             created_at: record.created_at,
             deleted_at: record.deleted_at,
             reversal_reason: record.reversal_reason,
+            adjustment_reason: record.adjustment_reason,
         })
     }
 
@@ -322,6 +331,32 @@ impl Settlement {
     }
 
     /// `None` on a settlement not reversed, and on one reversed before the reason was kept.
+    pub fn adjustment_reason(&self) -> Option<&str> {
+        self.adjustment_reason.as_deref()
+    }
+
+    pub fn explain(&mut self, input: &str) -> Result<(), DomainError> {
+        let text = input.trim_matches(is_reason_space);
+        if text.is_empty() {
+            return Ok(());
+        }
+        let refused = |message| Err(invalid("adjustment_reason", message));
+        if self.interest == 0 && self.discount == 0 {
+            return refused("Só há motivo quando há juros, multa ou desconto.");
+        }
+        if text
+            .chars()
+            .any(|c| is_reason_forbidden(c) && !matches!(c, '\n' | '\r' | '\t'))
+        {
+            return refused("O motivo tem caracteres inválidos.");
+        }
+        if text.chars().count() > ADJUSTMENT_REASON_MAX {
+            return refused("O motivo pode ter até 500 caracteres.");
+        }
+        self.adjustment_reason = Some(text.to_string());
+        Ok(())
+    }
+
     pub fn reversal_reason(&self) -> Option<&str> {
         self.reversal_reason.as_deref()
     }
@@ -393,6 +428,25 @@ mod tests {
             discount,
             settled_on: "2026-03-10".parse().unwrap(),
         }
+    }
+
+    #[test]
+    fn only_a_payment_with_interest_or_discount_takes_a_reason() {
+        let draft = |interest| SettlementDraft {
+            company_id: Uuid::now_v7(),
+            title_id: Uuid::now_v7(),
+            installment_number: 1,
+            account_id: Uuid::now_v7(),
+            amount: 1_000,
+            interest,
+            discount: 0,
+            settled_on: NaiveDate::default(),
+        };
+        let mut with = Settlement::new(draft(10)).unwrap();
+        with.explain("  Peso do comprador ").unwrap();
+        assert_eq!(with.adjustment_reason(), Some("Peso do comprador"));
+        assert!(with.explain(&"a".repeat(501)).is_err());
+        assert!(Settlement::new(draft(0)).unwrap().explain("x").is_err());
     }
 
     #[test]
@@ -565,6 +619,7 @@ mod tests {
             created_at: Utc::now(),
             deleted_at: None,
             reversal_reason: None,
+            adjustment_reason: None,
         };
         let id = Some(Uuid::now_v7());
 
@@ -617,6 +672,7 @@ mod tests {
             created_at: settlement.created_at(),
             deleted_at: None,
             reversal_reason: None,
+            adjustment_reason: None,
         })
         .unwrap();
         assert_eq!(restored.kind(), settlement.kind());

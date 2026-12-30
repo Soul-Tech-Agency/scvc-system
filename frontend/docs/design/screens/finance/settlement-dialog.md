@@ -147,7 +147,9 @@ When a credit card receives (AC-27), the value is a credit in the bill of the da
 | 422 `idempotency_key_reused`, `idempotency_record_removed` | `Alert` destructive at the top, focused, with the API's message; under it, the link "Ver a conta a pagar" ("Ver a conta a receber"), in another tab, and the button "Registrar outro"; the conta is read again |
 | Success | the dialog closes and the toast "Baixa registrada." |
 
-**Broker's bill, buyer not paid (COR K4):** on a payable of origin `brokerage`, when the detail's `contract_sales_open_amount` is above zero, a warning under the dialog's title: "O comprador ainda não pagou: {R$} em aberto nas vendas do contrato. A comissão pode ser paga mesmo assim." It never blocks "Dar baixa". The server answers the value only with `sale:read`, and never for a purchase contract.
+**Broker's bill, buyer not paid (COR K4):** on a payable of origin `brokerage`, when the detail's `contract_sales_open_amount` is above zero, a warning under the dialog's title: "O comprador ainda não pagou: {R$} em aberto nas vendas do contrato. A comissão pode ser paga mesmo assim." It never blocks "Dar baixa". The server answers the value only with `sale:read`, and never for a purchase contract. "Pago com cartão de outra pessoa" shows the same warning.
+
+**Reason (CVR-18):** with "Juros e multa" or "Desconto" above zero, "Motivo dos juros ou do desconto" is required ("Explique os juros, a multa ou o desconto.", up to 500 characters). Not asked for another company's account. The account's page shows it under the baixa as "Motivo".
 
 ## Sending again
 

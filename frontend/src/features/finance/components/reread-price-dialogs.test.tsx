@@ -10,8 +10,8 @@ import { server } from "@/test/msw/server";
 
 import type { Sale } from "../api/sales";
 import type { Withdrawal } from "../api/withdrawals";
-import { BUYER_ID, SALE_CONTRACT_ID, aSale, aSaleContract, aWithdrawal, someSettings } from "../test/factories";
-import { renderPage, serveContract, serveContracts, servePartners, serveSale, serveWithdrawal } from "../test/helpers";
+import { BUYER_ID, SALE_CONTRACT_ID, aSale, aSaleContract, aWithdrawal, someSettings, aBoardPrice } from "../test/factories";
+import { renderPage, serveContract, serveContracts, servePartners, serveSale, serveWithdrawal, serveBoardPrices } from "../test/helpers";
 import { SalePriceDialog } from "./sale-price-dialog";
 import { WithdrawalFeeDialog } from "./withdrawal-fee-dialog";
 
@@ -167,6 +167,20 @@ describe("a pending sale changed by someone else", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(bodies).toEqual([{ price_per_sack: 5_000 }]);
     expect(success).toHaveBeenLastCalledWith("Venda precificada.");
+  });
+
+  it("asks to confirm a price far from the lousa and then saves it", async () => {
+    const bodies = serve(["ok"]);
+    serveBoardPrices(() => [aBoardPrice({ product_id: opened.product_id, price_per_sack: 12_000 })]);
+    const onOpenChange = show();
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "1200");
+    expect((await within(dialog).findAllByText(/90% abaixo da lousa/))[0]).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir comprador e preço" }));
+    expect(bodies).toEqual([]);
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Salvar mesmo assim" }));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(bodies).toEqual([{ price_per_sack: 1_200 }]);
   });
 
   it("names the buyer when the sale was priced for another one", async () => {

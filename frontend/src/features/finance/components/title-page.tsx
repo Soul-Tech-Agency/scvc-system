@@ -776,6 +776,14 @@ function SettlementsSection({
                     </span>
                   </TableCell>
                 </TableRow>
+                {settlement.adjustment_reason ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={8} className="px-2 pt-0 pb-3 text-sm wrap-anywhere whitespace-normal">
+                      <span className="text-muted-foreground">Motivo: </span>
+                      {settlement.adjustment_reason}
+                    </TableCell>
+                  </TableRow>
+                ) : null}
                 {showsReceiptLine(settlement) ? (
                   <TableRow className="hover:bg-transparent">
                     <TableCell colSpan={8} className="px-2 pt-0 pb-3 whitespace-normal">
@@ -825,6 +833,12 @@ function SettlementsSection({
                 <dd className="text-right">
                   <Money value={settlement.discount} />
                 </dd>
+                {settlement.adjustment_reason ? (
+                  <>
+                    <dt className="text-muted-foreground">Motivo</dt>
+                    <dd className="text-right wrap-anywhere">{settlement.adjustment_reason}</dd>
+                  </>
+                ) : null}
                 <dt className="text-muted-foreground">{moved}</dt>
                 <dd className="text-right">
                   <MovedValue settlement={settlement} />

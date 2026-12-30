@@ -1770,7 +1770,7 @@ const INSTALLMENTS_HEADER: &str = "Id do título;Número;Vencimento;Valor;Valor 
 const SETTLEMENTS_HEADER: &str = "Id;Id do título;Número da parcela;Id da conta;Valor;\
                                   Juros e multa;Desconto;Data da baixa;Criada em;Estornada em;\
                                   Tipo;Id da compensação;Id do cartão;\
-                                  Conta de outra companhia;Motivo do estorno";
+                                  Conta de outra companhia;Motivo do estorno;Motivo dos juros ou desconto";
 const CARDS_HEADER: &str = "Id;Nome;Tipo;Bandeira;Últimos dígitos;Id da conta do banco;\
                             Criado em;Removido em;Id da conta do cartão;Controlado desde;Limite";
 const CARD_TERMS_HEADER: &str = "Id do cartão;A partir do mês;Dia do fechamento;Dia do vencimento";

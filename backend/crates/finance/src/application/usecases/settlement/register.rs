@@ -59,6 +59,7 @@ pub struct RegisterSettlementResponse {
 pub struct RegisterSettlementUseCase {
     repositories: Repositories,
     ports: Ports,
+    adjustment_reason: Option<String>,
 }
 
 impl RegisterSettlementUseCase {
@@ -66,7 +67,13 @@ impl RegisterSettlementUseCase {
         Self {
             repositories,
             ports,
+            adjustment_reason: None,
         }
+    }
+
+    pub fn with_adjustment_reason(mut self, reason: Option<String>) -> Self {
+        self.adjustment_reason = reason;
+        self
     }
 
     pub async fn handle(
@@ -95,7 +102,10 @@ impl RegisterSettlementUseCase {
                 if actor.has("settlement:read") {
                     return self.respond(actor, saved, true).await;
                 }
-                let registered = saved.as_registered(request.draft(actor.company_id()))?;
+                let mut registered = saved.as_registered(request.draft(actor.company_id()))?;
+                if let Some(reason) = &self.adjustment_reason {
+                    registered.explain(reason)?;
+                }
                 let mut response = self.respond(actor, registered, true).await?;
                 let card = match request.card_id {
                     Some(card_id) => {
@@ -147,7 +157,10 @@ impl RegisterSettlementUseCase {
             },
         )
         .await?;
-        let settlement = Settlement::new(request.draft(actor.company_id()))?;
+        let mut settlement = Settlement::new(request.draft(actor.company_id()))?;
+        if let Some(reason) = &self.adjustment_reason {
+            settlement.explain(reason)?;
+        }
         account.check_date(request.settled_on, "settled_on")?;
         title.settle(request.installment_number, request.amount)?;
         let transaction = Transaction::new(TransactionDraft {
@@ -164,6 +177,9 @@ impl RegisterSettlementUseCase {
             "settlement": settlement_json(&settlement),
             "transaction_id": transaction.id(),
         });
+        if let Some(reason) = settlement.adjustment_reason() {
+            after["settlement"]["adjustment_reason"] = json!(reason);
+        }
         let mut changes = Changes::default();
         if let Some(card) = card {
             with_card(&mut after, card.enter(&transaction, &mut changes)?);
@@ -175,6 +191,7 @@ impl RegisterSettlementUseCase {
             settlement.id(),
         )
         .after(after)
+        .personal_fields(["/settlement/adjustment_reason"])
         .subject_ids(title.partner_id());
         changes.actions.push(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), settlement.id()));

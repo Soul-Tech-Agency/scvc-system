@@ -15,7 +15,7 @@ macro_rules! select_settlements {
     () => {
         "SELECT id, company_id, title_id, installment_number, account_id, offset_id,
                 intercompany_payment_id, amount, interest, discount, settled_on, created_at,
-                deleted_at, reversal_reason
+                deleted_at, reversal_reason, adjustment_reason
          FROM finance.settlements"
     };
 }
@@ -46,6 +46,7 @@ struct SettlementRow {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     reversal_reason: Option<String>,
+    adjustment_reason: Option<String>,
 }
 
 impl SettlementRow {
@@ -65,6 +66,7 @@ impl SettlementRow {
             created_at: self.created_at,
             deleted_at: self.deleted_at,
             reversal_reason: self.reversal_reason,
+            adjustment_reason: self.adjustment_reason,
         })
         .map_err(corrupt)
     }

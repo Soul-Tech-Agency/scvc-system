@@ -105649,6 +105649,13 @@
           "settled_on"
         ],
         "properties": {
+          "adjustment_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why there is interest or a discount; up to 500 characters, only with one of them"
+          },
           "account_id": {
             "type": "string",
             "format": "uuid"
@@ -111026,6 +111033,13 @@
           "deleted_at"
         ],
         "properties": {
+          "adjustment_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the payment carries interest or a discount, when it was typed"
+          },
           "account_id": {
             "type": [
               "string",
