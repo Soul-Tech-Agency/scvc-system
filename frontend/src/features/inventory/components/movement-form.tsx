@@ -277,6 +277,7 @@ function apiErrors(transferType: TransferType | null): ApiErrorOptions<MovementF
       [NEGATIVE_BALANCE_UNCONFIRMED]: "none",
       companies_not_same_owner: "destinationCompany",
       application_required: "alert",
+      harvest_closing_in_force: "alert",
       not_found: "none",
       forbidden: "alert",
       ...REGISTER_KEY_ERRORS,
@@ -861,7 +862,8 @@ function MovementForm() {
 
   const confirmContentFor = (refusal: unknown, valid: MovementFormValues) => {
     const balance = errorBalanceOf(refusal);
-    if (!confirmable || balance === null) return null;
+    if (balance === null) return null;
+    if (!confirmable && (balance.owner_id ?? null) !== null) return null;
     const harvestName =
       stock.harvests?.find((each) => each.id === balance.harvest_id)?.name ??
       balanceIn(stock.balances, balance.harvest_id ?? null)?.harvest_name ??

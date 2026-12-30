@@ -6,7 +6,7 @@ While month M of a company is closed, no movement whose `occurred_at` (in Brasí
 
 | Source | Rule |
 |---|---|
-| "Cobrar" a grain debt (`POST /grain-debts/charge`) and "Abater com o saldo" (`POST /grain-debts/offset`), dated now | refused, 422 `period_closed`, nothing written |
+| "Cobrar" a grain debt (`POST /grain-debts/charge`), "Abater com o saldo" (`POST /grain-debts/offset`) and "Não cobrar" (`POST /grain-debts/waive`), dated now | refused, 422 `period_closed`, nothing written |
 | Manual movement: `POST /movements`, `/movements/batch`, and the batch preview | refused, 422 `period_closed`, nothing written; the batch names the item (`error.index`) |
 | Transfer between companies | refused when M is closed in the origin's or the destination's company |
 | A ticket (`TicketStockRequested`) | inventory answers `TicketStockRejected` with `period_closed`; the ticket stays "recusado: mês fechado no financeiro" and is posted by itself within a minute of the month's reopening, nothing is lost (Q-10b, Q-35; `crates/weighing/docs/stock.md`) |

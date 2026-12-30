@@ -10,7 +10,7 @@ Labels: **[confirmed]** the user said it · **[proposal]** my recommendation · 
 
 **[confirmed]** (user, 2026-12-29 and 2026-12-30). The company's own stock of **grain** may go below zero, a load on the scale included; it is corrected with a transfer. Inputs never do, so a field application never does. A residue goes below zero only when the ticket it came from is undone after the residue was sold. It overrides AC-4b, "keep the company's own stock as is" and the texts of AC-19 and AC-20 (see [the screen spec](../../../frontend/docs/design/screens/inventory/negative-balance.md)).
 
-Today's rules kept, not confirmed by the user: a loss, a sale by transfer and the undoing of a purchase never take a balance of the company below zero. Undoing an inbound ticket whose grain was already used is refused only until slice E9 (EST-12, approved).
+**[confirmed]** (user, 2026-12-30, "Não é pra recusar"): a loss, a sale by transfer and the undoing of a purchase may also take the company's own grain below zero, with the confirmation a manual exit has; the recommendation to refuse was not taken. Partners' balances and inputs were not asked and do not change. Undoing an inbound ticket whose grain was already used is refused only until slice E9 (EST-12, approved).
 
 It comes in two releases, so that going back one release always finds a version that reads what was written:
 
@@ -20,6 +20,7 @@ It comes in two releases, so that going back one release always finds a version 
 - **AC-E1.** Given an own balance of grain below zero, when a member opens the stock balances, then the row shows its minus sign and "Saldo negativo", the notice counts it, and "Ver saldos negativos" lists it.
 - **AC-E2.** Given release 1, when an own load or a manual exit asks for more than there is, then it is refused as before, also when a balance is already below zero.
 - **AC-E3.** Given an own balance below zero, when a `Correction` brings grain from another harvest or from a partner, then the balance rises by that quantity and the warning goes away at 0.
+- **AC-E5.** Given release 2 and an own balance of 20 kg of grain, when a person registers a loss or a sale by transfer of 25 kg, or undoes a purchase of 100 kg, then the system first says the balance goes below zero; without the confirmation nothing is written, and with it the balance is −5 kg or −80 kg. An integration key or the assistant is refused, and so is a closed month. Undoing the loss or the sale brings the quantity back.
 - **AC-E4.** Given any other product of the company, then the database itself refuses a balance below zero.
 
 ## Problem

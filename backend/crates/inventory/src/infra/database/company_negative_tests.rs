@@ -400,3 +400,205 @@ async fn switched_on_a_residue_goes_below_zero_only_when_its_ticket_is_undone(po
     settled(&repository, &entry(&residue, None, None, 80, 0)).await;
     assert_eq!(own(&pool, &residue).await, (0, 0));
 }
+
+/// A sale by transfer, a loss or a purchase, of grain sem safra.
+fn typed(
+    kind: MovementKind,
+    transfer_purpose: Option<TransferPurpose>,
+    product: &Product,
+    lines: &[(Option<Uuid>, i64)],
+) -> Movement {
+    Movement::new(MovementDraft {
+        company_id: product.company_id(),
+        kind,
+        origin: if transfer_purpose == Some(TransferPurpose::Purchase) {
+            MovementOrigin::Purchase(Uuid::now_v7())
+        } else {
+            MovementOrigin::Manual
+        },
+        transfer_purpose,
+        reason: (kind == MovementKind::Loss).then(|| "Quebra".to_string()),
+        counterparty_id: None,
+        used_in_harvest_id: None,
+        occurred_at: shared_kernel::now(),
+        lines: lines
+            .iter()
+            .map(|(owner_id, quantity)| {
+                MovementLine::new(
+                    product.company_id(),
+                    product.id(),
+                    *owner_id,
+                    None,
+                    *quantity,
+                    if *quantity > 0 {
+                        LineCost::FromOrigin
+                    } else {
+                        LineCost::Average
+                    },
+                )
+            })
+            .collect(),
+    })
+    .unwrap()
+}
+
+fn sale(product: &Product, buyer: Option<Uuid>, quantity: i64) -> Movement {
+    typed(
+        MovementKind::Transfer,
+        Some(TransferPurpose::Sale),
+        product,
+        &[(None, -quantity), (buyer, quantity)],
+    )
+}
+
+fn loss(product: &Product, quantity: i64) -> Movement {
+    typed(MovementKind::Loss, None, product, &[(None, -quantity)])
+}
+
+/// A purchase of all the partner delivered, already in the company's own stock.
+async fn bought(
+    repository: &PgMovementRepository,
+    product: &Product,
+    seller: Option<Uuid>,
+    quantity: i64,
+) -> Movement {
+    settled(repository, &entry(product, seller, None, quantity, 0)).await;
+    let purchase = typed(
+        MovementKind::Transfer,
+        Some(TransferPurpose::Purchase),
+        product,
+        &[(seller, -quantity), (None, quantity)],
+    );
+    settled(repository, &purchase).await
+}
+
+fn undo(movement: &Movement) -> Movement {
+    Movement::reversal(movement, movement.occurred_at()).unwrap()
+}
+
+/// EST-10 (user, 2026-12-30): "Não é pra recusar".
+#[sqlx::test(migrations = false)]
+async fn a_sale_a_loss_and_an_undone_purchase_are_refused_until_switched_on_and_then_ask_first(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let (soybean, diesel) = (soybean(company_id), diesel(company_id));
+    stored(&pool, &[&soybean, &diesel]).await;
+    let repository = PgMovementRepository::with_open_months(pool.clone());
+    let joao = Some(Uuid::now_v7());
+    let purchase = bought(&repository, &soybean, joao, 100).await;
+    settled(&repository, &manual_exit(&soybean, 80)).await;
+    let takes = || {
+        [
+            sale(&soybean, joao, 25),
+            loss(&soybean, 30),
+            undo(&purchase),
+        ]
+    };
+
+    for refused in takes() {
+        assert!(matches!(
+            register(&repository, &refused.confirming_negative_balance(true)).await,
+            Registration::InsufficientStock(_)
+        ));
+    }
+    let _next_release = company_negative::switch_on();
+    for unconfirmed in takes() {
+        assert!(matches!(
+            register(&repository, &unconfirmed).await,
+            Registration::NegativeUnconfirmed(_)
+        ));
+    }
+    for input in [sale(&diesel, joao, 1), loss(&diesel, 1)] {
+        assert!(matches!(
+            register(&repository, &input.confirming_negative_balance(true)).await,
+            Registration::InsufficientStock(_)
+        ));
+    }
+    assert_eq!(own(&pool, &soybean).await, (20, 0));
+
+    let mut done = Vec::new();
+    for (taken, left) in takes().into_iter().zip([-5, -35, -135]) {
+        done.push(settled(&repository, &taken.confirming_negative_balance(true)).await);
+        assert_eq!(own(&pool, &soybean).await, (left, 0));
+    }
+
+    for (movement, left) in done[..2].iter().zip([-110, -80]) {
+        settled(&repository, &undo(movement)).await;
+        assert_eq!(own(&pool, &soybean).await, (left, 0));
+    }
+    assert!(Movement::reversal(&done[2], done[2].occurred_at()).is_err());
+    settled(&repository, &entry(&soybean, None, None, 80, 0)).await;
+    assert_eq!(own(&pool, &soybean).await, (0, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn switched_on_two_people_selling_or_undoing_the_same_purchase_at_once_never_lose_a_kilo(
+    pool: PgPool,
+) {
+    let _next_release = company_negative::switch_on();
+    migrate(&pool).await;
+    let (soybean, elsewhere) = (soybean(Uuid::now_v7()), soybean(Uuid::now_v7()));
+    stored(&pool, &[&soybean, &elsewhere]).await;
+    let repository = PgMovementRepository::with_open_months(pool.clone());
+    let joao = Some(Uuid::now_v7());
+    let purchase = bought(&repository, &soybean, joao, 150).await;
+    settled(&repository, &entry(&elsewhere, None, None, 40, 0)).await;
+
+    let (one, other) = (sale(&soybean, joao, 100), sale(&soybean, joao, 100));
+    let (one, other) = tokio::join!(register(&repository, &one), register(&repository, &other));
+    let saved = |answers: &[Registration]| {
+        answers
+            .iter()
+            .filter(|answer| matches!(answer, Registration::Registered(..)))
+            .count()
+    };
+    assert_eq!(saved(&[one, other]), 1);
+    assert_eq!(own(&pool, &soybean).await, (50, 0));
+
+    let confirmed = || loss(&soybean, 40).confirming_negative_balance(true);
+    let (one, other) = (confirmed(), confirmed());
+    let (one, other) = tokio::join!(register(&repository, &one), register(&repository, &other));
+    assert_eq!(saved(&[one, other]), 2);
+    assert_eq!(own(&pool, &soybean).await, (-30, 0));
+
+    let undone = || [undo(&purchase).confirming_negative_balance(true)];
+    let (one, other) = (undone(), undone());
+    let (one, other) = tokio::join!(
+        repository.register(&one, None, &records),
+        repository.register(&other, None, &records)
+    );
+    assert_eq!(usize::from(one.is_ok()) + usize::from(other.is_ok()), 1);
+    assert_eq!(own(&pool, &soybean).await, (-180, 0));
+    assert_eq!(own(&pool, &elsewhere).await, (40, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn switched_on_a_closed_month_still_refuses_the_three_even_confirmed(pool: PgPool) {
+    let _next_release = company_negative::switch_on();
+    migrate(&pool).await;
+    let soybean = soybean(Uuid::now_v7());
+    stored(&pool, &[&soybean]).await;
+    let months = Arc::new(FakeClosedMonths::default());
+    let repository = PgMovementRepository::new(pool.clone(), months.clone());
+    let joao = Some(Uuid::now_v7());
+    let purchase = bought(&repository, &soybean, joao, 100).await;
+    settled(&repository, &manual_exit(&soybean, 80)).await;
+    let taken = [
+        sale(&soybean, joao, 25),
+        loss(&soybean, 30),
+        undo(&purchase),
+    ];
+    for (company_id, month) in taken.iter().flat_map(Movement::periods) {
+        months.close(company_id, month);
+    }
+
+    for refused in taken {
+        assert!(matches!(
+            register(&repository, &refused.confirming_negative_balance(true)).await,
+            Registration::PeriodClosed(_)
+        ));
+    }
+    assert_eq!(own(&pool, &soybean).await, (20, 0));
+}

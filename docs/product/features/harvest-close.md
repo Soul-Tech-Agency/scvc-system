@@ -73,7 +73,7 @@ Example: Soja 2025/26 as in [harvest-position](harvest-position.md), after the c
 - **AC-9** Given the stock refuses the sobra (its product or harvest removed meanwhile), then the closing stays, its sobra "Não lançada no estoque" with the cause, and the tickets stay refused; the owner records it by hand.
 - **AC-10** Given an own-stock load refused after the closing, then it isn't in the closing; the owner records it by hand (an adjustment, then the ticket's repost).
 - **AC-11** Given the closing of AC-2, when a sale of the harvest is registered later, then the closing doesn't change; the harvest's position shows the live figures and "Safra fechada em 30/04/2026".
-- **AC-12** Given Soja 2025/26 closed, then tickets, withdrawals, purchases, sales, fixations, and contracts of that harvest are accepted as before.
+- **AC-12** Given Soja 2025/26 closed, then scale tickets, sales, fixations, contracts, and the entries, losses, adjustments and corrections typed by hand of that harvest are accepted as before; the withdrawal and the purchase typed by hand follow AC-29.
 - **AC-13** Given Soja 2025/26 closed on 30/04/2026, when someone opens the preview or closes it again, then 422 `harvest_already_closed` ("A safra Soja 2025/26 já foi fechada em 30/04/2026. Reabra o fechamento para fechar de novo."); two closings at the same moment save one, and the other gets 409 `conflict` ([Errors](../../../backend/crates/finance/docs/harvest-position.md#errors)).
 - **AC-14** Given the harvest ends on 30/04/2026, when the owner closes it on 10/04/2026, then the screen asks "A safra termina em 30/04/2026. Fechar mesmo assim?", and, confirmed, the closing is saved.
 - **AC-15** Given 300 sc sold under a contract a fixar with no fixation, then before confirming the screen warns "Há 300,00 sc vendidas sem preço: o resultado fica parcial.", and the closing keeps them and the mark "Parcial".
@@ -90,6 +90,7 @@ Example: Soja 2025/26 as in [harvest-position](harvest-position.md), after the c
 - **AC-26** Given a soybean closing kept with a missing entry, when the owner reopens it, records the entry and closes again, then the same loads are proposed and posted; another grain of the same harvest keeps its sobra as before.
 - **AC-27** Given soybean of the harvest with only refused loads, and no purchase, sale, contract or balance, then "Fechar safra" and the closing show its "Falta entrada" with all of them; the harvest never closes in silence.
 - **AC-28** Given a soybean closing kept with a missing entry, then its page names each load that lacks it, with the ticket's code and link, apart from the loads posted again, and says what to do: record the entry and relaunch each ticket or, for a manual ticket, have an owner reopen the harvest, record the entry and close again.
+- **AC-29** (EST-P6, user, 2026-12-29) Given a harvest with a closing in force, when a person types a withdrawal of a producer's grain from it by hand, then 422 `harvest_closing_in_force` with the harvest's name and nothing is written, until it is reopened; a scale ticket is still accepted, and so is every other movement typed by hand (AC-12). The purchase typed by hand is refused too, once its `finance` slice is built.
 
 ## Out of scope
 

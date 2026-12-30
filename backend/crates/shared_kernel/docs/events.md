@@ -114,7 +114,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `CompanyExportReady` | `export_id`, `company_id`, `company_name`, `requested_by`, `owner_ids: Vec<Uuid>`, `expires_at`, `owners_can_download: bool` (`false` when missing) | `data_export` | `party`, `notification` |
 | `CompanyPurged` | `company_id` | `party` | `weighing`, `inventory`, `finance`, `fiscal`, `auth`, `audit`, `staff`, `procurement`, `tasks`, `farming`, `drying`, `monitoring` |
 | `CompanyAssistantDisabled` | `company_id` | `party` | `auth` |
-| `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit`, `staff` |
+| `PartnerPurged` | `partner_id`, `company_id` | `party` | `weighing`, `audit`, `staff`, `inventory` |
 | `PartnerPaymentAccountChanged` | `company_id`, `company_name`, `partner_id`, `partner_name`, `account_id`, `method: String` (`pix`, `bank_account`, `boleto`, `check`, or `cash`), `change: String` (`added` or `updated`), `primary: bool`, `changed_by: Option<Uuid>` | `party` | `notification` |
 | `ProductPurged` | `product_id`, `company_id` | `inventory` | `weighing` |
 | `LoginCodeRequested` (sensitive) | `user_id`, `purpose: LoginCodePurpose`, `channel: Channel`, `destination`, `code`, `expires_at` | `auth` | `notification` |

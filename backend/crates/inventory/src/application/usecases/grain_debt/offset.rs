@@ -251,7 +251,7 @@ impl OffsetGrainDebtUseCase {
             .offset(&action, &movement, request.expected_open_quantity, &records)
             .await?
         {
-            ChargeOutcome::Charged(_) => Ok(action),
+            ChargeOutcome::Charged(..) => Ok(action),
             ChargeOutcome::DebtNotFound => Err(UseCaseError::NotFound(GRAIN_DEBT)),
             ChargeOutcome::DebtChanged => Err(UseCaseError::Conflict {
                 code: "grain_debt_changed",

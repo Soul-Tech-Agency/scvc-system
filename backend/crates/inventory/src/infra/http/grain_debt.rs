@@ -4,12 +4,14 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ApiQuery, ErrorBody, IdempotentJson, error_response};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson, error_response};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::InventoryState;
+use super::movement::{NegativeBalanceData, negative_balances_data};
+use crate::application::repositories::traits::movement_repository::NegativeBalance;
 use crate::application::usecases::Labels;
 use crate::application::usecases::grain_debt::charge::{ChargeGrainDebtRequest, GRAIN_DEBT};
 use crate::application::usecases::grain_debt::history::{
@@ -17,7 +19,9 @@ use crate::application::usecases::grain_debt::history::{
 };
 use crate::application::usecases::grain_debt::list::{GrainDebt, ListGrainDebtsRequest};
 use crate::application::usecases::grain_debt::offset::OffsetGrainDebtRequest;
+use crate::application::usecases::grain_debt::reverse_waiver::ReverseGrainDebtWaiverRequest;
 use crate::application::usecases::grain_debt::summary::GrainDebtSummaryRequest;
+use crate::application::usecases::grain_debt::waive::WaiveGrainDebtRequest;
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 
@@ -145,7 +149,7 @@ pub struct GrainDebtListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(GrainDebtListQuery),
     responses(
-        (status = 200, description = "The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is \"Sem safra\"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue nor a sócio's debt, by the owner, in person; `offset` for a grain, only by the owner, in person; `waive` only by the owner; all false for an integration key or an assistant connection", body = GrainDebtListBody),
+        (status = 200, description = "The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is \"Sem safra\"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue, by the owner, in person; `offset` for a grain, only by the owner, in person; `waive` only by the owner; all false for an integration key or an assistant connection", body = GrainDebtListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read` (`forbidden`)", body = ErrorBody),
@@ -436,6 +440,10 @@ pub struct ChargeGrainDebtBody {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct GrainDebtActionBody {
     data: GrainDebtHistoryEntryData,
+    /// The company's own balance the action left below zero; absent when none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    negative_balances: Vec<NegativeBalanceData>,
 }
 
 #[utoipa::path(
@@ -457,7 +465,7 @@ pub struct GrainDebtActionBody {
         (status = 403, description = "Only the company's owner charges a grain debt, in person: a member, an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
         (status = 404, description = "The partner, the product or the harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`)", body = ErrorBody),
         (status = 409, description = "The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`)", body = ErrorBody),
-        (status = 422, description = "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro; the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written", body = ErrorBody),
+        (status = 422, description = "`invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro; the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -504,6 +512,10 @@ pub async fn charge(
             status,
             Json(GrainDebtActionBody {
                 data: GrainDebtHistoryEntryData::new(action, &response.data),
+                negative_balances: negative_balances_data(
+                    response.negative_balance.as_slice(),
+                    true,
+                ),
             }),
         )
             .into_response(),
@@ -727,6 +739,143 @@ pub async fn offset(
             StatusCode::CREATED,
             Json(GrainDebtActionBody {
                 data: GrainDebtHistoryEntryData::new(action, &response),
+                negative_balances: Vec::new(),
+            }),
+        )
+            .into_response(),
+        None => UseCaseError::NotFound("grain_debt_action").into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WaiveGrainDebtBody {
+    owner_id: Uuid,
+    product_id: Uuid,
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(minimum = 1, example = 300_000)]
+    quantity: i64,
+    #[schema(example = "Sobra pequena, acertada com o produtor")]
+    reason: String,
+    #[schema(minimum = 1, example = 300_000)]
+    expected_open_quantity: i64,
+}
+
+#[utoipa::path(
+    post,
+    path = "/grain-debts/waive",
+    operation_id = "inventory_grain_debt_waive",
+    tag = "inventory",
+    security(("session" = [])),
+    request_body(
+        content = WaiveGrainDebtBody,
+        description = "Lets part or all of one open debt go with a reason (\"Não cobrar\"), of any product: the company's own stock takes the loss and no account is created. `quantity` in the product's smallest unit, at most the debt; `reason` has 10 to 200 characters once trimmed; `expected_open_quantity` is the open quantity the screen showed. Any other field answers 400"
+    ),
+    responses(
+        (status = 201, description = "The waiver, as a history entry with its `reason` and the board price of the moment: one `debt_waived` transfer from the company's own stock to the partner. Undone by the owner, by `POST /grain-debts/waivers/{action_id}/reverse`", body = GrainDebtActionBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
+        (status = 404, description = "The partner, the product or the harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`)", body = ErrorBody),
+        (status = 409, description = "The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`)", body = ErrorBody),
+        (status = 422, description = "`invalid` (with `field`); `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro. Nothing is written", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn waive(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiJson(body): ApiJson<WaiveGrainDebtBody>,
+) -> Response {
+    let result = usecases
+        .waive_grain_debt
+        .handle(
+            &actor,
+            WaiveGrainDebtRequest {
+                owner_id: body.owner_id,
+                product_id: body.product_id,
+                harvest_id: body.harvest_id,
+                quantity: body.quantity,
+                reason: body.reason,
+                expected_open_quantity: body.expected_open_quantity,
+            },
+        )
+        .await;
+    match result {
+        Ok(response) => action_answer(
+            StatusCode::CREATED,
+            &response.data,
+            response.negative_balance.as_slice(),
+        ),
+        Err(UseCaseError::NotFound(GRAIN_DEBT)) => error_response(
+            StatusCode::NOT_FOUND,
+            "grain_debt_not_found",
+            "Esta dívida já foi resolvida.",
+        ),
+        Err(other) => other.into_response(),
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReverseGrainDebtWaiverBody {
+    #[schema(example = "Lançado na dívida errada")]
+    reason: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/grain-debts/waivers/{action_id}/reverse",
+    operation_id = "inventory_grain_debt_waive_reverse",
+    tag = "inventory",
+    security(("session" = [])),
+    params(("action_id" = Uuid, Path, description = "The waiver's `action_id` in the history")),
+    request_body = ReverseGrainDebtWaiverBody,
+    responses(
+        (status = 200, description = "The waiver, now with `reversed`: the grain is back in the company's own stock and the debt is open again", body = GrainDebtActionBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
+        (status = 404, description = "The company has no waiver with this id (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The waiver was undone at the same time (`conflict`); nothing was written", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason` (10 to 200 characters); `movement_not_reversible` when it is already undone; `period_closed`, with the month, when the waiver's month is closed in the financeiro. Nothing is written", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reverse_waiver(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiPath(action_id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ReverseGrainDebtWaiverBody>,
+) -> Response {
+    let result = usecases
+        .reverse_grain_debt_waiver
+        .handle(
+            &actor,
+            ReverseGrainDebtWaiverRequest {
+                action_id,
+                reason: body.reason,
+            },
+        )
+        .await;
+    match result {
+        Ok(response) => action_answer(StatusCode::OK, &response, &[]),
+        Err(error) => error.into_response(),
+    }
+}
+
+fn action_answer(
+    status: StatusCode,
+    response: &GrainDebtHistoryResponse,
+    negatives: &[NegativeBalance],
+) -> Response {
+    match response.data.first() {
+        Some(action) => (
+            status,
+            Json(GrainDebtActionBody {
+                data: GrainDebtHistoryEntryData::new(action, response),
+                negative_balances: negative_balances_data(negatives, true),
             }),
         )
             .into_response(),

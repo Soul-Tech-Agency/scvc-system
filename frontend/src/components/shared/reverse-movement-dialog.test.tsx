@@ -98,6 +98,46 @@ describe("ReverseMovementDialog", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: stockBalanceKeys.all });
   });
 
+  it("asks before the company's grain goes below zero, sends the confirmation, and forgets it when closed", async () => {
+    const sent: string[] = [];
+    server.use(
+      http.post("/movements/{id}/reverse", async ({ request }) => {
+        const body = await request.text();
+        sent.push(body);
+        return body === ""
+          ? HttpResponse.json(
+              errorBody(
+                "negative_balance_unconfirmed",
+                "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo.",
+              ),
+              { status: 422 },
+            )
+          : HttpResponse.json({ negative_balances: [], data: movement });
+      }),
+    );
+    renderInCompany(<Harness />);
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Se lançar assim, ele fica negativo.");
+    expect(alert).toHaveTextContent(
+      "Estornar assim? Depois, registre a entrada ou a transferência que falta.",
+    );
+    expect(screen.getByRole("button", { name: "Estornar assim" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Estornar assim" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(sent.slice(0, 2)).toEqual(["", ""]);
+    expect(JSON.parse(sent[2])).toEqual({ confirm_negative_balance: true });
+  });
+
   it("shows the pending label while the API works", async () => {
     server.use(
       http.post("/movements/{id}/reverse", async ({ response }) => {
