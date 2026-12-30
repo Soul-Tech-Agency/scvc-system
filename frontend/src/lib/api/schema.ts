@@ -8299,6 +8299,12 @@ export interface components {
             data: components["schemas"]["AllocationRowData"][];
         };
         AllocationRowData: {
+            /**
+             * Format: uuid
+             * @description The recorded division in effect, `null` when the cost goes by the sector or to
+             *     Administrativo. Send it back in `expected_allocation_id`.
+             */
+            allocation_id: string | null;
             /** Format: uuid */
             employee_id: string;
             employee_name: string | null;
@@ -9015,8 +9021,16 @@ export interface components {
             previous_due_on?: string | null;
             rate?: components["schemas"]["RateBody"] | null;
         };
-        BulkAllocationBody: components["schemas"]["SetAllocationBody"] & {
+        BulkAllocationBody: {
             employee_ids: string[];
+            lines: components["schemas"]["ShareData"][];
+            /** @example default */
+            scope: string;
+            /**
+             * Format: date
+             * @example 2026-11-01
+             */
+            valid_from: string;
         };
         BuyBody: {
             /**
@@ -21440,6 +21454,12 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         SetAllocationBody: {
+            /**
+             * Format: uuid
+             * @description The `allocation_id` the list gave for this employee in the month `valid_from`, `null`
+             *     included: with another one in effect now, 409. Without the field nothing is checked.
+             */
+            expected_allocation_id?: string | null;
             lines: components["schemas"]["ShareData"][];
             /** @example default */
             scope: string;
@@ -58749,6 +58769,15 @@ export interface operations {
             };
             /** @description No such employee or cost center (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The division changed since `expected_allocation_id` was read, or changed at the same time (`allocation_changed`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

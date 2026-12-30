@@ -205,6 +205,7 @@ mod tests {
                     share,
                 })
                 .collect(),
+            expected: None,
         }
     }
 
@@ -314,6 +315,81 @@ mod tests {
                 "payroll.allocation.set",
                 "payroll.allocation.set"
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_split_changed_since_it_was_read_is_not_overwritten() {
+        let setup = setup();
+        let actor = folha(setup.world.company_id);
+        let save = async |expected: Option<Option<Uuid>>, scope: &'static str, center: Uuid| {
+            set(&setup)
+                .handle(
+                    &actor,
+                    SetAllocationRequest {
+                        expected,
+                        ..request(&setup, scope, "2026-11-01", vec![(center, 10_000)])
+                    },
+                )
+                .await
+                .map(|response| response.data[0].id())
+        };
+        let seen = row(&setup, "2026-11-01").await.effective.allocation_id;
+
+        let first = save(Some(seen), "month", setup.silo).await.unwrap();
+        let stale = save(Some(seen), "default", setup.field).await;
+        let kept = row(&setup, "2026-11-01").await.effective.allocation_id;
+        let fresh = save(Some(Some(first)), "month", setup.field).await;
+
+        assert_eq!(seen, None);
+        assert!(matches!(
+            stale,
+            Err(UseCaseError::Conflict {
+                code: "allocation_changed",
+                ..
+            })
+        ));
+        assert_eq!(kept, Some(first));
+        assert!(fresh.is_ok());
+        assert!(save(None, "month", setup.silo).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_audit_shows_a_split_only_with_the_payroll_permission() {
+        let setup = setup();
+        let actor = folha(setup.world.company_id);
+        set(&setup)
+            .handle(
+                &actor,
+                request(&setup, "month", "2026-10-01", vec![(setup.silo, 10_000)]),
+            )
+            .await
+            .unwrap();
+        ClearMonthAllocationUseCase::new(setup.world.store.clone())
+            .handle(
+                &actor,
+                ClearMonthAllocationRequest {
+                    employee_id: setup.employee,
+                    competence: "2026-10-01".parse().unwrap(),
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = setup.world.store.actions();
+
+        assert_eq!(actions[0].personal_fields, ["/0/lines"]);
+        assert!(
+            actions[0]
+                .after
+                .as_ref()
+                .is_some_and(|after| after.pointer("/0/lines").is_some())
+        );
+        assert_eq!(actions[1].personal_fields, ["/month"]);
+        assert!(
+            actions
+                .iter()
+                .all(|action| action.read_permission.as_deref() == Some("payroll:read"))
         );
     }
 

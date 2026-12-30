@@ -48,15 +48,25 @@ pub struct MonthCosts {
     partners: BTreeMap<Uuid, BTreeSet<Uuid>>,
 }
 
-/// The employer cost of one talhão in one month, of everyone together. With `single_person`,
-/// `amount` is one person's pay: whoever shows it needs `payroll:read` for it. It has no `Debug`
-/// so that it never reaches a log.
+/// How many months `by_field` reads at most, both ends included: each one is its own round of
+/// queries.
+const MAX_FIELD_MONTHS: u32 = 24;
+
+/// The employer cost of one talhão in one month, in cents. `OnePerson` is that person's pay:
+/// whoever shows it, or a total or a comparison that includes it, needs `payroll:read`. It has no
+/// `Debug` so that it never reaches a log.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FieldAmount {
+    People(i64),
+    OnePerson(i64),
+}
+
+/// The employer cost of one talhão in one month. It has no `Debug`, as `FieldAmount`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct FieldCost {
     pub field_id: Uuid,
     pub month: NaiveDate,
-    pub amount: i64,
-    pub single_person: bool,
+    pub amount: FieldAmount,
 }
 
 /// The employer cost of one sector in one month. `amount` is `None` when the whole cost is one
@@ -228,6 +238,16 @@ impl EmployerCostsUseCase {
             }
             .into());
         }
+        if to
+            .months_before(MAX_FIELD_MONTHS - 1)
+            .is_some_and(|earliest| from < earliest)
+        {
+            return Err(DomainError::Invalid {
+                field: "to",
+                message: format!("O período vai até {MAX_FIELD_MONTHS} meses."),
+            }
+            .into());
+        }
         let fields: BTreeMap<Uuid, Uuid> = self
             .sources
             .cost_centers
@@ -255,8 +275,11 @@ impl EmployerCostsUseCase {
                     .map(|(field_id, (amount, people))| FieldCost {
                         field_id,
                         month: competence.first_day(),
-                        amount,
-                        single_person: people.len() == 1,
+                        amount: if people.len() == 1 {
+                            FieldAmount::OnePerson(amount)
+                        } else {
+                            FieldAmount::People(amount)
+                        },
                     }),
             );
             next = competence.next();

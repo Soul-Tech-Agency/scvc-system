@@ -49,8 +49,8 @@ pub use application::usecases::cost_center::update::{
     UpdateCostCenterRequest, UpdateCostCenterUseCase,
 };
 pub use application::usecases::costs::{
-    CenterCost, CostRow, CostSources, EmployerCostsUseCase, FieldCost, GetEmployerCostsRequest,
-    MonthCosts, SectorCost, SectorCosts,
+    CenterCost, CostRow, CostSources, EmployerCostsUseCase, FieldAmount, FieldCost,
+    GetEmployerCostsRequest, MonthCosts, SectorCost, SectorCosts,
 };
 pub use application::usecases::defaults::ensure::{
     EnsurePayrollDefaultsRequest, EnsurePayrollDefaultsUseCase,
@@ -137,7 +137,7 @@ pub async fn cost_center_exists(
 
 /// The employer cost of each talhão with one, month by month, from `from` to `to`, both the first
 /// day of a month. Read-only, for another module through `app`: it checks no permission, so who
-/// shows the figures does (see `FieldCost::single_person`). It reads one month at a time.
+/// shows the figures does (see `FieldAmount`), and it refuses over 24 months. It reads one month at a time.
 pub async fn find_field_costs(
     pool: &sqlx::PgPool,
     employees: std::sync::Arc<dyn EmployeeDirectory>,
