@@ -40,8 +40,9 @@ pub struct SetAllocationBody {
     #[schema(example = "2026-11-01")]
     valid_from: NaiveDate,
     lines: Vec<ShareData>,
-    /// The `allocation_id` the list gave for this employee in the month `valid_from`, `null`
-    /// included: with another one in effect now, 409. Without the field nothing is checked.
+    /// What the list of the month `valid_from` gave for this employee, `null` included:
+    /// `default_allocation_id` for the scope `default`, `allocation_id` for `month`. With another
+    /// one now, 409. Without the field nothing is checked, and the last save wins.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Uuid>)]
     expected_allocation_id: Option<Option<Uuid>>,
@@ -72,9 +73,13 @@ pub struct AllocationRowData {
     source: String,
     pending: bool,
     /// The recorded division in effect, `null` when the cost goes by the sector or to
-    /// Administrativo. Send it back in `expected_allocation_id`.
+    /// Administrativo. A `month` save sends it back in `expected_allocation_id`.
     #[schema(required = true)]
     allocation_id: Option<Uuid>,
+    /// The default in effect, also in a month with a division of its own, or `null`. A `default`
+    /// save sends it back in `expected_allocation_id`.
+    #[schema(required = true)]
+    default_allocation_id: Option<Uuid>,
     lines: Vec<ShareData>,
 }
 
@@ -203,6 +208,7 @@ pub async fn list(
                 source: row.effective.source.as_str().to_string(),
                 pending: row.effective.pending,
                 allocation_id: row.effective.allocation_id,
+                default_allocation_id: row.default_allocation_id,
                 lines: shares(&row.effective.split),
             })
             .collect(),
@@ -221,7 +227,7 @@ pub async fn list(
         (status = 201, description = "The new split; the earlier one of the same scope and month is superseded", body = AllocationSetBody),
         (status = 403, description = "Missing `payroll:create` or `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee or cost center (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The division changed since `expected_allocation_id` was read, or changed at the same time (`allocation_changed`)", body = ErrorBody),
+        (status = 409, description = "`expected_allocation_id` was sent and the division is another one now (`allocation_changed`)", body = ErrorBody),
         (status = 422, description = "Not 100% (`allocation_sum`), a default before this month (`invalid`, `valid_from`), invalid data (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)", body = ErrorBody),
     )
 )]

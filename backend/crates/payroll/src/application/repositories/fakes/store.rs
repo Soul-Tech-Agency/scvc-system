@@ -41,9 +41,9 @@ use crate::enterprise::entities::revenue_code::RevenueCode;
 use crate::enterprise::entities::rubric::Rubric;
 use crate::enterprise::entities::run::{Run, RunVersion, current};
 use crate::enterprise::entities::run_document::RunDocument;
-use crate::enterprise::services::allocation::effective;
+use crate::enterprise::services::allocation::{default_in_effect, effective};
 use crate::enterprise::value_objects::competence::Competence;
-use crate::enterprise::value_objects::kinds::{RunType, VersionKind};
+use crate::enterprise::value_objects::kinds::{AllocationScope, RunType, VersionKind};
 
 pub fn conflict(constraint: &str) -> RepositoryError {
     RepositoryError::Conflict(constraint.to_string())
@@ -1406,14 +1406,15 @@ impl AllocationRepository for FakeStore {
         let mut stored = self.allocations.lock().unwrap();
         for allocation in allocations {
             let recorded = || {
-                effective(
-                    &stored,
-                    allocation.employee_id(),
-                    allocation.valid_from(),
-                    None,
-                    Uuid::nil(),
-                )
-                .allocation_id
+                let (employee_id, month) = (allocation.employee_id(), allocation.valid_from());
+                match allocation.scope() {
+                    AllocationScope::Default => {
+                        default_in_effect(&stored, employee_id, month).map(Allocation::id)
+                    }
+                    AllocationScope::Month => {
+                        effective(&stored, employee_id, month, None, Uuid::nil(), &[]).allocation_id
+                    }
+                }
             };
             if expected.is_some_and(|expected| recorded() != expected) {
                 return Err(conflict("allocations_key"));
@@ -1459,7 +1460,7 @@ impl AllocationRepository for FakeStore {
             old.is_live()
                 && old.company_id() == company_id
                 && old.employee_id() == employee_id
-                && old.scope() == crate::enterprise::value_objects::kinds::AllocationScope::Month
+                && old.scope() == AllocationScope::Month
                 && old.valid_from() == competence
         }) {
             *old = Allocation::restore(

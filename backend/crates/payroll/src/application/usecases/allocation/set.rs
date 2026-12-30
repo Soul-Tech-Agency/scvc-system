@@ -23,7 +23,8 @@ pub struct SetAllocationRequest {
     pub scope: String,
     pub valid_from: NaiveDate,
     pub lines: Vec<ShareRequest>,
-    /// The recorded division the caller saw in effect in that month (`Some(None)`: none).
+    /// The recorded division the caller saw (`Some(None)`: none): the default for the scope
+    /// `default`, the one in effect in the month for `month`.
     /// `None` checks nothing.
     pub expected: Option<Option<Uuid>>,
 }

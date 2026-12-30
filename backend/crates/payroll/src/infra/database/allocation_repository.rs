@@ -127,7 +127,8 @@ async fn wait_for_changes(
     Ok(())
 }
 
-/// The same choice as `services::allocation::effective`: the month's, or the latest default.
+/// The same choice as `services::allocation`: `default_in_effect` for a default, and `effective`
+/// for a month, its own or the latest default.
 async fn recorded_in_effect(
     conn: &mut PgConnection,
     allocation: &Allocation,
@@ -135,13 +136,15 @@ async fn recorded_in_effect(
     Ok(sqlx::query_scalar(
         "SELECT id FROM payroll.allocations
          WHERE company_id = $1 AND employee_id = $2 AND superseded_at IS NULL
-           AND ((scope = 'month' AND valid_from = $3) OR (scope = 'default' AND valid_from <= $3))
+           AND (($4 = 'month' AND scope = 'month' AND valid_from = $3)
+                OR (scope = 'default' AND valid_from <= $3))
          ORDER BY (scope = 'month') DESC, valid_from DESC
          LIMIT 1",
     )
     .bind(allocation.company_id())
     .bind(allocation.employee_id())
     .bind(allocation.valid_from().first_day())
+    .bind(allocation.scope().as_str())
     .fetch_optional(&mut *conn)
     .await?)
 }

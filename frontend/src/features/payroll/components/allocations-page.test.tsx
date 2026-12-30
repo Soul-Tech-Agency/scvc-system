@@ -37,6 +37,7 @@ const ANA: AllocationRow = {
   source: "fallback",
   pending: true,
   allocation_id: "a-ana",
+  default_allocation_id: "a-ana-default",
   lines: [{ cost_center_id: ADMIN.id, share: 10_000 }],
 };
 
@@ -97,11 +98,15 @@ describe("AllocationsPage", () => {
   });
 
   it("offers every month from now on only from the current month", async () => {
-    serve();
+    const sent = serve();
     renderPayrollPage(<AllocationsPage />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Mudar o rateio de Ana Souza" }));
-    expect(await screen.findByRole("radio", { name: "Todos os meses a partir de 11/2026" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("radio", { name: "Todos os meses a partir de 11/2026" }));
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() =>
+      expect(sent).toMatchObject([{ scope: "default", expected_allocation_id: "a-ana-default" }]),
+    );
   });
 
   it("keeps the dialog open with the reason when someone else changed it", async () => {

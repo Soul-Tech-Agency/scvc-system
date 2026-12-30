@@ -451,7 +451,7 @@ async fn a_patch_stamps_whoever_saves_keeps_unchanged_lines_and_the_period_is_fr
 }
 
 #[sqlx::test(migrations = false)]
-async fn two_concurrent_sets_of_one_allocation_key_leave_one_live_and_answer_a_conflict(
+async fn two_concurrent_sets_that_check_nothing_wait_for_each_other_and_leave_one_live(
     pool: PgPool,
 ) {
     let (company, _) = seeded(&pool).await;
@@ -483,21 +483,15 @@ async fn two_concurrent_sets_of_one_allocation_key_leave_one_live_and_answer_a_c
         two.set(std::slice::from_ref(&b), None, &second_action)
     );
 
-    let outcomes = [first, second];
-    assert!(outcomes.iter().any(Result::is_ok));
-    for outcome in &outcomes {
-        if let Err(error) = outcome {
-            assert!(
-                matches!(error, RepositoryError::Conflict(constraint) if constraint == "allocations_key"),
-                "{error:?}"
-            );
-        }
-    }
+    first.unwrap();
+    second.unwrap();
     assert_eq!(one.list(company, Some(&[employee])).await.unwrap().len(), 1);
 }
 
 #[sqlx::test(migrations = false)]
-async fn of_two_changes_seen_on_the_same_division_only_the_first_is_saved(pool: PgPool) {
+async fn of_two_defaults_over_the_same_one_only_the_first_is_saved_with_a_month_of_its_own(
+    pool: PgPool,
+) {
     let (company, _) = seeded(&pool).await;
     let admin = PgCostCenterRepository::new(pool.clone())
         .list(company)
@@ -519,12 +513,16 @@ async fn of_two_changes_seen_on_the_same_division_only_the_first_is_saved(pool: 
     };
     let one = PgAllocationRepository::with_open_months(pool.clone());
     let two = PgAllocationRepository::with_open_months(pool.clone());
-    let (month, default) = (of(AllocationScope::Month), of(AllocationScope::Default));
+    let own = of(AllocationScope::Month);
+    one.set(std::slice::from_ref(&own), Some(None), &action(employee))
+        .await
+        .unwrap();
+    let (a, b) = (of(AllocationScope::Default), of(AllocationScope::Default));
     let (first_action, second_action) = (action(employee), action(employee));
 
     let (first, second) = tokio::join!(
-        one.set(std::slice::from_ref(&month), Some(None), &first_action),
-        two.set(std::slice::from_ref(&default), Some(None), &second_action)
+        one.set(std::slice::from_ref(&a), Some(None), &first_action),
+        two.set(std::slice::from_ref(&b), Some(None), &second_action)
     );
 
     assert_eq!(
@@ -541,15 +539,15 @@ async fn of_two_changes_seen_on_the_same_division_only_the_first_is_saved(pool: 
         );
     }
     let live = one.list(company, Some(&[employee])).await.unwrap();
-    assert_eq!(live.len(), 1);
+    assert_eq!(live.len(), 2);
     let again = of(AllocationScope::Month);
-    one.set(&[again], Some(Some(live[0].id())), &action(employee))
+    one.set(&[again], Some(Some(own.id())), &action(employee))
         .await
         .unwrap();
     assert!(
         one.set(
             &[of(AllocationScope::Month)],
-            Some(Some(live[0].id())),
+            Some(Some(own.id())),
             &action(employee)
         )
         .await
