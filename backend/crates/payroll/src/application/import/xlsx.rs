@@ -364,7 +364,7 @@ impl Workbook {
         if self.stale && child(cell, "f").is_some() {
             return Err(cell_problem(
                 "formula_outdated",
-                "o resultado salvo da fórmula pode ser antigo. Abra o arquivo no Excel do computador, deixe o cálculo no automático, salve e envie de novo, ou envie a folha em CSV.",
+                "o resultado salvo da fórmula pode ser antigo. Deixe o cálculo no automático e confira os valores. Depois, salve no Excel do computador e envie de novo, ou envie a folha em CSV.",
             ));
         }
         let raw = child(cell, "v").map(|value| value.text().unwrap_or_default());

@@ -158,12 +158,10 @@ fn value(cell: &str) -> String {
 }
 
 fn says_to_save_in_excel_or_send_a_csv(problem: &Problem) -> bool {
-    problem
-        .message
-        .contains("Abra o arquivo no Excel do computador, ")
+    problem.message.contains("no Excel do computador")
         && problem
             .message
-            .ends_with("salve e envie de novo, ou envie a folha em CSV.")
+            .ends_with("envie de novo, ou envie a folha em CSV.")
 }
 
 #[test]
