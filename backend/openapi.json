@@ -24069,7 +24069,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, \"Prazo da cobrança de isenção\", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge); `shareholder_withdrawals_fee_free` (\"Retiradas de sócios sem taxa\") is kept only for older clients and decides nothing: a sócio's new withdrawal never has a fee by default; `null` or absent leaves it unchanged",
+          "description": "Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one, but the ones of a closed month, and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, \"Prazo da cobrança de isenção\", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge); `shareholder_withdrawals_fee_free` (\"Retiradas de sócios sem taxa\") is kept only for older clients and decides nothing: a sócio's new withdrawal never has a fee by default; `null` or absent leaves it unchanged",
           "content": {
             "application/json": {
               "schema": {
@@ -24081,11 +24081,11 @@
         },
         "responses": {
           "200": {
-            "description": "The settings with the changes",
+            "description": "The settings with the changes, and in `meta` how many withdrawals stayed with no fee because their month is closed",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SettingsBody"
+                  "$ref": "#/components/schemas/SettingsUpdateBody"
                 }
               }
             }
@@ -115080,7 +115080,7 @@
               "string",
               "null"
             ],
-            "description": "While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`."
+            "description": "While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`. While `canceling`:\n`period_closed` when the cancellation waits for the reopen of a closed month."
           },
           "failure_message": {
             "type": [
@@ -117698,6 +117698,35 @@
             "type": "integer",
             "format": "int64",
             "example": 1000
+          }
+        }
+      },
+      "SettingsUpdateBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SettingsData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/SettingsUpdateMeta"
+          }
+        }
+      },
+      "SettingsUpdateMeta": {
+        "type": "object",
+        "required": [
+          "withdrawals_in_closed_months"
+        ],
+        "properties": {
+          "withdrawals_in_closed_months": {
+            "type": "integer",
+            "description": "The withdrawals this change left with no fee because their month is closed: after the\nreopen, `PATCH /withdrawals/{id}` prices each one",
+            "example": 0,
+            "minimum": 0
           }
         }
       },

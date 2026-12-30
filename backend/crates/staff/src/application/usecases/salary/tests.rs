@@ -444,6 +444,51 @@ async fn a_withdrawal_refused_by_a_closed_month_is_asked_again_daily_until_the_r
 }
 
 #[tokio::test]
+async fn a_termination_undone_while_a_closed_month_waits_keeps_the_edited_launch() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.register_all().await;
+    let launch_id = kit.launch("2026-12").id();
+    kit.answer(LedgerCommand::EditAmount {
+        launch_id,
+        amount: 270_000,
+        reason: "Hora extra".to_string(),
+    })
+    .await;
+    let change_id = kit.launch("2026-12").amount_change_id().unwrap();
+    kit.answer(LedgerCommand::AmountChanged {
+        launch_id,
+        change_id,
+        amount: 270_000,
+    })
+    .await;
+    kit.terminate("2026-11-10", &carlos, "2026-10-31").await;
+    kit.answer(LedgerCommand::CancelRefused {
+        launch_id,
+        code: "period_closed".to_string(),
+    })
+    .await;
+
+    kit.update(
+        "2026-11-11",
+        UpdateEmployeeRequest {
+            terminated_on: Some(None),
+            ..UpdateEmployeeRequest::new(carlos.id())
+        },
+    )
+    .await
+    .unwrap();
+
+    let kept = kit.launch("2026-12");
+    assert_eq!((kept.id(), kept.status()), (launch_id, Launched));
+    assert_eq!((kept.amount(), kept.pending_amount()), (270_000, None));
+    assert_eq!(kept.cancel_reason(), None);
+    assert_eq!(kit.job("2026-11-12").await.retried, 0);
+    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), 1);
+    assert_eq!(kit.count("EmployeeSalaryLaunchAmountChanged"), 1);
+}
+
+#[tokio::test]
 async fn an_amount_refused_by_a_closed_month_waits_and_is_asked_again_daily() {
     let kit = Kit::new();
     let carlos = kit

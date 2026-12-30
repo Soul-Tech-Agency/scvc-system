@@ -20080,7 +20080,10 @@ export interface components {
             due_on: string;
             /** Format: uuid */
             employee_payment_id: string | null;
-            /** @description While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`. */
+            /**
+             * @description While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`. While `canceling`:
+             *     `period_closed` when the cancellation waits for the reopen of a closed month.
+             */
             failure_code: string | null;
             failure_message: string | null;
             /** Format: uuid */
@@ -20944,6 +20947,18 @@ export interface components {
              * @example 1000
              */
             withdrawal_markup_per_sack: number;
+        };
+        SettingsUpdateBody: {
+            data: components["schemas"]["SettingsData"];
+            meta: components["schemas"]["SettingsUpdateMeta"];
+        };
+        SettingsUpdateMeta: {
+            /**
+             * @description The withdrawals this change left with no fee because their month is closed: after the
+             *     reopen, `PATCH /withdrawals/{id}` prices each one
+             * @example 0
+             */
+            withdrawals_in_closed_months: number;
         };
         /** @description One title of the active company; the other company's is found by the server */
         SettleBothSidesBody: {
@@ -42508,20 +42523,20 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, "Prazo da cobrança de isenção", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge); `shareholder_withdrawals_fee_free` ("Retiradas de sócios sem taxa") is kept only for older clients and decides nothing: a sócio's new withdrawal never has a fee by default; `null` or absent leaves it unchanged */
+        /** @description Only the values that change; setting the drying and cleaning fee values the withdrawals waiting for one, but the ones of a closed month, and creates their receivables; `shareholder_ids` is sent whole (`[]` empties it); `null` clears a payment term or the shortfall charge term (`shortfall_charge_term_business_days`, "Prazo da cobrança de isenção", business days added to the approval date to propose a waiver shortfall charge's due date; it moves no approved charge); `shareholder_withdrawals_fee_free` ("Retiradas de sócios sem taxa") is kept only for older clients and decides nothing: a sócio's new withdrawal never has a fee by default; `null` or absent leaves it unchanged */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateSettingsBody"];
             };
         };
         responses: {
-            /** @description The settings with the changes */
+            /** @description The settings with the changes, and in `meta` how many withdrawals stayed with no fee because their month is closed */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SettingsBody"];
+                    "application/json": components["schemas"]["SettingsUpdateBody"];
                 };
             };
             /** @description Malformed request, an unknown field, or a `shareholder_withdrawals_fee_free` that isn't a boolean (`bad_request`), or no active company (`company_required`) */

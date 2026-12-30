@@ -358,6 +358,23 @@ impl Working<'_> {
         }
     }
 
+    /// The months whose withdrawal lost its reason stay. What the salary came to give while a
+    /// closed month held one is asked now; an edited month keeps its amount.
+    fn keep_requested(&mut self) {
+        let mut kept = Vec::new();
+        for index in 0..self.rows.len() {
+            let month = self.rows[index].0.due_month();
+            if self.within(month)
+                && !self.stops.covers(self.rows[index].0.reference_month())
+                && self.rows[index].0.keep_requested()
+            {
+                self.rows[index].1 = true;
+                kept.push(index);
+            }
+        }
+        self.ask_recounted(&kept);
+    }
+
     fn reconcile(
         &mut self,
         today: NaiveDate,
@@ -374,15 +391,7 @@ impl Working<'_> {
         if let Some(bound) = self.bound() {
             self.withdraw_after(Some(bound), WithdrawalReason::Terminated);
         }
-        for index in 0..self.rows.len() {
-            let month = self.rows[index].0.due_month();
-            if self.within(month)
-                && !self.stops.covers(self.rows[index].0.reference_month())
-                && self.rows[index].0.keep_requested()
-            {
-                self.rows[index].1 = true;
-            }
-        }
+        self.keep_requested();
         let Some(terms) = self.terms() else {
             return Ok(());
         };
@@ -870,15 +879,7 @@ impl Working<'_> {
         };
         self.effects.stops = Some(stops.clone());
         self.stops = stops;
-        for index in 0..self.rows.len() {
-            let row = &self.rows[index].0;
-            if row.reference_month() >= first
-                && self.within(row.due_month())
-                && self.rows[index].0.keep_requested()
-            {
-                self.rows[index].1 = true;
-            }
-        }
+        self.keep_requested();
         if let Some(terms) = self.terms() {
             self.schedule(&terms, today, paid)?;
         }
