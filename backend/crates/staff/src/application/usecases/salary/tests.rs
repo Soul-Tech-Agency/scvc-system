@@ -489,6 +489,45 @@ async fn a_termination_undone_while_a_closed_month_waits_keeps_the_edited_launch
 }
 
 #[tokio::test]
+async fn a_cancellation_that_crosses_the_undo_is_launched_again_by_the_daily_job() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.register_all().await;
+    let launch_id = kit.launch("2026-12").id();
+    kit.terminate("2026-11-10", &carlos, "2026-10-31").await;
+    kit.answer(LedgerCommand::CancelRefused {
+        launch_id,
+        code: "period_closed".to_string(),
+    })
+    .await;
+    kit.update(
+        "2026-11-11",
+        UpdateEmployeeRequest {
+            terminated_on: Some(None),
+            ..UpdateEmployeeRequest::new(carlos.id())
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(kit.launch("2026-12").status(), Launched);
+
+    assert!(kit.answer(LedgerCommand::Canceled { launch_id }).await);
+    assert_eq!(kit.launch("2026-12").status(), Withdrawn);
+    kit.job("2026-11-12").await;
+
+    let relaunched = kit.launch("2026-12");
+    assert_ne!(relaunched.id(), launch_id);
+    assert_eq!(relaunched.status(), Requested);
+    assert_eq!(relaunched.amount(), 250_000);
+    let held = kit
+        .months()
+        .into_iter()
+        .filter(|(month, status)| month == "2026-12" && *status != Withdrawn)
+        .count();
+    assert_eq!(held, 1);
+}
+
+#[tokio::test]
 async fn an_amount_refused_by_a_closed_month_waits_and_is_asked_again_daily() {
     let kit = Kit::new();
     let carlos = kit

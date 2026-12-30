@@ -84,6 +84,10 @@ For a "sem extrato" account, "Conferir saldo" opens the account's page, where th
 
 Phone: each account is a list item: name and state badge on the first line; "Extrato enviado em 03/12" or "Sem extrato" and "Diferença R$ 0,00" below; the button full width at 44 px.
 
+## "Funrural deste mês"
+
+Only for the owner of a grain merchant, while the month is Reaberto, between "Contas" and "O que este mês trava". "Simular recálculo" (`outline`) writes nothing and shows two tables: "Guias que mudam" (Guia, Antes, Depois, Diferença) and "Guias que não serão alteradas" (Guia, Hoje, Pelo recálculo, Diferença, Motivo), where every guide already paid, even in part, stays. "Aplicar recálculo" shows only when there is something to apply and opens a `ConfirmDialog`. Rules: Recompute in `backend/crates/finance/docs/withholdings.md`.
+
 ## "O que este mês trava"
 
 A short list, in plain words, that says what a closed month locks, with the state in front of it:
