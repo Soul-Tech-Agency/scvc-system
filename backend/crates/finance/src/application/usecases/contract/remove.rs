@@ -468,6 +468,7 @@ mod tests {
                             }),
                             due_on: Some(Some(date("2026-06-30"))),
                             on_net: None,
+                            applies_to: None,
                         }),
                         quality_items: None,
                         barter_purchase_ids: None,

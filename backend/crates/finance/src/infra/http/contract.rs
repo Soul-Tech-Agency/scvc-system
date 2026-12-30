@@ -12,7 +12,7 @@ use super::common::{FinanceState, RateBody, RateData, present};
 use super::contract_attachment::{AttachmentMemberData, ContractAttachmentData};
 use super::quality_standard::{QualityItemBody, QualityItemData, item_inputs};
 use crate::application::usecases::Labels;
-use crate::application::usecases::brokerage::{BrokerageInput, BrokeragePatch};
+use crate::application::usecases::brokerage::{AppliesTo, BrokerageInput, BrokeragePatch};
 use crate::application::usecases::contract::close::{
     CloseContractRequest, CloseContractUseCase, ShortfallChargeInput,
 };
@@ -77,6 +77,17 @@ pub struct BrokerageBody {
     due_on: Option<Option<NaiveDate>>,
     /// A percentage on the net value (less the taxes withheld); purchase contracts only
     on_net: Option<bool>,
+    /// On a change of broker or rate with nothing paid: `new_loads` replaces (earlier commissions
+    /// stay as they are), `unpaid` corrects everything unpaid. The assistant and integration keys
+    /// must say which; ignored when there is nothing to choose.
+    applies_to: Option<AppliesToBody>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AppliesToBody {
+    NewLoads,
+    Unpaid,
 }
 
 impl BrokerageBody {
@@ -86,6 +97,10 @@ impl BrokerageBody {
             rate: self.rate.map(RateBody::input),
             due_on: self.due_on,
             on_net: self.on_net,
+            applies_to: self.applies_to.map(|applies_to| match applies_to {
+                AppliesToBody::NewLoads => AppliesTo::NewLoads,
+                AppliesToBody::Unpaid => AppliesTo::Unpaid,
+            }),
         }
     }
 }

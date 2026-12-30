@@ -1276,6 +1276,7 @@ mod tests {
                     rate,
                     due_on: Some(due_on.map(date)),
                     on_net: None,
+                    applies_to: None,
                 }),
                 ..sale(kit, None)
             }

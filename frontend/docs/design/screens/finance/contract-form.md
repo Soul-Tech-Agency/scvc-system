@@ -384,3 +384,7 @@ Decided by the user, 2026-10-26 (AC-4). When the active company's kind is `farm`
 Inline, warning color with the `TriangleAlert` icon and text (`components/shared/warning-note.tsx`); never blocks saving and takes no focus.
 
 - Broker group: when the contract's broker has a payment (`brokerage.title_has_settlements`) and the person clears or changes him, "A comissão deste corretor já tem pagamento." under "Corretor", also announced politely. Not shown without `commission:read`, which does not get the field.
+
+## Replacing or correcting the broker
+
+Saving a change of broker, or of the commission other than a fixed amount's value, on a contract with commissions and nothing paid opens a dialog with no option chosen: "Trocar ou corrigir o corretor?" (replacement or correction of the record) or "A nova comissão vale para quais cargas?" (only new loads, or also earlier unpaid ones). "Continuar" stays disabled until one is chosen; closing it keeps the form and saves nothing. Sent as `brokerage.applies_to`.

@@ -37,6 +37,11 @@ pub enum RateValueInput {
     Text(String),
 }
 
+pub const BROKER_CHOICE_REQUIRED: &str = "Diga se é uma troca de corretor (as cargas já feitas ficam com o anterior) ou uma correção do cadastro.";
+pub const RATE_CHOICE_REQUIRED: &str =
+    "Diga se a nova comissão vale só para as cargas novas ou também para as antigas não pagas.";
+pub const ONLY_NEW_LOADS: &str =
+    "Já há pagamento ao corretor: a mudança vale só para as cargas novas.";
 pub const NO_LEFTOVER: &str = "Só há sobra quando um corretor já pago sai ou é trocado.";
 pub const LEFTOVER_REQUIRED: &str = "O corretor atual já recebeu parte. Escolha o que fazer com o que falta. Se a pergunta não apareceu, atualize a página.";
 pub const LEFTOVER_NEEDS_BILLS: &str = "O corretor atual já recebeu parte. Quem tem acesso às contas e às comissões precisa decidir o que fazer com o que falta.";
@@ -64,6 +69,14 @@ pub struct BrokerageInput {
     pub rate: Option<RateInput>,
     pub due_on: Option<Option<NaiveDate>>,
     pub on_net: Option<bool>,
+    pub applies_to: Option<AppliesTo>,
+}
+
+/// Which loads a new broker or rate takes: a replacement, or a correction of everything unpaid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppliesTo {
+    NewLoads,
+    Unpaid,
 }
 
 impl BrokerageInput {
@@ -575,6 +588,12 @@ impl Book {
         self.settle(repositories, ports, actor).await
     }
 
+    fn has_live_commissions(&self) -> bool {
+        self.commissions
+            .iter()
+            .any(|commission| commission.status().is_active())
+    }
+
     pub fn end(&mut self) {
         self.brokerage.end();
         self.mark_changed();
@@ -960,7 +979,7 @@ pub async fn settle_books(
 async fn contract_deliveries(
     repositories: &Repositories,
     contract: &Contract,
-) -> Result<Vec<(Delivery, CommercialStatus)>, UseCaseError> {
+) -> Result<Vec<(Delivery, bool)>, UseCaseError> {
     let company_id = contract.company_id();
     Ok(match contract.kind() {
         ContractKind::Purchase => repositories
@@ -968,14 +987,26 @@ async fn contract_deliveries(
             .of_contract(company_id, contract.id())
             .await?
             .iter()
-            .map(|purchase| (purchase_delivery(purchase), purchase.status()))
+            .map(|purchase| {
+                let undone = matches!(
+                    purchase.status(),
+                    CommercialStatus::Canceled | CommercialStatus::Reverted
+                );
+                (purchase_delivery(purchase), !undone)
+            })
             .collect(),
         ContractKind::Sale => repositories
             .sales
             .of_contract(company_id, contract.id())
             .await?
             .iter()
-            .map(|sale| (contract_sale_delivery(sale, contract.id()), sale.status()))
+            .map(|sale| {
+                let share = sale.allocation_of(contract.id()).map(|share| share.id());
+                (
+                    contract_sale_delivery(sale, contract.id()),
+                    sale.stands(share),
+                )
+            })
             .collect(),
     })
 }
@@ -1009,8 +1040,8 @@ async fn uncovered_deliveries(
     Ok(contract_deliveries(repositories, contract)
         .await?
         .into_iter()
-        .filter(|(delivery, status)| {
-            *status != CommercialStatus::Canceled
+        .filter(|(delivery, stands)| {
+            *stands
                 && !covered.contains(&delivery.origin)
                 && delivery
                     .alternate
@@ -1292,12 +1323,34 @@ pub async fn change_brokerage(
     if terms.broker_id != before.broker_id {
         require_partner(ports, contract.company_id(), terms.broker_id).await?;
     }
+    let broker_changes = terms.broker_id != before.broker_id;
+    let rate_changes = (terms.rate, terms.on_net) != (before.rate, before.on_net)
+        && !(before.rate.is_fixed() && terms.rate.is_fixed());
+    let choice = (broker_changes || rate_changes) && book.has_live_commissions();
     if !book.has_settlements() {
-        book.retune(repositories, terms).await?;
-        book.settle(repositories, ports, actor).await?;
-        return Ok(vec![book]);
+        let by_machine =
+            actor.user_id().is_none() || actor.caller().assistant_connection_id().is_some();
+        if choice && by_machine && input.applies_to.is_none() {
+            let message = if broker_changes {
+                BROKER_CHOICE_REQUIRED
+            } else {
+                RATE_CHOICE_REQUIRED
+            };
+            return Err(invalid("brokerage_applies_to", message));
+        }
+        if !(choice && input.applies_to == Some(AppliesTo::NewLoads)) {
+            book.retune(repositories, terms).await?;
+            book.settle(repositories, ports, actor).await?;
+            return Ok(vec![book]);
+        }
+    } else if choice
+        && input.applies_to == Some(AppliesTo::Unpaid)
+        && !(before.rate.is_fixed() && terms.rate.is_fixed())
+    {
+        return Err(invalid("brokerage_applies_to", ONLY_NEW_LOADS));
     }
-    if let (CommissionRate::Fixed(_), CommissionRate::Fixed(amount)) = (before.rate, terms.rate)
+    if book.has_settlements()
+        && let (CommissionRate::Fixed(_), CommissionRate::Fixed(amount)) = (before.rate, terms.rate)
         && terms.broker_id == before.broker_id
     {
         if terms.due_on != before.due_on {

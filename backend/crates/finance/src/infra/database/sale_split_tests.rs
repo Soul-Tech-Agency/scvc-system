@@ -1298,6 +1298,7 @@ async fn a_new_brokerage_never_earns_again_a_sale_whose_commission_is_under_orig
             rate: rate("fixed", 50_000),
             due_on: None,
             on_net: None,
+            applies_to: None,
         },
     )
     .await;

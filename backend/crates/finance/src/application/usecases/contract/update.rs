@@ -441,7 +441,7 @@ impl UpdateContractUseCase {
 #[cfg(test)]
 mod tests {
     use crate::application::usecases::brokerage::{
-        LEFTOVER_NEEDS_BILLS, LEFTOVER_ON_SCREEN, LEFTOVER_REQUIRED,
+        AppliesTo, LEFTOVER_NEEDS_BILLS, LEFTOVER_ON_SCREEN, LEFTOVER_REQUIRED,
     };
     use shared_kernel::Actor;
     use shared_kernel::DomainError;
@@ -1871,6 +1871,32 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn replacing_a_broker_leaves_earlier_commissions_and_correcting_moves_them() {
+            for (applies_to, brokerages) in [(AppliesTo::NewLoads, 2), (AppliesTo::Unpaid, 1)] {
+                let kit = Kit::new();
+                let contract = fixed_contract(&kit).await;
+                let other = Uuid::now_v7();
+                kit.partners.set(kit.company_id, other, "Outro Corretor");
+
+                change(
+                    &kit,
+                    &contract,
+                    set(BrokerageInput {
+                        broker_id: Some(other),
+                        rate: fixed(50_000),
+                        applies_to: Some(applies_to),
+                        ..BrokerageInput::default()
+                    }),
+                )
+                .await
+                .unwrap();
+
+                assert_eq!(kit.store.state().brokerages.len(), brokerages);
+                assert_eq!(current(&kit).unwrap().broker_id(), other);
+            }
+        }
+
+        #[tokio::test]
         async fn what_is_left_of_a_partly_paid_commission_is_paid_dropped_or_passed_on() {
             for (keeps, new_amount) in [(50_000, 10_000), (30_000, 10_000), (30_000, 20_000)] {
                 let kit = Kit::new();
@@ -2029,6 +2055,31 @@ mod tests {
                 )
                 .await
                 .unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_new_commission_is_not_earned_on_an_undone_load() {
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            deliver(&kit, &contract, "2026-03-10T15:00:00Z").await;
+            kit.store.seed(|state| state.sales[0].undo(true));
+
+            change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: per_sack(10),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await
+            .unwrap();
+
+            assert!(
+                kit.commissions()
+                    .iter()
+                    .all(|commission| !commission.status().is_active())
+            );
         }
 
         async fn brokered(kit: &Kit, due_on: Option<&str>) -> (Contract, Brokerage) {
@@ -2293,6 +2344,7 @@ mod tests {
                             rate: fixed(50_000),
                             due_on: Some(Some(date("2026-06-30"))),
                             on_net: None,
+                            applies_to: None,
                         }),
                         quality_items: None,
                         barter_purchase_ids: None,
@@ -2712,6 +2764,7 @@ mod tests {
                     rate: per_sack(10),
                     due_on: Some(Some(date("2026-06-30"))),
                     on_net: None,
+                    applies_to: None,
                 }),
             )
             .await
@@ -2739,6 +2792,7 @@ mod tests {
                     rate: per_sack(10),
                     due_on: Some(Some(date("2026-07-15"))),
                     on_net: None,
+                    applies_to: None,
                 }),
             )
             .await
@@ -2987,6 +3041,7 @@ mod tests {
                     rate: per_sack(10),
                     due_on: Some(Some(date("2026-06-30"))),
                     on_net: None,
+                    applies_to: None,
                 }),
             )
             .await;
@@ -3012,6 +3067,7 @@ mod tests {
                     rate: per_sack(10),
                     due_on: None,
                     on_net: None,
+                    applies_to: None,
                 }),
             )
             .await;

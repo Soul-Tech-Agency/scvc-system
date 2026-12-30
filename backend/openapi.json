@@ -79789,6 +79789,13 @@
         },
         "additionalProperties": false
       },
+      "AppliesToBody": {
+        "type": "string",
+        "enum": [
+          "new_loads",
+          "unpaid"
+        ]
+      },
       "BrokerageBody": {
         "type": "object",
         "properties": {
@@ -79798,6 +79805,17 @@
               "null"
             ],
             "description": "A percentage on the net value (less the taxes withheld); purchase contracts only"
+          },
+          "applies_to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AppliesToBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a change of broker or rate with nothing paid: `new_loads` replaces (earlier commissions stay as they are), `unpaid` corrects everything unpaid. The assistant and integration keys must say which; ignored when there is nothing to choose."
           },
           "broker_id": {
             "type": [

@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use uuid::Uuid;
 
-use super::commercial::undo_sale;
+use super::commercial::{fixation_title, undo_sale};
 use super::fixation::register::{RegisterFixationRequest, RegisterFixationUseCase};
 use super::fixtures::{Kit, date, sacks};
 use super::reversal::asked_by;
@@ -9,8 +9,10 @@ use super::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use super::sale::set_allocations::{SetSaleAllocationsRequest, SetSaleAllocationsUseCase};
 use super::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
 use crate::application::repositories::traits::unit_of_work::Changes;
+use crate::enterprise::entities::offset::ReversalDraft;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
@@ -172,5 +174,77 @@ async fn an_undone_load_leaves_its_own_due_date() {
                 [(dues[0], left[0]), (dues[1], left[1])]
             );
         }
+    }
+}
+
+#[tokio::test]
+async fn a_partly_paid_load_is_still_the_one_undone() {
+    for (load, left) in [(0, [0, 4_200_000]), (1, [6_800_000, 0])] {
+        let Loads { kit, sales } = two_loads().await;
+        let mut title = receivable(kit.store.live_titles());
+        title.settle(load as i16 + 1, 1_000_000).unwrap();
+        kit.store_title(&title);
+
+        CancelSaleUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                CancelSaleRequest {
+                    id: sales[load].id(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            open(&receivable(kit.store.live_titles())),
+            [(date("2026-04-09"), left[0]), (date("2026-04-19"), left[1])]
+        );
+    }
+}
+
+#[test]
+fn a_changed_term_or_a_moved_installment_never_makes_what_is_left_due_sooner() {
+    let kit = Kit::new();
+    let contract = kit.contract(
+        ContractKind::Sale,
+        2_000,
+        Pricing::ToBeFixed,
+        PaymentModality::Term,
+        Some(30),
+        None,
+    );
+    let fixation = kit.fixation(&contract, 1_000, 13_000, "2026-03-10");
+    for (first_due, undone_due, undone, left) in [
+        ("2026-04-30", "2026-04-09", FIRST, [SECOND, 0]),
+        ("2026-04-30", "2026-04-09", SECOND, [FIRST, 0]),
+        ("2026-04-09", "2026-04-19", FIRST, [0, SECOND]),
+    ] {
+        let mut title = fixation_title(
+            &fixation,
+            &contract,
+            None,
+            Uuid::now_v7(),
+            date(first_due),
+            FIRST,
+        )
+        .unwrap();
+        title.grow_due(date("2026-04-19"), SECOND).unwrap();
+
+        title
+            .reverse(ReversalDraft {
+                settled_on: today(),
+                reason: ReversalReason::FixationReleased,
+                month_closed: false,
+                created_by: None,
+                sale_id: Some(Uuid::now_v7()),
+                amount: Some(undone),
+                due_on: Some(date(undone_due)),
+            })
+            .unwrap();
+
+        assert_eq!(
+            open(&title),
+            [(date(first_due), left[0]), (date("2026-04-19"), left[1])]
+        );
     }
 }

@@ -181,6 +181,7 @@ fn rate(kit: &Kit, kind: &str, cents: i64) -> BrokeragePatch {
         }),
         due_on: None,
         on_net: None,
+        applies_to: None,
     })
 }
 

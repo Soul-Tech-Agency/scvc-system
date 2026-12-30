@@ -8440,10 +8440,14 @@ export interface components {
             keeps: number;
             reason: string;
         };
+        /** @enum {string} */
+        AppliesToBody: "new_loads" | "unpaid";
         BrokerageBody: {
             /** @description A percentage on the net value (less the taxes withheld); purchase contracts only */
             on_net?: boolean | null;
             /** Format: uuid */
+            /** @description On a change of broker or rate with nothing paid: `new_loads` replaces (earlier commissions stay as they are), `unpaid` corrects everything unpaid. The assistant and integration keys must say which; ignored when there is nothing to choose. */
+            applies_to?: null | components["schemas"]["AppliesToBody"];
             broker_id?: string | null;
             /**
              * Format: date

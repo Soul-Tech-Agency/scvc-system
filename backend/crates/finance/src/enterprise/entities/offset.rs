@@ -155,21 +155,25 @@ fn settle_in_order(
     Ok(settlements)
 }
 
-/// What a released load takes: untouched installments before the others, those due on its date
-/// first, then from the last. None goes: the reversal settles it.
+/// What a released load takes. Nothing stored ties an installment to its load, so the load's own is
+/// the one due on its date that is at least as big as what is taken, an untouched one first. What
+/// that leaves to take, and everything when no installment matches (the term or the date was
+/// changed), comes from the earliest due first: no unpaid amount ever becomes due sooner. None goes:
+/// the reversal settles it.
 fn take_released(
     title: &mut Title,
     due_on: NaiveDate,
     mut rest: i64,
     mut settle: impl FnMut(&Title, i16, i64) -> Result<Settlement, DomainError>,
 ) -> Result<Vec<Settlement>, DomainError> {
-    let mut slots: Vec<((bool, bool), i16, i64)> = title
+    let taken = rest;
+    let mut slots: Vec<((bool, NaiveDate, bool), i16, i64)> = title
         .installments()
         .iter()
-        .rev()
         .filter(|installment| installment.open() > 0)
         .map(|installment| {
-            let order = (installment.settled() > 0, installment.due_on() != due_on);
+            let other = installment.due_on() != due_on || installment.amount() < taken;
+            let order = (other, installment.due_on(), installment.settled() > 0);
             (order, installment.number(), installment.open())
         })
         .collect();

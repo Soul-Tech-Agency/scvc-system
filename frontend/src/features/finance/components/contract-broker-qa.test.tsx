@@ -294,6 +294,8 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     await userEvent.click(screen.getByRole("combobox", { name: /^Corretor/ }));
     await userEvent.click(await screen.findByRole("option", { name: /^Marcos/ }));
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(await screen.findByRole("radio", { name: /^Troca: / }));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     await waitFor(() =>
       expect(patches).toEqual([
         {
@@ -301,6 +303,7 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
             broker_id: "01960000-0000-7000-8000-0000000000ba",
             rate: { kind: "per_sack", value: 10 },
             due_on: "2026-06-30",
+            applies_to: "new_loads",
           },
         },
       ]),
@@ -316,7 +319,11 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     expect(await screen.findByText("Informe a comissão do corretor.")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: /Percentual da comissão/ }), "0,5");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await waitFor(() => expect(patches).toEqual([{ brokerage: { rate: { kind: "percentage", value: "0.50" } } }]));
+    await userEvent.click(await screen.findByRole("radio", { name: "Também para as antigas ainda não pagas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await waitFor(() =>
+      expect(patches).toEqual([{ brokerage: { rate: { kind: "percentage", value: "0.50" }, applies_to: "unpaid" } }]),
+    );
   });
 
   it("asks the commission above 100 percent and with three decimals in the words of the API", async () => {
