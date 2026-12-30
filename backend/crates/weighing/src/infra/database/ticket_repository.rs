@@ -4510,7 +4510,7 @@ mod race_tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn an_event_matching_the_ticket_racing_a_user_edit_is_refused_and_the_retry_applies(
+    async fn an_event_matching_the_ticket_racing_a_user_edit_is_refused_and_the_retry_waits(
         pool: PgPool,
     ) {
         let pg = PgWorld::new(pool.clone()).await;
@@ -4552,24 +4552,35 @@ mod race_tests {
                 &integration(pg.company_id(), &["ticket:create"]),
                 matching(),
             )
+            .await;
+
+        assert!(matches!(
+            retried,
+            Err(UseCaseError::Conflict {
+                code: "ticket_in_stock",
+                ..
+            })
+        ));
+        let held = pg.stored(ticket.id()).await;
+        assert_eq!(held.tractor_plate(), stored.tractor_plate());
+        assert_eq!(held.corrections(), stored.corrections());
+        assert_eq!(
+            held.pending_scale_change().unwrap().changes()[0].field,
+            "tractor_plate"
+        );
+        assert_eq!(event_count(&pool).await, 1);
+
+        let back = RegisterTicketUseCase::new(pg.tickets(), pg.sources())
+            .handle(
+                &integration(pg.company_id(), &["ticket:create"]),
+                with_event(&pg, "e-3"),
+            )
             .await
             .unwrap()
             .data;
 
-        assert_eq!(retried.tractor_plate().unwrap().as_str(), "XYZ9A87");
-        assert_eq!(retried.corrections().len(), 3);
-        assert!(retried.corrections()[2].user_id().is_none());
-        assert_ne!(
-            retried.last_sent_fingerprint(),
-            corrected.last_sent_fingerprint()
-        );
-        let stored = pg.stored(ticket.id()).await;
-        assert_eq!(stored.tractor_plate(), retried.tractor_plate());
-        assert_eq!(
-            stored.last_sent_fingerprint(),
-            retried.last_sent_fingerprint()
-        );
-        assert_eq!(stored.corrections(), retried.corrections());
+        assert!(back.pending_scale_change().is_none());
+        assert_eq!(pg.stored(ticket.id()).await, back);
         assert_eq!(event_count(&pool).await, 2);
     }
 
@@ -4796,15 +4807,14 @@ mod resend_tests {
         assert!(waits().await);
         let stored = pg.stored(first.id()).await;
         assert_eq!(stored.scale_code(), "48299");
-        assert_eq!(stored.tractor_plate().unwrap().as_str(), "ABC1D23");
+        assert!(stored.tractor_plate().is_none());
+        assert_eq!(stored.trailer_plates()[0].as_str(), "QWE4R56");
         assert_eq!(stored.discounts()[0].weight_kg(), Decimal::from(450));
-        assert!(stored.pending_scale_change().is_some());
+        assert_eq!(stored.pending_scale_change().unwrap().changes().len(), 3);
         assert_eq!(stored.stock().status(), StockStatus::Rejected);
         let corrections = stored.corrections();
-        assert_eq!(corrections.len(), 2);
+        assert_eq!(corrections.len(), 1);
         assert!(corrections[0].user_id().is_some());
-        assert_eq!(corrections[1].user_id(), None);
-        assert_eq!(corrections[1].reason(), "Corrigido pela balança");
         assert!(waits().await);
         assert_eq!(pg.stored(first.id()).await, stored);
         assert_eq!(
