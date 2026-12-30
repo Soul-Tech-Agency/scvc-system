@@ -87,7 +87,7 @@ impl SalaryLine {
         notes: Option<&str>,
     ) -> Result<Self, DomainError> {
         Ok(Self {
-            name: NAME.required(Some(name))?,
+            name: NAME.required(name)?,
             kind,
             amount: rate.amount_of(gross)?,
             notes: NOTES.optional(notes)?,
