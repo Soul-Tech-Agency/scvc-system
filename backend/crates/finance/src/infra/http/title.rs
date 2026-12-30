@@ -11,6 +11,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, present};
+use super::intercompany_both_sides::{Switch, payment_on};
 use super::intercompany_not_charged::{OwnerDirectoryHandle, Owners};
 use super::settlement::SettlementData;
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
@@ -879,6 +880,7 @@ pub async fn list(
 pub async fn get(
     State(finance): FinanceState,
     owners: Owners,
+    switch: Switch,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<TitleWithPaymentAccountBody>, UseCaseError> {
@@ -890,7 +892,8 @@ pub async fn get(
             let (repositories, title) = (&finance.repositories, &response.data.title);
             (
                 can_not_charge_pair(repositories, owners.as_ref(), &actor, title).await?,
-                can_settle_both_sides(repositories, owners.as_ref(), &actor, title).await?,
+                payment_on(switch)
+                    && can_settle_both_sides(repositories, owners.as_ref(), &actor, title).await?,
             )
         }
         None => (false, false),

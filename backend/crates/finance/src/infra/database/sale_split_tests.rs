@@ -4,6 +4,8 @@ use shared_kernel::{Actor, Caller, DomainError, PageRequest, RepositoryError, Us
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::commission_reversal_tests::rows;
+use super::legacy_link::{LegacyLinking, legacy_link_report, link_legacy_money};
 use super::queries::claim_sale_version;
 use super::repositories as pg_repositories;
 use super::testing::migrate;
@@ -1320,6 +1322,12 @@ async fn a_new_brokerage_never_earns_again_a_sale_whose_commission_is_under_orig
     );
 }
 
+async fn link_everything(pool: &PgPool) {
+    let code = legacy_link_report(pool).await.unwrap().code();
+    let run = link_legacy_money(pool, &code, false).await.unwrap();
+    assert_eq!(run.outcome, LegacyLinking::Linked(2));
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_change_that_would_delete_a_linked_commission_is_refused_and_writes_nothing(
     pool: PgPool,
@@ -1331,16 +1339,7 @@ async fn a_change_that_would_delete_a_linked_commission_is_refused_and_writes_no
 
     let pg = Pg::new(&pool).await;
     let (contract, _) = legacy_whole_sale(&pg).await;
-    sqlx::query(
-        "INSERT INTO finance.sale_allocation_legacy_links
-           (id, company_id, allocation_id, sale_id, commission_id, created_at)
-         SELECT gen_random_uuid(), a.company_id, a.id, a.sale_id, c.id, now()
-         FROM finance.sale_allocations a
-         JOIN finance.commissions c ON c.origin = 'sale' AND c.origin_id = a.sale_id",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    link_everything(&pool).await;
     let to_fixed = BrokerageInput {
         rate: rate("fixed", 50_000),
         ..BrokerageInput::default()
@@ -1409,4 +1408,94 @@ async fn a_change_that_would_delete_a_linked_commission_is_refused_and_writes_no
         commissions_of_sales(&pool).await,
         [("sale".to_string(), "earned".to_string(), Some(2_000))]
     );
+}
+
+/// Swaps the broker of a contract with a linked commission, delivers again, and answers the broker
+/// of the old commission and the one of the new.
+async fn brokers_after_a_swap(pg: &Pg, paid: bool) -> (Uuid, Uuid) {
+    use crate::application::usecases::brokerage::BrokerageInput;
+
+    let (contract, _) = legacy_whole_sale(pg).await;
+    link_everything(&pg.pool).await;
+    if paid {
+        let first = pg
+            .repositories
+            .brokerages
+            .of_contract(pg.kit.company_id, contract.id())
+            .await
+            .unwrap()
+            .remove(0);
+        let mut payable = pg
+            .receivable(TitleOrigin::Brokerage(first.id()))
+            .await
+            .unwrap();
+        payable.settle(1, 1_000).unwrap();
+        pg.save(payable.id(), |changes| {
+            changes.titles.push(Stored::Changed(payable.clone()))
+        })
+        .await;
+    }
+    let commission = rows(&pg.pool, "commissions").await;
+    let links = rows(&pg.pool, "sale_allocation_legacy_links").await;
+
+    change_brokerage(
+        pg,
+        &contract,
+        BrokerageInput {
+            broker_id: Some(pg.kit.producer),
+            ..BrokerageInput::default()
+        },
+    )
+    .await;
+
+    assert_eq!(rows(&pg.pool, "commissions").await, commission);
+    let next = pg.sale(sacks(50)).await;
+    pg.split(&next, &[(&contract, sacks(50))]).await;
+    assert_eq!(
+        commissions_of_sales(&pg.pool).await.len(),
+        2,
+        "the old commission and the next delivery's"
+    );
+    assert!(rows(&pg.pool, "commissions").await.contains(&commission[0]));
+    assert_eq!(rows(&pg.pool, "sale_allocation_legacy_links").await, links);
+    let mut brokers = Vec::new();
+    for origin in ["sale", "sale_allocation"] {
+        let broker: Uuid = sqlx::query_scalar(
+            "SELECT b.broker_id FROM finance.commissions c
+             JOIN finance.brokerages b ON b.id = c.brokerage_id WHERE c.origin = $1",
+        )
+        .bind(origin)
+        .fetch_one(&pg.pool)
+        .await
+        .unwrap();
+        brokers.push(broker);
+    }
+    (brokers[0], brokers[1])
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_broker_takes_over_an_unpaid_linked_commission_as_it_is(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+
+    let brokers = brokers_after_a_swap(&pg, false).await;
+
+    assert_eq!(brokers, (pg.kit.producer, pg.kit.producer));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_broker_leaves_a_paid_linked_commission_with_the_old_one(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+
+    let brokers = brokers_after_a_swap(&pg, true).await;
+
+    assert_eq!(brokers, (pg.kit.broker, pg.kit.producer));
+    let paid: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT t.partner_id, i.settled FROM finance.titles t
+         JOIN finance.installments i ON i.title_id = t.id
+         WHERE t.origin = 'brokerage' AND i.settled > 0",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(paid, [(pg.kit.broker, 1_000)]);
 }

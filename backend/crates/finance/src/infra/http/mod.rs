@@ -36,6 +36,7 @@ mod purchase;
 mod quality_standard;
 mod receiving_capacity;
 mod reconciliation;
+mod repeating_salary_lines;
 mod sale;
 mod service_contract;
 mod service_statement;
@@ -380,6 +381,10 @@ pub fn router(
         .route(
             "/employee-payments/{id}/salary-lines",
             put(employee_payment::set_salary_lines),
+        )
+        .route(
+            "/repeating-salary-lines/{employee_id}",
+            get(repeating_salary_lines::get).put(repeating_salary_lines::set),
         )
         .route("/freights", post(freight::register).get(freight::list))
         .route(
@@ -1067,6 +1072,8 @@ pub struct StatementsApiDoc;
         employee_payment::cancel,
         employee_payment::deduct_advances,
         employee_payment::set_salary_lines,
+        repeating_salary_lines::get,
+        repeating_salary_lines::set,
         freight::register,
         freight::list,
         freight::get,
@@ -1439,6 +1446,12 @@ pub struct StatementsApiDoc;
         employee_payment::SalaryLineData,
         employee_payment::SalaryLineBody,
         employee_payment::SetSalaryLinesBody,
+        repeating_salary_lines::RepeatingLineData,
+        repeating_salary_lines::RepeatingPeriodData,
+        repeating_salary_lines::RepeatingSalaryLinesData,
+        repeating_salary_lines::RepeatingSalaryLinesBody,
+        repeating_salary_lines::RepeatingLineBody,
+        repeating_salary_lines::SetRepeatingSalaryLinesBody,
         employee_payment::RegisteredEmployeePaymentBody,
         employee_payment::SalaryDuplicateData,
         employee_payment::SalaryDuplicateOutcomeData,

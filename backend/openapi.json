@@ -18922,7 +18922,7 @@
             }
           },
           "422": {
-            "description": "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)",
+            "description": "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` smaller than the automatic one it cancels without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -58544,6 +58544,210 @@
         ]
       }
     },
+    "/repeating-salary-lines/{employee_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_repeating_salary_lines_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "employee_id",
+            "in": "path",
+            "description": "The employee's partner id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What is added to and taken off this employee's automatic salary every month; no period while nothing was set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatingSalaryLinesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_repeating_salary_lines_set",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "employee_id",
+            "in": "path",
+            "description": "The employee's partner id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRepeatingSalaryLinesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The lines saved, and applied to the automatic salaries launched already from `first_month` on that have no settlement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepeatingSalaryLinesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such person in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lines changed since `version` was read, and nothing was saved (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The person isn't an employee (`partner_not_employee`), a launched month would be left with less than one cent to pay (`salary_deductions_exceed`, the message names the month), or invalid data (`invalid`, with `field`: `first_month`, `lines`, `name`, `kind`, `amount`, `rate`, `notes`, `last_month`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/request-records": {
       "get": {
         "tags": [
@@ -84486,26 +84690,6 @@
           }
         }
       },
-      "CommissionPaymentBody": {
-        "type": "object",
-        "required": [
-          "commission_id",
-          "amount"
-        ],
-        "properties": {
-          "amount": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Cents, above zero and at most what is still open of the commission",
-            "example": 5000
-          },
-          "commission_id": {
-            "type": "string",
-            "format": "uuid"
-          }
-        },
-        "additionalProperties": false
-      },
       "CommissionData": {
         "type": "object",
         "required": [
@@ -84705,6 +84889,26 @@
             "$ref": "#/components/schemas/CommissionTotalsData"
           }
         }
+      },
+      "CommissionPaymentBody": {
+        "type": "object",
+        "required": [
+          "commission_id",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above zero and at most what is still open of the commission",
+            "example": 5000
+          },
+          "commission_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
       },
       "CommissionTotalsData": {
         "type": "object",
@@ -108261,6 +108465,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "confirm_smaller_salary": {
+            "type": "boolean",
+            "description": "Required (`true`) to register a `salary` smaller than the automatic one of the month it\ncancels"
+          },
           "days": {
             "type": [
               "number",
@@ -111288,6 +111496,167 @@
           }
         }
       },
+      "RepeatingLineBody": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents; the line has it or `rate`",
+            "example": 5000
+          },
+          "kind": {
+            "type": "string",
+            "description": "`add` or `deduct`",
+            "example": "deduct"
+          },
+          "last_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last month the line repeats; without it, it has no end",
+            "example": "2026-12"
+          },
+          "name": {
+            "type": "string",
+            "example": "Plano de saúde"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A percentage of the gross salary with up to 2 decimals, always typed: the system suggests\nnone",
+            "example": "7.50"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RepeatingLineData": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "amount",
+          "rate",
+          "notes",
+          "last_month"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents; `null` when the line is a `rate`",
+            "example": 5000
+          },
+          "kind": {
+            "type": "string",
+            "description": "`add` or `deduct`",
+            "example": "deduct"
+          },
+          "last_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last month the line repeats; `null` while it has no end",
+            "example": "2026-12"
+          },
+          "name": {
+            "type": "string",
+            "example": "Plano de saúde"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A percentage of the gross salary; `null` when the line is an `amount`",
+            "example": "7.50"
+          }
+        }
+      },
+      "RepeatingPeriodData": {
+        "type": "object",
+        "required": [
+          "first_month",
+          "lines"
+        ],
+        "properties": {
+          "first_month": {
+            "type": "string",
+            "example": "2026-10"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepeatingLineData"
+            },
+            "description": "The lines that hold from `first_month` until the next period; empty when nothing repeats"
+          }
+        }
+      },
+      "RepeatingSalaryLinesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RepeatingSalaryLinesData"
+          }
+        }
+      },
+      "RepeatingSalaryLinesData": {
+        "type": "object",
+        "required": [
+          "employee_id",
+          "version",
+          "periods"
+        ],
+        "properties": {
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "periods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepeatingPeriodData"
+            },
+            "description": "Oldest first"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "0 while nothing was ever set",
+            "example": 1
+          }
+        }
+      },
       "ReplaceDocumentForm": {
         "type": "object",
         "properties": {
@@ -113257,7 +113626,9 @@
           "name",
           "kind",
           "amount",
-          "notes"
+          "notes",
+          "repeating",
+          "rate"
         ],
         "properties": {
           "amount": {
@@ -113279,6 +113650,18 @@
               "string",
               "null"
             ]
+          },
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The percentage of `gross_amount` that made `amount`; `null` on a fixed amount",
+            "example": "7.50"
+          },
+          "repeating": {
+            "type": "boolean",
+            "description": "It came from the employee's repeating lines, and `PUT .../salary-lines` doesn't change it"
           }
         }
       },
@@ -115509,6 +115892,34 @@
           }
         }
       },
+      "SetRepeatingSalaryLinesBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "first_month",
+          "lines"
+        ],
+        "properties": {
+          "first_month": {
+            "type": "string",
+            "description": "The lines hold from this month on, in the place of everything set for it and later",
+            "example": "2026-10"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepeatingLineBody"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `version` the lines were typed over",
+            "example": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "SetSalaryLinesBody": {
         "type": "object",
         "required": [
@@ -115521,7 +115932,7 @@
             "items": {
               "$ref": "#/components/schemas/SalaryLineBody"
             },
-            "description": "Every line of the month: they take the place of the stored ones"
+            "description": "Every line typed for the month: they take the place of the ones typed before, and the\nrepeating ones stay"
           },
           "version": {
             "type": "integer",
@@ -126534,7 +126945,7 @@
               "string",
               "null"
             ],
-            "description": "Why the move to `competence_pending` waits: `held_leaving_settled`,\n`held_entering_settled`, `emptying_settled_month`, `held_installments`, or\n`awaiting_recompute`; null exactly when `competence_pending` is",
+            "description": "Why the move to `competence_pending` waits: `held_leaving_settled`,\n`held_entering_settled`, `emptying_settled_month`, `held_installments`,\n`held_period_closed`, or `awaiting_recompute`; null exactly when `competence_pending` is",
             "example": "held_leaving_settled"
           },
           "competence_source": {

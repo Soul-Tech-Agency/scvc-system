@@ -942,7 +942,7 @@ fn grouped(whole: i64) -> String {
     let digits = whole.to_string();
     let mut grouped = String::new();
     for (position, digit) in digits.chars().enumerate() {
-        if position > 0 && (digits.len() - position) % 3 == 0 {
+        if position > 0 && (digits.len() - position).is_multiple_of(3) {
             grouped.push('.');
         }
         grouped.push(digit);

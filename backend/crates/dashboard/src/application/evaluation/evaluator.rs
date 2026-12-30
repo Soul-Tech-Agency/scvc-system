@@ -82,7 +82,7 @@ pub async fn evaluate(
     reader
         .load_products(product_ids.into_iter().collect())
         .await;
-    let cards: Vec<Result<Card, CardValue>> = {
+    let cards: Vec<Result<Card, Box<CardValue>>> = {
         let references = References::new(board, &|card| {
             reader
                 .products()
@@ -90,12 +90,14 @@ pub async fn evaluate(
         });
         ids.iter()
             .map(|id| match without_permission(actor, &references, *id) {
-                Some(hidden) => Err(hidden),
-                None => references.resolve(*id).map_err(|problem| CardValue {
-                    id: *id,
-                    state: problem.into(),
-                    harvests: Vec::new(),
-                    payroll_hidden: false,
+                Some(hidden) => Err(Box::new(hidden)),
+                None => references.resolve(*id).map_err(|problem| {
+                    Box::new(CardValue {
+                        id: *id,
+                        state: problem.into(),
+                        harvests: Vec::new(),
+                        payroll_hidden: false,
+                    })
                 }),
             })
             .collect()
@@ -128,7 +130,7 @@ pub async fn evaluate(
     for card in cards {
         values.push(match card {
             Ok(card) => card_value(reader, kind, &card).await,
-            Err(answered) => answered,
+            Err(answered) => *answered,
         });
     }
     values

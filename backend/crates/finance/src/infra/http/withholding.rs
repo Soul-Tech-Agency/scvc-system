@@ -254,8 +254,8 @@ pub struct WithheldAmountData {
     #[schema(required = true, example = "2026-11-01")]
     competence_pending: Option<NaiveDate>,
     /// Why the move to `competence_pending` waits: `held_leaving_settled`,
-    /// `held_entering_settled`, `emptying_settled_month`, `held_installments`, or
-    /// `awaiting_recompute`; null exactly when `competence_pending` is
+    /// `held_entering_settled`, `emptying_settled_month`, `held_installments`,
+    /// `held_period_closed`, or `awaiting_recompute`; null exactly when `competence_pending` is
     #[schema(required = true, example = "held_leaving_settled")]
     competence_pending_reason: Option<String>,
     /// The month's payable's own date: its earliest installment still open, or its last one when

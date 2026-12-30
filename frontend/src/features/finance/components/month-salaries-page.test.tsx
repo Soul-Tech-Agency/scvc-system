@@ -8,7 +8,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { DAY_LABORER_ID, EMPLOYEE_PAYMENT_ID, anEmployeePayment, serveEmployeePayment, serveEmployeePayments } from "../test/employee-payments";
+import { DAY_LABORER_ID, EMPLOYEE_ID, EMPLOYEE_PAYMENT_ID, anEmployeePayment, serveEmployeePayment, serveEmployeePayments } from "../test/employee-payments";
 import { lastQuery, renderPage } from "../test/helpers";
 import { MonthSalariesPage } from "./month-salaries-page";
 
@@ -24,8 +24,8 @@ const withLines = anEmployeePayment({
   amount: 235_000,
   gross_amount: 300_000,
   salary_lines: [
-    { name: "INSS", kind: "deduct", amount: 25_000, notes: null },
-    { name: "Hora extra", kind: "add", amount: 10_000, notes: null },
+    { name: "INSS", kind: "deduct", amount: 25_000, notes: null, repeating: false, rate: null },
+    { name: "Hora extra", kind: "add", amount: 10_000, notes: null, repeating: false, rate: null },
   ],
 });
 
@@ -110,7 +110,7 @@ describe("MonthSalariesPage", () => {
     serveEmployeePayment(() => ({
       ...withLines,
       version: 2,
-      salary_lines: [{ name: "Farmácia", kind: "deduct", amount: 15_000, notes: null }],
+      salary_lines: [{ name: "Farmácia", kind: "deduct", amount: 15_000, notes: null, repeating: false, rate: null }],
     }));
     renderPage(<MonthSalariesPage />);
     await userEvent.click(await screen.findByRole("button", { name: EDIT }));
@@ -126,6 +126,74 @@ describe("MonthSalariesPage", () => {
     expect(bodies.map((body) => body.version)).toEqual([1, 2]);
   });
 
+  it("shows what repeats with its calculation and never sends it with the month's lines", async () => {
+    const payment = {
+      ...withLines,
+      amount: 287_500,
+      salary_lines: [
+        { name: "Desconto", kind: "deduct", amount: 22_500, notes: null, repeating: true, rate: "7.50" },
+        { name: "Hora extra", kind: "add", amount: 10_000, notes: null, repeating: false, rate: null },
+      ],
+    };
+    serveEmployeePayments(() => [payment]);
+    const bodies: { lines: unknown[] }[] = [];
+    server.use(
+      http.put("/employee-payments/{id}/salary-lines", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: payment });
+      }),
+    );
+    renderPage(<MonthSalariesPage />);
+    await userEvent.click(await screen.findByRole("button", { name: EDIT }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("list", { name: "De todo mês" }).textContent?.replace(/\u00a0/g, " ")).toContain(
+      "Desconto (7,50% de R$ 3.000,00)",
+    );
+    expect(within(dialog).getByRole("status").textContent?.replace(/\u00a0/g, " ")).toBe("A pagar: R$ 2.875,00");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]?.lines).toEqual([{ name: "Hora extra", kind: "add", amount: 10_000, notes: null }]);
+  });
+
+  it("saves what repeats every month from the chosen month on", async () => {
+    serveEmployeePayments(() => [withLines]);
+    const stored = {
+      employee_id: EMPLOYEE_ID,
+      version: 3,
+      periods: [
+        {
+          first_month: month,
+          lines: [
+            { name: "Plano", kind: "deduct", amount: 5_000, rate: null, notes: null, last_month: null },
+            { name: "Desconto", kind: "deduct", amount: null, rate: "7.50", notes: null, last_month: null },
+          ],
+        },
+      ],
+    };
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("/repeating-salary-lines/{employee_id}", ({ response }) => response(200).json({ data: stored })),
+      http.put("/repeating-salary-lines/{employee_id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: { ...stored, version: 4 } });
+      }),
+    );
+    renderPage(<MonthSalariesPage />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Todo mês: / }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Remover a linha 1" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(bodies).toEqual([
+      {
+        version: 3,
+        first_month: month,
+        lines: [{ name: "Desconto", kind: "deduct", amount: null, rate: "7.50", notes: null, last_month: null }],
+      },
+    ]);
+  });
+
   it("only reads a salary with a payment, one recorded by hand, and for who can't write", async () => {
     serveEmployeePayments(() => [
       { ...withLines, title_has_settlements: true },
@@ -139,7 +207,7 @@ describe("MonthSalariesPage", () => {
     const owner = renderPage(<MonthSalariesPage />);
     expect(await screen.findByText("Já tem pagamento: não muda")).toBeInTheDocument();
     expect(screen.getByText("Registrado à mão")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Acréscimos e descontos de/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Acréscimos e descontos de/ })).not.toBeInTheDocument();
     owner.unmount();
 
     serveEmployeePayments(() => [withLines]);

@@ -1,9 +1,9 @@
 //! A balance between two companies of the same owner paid on both sides at once (SOC-22), and the
 //! balances that can't be because the companies already differ.
-use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
@@ -14,13 +14,28 @@ use uuid::Uuid;
 use super::intercompany_not_charged::PairState;
 use crate::application::repositories::traits::sharing_repository::DifferingBalance;
 use crate::application::usecases::intercompany::both_sides::{
-    BothSidesTerms, GetBothSidesTermsUseCase, ListDifferingBalancesUseCase, SettleBothSidesRequest,
-    SettleBothSidesUseCase,
+    BOTH_SIDES_PAYMENT_ACTIVE, BothSidesTerms, GetBothSidesTermsUseCase,
+    ListDifferingBalancesUseCase, SettleBothSidesRequest, SettleBothSidesUseCase,
+    both_sides_payment_off,
 };
 use crate::application::usecases::intercompany::reverse_both_sides::{
     ReverseBothSidesRequest, ReverseBothSidesUseCase,
 };
 use crate::enterprise::entities::intercompany_settlement::IntercompanySettlement;
+
+/// Lets the tests turn the payment on while a release has it off.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct BothSidesSwitch(pub bool);
+
+pub(super) type Switch = Option<Extension<BothSidesSwitch>>;
+
+pub(super) fn payment_on(switch: Switch) -> bool {
+    switch.map_or(
+        BOTH_SIDES_PAYMENT_ACTIVE,
+        |Extension(BothSidesSwitch(on))| on,
+    )
+}
 
 /// One title of the active company; the other company's is found by the server
 #[derive(Debug, Deserialize, ToSchema)]
@@ -188,11 +203,15 @@ pub struct DifferingBalanceListBody {
 )]
 pub async fn register(
     State(state): PairState,
+    switch: Switch,
     actor: Actor,
     request: Result<IdempotentJson<SettleBothSidesBody>, Response>,
 ) -> Response {
     if let Err(error) = actor.require("settlement:create") {
         return error.into_response();
+    }
+    if !payment_on(switch) {
+        return both_sides_payment_off().into_response();
     }
     let (request, retry) = match request {
         Ok(IdempotentJson(request, retry)) => (request, retry),
@@ -247,9 +266,13 @@ pub async fn register(
 )]
 pub async fn terms(
     State(state): PairState,
+    switch: Switch,
     actor: Actor,
     ApiQuery(query): ApiQuery<BothSidesTermsQuery>,
 ) -> Result<Json<BothSidesTermsBody>, UseCaseError> {
+    if !payment_on(switch) {
+        return Err(both_sides_payment_off());
+    }
     let terms = GetBothSidesTermsUseCase::new(state.repositories.clone(), state.owners.clone())
         .handle(&actor, query.title_id)
         .await?;

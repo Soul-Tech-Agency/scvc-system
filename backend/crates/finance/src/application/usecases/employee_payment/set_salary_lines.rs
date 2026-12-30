@@ -26,7 +26,8 @@ pub struct SetSalaryLinesRequest {
     pub id: Uuid,
     /// The payment's version the lines were typed over.
     pub version: i64,
-    /// Every line of the month: they take the place of the stored ones.
+    /// Every line typed for the month: they take the place of the ones typed before. The
+    /// repeating ones stay.
     pub lines: Vec<SalaryLineRequest>,
 }
 
@@ -111,6 +112,11 @@ impl SetSalaryLinesUseCase {
             .employee_payments
             .registered_salary_month(company_id, salary.employee_id(), salary.reference_month())
             .await?;
+        let lines: Vec<SalaryLine> = lines
+            .iter()
+            .chain(salary.lines().iter().filter(|line| line.is_repeating()))
+            .cloned()
+            .collect();
         let advances = deducted_from(&month, salary.id());
         if salary.lines() == lines && amount_due(&salary, &advances)? == salary.amount() {
             return Ok(());
@@ -132,7 +138,7 @@ impl SetSalaryLinesUseCase {
                 title,
                 advances,
                 added: None,
-                lines: Some(lines.to_vec()),
+                lines: Some(lines),
                 cause: json!({}),
             },
             &mut changes,
