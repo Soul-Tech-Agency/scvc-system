@@ -86,7 +86,7 @@ describe("Posição do sócio (detail)", () => {
         farms_not_linked: [
           { farm_name: "Sítio Exemplo", reason: "other_cpf" },
           { farm_name: "Estância Exemplo", reason: "several_partners" },
-          { farm_name: "Granja Exemplo", reason: "partners_not_informed" },
+          { farm_name: "Granja Exemplo", reason: "other_partner" },
         ],
       }),
     );
@@ -97,7 +97,7 @@ describe("Posição do sócio (detail)", () => {
       "Fazenda Exemplo deve à Cerealista: R$ 12.500,00. Fora do total.",
       "Não ligada a nenhum sócio pelo CPF: Sítio Exemplo.",
       "Não ligada: Estância Exemplo tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela.",
-      "Não ligada: Granja Exemplo tem o CPF de um sócio, mas as Configurações dela não dizem quem são os sócios.",
+      "Não ligada: Granja Exemplo tem o CPF de um sócio, mas o sócio nas Configurações dela é outro.",
     ]);
     const [his, ...others] = within(farms).getAllByRole("listitem");
     expect(farms).not.toHaveClass("print:hidden");

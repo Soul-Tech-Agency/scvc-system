@@ -97631,7 +97631,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "`other_cpf`: no sócio has its CPF; `several_partners` or `partners_not_informed`: a sócio\nhas it, and the farm's own Settings name more than one sócio, or none",
+            "description": "`other_cpf`: no sócio has its CPF; `several_partners` or `other_partner`: a sócio has it, and\nthe farm's own Settings name more than one sócio, or one with another CPF",
             "example": "other_cpf"
           }
         }
@@ -127602,7 +127602,8 @@
           "created_at",
           "can_use",
           "can_return",
-          "moves"
+          "moves",
+          "undone_proof_ids"
         ],
         "properties": {
           "amount": {
@@ -127670,6 +127671,14 @@
             "type": "string",
             "format": "uuid",
             "description": "The bill it had paid"
+          },
+          "undone_proof_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The proofs of its undone returns, also without `transaction:read`"
           }
         }
       },

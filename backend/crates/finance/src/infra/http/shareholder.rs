@@ -323,8 +323,8 @@ impl From<FarmDebt> for FarmDebtLineData {
 pub struct FarmNotLinkedData {
     #[schema(example = "Fazenda Exemplo")]
     farm_name: String,
-    /// `other_cpf`: no sócio has its CPF; `several_partners` or `partners_not_informed`: a sócio
-    /// has it, and the farm's own Settings name more than one sócio, or none
+    /// `other_cpf`: no sócio has its CPF; `several_partners` or `other_partner`: a sócio has it, and
+    /// the farm's own Settings name more than one sócio, or one with another CPF
     #[schema(example = "other_cpf")]
     reason: String,
 }

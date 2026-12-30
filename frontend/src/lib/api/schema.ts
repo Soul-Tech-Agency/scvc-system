@@ -13432,8 +13432,8 @@ export interface components {
             /** @example Fazenda Exemplo */
             farm_name: string;
             /**
-             * @description `other_cpf`: no sócio has its CPF; `several_partners` or `partners_not_informed`: a sócio
-             *     has it, and the farm's own Settings name more than one sócio, or none
+             * @description `other_cpf`: no sócio has its CPF; `several_partners` or `other_partner`: a sócio has it, and
+             *     the farm's own Settings name more than one sócio, or one with another CPF
              * @example other_cpf
              */
             reason: string;
@@ -23781,6 +23781,8 @@ export interface components {
              * @description The bill it had paid
              */
             title_id: string;
+            /** @description The proofs of its undone returns, also without `transaction:read` */
+            undone_proof_ids: string[];
         };
         TitleCustomerCreditMoveData: {
             /** Format: int64 */

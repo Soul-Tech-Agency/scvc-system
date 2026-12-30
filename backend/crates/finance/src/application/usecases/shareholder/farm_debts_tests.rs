@@ -30,20 +30,18 @@ impl Case {
         let (user, farm) = (Uuid::now_v7(), Uuid::now_v7());
         owners.farm(farm, "Fazenda Exemplo", &[kit.magno]);
         owners.grant(farm, user, "title:read");
-        let case = Self {
+        Self {
             kit,
             owners,
             user,
             farm,
-        };
-        case.partners_there(farm, 1);
-        case
+        }
     }
 
-    /// How many sócios the farm has in its own Settings.
-    fn partners_there(&self, farm: Uuid, count: usize) {
+    /// The sócios the farm has in its own Settings: none until this is called.
+    fn partners_there(&self, farm: Uuid, partners: &[Uuid]) {
         let mut settings = Settings::defaults(farm);
-        settings.set_shareholders((0..count).map(|_| Uuid::now_v7()).collect());
+        settings.set_shareholders(partners.to_vec());
         self.kit
             .kit
             .store
@@ -123,9 +121,10 @@ async fn a_farm_that_is_nobodys_or_not_surely_of_one_partner_is_not_linked_and_s
     let nobodys = case.other_farm("Sítio Exemplo", &[]);
     let both = case.other_farm("Chácara Exemplo", &[case.kit.magno, case.kit.clovis]);
     let two_partners = case.other_farm("Estância Exemplo", &[case.kit.magno]);
-    case.partners_there(two_partners, 2);
-    let silent = case.other_farm("Granja Exemplo", &[case.kit.magno]);
-    for farm in [nobodys, both, two_partners, silent] {
+    case.partners_there(two_partners, &[Uuid::now_v7(), Uuid::now_v7()]);
+    let of_another = case.other_farm("Granja Exemplo", &[case.kit.magno]);
+    case.partners_there(of_another, &[Uuid::now_v7()]);
+    for farm in [nobodys, both, two_partners, of_another] {
         case.kit.paid_for(farm, 1_000);
     }
 
@@ -137,11 +136,25 @@ async fn a_farm_that_is_nobodys_or_not_surely_of_one_partner_is_not_linked_and_s
             [
                 ("Chácara Exemplo", NotLinkedReason::OtherCpf),
                 ("Estância Exemplo", NotLinkedReason::SeveralPartners),
-                ("Granja Exemplo", NotLinkedReason::PartnersNotInformed),
+                ("Granja Exemplo", NotLinkedReason::OtherPartner),
                 ("Sítio Exemplo", NotLinkedReason::OtherCpf),
             ]
         );
     }
+}
+
+#[tokio::test]
+async fn the_farm_whose_only_partner_there_has_its_cpf_is_his() {
+    let case = Case::new();
+    let there = Uuid::now_v7();
+    let farm = case.other_farm("Granja Exemplo", &[case.kit.magno, there]);
+    case.partners_there(farm, &[there]);
+    case.kit.paid_for(farm, 1_000);
+
+    let farms = case.read(case.kit.magno).await.farms;
+
+    assert_eq!(farms.of_partner, [debt("Granja Exemplo", 1_000)]);
+    assert!(farms.not_linked.is_empty());
 }
 
 #[tokio::test]

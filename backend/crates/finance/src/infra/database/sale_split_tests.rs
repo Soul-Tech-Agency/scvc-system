@@ -14,7 +14,8 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::undo_sale;
 use crate::application::usecases::fixtures::{Kit, date, moment, sacks};
-use crate::application::usecases::reversal::asked_by;
+use crate::application::usecases::payment_load::PaidLoad;
+use crate::application::usecases::reversal::{asked_by, retire_undone};
 use crate::application::usecases::sale::reallocation::LineRequest;
 use crate::application::usecases::sale::set_allocations::{
     SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
@@ -818,6 +819,101 @@ async fn two_people_reversing_two_payments_of_one_fixation_take_its_undone_load_
     assert_eq!(
         pg.find_sale(standing.id()).await.status(),
         CommercialStatus::Priced
+    );
+}
+
+/// One undone load priced by two fixations, half each, with a payment on both bills.
+async fn load_of_two_fixations(pg: &Pg) -> (Sale, [Title; 2], [Settlement; 2]) {
+    let contract = pg.contract(Pricing::ToBeFixed).await;
+    let mut fixations = Vec::new();
+    for price in [12_000, 13_000] {
+        fixations.push(pg.fixation(&contract, 50, price).await);
+    }
+    let sale = pg.sale(sacks(100)).await;
+    let load = pg.split(&sale, &[(&contract, sacks(100))]).await;
+    let mut bills = Vec::new();
+    let mut payments = Vec::new();
+    for fixation in &fixations {
+        let origin = TitleOrigin::Fixation(fixation.id());
+        let bill = pg.receivable(origin).await.unwrap();
+        payments.extend(pay(pg, &bill, &[100_000]).await);
+        bills.push(bill);
+    }
+    assert_eq!([bills[0].amount(), bills[1].amount()], [600_000, 650_000]);
+    let undone = reverse_ticket(pg, load).await;
+    assert_eq!(undone.status(), CommercialStatus::Reverted);
+    (
+        undone,
+        bills.try_into().unwrap(),
+        payments.try_into().unwrap(),
+    )
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_people_reversing_the_payments_of_two_fixations_of_one_load_take_it_out(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let (load, [first, second], payments) = load_of_two_fixations(&pg).await;
+
+    let (one, other) = tokio::join!(
+        try_reverse_payment(&pg, &payments[0]),
+        try_reverse_payment(&pg, &payments[1])
+    );
+
+    assert!(one.is_ok() || other.is_ok(), "{one:?} {other:?}");
+    for (outcome, payment) in [(one, &payments[0]), (other, &payments[1])] {
+        if let Err(error) = outcome {
+            assert!(
+                matches!(
+                    error,
+                    UseCaseError::Repository(RepositoryError::Conflict(_))
+                ),
+                "{error:?}"
+            );
+            reverse_payment(&pg, payment).await;
+        }
+    }
+    assert_eq!(
+        pg.find_sale(load.id()).await.status(),
+        CommercialStatus::Canceled
+    );
+    assert_eq!(bills(&pg, &[&first, &second]).await, [(true, 0), (true, 0)]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversal_that_read_the_loads_other_bill_still_paid_is_refused(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let (load, [first, second], [paid_first, paid_second]) = load_of_two_fixations(&pg).await;
+    let mut stale = Changes::audited(ActionPerformed::new(
+        &Caller::system(None),
+        "finance.test",
+        "test",
+        second.id(),
+    ));
+    let mut bill = pg.receivable(second.origin()).await.unwrap();
+    bill.unsettle(1, paid_second.amount()).unwrap();
+    stale.titles.push(Stored::Changed(bill));
+    retire_undone(
+        &pg.repositories,
+        &pg.owner,
+        PaidLoad::Named(None),
+        &mut stale,
+    )
+    .await
+    .unwrap();
+    let written: Vec<Uuid> = stale.titles.iter().map(|one| one.entity().id()).collect();
+    assert_eq!(written, [second.id(), first.id()]);
+
+    reverse_payment(&pg, &paid_first).await;
+    let late = pg.repositories.unit_of_work.commit(stale).await;
+
+    assert!(
+        matches!(late, Err(RepositoryError::Conflict(_))),
+        "{late:?}"
+    );
+    reverse_payment(&pg, &paid_second).await;
+    assert_eq!(
+        pg.find_sale(load.id()).await.status(),
+        CommercialStatus::Canceled
     );
 }
 

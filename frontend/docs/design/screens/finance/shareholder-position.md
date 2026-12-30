@@ -232,9 +232,9 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 | Line | Text | API field |
 |---|---|---|
 | A farm with the sócio's CPF | "{fazenda} deve à Cerealista: R$ {valor}. Fora do total." | `farm_debts[].farm_name`, `open_amount` |
-| A farm that owes and is linked to no sócio (`text-muted-foreground`, screen only), on every sócio's page. No amount | by `reason`: `other_cpf` "Não ligada a nenhum sócio pelo CPF: {fazenda}."; `several_partners` "Não ligada: {fazenda} tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela."; `partners_not_informed` "Não ligada: {fazenda} tem o CPF de um sócio, mas as Configurações dela não dizem quem são os sócios." | `farms_not_linked[]` |
+| A farm that owes and is linked to no sócio (`text-muted-foreground`, screen only), on every sócio's page. No amount | by `reason`: `other_cpf` "Não ligada a nenhum sócio pelo CPF: {fazenda}."; `several_partners` "Não ligada: {fazenda} tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela."; `other_partner` "Não ligada: {fazenda} tem o CPF de um sócio, mas o sócio nas Configurações dela é outro." | `farms_not_linked[]` |
 
-- Footnote (`text-muted-foreground`): "A fazenda é ligada ao sócio quando o CPF dela é o mesmo do cadastro dele e ela tem um só sócio nas Configurações dela. Só contas entram aqui: nada muda no saldo."
+- Footnote (`text-muted-foreground`): "A fazenda é ligada ao sócio quando o CPF dela é o mesmo do cadastro dele, a não ser que as Configurações dela digam outro sócio ou mais de um. Só contas entram aqui: nada muda no saldo."
 - The API answers only for who reads contas in both companies, so the section is absent for anyone else: nothing says that something was hidden. No link: the bills are in Contas a receber. No CPF on the screen, in the CSV or in print.
 - The sócio's farms are printed, and in the CSV each has a row before the totals: "Fazendas do sócio (fora do total);{fazenda};Fora do total;;;{valor}". The ones not linked are in neither, as the paper goes to the sócio and they may be someone else's; with only those, the whole section is `print:hidden`.
 

@@ -1810,6 +1810,13 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - The closing only takes the quantity beyond the stock that whoever closes saw; another one is shown first (AC-35).
 - Canonical doc: `backend/crates/finance/docs/harvest-position.md` (The sobra técnica).
 
+## 2026-12-30: the sócio's farm by CPF with no sócio in its Settings (coordinator; the user confirms)
+
+- The user's answer was "pelo CPF" (SOC-P7). A farm with a sócio's CPF is linked to him when its own Settings name no sócio, or only one with that same CPF; more than one, or one with another CPF, is not linked and says why.
+- Why: no farm can fill in that list on a screen, so asking for it linked no farm at all.
+- Risk: a farm of several sócios with an empty list shows whole to the one whose CPF it has. It is outside every total and only for who reads bills in both companies.
+- Open with the user: "o dono liga o sócio à fazenda em Configurações" (another answer of the same day) may replace the link by CPF.
+
 ## 2026-12-30: a closed harvest refuses the purchase typed by hand (EST-P6, user, 2026-12-29)
 
 - Built: the `finance` half of "Recusar compra e retirada à mão e deixar o ticket da balança entrar com aviso", and the notice "Desatualizado" for what still enters the harvest after its closing.

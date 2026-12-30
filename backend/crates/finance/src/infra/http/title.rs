@@ -793,6 +793,8 @@ pub struct TitleCustomerCreditData {
     /// What was used and returned of it, oldest first, undone ones included; the returns only with
     /// `transaction:read`
     moves: Vec<TitleCustomerCreditMoveData>,
+    /// The proofs of its undone returns, also without `transaction:read`
+    undone_proof_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -829,7 +831,14 @@ impl From<NamedPartnerCredit> for TitleCustomerCreditData {
     fn from(named: NamedPartnerCredit) -> Self {
         let line = named.line;
         let name = |id: &Uuid| named.names.get(id).cloned();
+        let undone_proof_ids = line
+            .moves
+            .iter()
+            .filter(|used| !used.entry.is_live())
+            .flat_map(|used| used.entry.document_ids().to_vec())
+            .collect();
         Self {
+            undone_proof_ids,
             id: line.credit.id,
             amount: line.credit.amount,
             balance: line.balance(),
@@ -1314,9 +1323,26 @@ mod customer_credit_tests {
     use crate::application::repositories::traits::settlement_repository::{
         CreditMoveLine, PartnerCreditLine,
     };
-    use crate::enterprise::entities::partner_credit::{PartnerCredit, PartnerCreditMove};
+    use crate::enterprise::entities::partner_credit::{
+        CreditMoveUndone, PartnerCredit, PartnerCreditMove,
+    };
 
     fn shown(sees_returns: bool) -> TitleCustomerCreditData {
+        credit(sees_returns, None)
+    }
+
+    fn shown_undone(sees_returns: bool) -> TitleCustomerCreditData {
+        credit(
+            sees_returns,
+            Some(CreditMoveUndone {
+                at: shared_kernel::now(),
+                by: Uuid::now_v7(),
+                reason: None,
+            }),
+        )
+    }
+
+    fn credit(sees_returns: bool, undone: Option<CreditMoveUndone>) -> TitleCustomerCreditData {
         let (company_id, credit_id, by) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let day = NaiveDate::from_ymd_opt(2026, 4, 20).unwrap();
         let entry = |target, amount| CreditMoveLine {
@@ -1340,6 +1366,8 @@ mod customer_credit_tests {
             transaction_id: Uuid::now_v7(),
             document_ids: vec![Uuid::now_v7()],
         };
+        let mut given_back = entry(returned, 200);
+        given_back.entry.undone = undone;
         TitleCustomerCreditData::from(NamedPartnerCredit {
             line: PartnerCreditLine {
                 credit: PartnerCredit {
@@ -1355,7 +1383,7 @@ mod customer_credit_tests {
                 title_description: "Venda de milho".to_string(),
                 settled_on: day,
                 reason: None,
-                moves: vec![entry(used, 300), entry(returned, 200)],
+                moves: vec![entry(used, 300), given_back],
             },
             names: HashMap::new(),
             can_use: false,
@@ -1374,5 +1402,15 @@ mod customer_credit_tests {
         let kinds: Vec<&str> = without.moves.iter().map(|used| used.kind).collect();
         assert_eq!(kinds, ["use"]);
         assert_eq!((all.balance, without.balance), (500, 500));
+        assert!(without.undone_proof_ids.is_empty());
+    }
+
+    #[test]
+    fn the_proof_of_an_undone_return_is_known_without_reading_transactions() {
+        let (all, without) = (shown_undone(true), shown_undone(false));
+
+        assert_eq!(all.undone_proof_ids, all.moves[1].document_ids);
+        assert_eq!(without.undone_proof_ids.len(), 1);
+        assert_eq!(without.moves.len(), 1);
     }
 }

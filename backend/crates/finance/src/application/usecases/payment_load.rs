@@ -12,8 +12,10 @@ use super::reversal::{asked_by, reversals_json};
 use super::{Repositories, invalid};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::sale::{Sale, SaleItem};
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub const LOAD_FIELD: &str = "load_sale_id";
 const CHOOSE_LOAD: &str = "Este valor pode ser de mais de uma carga, e uma delas foi desfeita. Na conta a receber, escolha de qual carga ele é.";
@@ -67,6 +69,19 @@ fn waits(sale: &Sale) -> bool {
     sale.status() == CommercialStatus::Reverted
 }
 
+/// An undone load waits in the bill for its payment to be reversed: reversing one only to register
+/// another would leave the load charged, with nothing left to take it out.
+pub async fn undone_load_waits(
+    repositories: &Repositories,
+    title: &Title,
+) -> Result<bool, UseCaseError> {
+    let TitleOrigin::Fixation(fixation_id) = title.origin() else {
+        return Ok(false);
+    };
+    let sales = sales_priced_by(repositories, title.company_id(), fixation_id).await?;
+    Ok(sales.iter().any(waits))
+}
+
 /// The loads to choose from when a payment of this fixation's bill is reversed: none while no undone
 /// load waits in the bill, or when only one load is there.
 pub async fn loads_to_choose(
@@ -94,7 +109,8 @@ pub async fn loads_to_choose(
 
 /// Takes out of the bill the undone load the reversed payment was for, or every undone one when no
 /// payment is left, and answers their parts. A load whose value is still partly paid stays until
-/// its other payments are reversed.
+/// its other payments are reversed: the bill that keeps it is written as it is, so that of two
+/// payments reversed at once, each on another bill of the load, one is refused and read again.
 pub async fn release_paid_loads(
     repositories: &Repositories,
     actor: &Actor,
@@ -147,7 +163,20 @@ pub async fn release_paid_loads(
         let mut released = Changes::default();
         let cause = asked_by(actor, ReversalReason::SaleCanceled);
         let items = sale.allocation_items(part);
-        if release_fixation_items(items, sale.id(), &titles, cause, &mut released).is_err() {
+        if let Err(kept_by) =
+            release_fixation_items(items, sale.id(), &titles, cause, &mut released)
+        {
+            let written = changes
+                .titles
+                .iter()
+                .any(|one| one.entity().id() == kept_by);
+            changes.titles.extend(
+                titles
+                    .into_values()
+                    .map(|(title, _)| title)
+                    .filter(|title| !written && title.id() == kept_by)
+                    .map(Stored::Changed),
+            );
             continue;
         }
         changes.titles.retain(|title| {
