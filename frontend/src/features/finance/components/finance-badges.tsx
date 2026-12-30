@@ -35,8 +35,8 @@ import {
   CONTRACT_STATUS_TEXTS,
   TO_BE_FIXED_LABEL,
   kindOfContract,
-import { byEncontro } from "../lib/encontro-texts";
 } from "../lib/contracts";
+import { byEncontro } from "../lib/encontro-texts";
 import { ALLOCATION_STATUS_TEXTS, type AllocationStatus } from "../lib/sale-split";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
 import { NOT_CHARGED_KIND_TEXTS, notChargedSeal, notChargedWordsOf } from "../lib/not-charged-texts";
