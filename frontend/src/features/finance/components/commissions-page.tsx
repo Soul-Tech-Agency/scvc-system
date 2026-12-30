@@ -49,6 +49,7 @@ import { CommissionStatusBadge, ContractKindBadge, OverdueBadge } from "./financ
 import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import { usePartnerChipName } from "../lib/filter-names";
 import { RowActions, type RowAction } from "./row-actions";
+import { byEncontro } from "../lib/encontro-texts";
 import { TextLink } from "@/components/shared/text-link";
 
 export const COMMISSIONS_TEXTS = {
@@ -74,6 +75,7 @@ export const COMMISSIONS_TEXTS = {
   sale: "Venda",
   fixed: "Valor fixo do contrato",
   paid: "Paga",
+  offset: "Compensada",
   seeContract: "Ver o contrato",
   seeDelivery: "Ver a entrega",
   seePayable: "Ver a conta a pagar",
@@ -204,7 +206,10 @@ export function NoDateMark() {
 
 function PaymentLine({ commission, today }: { commission: Commission; today: string }) {
   if (commission.status === "canceled" || commission.status === "reversed") return null;
-  if (commission.title_status === "settled") return <span className="text-sm">{COMMISSIONS_TEXTS.paid}</span>;
+  if (commission.title_status === "settled") {
+    const word = commission.title_offset_only ? COMMISSIONS_TEXTS.offset : COMMISSIONS_TEXTS.paid;
+    return <span className="text-sm">{word}</span>;
+  }
   if (!commission.due_on) return <NoDateMark />;
   const overdue = commission.due_on < today && commission.title_status !== null;
   return (
@@ -246,6 +251,9 @@ function Totals({ totals, busy }: { totals: CommissionTotals | undefined; busy: 
           <dd className="text-lg font-semibold tabular-nums">
             <Money value={totals[total.key]} />
           </dd>
+          {total.key === "settled" && totals.settled_by_encontro ? (
+            <dd className="text-sm text-muted-foreground">{byEncontro(totals.settled_by_encontro)}</dd>
+          ) : null}
         </div>
       ))}
     </dl>

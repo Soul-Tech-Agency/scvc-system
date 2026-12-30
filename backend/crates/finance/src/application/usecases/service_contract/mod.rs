@@ -250,6 +250,8 @@ pub struct ServiceFigures {
     pub billed_grams: i64,
     pub billed_amount: i64,
     pub received: i64,
+    /// The part of `received` settled by an encontro de contas.
+    pub received_by_encontro: i64,
     pub open: i64,
     pub progress: Option<Decimal>,
 }
@@ -312,7 +314,16 @@ fn figures_of(
                 .unwrap_or(0),
         )
     });
+    let received_by_encontro = statements.iter().fold(0_i64, |sum, statement| {
+        sum.saturating_add(
+            labels
+                .title_of(statement.id())
+                .map(|title| labels.encontro_share(title.id(), None))
+                .unwrap_or(0),
+        )
+    });
     ServiceFigures {
+        received_by_encontro,
         billed_grams,
         billed_amount,
         received,

@@ -243,6 +243,13 @@ describe("the texts of a chart", () => {
     ]);
   });
 
+  it("says how much of a total was by encontro de contas", () => {
+    const card = aChartCard("paid_by_supplier");
+    const texts = noteTexts({ ...SAMPLE_BARS.paid_by_supplier, notes: [], encontro_amount: "1234.00" }, card, {});
+
+    expect(texts).toEqual([`Inclui R$${SPACE}1.234,00 por encontro de contas, sem passar por banco ou caixa.`]);
+  });
+
   it("sums the chart up in one sentence", () => {
     const card = aChartCard("expenses_by_month", { title: "Despesas" });
     expect(chartSentence(card, SAMPLE_CHARTS.expenses_by_month)).toBe(

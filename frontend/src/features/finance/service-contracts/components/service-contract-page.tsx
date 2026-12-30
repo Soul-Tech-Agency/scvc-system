@@ -95,6 +95,7 @@ import { STATEMENT_TEXTS, hasSettlements } from "./statement-page";
 import { ReverseStatementDialog, ticketCount } from "./statement-reverse-dialog";
 import { KilosOverSacks, MoistureCell, NotBillableMark, TicketCode, TitleSituation } from "./ticket-parts";
 import { CHARGES_SECTION_ID, ShortfallChargesSection, WaiverBalanceSection } from "./waiver-sections";
+import { ENCONTRO_PART_LABEL } from "../../lib/encontro-texts";
 
 export const SERVICE_PAGE_TEXTS = {
   listCrumb: "Contratos de serviço",
@@ -379,6 +380,9 @@ function ProgressSection({ contract }: { contract: ServiceContract }) {
         />
         <LabeledValue label="Valor cobrado" value={<Money value={figures.billed_amount} />} />
         <LabeledValue label="Recebido" value={<Money value={figures.received} />} />
+        {figures.received_by_encontro ? (
+          <LabeledValue label={ENCONTRO_PART_LABEL} value={<Money value={figures.received_by_encontro} />} />
+        ) : null}
         <LabeledValue label="A receber" value={<Money value={figures.open} />} />
       </LabeledValueList>
     </section>

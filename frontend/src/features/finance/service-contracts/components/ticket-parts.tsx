@@ -86,7 +86,7 @@ export function TitleSituation({ statement, canSeeTitles }: { statement: Service
   return (
     <span className="flex flex-col items-start gap-1">
       <span className="flex flex-wrap gap-1">
-        {statement.title_status ? <TitleStatusBadge status={statement.title_status} kind="receivable" /> : null}
+        {statement.title_status ? <TitleStatusBadge status={statement.title_status} kind="receivable" offsetOnly={statement.title_offset_only} /> : null}
         {statement.title_overdue ? <OverdueBadge /> : null}
       </span>
       <TextLink href={receivablePath(statement.title_id)} className="text-sm">

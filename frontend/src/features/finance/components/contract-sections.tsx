@@ -237,7 +237,7 @@ function ReceivableCell({ fixation }: { fixation: Fixation }) {
   return (
     <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
       {canOpen ? <TextLink href={titleHref(fixation.receivable_id, "receivable")}>{amount}</TextLink> : amount}
-      {fixation.receivable_status ? <TitleStatusBadge status={fixation.receivable_status} kind="receivable" /> : null}
+      {fixation.receivable_status ? <TitleStatusBadge status={fixation.receivable_status} kind="receivable" offsetOnly={fixation.receivable_offset_only} /> : null}
     </span>
   );
 }

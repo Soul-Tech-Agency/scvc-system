@@ -402,6 +402,7 @@ impl RegisterContractUseCase {
                 .as_ref()
                 .filter(|_| actor.has("commission:read"))
                 .map(|book| BrokerageOwed {
+                    payable_encontro: 0,
                     commissions_total: book.total(),
                     payable: book.payable().cloned(),
                     payable_not_charged: 0,

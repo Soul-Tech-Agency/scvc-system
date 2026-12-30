@@ -412,6 +412,7 @@ function shownItems(sale: Sale): SaleItem[] {
       fixation_receivable_id: null,
       fixation_receivable_amount: null,
       fixation_receivable_status: null,
+      fixation_receivable_offset_only: false,
     },
   ];
 }
@@ -538,7 +539,7 @@ function FixationReceivableLine({ sale, receivable }: { sale: Sale; receivable: 
         {"· "}
         <Money value={receivable.amount} />
       </span>
-      {receivable.status ? <TitleBadges kind="receivable" status={receivable.status} overdue={false} /> : null}
+      {receivable.status ? <TitleBadges kind="receivable" status={receivable.status} overdue={false} offsetOnly={receivable.offsetOnly} /> : null}
     </span>
   );
 }

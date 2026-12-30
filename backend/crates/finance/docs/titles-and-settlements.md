@@ -211,7 +211,7 @@ A payable and a receivable of one partner of one company settle each other (`POS
 - **Origin:** while the encontro is live, undoing the operation behind either title is refused as for any settled title, with "Estorne o encontro de contas antes.".
 - **Partner purged:** `finance.PartnerPurged` replaces the reason and the reversal reason with "Removido a pedido do titular"; a later reversal stores that text, not the typed one.
 - **Candidates:** `GET /titles/{id}/encontro-candidates` (owner, or `settlement:create` and `title:read`; assistant `closed`): paged by account (`page`, `per_page`), the open installments of the other kind of the same partner that pass every refusal above, each with `earliest_on` and `owner_reason` (`own`, `unknown`, `integration`).
-- **Reports and amounts:** titles and installments answer the encontro's share (`encontro_amount`, `encontro`); the category report's `done` includes it and `encontro_done` says how much (D10.3).
+- **Reports and amounts:** titles and installments answer the encontro's share (`encontro_amount`, `encontro`); the category report's `done` includes it and `encontro_done` says how much (D10.3). A status next to an operation also says when no money settled it (`title_offset_only`, `receivable_offset_only`, `fixation_receivable_offset_only`), and the received or paid totals say their encontro part (`received_by_encontro`, `received_by_encontro_amount`, commissions `settled_by_encontro`).
 - **Title read:** `can_encontro` and `encontros` (every encontro of the title, live and reversed, with the other side, the reason and who reversed it).
 - **Not built:** the list of operations undone in a race with an encontro (D6.4), the write-once trigger and the month backstop on `finance.offsets` (D9, D5).
 

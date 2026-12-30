@@ -287,10 +287,10 @@ function SituationCell({ charge }: { charge: ShortfallCharge }) {
             <span className="flex flex-wrap gap-1">
               {canTitles ? (
                 <TextLink href={receivablePath(charge.title_id)}>
-                  <TitleStatusBadge status={charge.title_status} kind="receivable" />
+                  <TitleStatusBadge status={charge.title_status} kind="receivable" offsetOnly={charge.title_offset_only} />
                 </TextLink>
               ) : (
-                <TitleStatusBadge status={charge.title_status} kind="receivable" />
+                <TitleStatusBadge status={charge.title_status} kind="receivable" offsetOnly={charge.title_offset_only} />
               )}
               {charge.title_overdue ? <OverdueBadge /> : null}
             </span>

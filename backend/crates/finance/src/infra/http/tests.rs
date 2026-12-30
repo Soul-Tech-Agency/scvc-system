@@ -6028,7 +6028,10 @@ async fn a_brokered_purchase_contract_earns_the_commission_and_shows_it_by_permi
     assert_eq!(commission["title_status"], "open");
     assert_eq!(
         listed["meta"]["totals"],
-        json!({ "earned": 5_000, "without_due_date": 0, "open": 5_000, "settled": 0 })
+        json!({
+            "earned": 5_000, "without_due_date": 0, "open": 5_000, "settled": 0,
+            "settled_by_encontro": 0
+        })
     );
     let one = api
         .ok(

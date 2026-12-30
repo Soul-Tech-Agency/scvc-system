@@ -383,3 +383,126 @@ async fn both_accounts_are_still_read_after_the_reversal(pool: PgPool) {
         assert_eq!(read.data.title.settled(), 0);
     }
 }
+
+#[sqlx::test(migrations = false)]
+async fn candidates_leave_each_refused_kind_out_and_go_on_to_a_second_page(pool: PgPool) {
+    let kit = Kit::new();
+    let (repositories, payable, receivable) = seeded(&pool, &kit).await;
+    let owner = kit.owner();
+    let second = insert_receivable(&pool, &receivable, "manual", None).await;
+    for origin in [
+        "monthly_withholding",
+        "intercompany_receivable",
+        "intercompany_refund_receivable",
+    ] {
+        insert_receivable(&pool, &receivable, origin, None).await;
+    }
+    for (name, is_payroll, system_key) in [
+        ("Salários do teste", true, None),
+        ("Impostos retidos do teste", false, Some("withheld_tax")),
+    ] {
+        let category = sqlx::query_scalar::<_, Uuid>(
+            "INSERT INTO finance.categories
+                 (id, company_id, name, kind, is_payroll, system_key, created_at)
+             VALUES (gen_random_uuid(), $1, $2, 'expense', $3, $4, now())
+             ON CONFLICT (company_id, system_key) WHERE system_key IS NOT NULL
+             DO UPDATE SET name = EXCLUDED.name
+             RETURNING id",
+        )
+        .bind(kit.company_id)
+        .bind(name)
+        .bind(is_payroll)
+        .bind(system_key)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        insert_receivable(&pool, &receivable, "manual", Some(category)).await;
+    }
+    let marked = insert_receivable(&pool, &receivable, "manual", None).await;
+    sqlx::query(
+        "INSERT INTO finance.shareholder_bill_marks
+             (id, company_id, title_id, partner_id, marked_by, marked_at)
+         SELECT gen_random_uuid(), company_id, id, partner_id, gen_random_uuid(), now()
+         FROM finance.titles WHERE id = $1",
+    )
+    .bind(marked)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let candidates = EncontroCandidatesUseCase::new(repositories.clone(), kit.ports.clone());
+
+    let mut found = Vec::new();
+    for page in [1, 2] {
+        let request = PageRequest::new(Some(page), Some(1)).unwrap();
+        let read = candidates
+            .handle(&owner, payable.id(), request)
+            .await
+            .unwrap();
+        assert_eq!(read.total, 2);
+        found.extend(read.candidates.iter().map(|each| each.title_id));
+    }
+
+    found.sort();
+    let mut expected = vec![receivable.id(), second];
+    expected.sort();
+    assert_eq!(found, expected);
+}
+
+async fn insert_receivable(
+    pool: &PgPool,
+    like: &Title,
+    origin: &str,
+    category: Option<Uuid>,
+) -> Uuid {
+    let id = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO finance.titles
+             (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+              version, created_at)
+         SELECT gen_random_uuid(), company_id, kind, partner_id, description,
+                COALESCE($3, category_id), $2,
+                CASE WHEN $2 = 'manual' THEN NULL ELSE gen_random_uuid() END, 1, now()
+         FROM finance.titles WHERE id = $1
+         RETURNING id",
+    )
+    .bind(like.id())
+    .bind(origin)
+    .bind(category)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.installments (title_id, number, due_on, amount, settled)
+         SELECT $2, number, due_on, amount, 0 FROM finance.installments WHERE title_id = $1",
+    )
+    .bind(like.id())
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_category_report_says_how_much_of_what_is_done_was_an_encontro(pool: PgPool) {
+    let kit = Kit::new();
+    let (repositories, payable, receivable) = seeded(&pool, &kit).await;
+    let saved = register(&repositories, &kit, &payable, &receivable)
+        .await
+        .unwrap();
+    let day = saved.offset.settled_on();
+
+    let report = repositories
+        .categories
+        .report(kit.company_id, day, day)
+        .await
+        .unwrap();
+
+    for title in [&payable, &receivable] {
+        let line = report
+            .iter()
+            .find(|line| line.category_id == title.category_id())
+            .unwrap();
+        assert!(line.encontro_done > 0);
+        assert_eq!(line.done, line.encontro_done);
+    }
+}

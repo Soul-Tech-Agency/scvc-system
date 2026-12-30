@@ -71,12 +71,15 @@ pub struct TitleSummaryData {
     pub title_installments_count: Option<usize>,
     #[schema(required = true)]
     pub title_has_settlements: Option<bool>,
+    /// Closed with no money: everything settled on it came from an encontro de contas
+    #[schema(required = false)]
+    pub title_offset_only: bool,
 }
 
 impl TitleSummaryData {
     /// `live_not_charged` and `reversed`: the title's live "Não cobrar" and reversed sums, for its
     /// status (#140 W-8 (a)).
-    pub fn of(title: Option<&Title>, live_not_charged: i64, reversed: i64) -> Self {
+    pub fn of(title: Option<&Title>, live_not_charged: i64, reversed: i64, encontro: i64) -> Self {
         Self {
             title_id: title.map(Title::id),
             title_description: title.map(|title| title.description().to_string()),
@@ -87,6 +90,8 @@ impl TitleSummaryData {
             title_next_due_on: title.and_then(Title::next_due_on),
             title_installments_count: title.map(|title| title.installments().len()),
             title_has_settlements: title.map(Title::has_settlements),
+            title_offset_only: title
+                .is_some_and(|title| offset_only(title, live_not_charged, reversed, encontro)),
         }
     }
 
@@ -96,8 +101,26 @@ impl TitleSummaryData {
             title,
             title.map_or(0, |title| labels.not_charged_share(title.id(), None)),
             title.map_or(0, |title| labels.reversed_share(title.id(), None)),
+            title.map_or(0, |title| labels.encontro_share(title.id(), None)),
         )
     }
+}
+
+/// ADR 0048 D10.3: settled, and nothing of what settled it was money.
+pub fn offset_only(title: &Title, live_not_charged: i64, reversed: i64, encontro: i64) -> bool {
+    title_status(title, live_not_charged, reversed) == "settled"
+        && title.settled() - live_not_charged - reversed == encontro
+}
+
+/// A fixation's receivable ignores "Não cobrar" in its status, but that is no money either.
+pub fn fixation_offset_only(title: &Title, labels: &Labels) -> bool {
+    let encontro = labels.encontro_share(title.id(), None);
+    encontro > 0
+        && fixation_title_status(title, labels) == "settled"
+        && title.settled()
+            == encontro
+                + labels.not_charged_share(title.id(), None)
+                + labels.reversed_share(title.id(), None)
 }
 
 /// The status of a fixation's receivable: what a reversal took from it is not received money.
