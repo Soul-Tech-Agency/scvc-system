@@ -3,7 +3,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::label_ids;
-use super::salary_advances::{Recompute, deducted_from, recompute, undeducted};
+use super::salary_advances::{Recompute, amount_due, deducted_from, recompute, undeducted};
 use super::salary_month::{ROUNDS, contention, month_changed};
 use crate::application::repositories::traits::unit_of_work::{Changes, SalaryMonthGuard};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
@@ -76,7 +76,8 @@ impl DeductAdvancesUseCase {
             .registered_salary_month(company_id, salary.employee_id(), salary.reference_month())
             .await?;
         let missing = undeducted(&month);
-        if missing.is_empty() {
+        let mut advances = deducted_from(&month, salary.id());
+        if missing.is_empty() && amount_due(&salary, &advances)? == salary.amount() {
             return Err(rule(
                 "no_advance_to_deduct",
                 "Não há vale deste mês para descontar.",
@@ -85,7 +86,6 @@ impl DeductAdvancesUseCase {
         let cause = json!({
             "advance_ids": missing.iter().map(EmployeePayment::id).collect::<Vec<_>>(),
         });
-        let mut advances = deducted_from(&month, salary.id());
         advances.extend(missing);
         let mut changes = Changes {
             salary_month: Some(SalaryMonthGuard::new(

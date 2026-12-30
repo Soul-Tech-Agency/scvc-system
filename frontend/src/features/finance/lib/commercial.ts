@@ -86,6 +86,9 @@ export function purchasePrice(purchase: Pick<Purchase, "items">): number | null 
 
 export function purchasePriceSource(purchase: Purchase): string | null {
   if (purchasePrice(purchase) === null) return null;
+  if (purchase.spot_price && purchase.contract_id) {
+    return `Preço digitado (lousa ${formatMoney(purchase.spot_price.board_price)})`;
+  }
   if (purchase.spot_price) {
     return `Lousa ${formatMoney(purchase.spot_price.board_price)} ${purchase.spot_price.premium < 0 ? "-" : "+"} ${formatMoney(Math.abs(purchase.spot_price.premium))}`;
   }
@@ -98,11 +101,15 @@ export function purchasePriceSource(purchase: Purchase): string | null {
   if (purchase.contract_id && board !== null) {
     return `Lousa ${formatMoney(board)} + ${formatMoney(purchase.contract_premium ?? 0)} (contrato)`;
   }
-  return null;
+  return board === null ? "Preço digitado" : null;
 }
 
 export function purchasePriceOrigin(purchase: Purchase): string | null {
   if (purchasePrice(purchase) === null) return null;
+  if (purchase.spot_price && purchase.contract_id) {
+    const since = momentText(purchase.spot_price.board_price_effective_at);
+    return `Preço digitado (lousa de ${formatMoney(purchase.spot_price.board_price)}${since ? `, desde ${since}` : ""})`;
+  }
   if (purchase.spot_price) {
     const since = momentText(purchase.spot_price.board_price_effective_at);
     return `Lousa de ${formatMoney(purchase.spot_price.board_price)}${since ? ` (desde ${since})` : ""} ${purchase.spot_price.premium < 0 ? "menos desconto" : "mais adicional"} de ${formatMoney(Math.abs(purchase.spot_price.premium))}`;
@@ -113,7 +120,7 @@ export function purchasePriceOrigin(purchase: Purchase): string | null {
     const since = momentText(item.board_price_effective_at);
     return `Lousa de ${formatMoney(item.board_price)}${since ? ` (desde ${since})` : ""} mais adicional do contrato de ${formatMoney(purchase.contract_premium ?? 0)}`;
   }
-  return null;
+  return item && item.board_price === null ? "Preço digitado" : null;
 }
 
 export function purchaseUsedBoardPrice(purchase: Purchase): boolean {

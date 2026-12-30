@@ -19470,7 +19470,7 @@
             }
           },
           "409": {
-            "description": "It changed at the same time (`conflict`)",
+            "description": "The payment changed since `version` was read, and nothing was saved (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -90853,7 +90853,8 @@
               "gross_amount",
               "deducted_amount",
               "undeducted_advances",
-              "salary_lines"
+              "salary_lines",
+              "version"
             ],
             "properties": {
               "amount": {
@@ -90960,6 +90961,12 @@
                 "type": "integer",
                 "format": "int64",
                 "description": "The sum of the month's advances not taken off this automatic salary; 0 when there is none",
+                "example": 0
+              },
+              "version": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Changes with every change of the payment; `PUT .../salary-lines` takes it back",
                 "example": 0
               }
             }
@@ -113970,6 +113977,7 @@
       "SetSalaryLinesBody": {
         "type": "object",
         "required": [
+          "version",
           "lines"
         ],
         "properties": {
@@ -113979,6 +113987,12 @@
               "$ref": "#/components/schemas/SalaryLineBody"
             },
             "description": "Every line of the month: they take the place of the stored ones"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The payment's `version` the lines were typed over",
+            "example": 0
           }
         },
         "additionalProperties": false

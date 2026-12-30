@@ -1,7 +1,8 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Trash2 } from "lucide-react";
+import { CircleAlert, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 
 import { CANCEL_LABEL } from "@/components/shared/confirm-dialog";
@@ -10,16 +11,18 @@ import { FormField } from "@/components/shared/form-field";
 import { Money } from "@/components/shared/formatted-values";
 import { MoneyInput } from "@/components/shared/money-input";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { isApiError } from "@/lib/api/api-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatYearMonth } from "@/lib/month";
 import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { useSetSalaryLines, type EmployeePayment } from "../api/employee-payments";
+import { fetchEmployeePayment, useSetSalaryLines, type EmployeePayment } from "../api/employee-payments";
 import { REMOVED_EMPLOYEE_LABEL } from "../lib/employee-payments";
 import {
   SALARY_LINE_KINDS,
@@ -46,6 +49,7 @@ export const SALARY_LINES_TEXTS = {
   save: "Salvar",
   saving: "Salvando…",
   saved: "Salário do mês atualizado.",
+  changed: "Outra pessoa mudou este salário, e nada do que você digitou foi salvo. Confira os valores de agora e digite de novo.",
 };
 
 const API_ERRORS: ApiErrorOptions<SalaryLinesInput> = {
@@ -53,13 +57,13 @@ const API_ERRORS: ApiErrorOptions<SalaryLinesInput> = {
     salary_deductions_exceed: "alert",
     title_has_settlements: "alert",
     not_scheduled_salary: "alert",
-    conflict: "alert",
   },
 };
 
 type SalaryLinesDialogProps = { payment: EmployeePayment; onClose: () => void };
 
-export function SalaryLinesDialog({ payment, onClose }: SalaryLinesDialogProps) {
+export function SalaryLinesDialog({ payment: opened, onClose }: SalaryLinesDialogProps) {
+  const [{ payment, changed }, setShown] = useState({ payment: opened, changed: false });
   const returnFocus = useReturnFocus();
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -74,13 +78,23 @@ export function SalaryLinesDialog({ payment, onClose }: SalaryLinesDialogProps) 
             {`${payment.employee_name ?? REMOVED_EMPLOYEE_LABEL} · ${formatYearMonth(payment.reference_month)}. ${SALARY_LINES_TEXTS.hint}`}
           </DialogDescription>
         </DialogHeader>
-        <SalaryLinesForm key={payment.id} payment={payment} onClose={onClose} />
+        {changed ? (
+          <Alert variant="destructive" role="alert">
+            <CircleAlert aria-hidden="true" />
+            <AlertDescription>{SALARY_LINES_TEXTS.changed}</AlertDescription>
+          </Alert>
+        ) : null}
+        <SalaryLinesForm key={payment.version} payment={payment} onClose={onClose} onChanged={(fresh) => setShown({ payment: fresh, changed: true })} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function SalaryLinesForm({ payment, onClose }: SalaryLinesDialogProps) {
+function SalaryLinesForm({
+  payment,
+  onClose,
+  onChanged,
+}: SalaryLinesDialogProps & { onChanged: (payment: EmployeePayment) => void }) {
   const save = useSetSalaryLines(payment.id);
   const form = useForm<SalaryLinesInput, unknown, SalaryLinesValues>({
     resolver: zodResolver(salaryLinesSchema),
@@ -106,7 +120,13 @@ function SalaryLinesForm({ payment, onClose }: SalaryLinesDialogProps) {
     <Form
       form={form}
       onSubmit={async (values) => {
-        await save.mutateAsync(values);
+        try {
+          await save.mutateAsync({ ...values, version: payment.version });
+        } catch (error) {
+          if (!isApiError(error) || error.code !== "conflict") throw error;
+          onChanged(await fetchEmployeePayment(payment.id));
+          return;
+        }
         notify.success(SALARY_LINES_TEXTS.saved);
         onClose();
       }}

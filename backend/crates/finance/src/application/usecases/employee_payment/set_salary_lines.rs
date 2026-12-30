@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 
 use serde_json::json;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::label_ids;
-use super::salary_advances::{Recompute, deducted_from, recompute};
+use super::salary_advances::{Recompute, amount_due, deducted_from, recompute};
 use super::salary_month::{ROUNDS, contention, month_changed};
 use crate::application::repositories::traits::unit_of_work::{Changes, SalaryMonthGuard};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
@@ -24,6 +24,8 @@ pub struct SalaryLineRequest {
 pub struct SetSalaryLinesRequest {
     /// The scheduled salary's payment.
     pub id: Uuid,
+    /// The payment's version the lines were typed over.
+    pub version: i64,
     /// Every line of the month: they take the place of the stored ones.
     pub lines: Vec<SalaryLineRequest>,
 }
@@ -69,7 +71,7 @@ impl SetSalaryLinesUseCase {
             })
             .collect::<Result<Vec<_>, _>>()?;
         for _ in 0..ROUNDS {
-            match self.attempt(actor, request.id, &lines).await {
+            match self.attempt(actor, &request, &lines).await {
                 Err(error) if month_changed(&error) => {}
                 Err(error) => return Err(error),
                 Ok(()) => return self.respond(actor, request.id).await,
@@ -81,11 +83,11 @@ impl SetSalaryLinesUseCase {
     async fn attempt(
         &self,
         actor: &Actor,
-        id: Uuid,
+        request: &SetSalaryLinesRequest,
         lines: &[SalaryLine],
     ) -> Result<(), UseCaseError> {
         let company_id = actor.company_id();
-        let salary = self.find(actor, id).await?;
+        let salary = self.find(actor, request.id).await?;
         if !salary.is_scheduled_salary() || salary.is_canceled() {
             return Err(rule(
                 "not_scheduled_salary",
@@ -101,14 +103,18 @@ impl SetSalaryLinesUseCase {
         if title.has_settlements() {
             return Err(title.settled_refusal().into());
         }
-        if salary.lines() == lines {
-            return Ok(());
+        if salary.version() != request.version {
+            return Err(RepositoryError::Conflict("finance.employee_payments".to_string()).into());
         }
         let month = self
             .repositories
             .employee_payments
             .registered_salary_month(company_id, salary.employee_id(), salary.reference_month())
             .await?;
+        let advances = deducted_from(&month, salary.id());
+        if salary.lines() == lines && amount_due(&salary, &advances)? == salary.amount() {
+            return Ok(());
+        }
         let mut changes = Changes {
             salary_month: Some(SalaryMonthGuard::new(
                 company_id,
@@ -124,7 +130,7 @@ impl SetSalaryLinesUseCase {
                 gross: salary.gross(),
                 salary: &salary,
                 title,
-                advances: deducted_from(&month, salary.id()),
+                advances,
                 added: None,
                 lines: Some(lines.to_vec()),
                 cause: json!({}),

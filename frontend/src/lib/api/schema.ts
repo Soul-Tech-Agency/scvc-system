@@ -12126,6 +12126,12 @@ export interface components {
              * @example 0
              */
             undeducted_advances: number;
+            /**
+             * Format: int64
+             * @description Changes with every change of the payment; `PUT .../salary-lines` takes it back
+             * @example 0
+             */
+            version: number;
         };
         EmployeePaymentListBody: {
             data: components["schemas"]["EmployeePaymentData"][];
@@ -20013,6 +20019,12 @@ export interface components {
         SetSalaryLinesBody: {
             /** @description Every line of the month: they take the place of the stored ones */
             lines: components["schemas"]["SalaryLineBody"][];
+            /**
+             * Format: int64
+             * @description The payment's `version` the lines were typed over
+             * @example 0
+             */
+            version: number;
         };
         SettingsBody: {
             data: components["schemas"]["SettingsData"];
@@ -38115,7 +38127,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description It changed at the same time (`conflict`) */
+            /** @description The payment changed since `version` was read, and nothing was saved (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;

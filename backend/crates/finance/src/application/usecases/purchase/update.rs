@@ -510,14 +510,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn pricing_days_later_takes_the_lousa_of_the_purchases_moment_and_keeps_it() {
+    async fn pricing_days_later_takes_the_last_lousa_and_keeps_the_moment() {
         let kit = Kit::new();
-        let morning = kit.board_price(kit.soybean.id, "2026-03-10T08:00:00-03:00", 12_000);
-        let afternoon = kit.board_price(kit.soybean.id, "2026-03-10T14:00:00-03:00", 12_150);
-        kit.board_price(kit.soybean.id, "2026-03-12T08:00:00-03:00", 13_000);
+        kit.board_price(kit.soybean.id, "2026-03-10T08:00:00-03:00", 12_000);
+        kit.board_price(kit.soybean.id, "2026-03-10T14:00:00-03:00", 12_150);
+        let last = kit.board_price(kit.soybean.id, "2026-03-12T08:00:00-03:00", 13_000);
         let at = moment("2026-03-10T11:00:00-03:00");
 
-        for (purchased_at, used) in [(Some(at), &morning), (None, &afternoon)] {
+        for purchased_at in [Some(at), None] {
             let purchase = Purchase::new(PurchaseDraft {
                 company_id: kit.company_id,
                 producer_id: kit.producer,
@@ -547,7 +547,7 @@ mod tests {
                 .unwrap()
                 .data;
 
-            assert_eq!(priced.item().board_price_id(), Some(used.id()));
+            assert_eq!(priced.item().board_price_id(), Some(last.id()));
             assert_eq!(priced.purchased_at(), purchased_at);
             let action = kit.store.actions().pop().unwrap();
             assert_eq!(action.before.unwrap()["purchased_at"], json!(purchased_at));

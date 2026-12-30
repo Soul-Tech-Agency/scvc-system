@@ -8,7 +8,7 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
-import { DAY_LABORER_ID, EMPLOYEE_PAYMENT_ID, anEmployeePayment, serveEmployeePayments } from "../test/employee-payments";
+import { DAY_LABORER_ID, EMPLOYEE_PAYMENT_ID, anEmployeePayment, serveEmployeePayment, serveEmployeePayments } from "../test/employee-payments";
 import { lastQuery, renderPage } from "../test/helpers";
 import { MonthSalariesPage } from "./month-salaries-page";
 
@@ -85,6 +85,7 @@ describe("MonthSalariesPage", () => {
 
     expect(await within(dialog).findByText("Os descontos passam em R$ 1,00.")).toBeInTheDocument();
     expect(bodies[0]).toEqual({
+      version: 1,
       lines: [
         { name: "INSS", kind: "deduct", amount: 25_000, notes: null },
         { name: "Farmácia", kind: "deduct", amount: 3_000, notes: null },
@@ -92,6 +93,37 @@ describe("MonthSalariesPage", () => {
     });
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("says someone else changed the salary and shows the lines of now", async () => {
+    serveEmployeePayments(() => [withLines]);
+    const bodies: { version: number }[] = [];
+    server.use(
+      http.put("/employee-payments/{id}/salary-lines", async ({ request, response }) => {
+        bodies.push(await request.json());
+        if (bodies.length === 1) {
+          return response(409).json({ error: { code: "conflict", message: "Mudou.", field: null, request_id: "r" } });
+        }
+        return response(200).json({ data: withLines });
+      }),
+    );
+    serveEmployeePayment(() => ({
+      ...withLines,
+      version: 2,
+      salary_lines: [{ name: "Farmácia", kind: "deduct", amount: 15_000, notes: null }],
+    }));
+    renderPage(<MonthSalariesPage />);
+    await userEvent.click(await screen.findByRole("button", { name: EDIT }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+
+    expect(await within(dialog).findByText(/Outra pessoa mudou este salário/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Nome 1")).toHaveValue("Farmácia");
+    expect(within(dialog).queryByLabelText("Nome 2")).not.toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(bodies.map((body) => body.version)).toEqual([1, 2]);
   });
 
   it("only reads a salary with a payment, one recorded by hand, and for who can't write", async () => {

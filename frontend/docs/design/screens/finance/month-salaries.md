@@ -16,7 +16,7 @@ For one month, show what makes each employee's salary and let who has the accoun
 
 ## Dialog "Acréscimos e descontos"
 
-One line each: Nome, Soma ou desconta, Valor, Observação (optional), and remove; "Adicionar linha" up to 30. "A pagar" follows what is typed, in a `role="status"`. "Salvar" sends every line. A refusal (discounts above the salary, a payment made meanwhile) shows on top and the dialog stays open.
+One line each: Nome, Soma ou desconta, Valor, Observação (optional), and remove; "Adicionar linha" up to 30. "A pagar" follows what is typed, in a `role="status"`. "Salvar" sends every line. A refusal (discounts above the salary, a payment made meanwhile) shows on top and the dialog stays open. When someone else changed the salary, nothing is saved: the dialog says so and shows the lines of now, to type again.
 
 ## States
 

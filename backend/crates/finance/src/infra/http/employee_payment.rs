@@ -100,6 +100,9 @@ pub struct EmployeePaymentData {
     /// What was added to and taken off this automatic salary, as typed. The advances taken off
     /// are `gross_amount` with these lines, minus `amount`
     salary_lines: Vec<SalaryLineData>,
+    /// Changes with every change of the payment; `PUT .../salary-lines` takes it back
+    #[schema(example = 0)]
+    version: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -143,6 +146,9 @@ pub struct SalaryLineBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetSalaryLinesBody {
+    /// The payment's `version` the lines were typed over
+    #[schema(example = 0)]
+    version: i64,
     /// Every line of the month: they take the place of the stored ones
     lines: Vec<SalaryLineBody>,
 }
@@ -177,6 +183,7 @@ impl EmployeePaymentData {
             deducted_amount: payment.deduction().map(|deduction| deduction.amount),
             undeducted_advances,
             salary_lines: payment.lines().iter().map(Into::into).collect(),
+            version: payment.version(),
         }
     }
 }
@@ -591,7 +598,7 @@ pub async fn deduct_advances(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such payment in the company (`not_found`)", body = ErrorBody),
-        (status = 409, description = "It changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "The payment changed since `version` was read, and nothing was saved (`conflict`)", body = ErrorBody),
         (status = 422, description = "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the deductions leave less than one cent to pay (`salary_deductions_exceed`), or invalid data (`invalid`, with `field`: `name`, `kind`, `amount`, `notes`, `lines`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -607,6 +614,7 @@ pub async fn set_salary_lines(
             &actor,
             SetSalaryLinesRequest {
                 id,
+                version: body.version,
                 lines: body
                     .lines
                     .into_iter()

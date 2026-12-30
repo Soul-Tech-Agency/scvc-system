@@ -2434,11 +2434,11 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!(
                 "{};{};Diária;09/2026;450,00;4,5;05/10/2026;{};Colheita;Registrado;\
-                 01/10/2026 09:00;Não;;;;",
+                 01/10/2026 09:00;Não;;;;;",
                 s.daily_wage, s.employee, s.energy
             ),
             format!(
-                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00;Sim;{};;;",
+                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00;Sim;{};;;;",
                 s.canceled_salary, s.employee, s.energy, s.canceled_salary
             ),
         ],
