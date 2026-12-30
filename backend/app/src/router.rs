@@ -17,8 +17,8 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources, DashboardSavedCards,
-    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
+    AuditStockChanges, AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources,
+    DashboardSavedCards, FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
     FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
     FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FinanceUndoGuard,
     FiscalNoteDirectory, InventoryFinanceClosedHarvests, InventoryHarvestCatalog,
@@ -381,6 +381,7 @@ fn api_routes(
                     users: Arc::new(PartyMemberDirectory::new(pool.clone())),
                     board_prices: grain_debt_finance,
                 },
+                Arc::new(AuditStockChanges::new(pool.clone())),
             ),
             inventory::COMPANY_KINDS,
         ))
@@ -2870,7 +2871,10 @@ mod tests {
                 .iter()
                 .any(|code| code.as_str().unwrap().starts_with("camera:"))
         );
-        assert_eq!(body["implied"], json!({}));
+        assert_eq!(
+            body["implied"],
+            json!({ "movement:create": ["stock_entry_exit:create"] })
+        );
         assert_eq!(body["not_configured"], json!([]));
         assert_every_listed_code_is_served(&body);
     }
@@ -2897,7 +2901,13 @@ mod tests {
             assert!(data.contains(&code), "{code}");
         }
         assert_eq!(body["not_configured"], json!(camera_codes()));
-        assert_eq!(body["implied"], json!({ "camera:watch": ["camera:read"] }));
+        assert_eq!(
+            body["implied"],
+            json!({
+                "camera:watch": ["camera:read"],
+                "movement:create": ["stock_entry_exit:create"]
+            })
+        );
         assert_every_listed_code_is_served(&body);
     }
 
@@ -2908,7 +2918,13 @@ mod tests {
         let body = serde_json::to_value(permissions_body(&catalog, true)).unwrap();
 
         assert_eq!(body["not_configured"], json!([]));
-        assert_eq!(body["implied"], json!({ "camera:watch": ["camera:read"] }));
+        assert_eq!(
+            body["implied"],
+            json!({
+                "camera:watch": ["camera:read"],
+                "movement:create": ["stock_entry_exit:create"]
+            })
+        );
         assert_every_listed_code_is_served(&body);
     }
 

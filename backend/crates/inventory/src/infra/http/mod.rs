@@ -24,6 +24,7 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::sale_directory::SaleDirectory;
 use crate::application::ports::shareholder_directory::ShareholderDirectory;
+use crate::application::ports::stock_change_directory::StockChangeDirectory;
 use crate::application::ports::user_directory::UserDirectory;
 use crate::application::repositories::traits::grain_debt_repository::GrainDebtRepository;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -42,6 +43,7 @@ use crate::application::usecases::harvest::purge::PurgeHarvestUseCase;
 use crate::application::usecases::harvest::register::RegisterHarvestUseCase;
 use crate::application::usecases::harvest::remove::RemoveHarvestUseCase;
 use crate::application::usecases::harvest::update::UpdateHarvestUseCase;
+use crate::application::usecases::movement::changes::ListStockChangesUseCase;
 use crate::application::usecases::movement::get::GetMovementUseCase;
 use crate::application::usecases::movement::list::ListMovementsUseCase;
 use crate::application::usecases::movement::register::{BatchLimits, RegisterMovementUseCase};
@@ -82,6 +84,7 @@ struct UseCases {
     register_movement: RegisterMovementUseCase,
     list_movements: ListMovementsUseCase,
     get_movement: GetMovementUseCase,
+    list_stock_changes: ListStockChangesUseCase,
     reverse_movement: ReverseMovementUseCase,
     list_stock_balances: ListStockBalancesUseCase,
     dismiss_negative_balances: DismissNegativeBalancesUseCase,
@@ -111,6 +114,7 @@ pub fn router(
     undo_guard: Arc<dyn UndoGuard>,
     limits: BatchLimits,
     grain_debts: GrainDebtDirectories,
+    stock_changes: Arc<dyn StockChangeDirectory>,
 ) -> Router {
     let products: Arc<dyn ProductRepository> = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests: Arc<dyn HarvestRepository> = Arc::new(PgHarvestRepository::new(pool.clone()));
@@ -161,6 +165,11 @@ pub fn router(
             products.clone(),
             harvests.clone(),
             partners.clone(),
+        ),
+        list_stock_changes: ListStockChangesUseCase::new(
+            stock_changes,
+            products.clone(),
+            grain_debts.users.clone(),
         ),
         reverse_movement: ReverseMovementUseCase::new(
             movements,
@@ -230,6 +239,7 @@ pub fn router(
         .route("/movements", post(movement::register).get(movement::list))
         .route("/movements/batch", post(movement::register_batch))
         .route("/movements/batch/preview", post(movement::preview_batch))
+        .route("/movements/changes", get(movement::changes))
         .route("/movements/{id}", get(movement::get))
         .route("/movements/{id}/reverse", post(movement::reverse))
         .route("/stock-balances", get(stock_balance::list))
@@ -279,6 +289,7 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         movement::register_batch,
         movement::preview_batch,
         movement::list,
+        movement::changes,
         movement::get,
         movement::reverse,
         stock_balance::list,
@@ -324,6 +335,8 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         movement::MovementBatchPreviewData,
         movement::MovementBatchPreviewBody,
         movement::MovementListBody,
+        movement::StockChangeData,
+        movement::StockChangeListBody,
         stock_balance::StockBalanceData,
         stock_balance::StockBalanceListBody,
         stock_balance::SeenBalanceBody,
@@ -383,6 +396,7 @@ mod tests {
     use axum::body::{Body, to_bytes};
     use axum::http::{Method, Request, StatusCode};
     use serde_json::{Value, json};
+    use shared_kernel::value_objects::{IMPLIED_PERMISSIONS, effective_codes};
     use shared_kernel::{Actor, Caller, CallerKind};
     use tower::ServiceExt;
     use uuid::Uuid;
@@ -395,6 +409,7 @@ mod tests {
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::ports::fakes::sale_directory::FakeSaleDirectory;
     use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
+    use crate::application::ports::fakes::stock_change_directory::FakeStockChangeDirectory;
     use crate::application::ports::fakes::undo_check::FakeUndoCheck;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
     use crate::infra::database::covered_tickets::fakes::FakeCoveredTickets;
@@ -431,6 +446,7 @@ mod tests {
                 Arc::new(FakeUndoCheck::default()),
                 BatchLimits::default(),
                 grain_debt_directories(),
+                Arc::new(FakeStockChangeDirectory::default()),
             ),
             company_id,
             user_id: Uuid::now_v7(),
@@ -1132,7 +1148,7 @@ mod tests {
                 Method::POST,
                 "/movements".to_string(),
                 Some(movement),
-                "movement:create",
+                "stock_entry_exit:create",
             ),
             (Method::GET, "/movements".to_string(), None, "movement:read"),
             (
@@ -1161,7 +1177,9 @@ mod tests {
             let others: Vec<&str> = crate::PERMISSIONS
                 .iter()
                 .copied()
-                .filter(|other| *other != permission)
+                .filter(|other| {
+                    !effective_codes(&[*other], IMPLIED_PERMISSIONS).contains(permission)
+                })
                 .collect();
             let (wrong, _) = api
                 .call(Some(&others), method.clone(), &uri, body.clone())
@@ -1196,6 +1214,21 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn the_changes_of_others_are_only_for_an_owner(pool: PgPool) {
+        let api = api(&pool).await;
+        let uri = "/movements/changes";
+
+        let (owner, shown) = api.owner(Method::GET, uri, None).await;
+        let (member, _) = api
+            .call(Some(crate::PERMISSIONS), Method::GET, uri, None)
+            .await;
+
+        assert_eq!(owner, StatusCode::OK, "{shown}");
+        assert_eq!(shown, json!({ "data": [] }));
+        assert_eq!(member, StatusCode::FORBIDDEN);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_transfer_between_companies_of_one_owner_moves_the_stock_and_shows_in_both(
         pool: PgPool,
     ) {
@@ -1207,8 +1240,8 @@ mod tests {
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(
                 FakeMembershipDirectory::default()
-                    .allowing(filial, user_id, "movement:create")
-                    .allowing(stranger, user_id, "movement:create"),
+                    .allowing(filial, user_id, "stock_entry_exit:create")
+                    .allowing(stranger, user_id, "stock_entry_exit:create"),
             ),
             Arc::new(
                 FakeCompanyDirectory::default()
@@ -1221,6 +1254,7 @@ mod tests {
             Arc::new(FakeUndoCheck::default()),
             BatchLimits::default(),
             grain_debt_directories(),
+            Arc::new(FakeStockChangeDirectory::default()),
         );
         let api = |company_id| Api {
             router: router.clone(),
@@ -1377,6 +1411,7 @@ mod tests {
             Arc::new(FakeUndoCheck::default()),
             BatchLimits::default(),
             grain_debt_directories(),
+            Arc::new(FakeStockChangeDirectory::default()),
         );
         let api = Api {
             router,
@@ -1461,6 +1496,7 @@ mod tests {
                 Some(json!({
                     "kind": "transfer",
                     "transfer_purpose": "correction",
+                    "reason": "Acerto",
                     "lines": [
                         { "product_id": soybean["id"], "owner_id": api.joao, "quantity": 10 },
                         { "product_id": soybean["id"], "quantity": 10 }
@@ -2472,5 +2508,53 @@ mod tests {
         assert_eq!(foreign_status, StatusCode::NOT_FOUND);
         assert_eq!(foreign_read, json!({ "data": [] }));
         assert_eq!(set, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_a_transfer_without_charge_is_marked_in_its_row(pool: PgPool) {
+        migrate(&pool).await;
+        let (company_id, joao, bento) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let api = Api {
+            router: router(
+                pool.clone(),
+                Arc::new(
+                    FakePartnerDirectory::default()
+                        .with(company_id, joao, "João")
+                        .with(company_id, bento, "Bento"),
+                ),
+                Arc::new(FakeMembershipDirectory::default()),
+                Arc::new(FakeCompanyDirectory::default()),
+                Arc::new(FakeHarvestClosingDirectory::default()),
+                Arc::new(FakeCoveredTickets::default()),
+                Arc::new(FakeUndoCheck::default()),
+                BatchLimits::default(),
+                grain_debt_directories(),
+                Arc::new(FakeStockChangeDirectory::default()),
+            ),
+            company_id,
+            user_id: Uuid::now_v7(),
+            joao,
+        };
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let line = |owner: Uuid, quantity: i64| json!({ "product_id": soybean["id"], "owner_id": owner, "quantity": quantity });
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "lines": [line(joao, 100)] }),
+        )
+        .await;
+        for without_charge in [false, true] {
+            api.created("/movements", json!({ "kind": "transfer", "transfer_purpose": "correction", "without_charge": without_charge, "reason": "Sacas", "lines": [line(joao, 10), line(bento, 10)] })).await;
+        }
+
+        let marks: Vec<Option<bool>> = sqlx::query_scalar(
+            "SELECT without_charge FROM inventory.movements ORDER BY created_at, id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(marks, [None, None, Some(true)]);
     }
 }

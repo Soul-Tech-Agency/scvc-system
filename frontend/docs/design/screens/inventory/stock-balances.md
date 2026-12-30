@@ -76,7 +76,7 @@ The order is the API's: by product name, then owner and harvest. The API hides t
 | Item | Visible when | Call |
 |---|---|---|
 | Ver movimentos | owner or `movement:read` | goes to `/estoque/movimentos?produto=…&dono=…&safra=…` |
-| Registrar movimento | owner or `movement:create` | goes to `/estoque/movimentos/novo?produto=…&dono=…&safra=…`, with the product, the owner, and the harvest already chosen |
+| Registrar movimento | owner or `stock_entry_exit:create` | goes to `/estoque/movimentos/novo?produto=…&dono=…&safra=…`, with the product, the owner, and the harvest already chosen |
 
 ## Actions
 
@@ -93,7 +93,7 @@ The page has no primary button: registering a movement is in the Movimentos area
 |---|---|
 | Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone) |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
-| Empty, no stock yet | `Empty` with icon `Boxes`, title "Nenhum saldo ainda", text "O estoque aparece aqui depois do primeiro movimento: uma entrada, um ticket ou uma compra.", button "Registrar movimento" (only with `movement:create`) |
+| Empty, no stock yet | `Empty` with icon `Boxes`, title "Nenhum saldo ainda", text "O estoque aparece aqui depois do primeiro movimento: uma entrada, um ticket ou uma compra.", button "Registrar movimento" (only with `stock_entry_exit:create`) |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum saldo corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros". With the switch off, the text adds "Saldos zerados não aparecem; ligue \"Mostrar saldos zerados\" para vê-los." |
 | Error | `Alert` destructive with the API's message and "Tentar de novo". The negative-balance notice is a separate request: it still shows above the filters if its count came, and it shows nothing (no error of its own) if only the count failed (`negative-balance.md`, section 2) |
 | No permission | `ForbiddenState` |

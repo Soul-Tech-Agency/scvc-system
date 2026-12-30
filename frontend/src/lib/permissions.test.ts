@@ -124,6 +124,7 @@ describe("resource labels of the design system (6.10)", () => {
     ["product", "Produtos"],
     ["harvest", "Safras"],
     ["movement", "Movimentos"],
+    ["stock_entry_exit", "Entradas e saídas de estoque"],
     ["stock_balance", "Saldos de estoque"],
     ["request_record", "Registros de requisições"],
     ["change_record", "Registros de alterações"],

@@ -91,6 +91,39 @@ pub async fn entity_changes(
     Ok(Page { items, total })
 }
 
+/// The company's newest `limit` changes since `since` whose action is one of `actions` and whose
+/// `after` contains one of `shapes`, newest first, without what `except_user_id` did.
+pub async fn changes_by_others(
+    pool: &PgPool,
+    company_id: Uuid,
+    actions: &[&str],
+    shapes: &[serde_json::Value],
+    since: DateTime<Utc>,
+    except_user_id: Uuid,
+    limit: i64,
+) -> Result<Vec<EntityChange>, RepositoryError> {
+    sqlx::query_as::<_, EntityChangeRow>(
+        "SELECT action, actor_kind, actor_id, assistant_connection_id IS NOT NULL AS by_assistant,
+                before, after, occurred_at
+         FROM audit.change_records
+         WHERE company_id = $1 AND occurred_at >= $2 AND action = ANY($3)
+           AND after @> ANY($4::jsonb[]) AND actor_id IS DISTINCT FROM $5
+         ORDER BY occurred_at DESC, id DESC
+         LIMIT $6",
+    )
+    .bind(company_id)
+    .bind(since)
+    .bind(actions)
+    .bind(shapes)
+    .bind(except_user_id)
+    .bind(limit.min(MAX_PER_PAGE))
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(EntityChangeRow::into_change)
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

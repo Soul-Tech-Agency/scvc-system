@@ -22,9 +22,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarPeriod } from "@/lib/formatters";
+import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { productCategoryText } from "@/lib/product-categories";
 import { productUnitSymbol } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -166,7 +167,7 @@ function CostsTable({
 function HarvestCosts({ id }: { id: string }) {
   const harvest = useHarvest(id);
   const costs = useHarvestCosts(id);
-  const canRegister = useCan("movement:create");
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
 
   if (isForbidden(harvest.error) || isForbidden(costs.error)) return <ForbiddenState />;
   if (isNotFound(harvest.error) || isNotFound(costs.error)) {

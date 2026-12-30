@@ -12,6 +12,9 @@ pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::sale_directory::SaleDirectory;
 pub use application::ports::shareholder_directory::ShareholderDirectory;
+pub use application::ports::stock_change_directory::{
+    STOCK_CHANGE_ACTIONS, StockChange, StockChangeDirectory,
+};
 pub use application::ports::undo_check::{UndoAccounts, UndoCheck, UndoneOperations};
 pub use application::ports::user_directory::UserDirectory;
 pub use application::queries::balance::{BalanceKey, GrainBalanceSummary, PartnerBalanceSummary};
@@ -52,6 +55,7 @@ pub const PERMISSIONS: &[&str] = &[
     "harvest:delete",
     "movement:create",
     "movement:read",
+    "stock_entry_exit:create",
     "stock_balance:read",
 ];
 
@@ -85,6 +89,7 @@ mod tests {
                 "harvest:delete",
                 "movement:create",
                 "movement:read",
+                "stock_entry_exit:create",
                 "stock_balance:read",
             ]
         );

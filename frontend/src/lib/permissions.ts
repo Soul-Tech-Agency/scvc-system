@@ -23,6 +23,9 @@ export function hasAnyPermission(membership: Membership | null | undefined): boo
   return (membership.effective_permissions ?? membership.permissions).length > 0;
 }
 
+export const EVERY_MOVEMENT_CREATE = "movement:create";
+export const REGISTER_MOVEMENT = ["stock_entry_exit:create", EVERY_MOVEMENT_CREATE] as const;
+
 export const SHARED_ACCOUNT_USE = "shared_account:use";
 export const SHARED_ACCOUNT_USE_LABEL = "Usar conta de outra companhia";
 
@@ -88,6 +91,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   product: "Produtos",
   harvest: "Safras",
   movement: "Movimentos",
+  stock_entry_exit: "Entradas e saídas de estoque",
   stock_balance: "Saldos de estoque",
   request_record: "Registros de requisições",
   change_record: "Registros de alterações",
@@ -157,6 +161,9 @@ const ACTION_LABEL_OVERRIDES: Readonly<
 };
 
 export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
+  movement:
+    "Criar inclui perda, ajuste, correção, transferência sem cobrança e estorno, além de Entradas e saídas de estoque.",
+  stock_entry_exit: "Só entrada, saída, venda por transferência e transferência para outra companhia.",
   purchase_request: "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços.",
   quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
   purchase_approval: "Criar aprova ou não aprova a compra.",
@@ -332,6 +339,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   product: "inventory",
   harvest: "inventory",
   movement: "inventory",
+  stock_entry_exit: "inventory",
   stock_balance: "inventory",
   request_record: "audit",
   change_record: "audit",

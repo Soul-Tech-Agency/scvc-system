@@ -1,3 +1,4 @@
+pub mod changes;
 pub mod get;
 pub mod list;
 pub mod post_field_application_stock;
@@ -135,6 +136,9 @@ fn movement_batch_action(
     }
     if let Some(price) = movement.price_per_sack() {
         after["price_per_sack"] = json!(price);
+    }
+    if movement.is_without_charge() {
+        after["without_charge"] = json!(true);
     }
     after["negative_balances"] = negative_balances_json(&own);
     ActionPerformed::new(

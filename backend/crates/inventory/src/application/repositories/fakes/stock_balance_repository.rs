@@ -113,12 +113,7 @@ impl StockBalanceRepository for FakeMovementRepository {
                     .is_none_or(|id| !without_harvests.contains(&id))
             })
             .filter_map(|seen| {
-                let key = (
-                    company_id,
-                    seen.product_id,
-                    seen.owner_id,
-                    seen.harvest_id,
-                );
+                let key = (company_id, seen.product_id, seen.owner_id, seen.harvest_id);
                 let quantity = balances.get(&key)?.0;
                 let hides = dismissed
                     .get(&(user_id, key))

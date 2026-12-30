@@ -76,13 +76,7 @@ impl DismissNegativeBalancesUseCase {
         );
         let dismissed = self
             .stock_balance_repository
-            .dismiss_negative(
-                actor.company_id(),
-                user_id,
-                &closed,
-                &seen,
-                action,
-            )
+            .dismiss_negative(actor.company_id(), user_id, &closed, &seen, action)
             .await?;
         Ok(DismissNegativeBalancesResponse { dismissed })
     }

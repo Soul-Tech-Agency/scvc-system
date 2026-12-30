@@ -44,6 +44,7 @@ impl NegativeStockWorld<'_> {
         confirm: Option<bool>,
     ) -> Value {
         let mut body = self.transfer("correction", from, to, quantity);
+        body["reason"] = json!("Acerto");
         match confirm {
             Some(confirm) => body["confirm_negative_balance"] = json!(confirm),
             None => {

@@ -42,7 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { accountKeys } from "@/lib/account/keys";
 import { meQueryOptions } from "@/lib/account/queries";
 import { getActiveCompanyId } from "@/lib/active-company";
@@ -60,6 +60,7 @@ import { draftKey, readDraft } from "@/lib/drafts";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatMoney, formatTime } from "@/lib/formatters";
 import { todayInBrasilia } from "@/lib/period";
+import { EVERY_MOVEMENT_CREATE, REGISTER_MOVEMENT } from "@/lib/permissions";
 import { fetchHarvest, harvestKeys } from "@/lib/records/harvests";
 import { fetchPartner, partnerKeys, partnerQueryOptions } from "@/lib/records/partners";
 import { fetchProduct, productKeys } from "@/lib/records/products";
@@ -208,9 +209,12 @@ const TRANSFER_TEXT: Record<TransferType, string> = {
 
 const TRANSFER_EXPLAIN: Partial<Record<TransferType, string>> = {
   correction:
-    "Muda o estoque de dono ou de safra dentro da companhia, por exemplo para consertar um lançamento errado.",
+    "Muda o estoque de dono ou de safra dentro da companhia, por exemplo para consertar um lançamento errado. Entre um parceiro e o estoque da companhia, só o dono corrige, e com motivo.",
   free: "Passa o estoque de um parceiro para outro. Não cria venda nem conta no financeiro.",
 };
+
+const ENTRY_EXIT_KINDS: readonly ManualKind[] = ["entry", "exit", "transfer"];
+const ENTRY_EXIT_TRANSFERS: readonly TransferType[] = ["sale", "company"];
 
 const DIRECTION_TEXT = { increase: "Aumentar o saldo", decrease: "Diminuir o saldo" } as const;
 
@@ -283,9 +287,10 @@ function defaultsFrom(
   url: { tipo: ManualKind | null; produto: string | null; dono: string | null; safra: string | null; usada_na_safra: string | null },
   now: Date,
   pricesSale: boolean,
+  kinds: readonly ManualKind[],
 ): MovementFormInput {
   return {
-    kind: url.tipo,
+    kind: url.tipo && kinds.includes(url.tipo) ? url.tipo : null,
     transferType: null,
     direction: null,
     product: url.produto,
@@ -543,7 +548,10 @@ function MovementForm() {
   const queryClient = useQueryClient();
   const [url] = useQueryStates(urlParsers);
   const canPriceSale = useCan("sale:update");
-  const [initial] = useState(() => defaultsFrom(url, new Date(), canPriceSale));
+  const canEveryMovement = useCan(EVERY_MOVEMENT_CREATE);
+  const kinds: readonly ManualKind[] = canEveryMovement ? MANUAL_KINDS : ENTRY_EXIT_KINDS;
+  const transferTypes: readonly TransferType[] = canEveryMovement ? TRANSFER_TYPES : ENTRY_EXIT_TRANSFERS;
+  const [initial] = useState(() => defaultsFrom(url, new Date(), canPriceSale, kinds));
   const [hasPreset] = useState(() => Object.values(url).some((value) => value !== null));
   const register = useRegisterMovement();
   const { renew: renewKey } = useRegisterKey(REGISTER_MOVEMENT_PATH);
@@ -1123,7 +1131,7 @@ function MovementForm() {
         control={form.control}
         name="kind"
         legend="Tipo de movimento"
-        options={MANUAL_KINDS.map((each) => ({
+        options={kinds.map((each) => ({
           value: each,
           label: KIND_TEXT[each].label,
           icon: MOVEMENT_KIND_ICONS[each],
@@ -1146,7 +1154,7 @@ function MovementForm() {
           control={form.control}
           name="transferType"
           legend="Tipo de transferência"
-          options={TRANSFER_TYPES.map((each) => ({
+          options={transferTypes.map((each) => ({
             value: each,
             label: TRANSFER_TEXT[each],
             disabled: each === "company" && otherCompanies.length === 0,
@@ -1565,7 +1573,7 @@ function MovementForm() {
 }
 
 export function MovementFormPage() {
-  const canCreate = useCan("movement:create");
+  const canCreate = useCanAny(REGISTER_MOVEMENT);
   const companyId = useActiveCompany()?.company.id;
   return canCreate ? <MovementForm key={companyId} /> : <ForbiddenState />;
 }

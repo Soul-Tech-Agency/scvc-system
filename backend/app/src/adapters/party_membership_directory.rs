@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
+use shared_kernel::value_objects::{IMPLIED_PERMISSIONS, effective_codes};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -23,7 +24,9 @@ impl PartyMembershipDirectory {
         Ok(party::find_membership(&self.pool, company_id, user_id)
             .await?
             .is_some_and(|membership| {
-                membership.owner || membership.permissions.contains(permission)
+                let granted: Vec<&String> = membership.permissions.iter().collect();
+                membership.owner
+                    || effective_codes(&granted, IMPLIED_PERMISSIONS).contains(permission)
             }))
     }
 }
@@ -208,6 +211,12 @@ mod tests {
         assert!(
             directory
                 .allows(company_id, ana, "movement:create")
+                .await
+                .unwrap()
+        );
+        assert!(
+            directory
+                .allows(company_id, ana, "stock_entry_exit:create")
                 .await
                 .unwrap()
         );

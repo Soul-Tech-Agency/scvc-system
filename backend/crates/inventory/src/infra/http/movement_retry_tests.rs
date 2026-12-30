@@ -17,6 +17,7 @@ use crate::application::ports::fakes::membership_directory::FakeMembershipDirect
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::sale_directory::FakeSaleDirectory;
 use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
+use crate::application::ports::fakes::stock_change_directory::FakeStockChangeDirectory;
 use crate::application::ports::fakes::undo_check::FakeUndoCheck;
 use crate::application::ports::fakes::user_directory::FakeUserDirectory;
 use crate::application::usecases::company_stock::purge::{
@@ -63,6 +64,7 @@ pub(super) fn router_of(
             users: Arc::new(FakeUserDirectory::default()),
             board_prices: Arc::new(FakeBoardPriceDirectory::default()),
         },
+        Arc::new(FakeStockChangeDirectory::default()),
     )
 }
 
@@ -551,7 +553,7 @@ async fn a_transfer_between_companies_is_replayed_only_with_the_permission_in_bo
         router_of(
             &pool,
             FakePartnerDirectory::default(),
-            FakeMembershipDirectory::default().allowing(farm, sender, "movement:create"),
+            FakeMembershipDirectory::default().allowing(farm, sender, "stock_entry_exit:create"),
             companies(),
         ),
         router_of(

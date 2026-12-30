@@ -1,4 +1,5 @@
 mod audit_company_data;
+mod audit_stock_changes;
 mod audit_tax_rule_history;
 mod auth_integration_key_directory;
 mod closed_harvests;
@@ -70,6 +71,7 @@ use std::sync::Arc;
 use sqlx::PgPool;
 
 pub use audit_company_data::AuditCompanyData;
+pub use audit_stock_changes::AuditStockChanges;
 pub use audit_tax_rule_history::AuditTaxRuleHistory;
 pub use auth_integration_key_directory::AuthIntegrationKeyDirectory;
 pub use closed_harvests::InventoryFinanceClosedHarvests;

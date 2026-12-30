@@ -7,8 +7,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::InventoryState;
-use crate::application::usecases::Labels;
 use crate::application::repositories::traits::stock_balance_repository::SeenBalance;
+use crate::application::usecases::Labels;
 use crate::application::usecases::stock_balance::dismiss_negative::DismissNegativeBalancesRequest;
 use crate::application::usecases::stock_balance::list::ListStockBalancesRequest;
 use crate::enterprise::entities::stock_balance::StockBalance;

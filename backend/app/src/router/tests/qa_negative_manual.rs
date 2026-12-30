@@ -109,7 +109,7 @@ impl NegativeStockWorld<'_> {
         quantity: i64,
         confirm: bool,
     ) -> Value {
-        json!({ "kind": "transfer", "transfer_purpose": "correction", "confirm_negative_balance": confirm, "lines": [self.soy_line(from.0, from.1, quantity), self.soy_line(to.0, to.1, quantity)] })
+        json!({ "kind": "transfer", "transfer_purpose": "correction", "reason": "Acerto", "confirm_negative_balance": confirm, "lines": [self.soy_line(from.0, from.1, quantity), self.soy_line(to.0, to.1, quantity)] })
     }
 
     async fn reverse(&self, movement: &Value) -> (StatusCode, Value) {

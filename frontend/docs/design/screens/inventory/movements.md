@@ -82,7 +82,7 @@ The list has no actions column: the first column is the link, and the detail has
 
 | Action | What it does | Call |
 |---|---|---|
-| Registrar movimento (`movement:create`) | goes to `/estoque/movimentos/novo` | none |
+| Registrar movimento (`stock_entry_exit:create`) | goes to `/estoque/movimentos/novo` | none |
 | Open the list; filter; page | changes the URL, then the query | `GET /movements?page=&per_page=&kind=&product_id=&owner_id=&company_stock=&harvest_id=&without_harvest=&used_in_harvest_id=&origin=&origin_id=&from=&to=` (`inventory_movement_list`) → `{ data, meta }`, each movement with its `lines`, newest registered first (`created_at`, then `id`). `product_id`, the owner, and the harvest match one same line of the active company; `origin_id` needs `origin` (`manual`, `ticket`, `purchase`, `input_purchase`, `field_application`, `harvest_closing`, `reversal`; the filter `origem` takes the same values); a 400 `bad_request` for an unknown kind or a time without its offset, a 422 `invalid` for filters that exclude each other |
 | Limpar filtros | as above | same list call |
 
@@ -92,7 +92,7 @@ The list has no actions column: the first column is the link, and the detail has
 |---|---|
 | Loading, first | the real header and the filter bar; 8 skeleton rows (5 list items on a phone) |
 | Loading, again | rows at `opacity-60`, `aria-busy` |
-| Empty (default filters) | `Empty` with icon `ArrowLeftRight`, title "Nenhum movimento neste período", text "Cada entrada, saída, transferência, ajuste ou perda do estoque aparece aqui. Escolha um período maior para ver mais.", buttons "Mudar o período" and (only with `movement:create`) "Registrar movimento" |
+| Empty (default filters) | `Empty` with icon `ArrowLeftRight`, title "Nenhum movimento neste período", text "Cada entrada, saída, transferência, ajuste ou perda do estoque aparece aqui. Escolha um período maior para ver mais.", buttons "Mudar o período" and (only with `stock_entry_exit:create`) "Registrar movimento" |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum movimento corresponde ao período e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |

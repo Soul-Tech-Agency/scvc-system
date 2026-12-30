@@ -416,6 +416,7 @@ inventory_product_update                   write      -        Atualizar produto
 inventory_residue_settings_get             read       -        Consultar configuração de resíduos
 inventory_residue_settings_put             closed     -        Atualizar configuração de resíduos
 inventory_stock_balance_list               read       -        Listar saldos de estoque
+inventory_stock_change_list                closed     -        -
 monitoring_camera_get                      read       -        Consultar câmera
 monitoring_camera_issue_viewer_token       closed     -        -
 monitoring_camera_list                     read       -        Listar câmeras

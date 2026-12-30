@@ -60,7 +60,10 @@ pub fn key_forbidden_message(permission: &str) -> Option<&'static str> {
         .map(|(_, message)| *message)
 }
 
-pub const IMPLIED_PERMISSIONS: &[(&str, &[&str])] = &[("camera:watch", &["camera:read"])];
+pub const IMPLIED_PERMISSIONS: &[(&str, &[&str])] = &[
+    ("camera:watch", &["camera:read"]),
+    ("movement:create", &["stock_entry_exit:create"]),
+];
 
 pub const PAYROLL_READ: &str = "payroll:read";
 pub const PAYROLL_SUMMARY_READ: &str = "payroll_summary:read";

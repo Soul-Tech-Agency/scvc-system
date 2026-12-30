@@ -4,6 +4,7 @@ import { useDuplicateNotices, useNegativeStockNotices } from "@/components/share
 import type { NoticeSource } from "@/components/shared/notice-source";
 import { usePurchaseNotices } from "@/components/shared/purchase-notices";
 import { useReopenNotices } from "@/components/shared/reopen-notices";
+import { useStockChangeNotices } from "@/components/shared/stock-change-notices";
 import { useTimeClockNotices } from "@/components/shared/time-clock-notices";
 import { useWeighingNotices } from "@/components/shared/weighing-notices";
 import type { CompanyKind } from "@/lib/navigation";
@@ -19,5 +20,6 @@ export function useNoticeSources(kind: CompanyKind, membership: Membership): Not
     useReopenNotices(membership),
     useContractNotices(membership),
     useTimeClockNotices(membership),
+    useStockChangeNotices(membership),
   ];
 }

@@ -1712,3 +1712,10 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Heavy load.** From 60 to 100 tonnes of peso líquido, the person confirms; above 100 it stays refused. Confirms the answer of 2026-12-03.
 - **Existing colheitas don't change**, and nothing already saved is checked.
 - Canonical doc: `backend/crates/farming/docs/harvest-records.md` (Confirmations).
+
+## 2026-12-29: who registers a loss, an adjustment and a correction (EST-P2, EST-P8, user)
+
+- **Their own permission.** `movement:create` keeps its code and reach and implies the new `stock_entry_exit:create` (entries, exits, sales by transfer, other companies), so no saved permission changes and nobody loses it on the day of the release: the owner separates a person by swapping one for the other.
+- **Between a partner and the company** a correction is only for the owner, with a reason.
+- **The owner is told in the bell**, never by e-mail or WhatsApp.
+- Canonical doc: `backend/crates/inventory/docs/movements.md` (Who registers what).

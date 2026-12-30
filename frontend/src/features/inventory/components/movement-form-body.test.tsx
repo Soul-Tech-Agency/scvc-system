@@ -275,6 +275,7 @@ describe("MovementFormPage request bodies", () => {
     expect(harness.sent[0]).toEqual({
       kind: "transfer",
       transfer_purpose: "correction",
+      without_charge: true,
       reason: "Sacas para o motorista",
       lines: [
         { product_id: "p1", owner_id: "pj", harvest_id: "h1", quantity: 1_800_000 },
