@@ -12,7 +12,7 @@ export const CASH_FORECAST_TEXTS = {
   whatCounts:
     "Conta o que já está lançado e ainda não foi pago nem recebido, pela data de vencimento. A fatura do cartão entra na data em que vence.",
   whatIsLeftOut:
-    "Fica de fora o que ainda não tem valor ou data, como venda sem preço e contrato não entregue, e o que foi estornado ou removido.",
+    "Fica de fora o que ainda não tem valor ou data, como compra ou venda sem preço, contrato não entregue e salário sem conta lançada, e o que foi estornado ou removido.",
   hidden:
     "Há valores que você não tem permissão para ver. Eles não estão nesta previsão, então pode sobrar menos dinheiro do que ela mostra.",
   newPayable: "Lançar conta futura",
@@ -24,6 +24,11 @@ export const CASH_FORECAST_TEXTS = {
   today: "Saldo de hoje",
   lowest: "Menor saldo previsto",
   end: "Saldo no fim da previsão",
+  short: "Pelo que está lançado, vai faltar dinheiro neste prazo.",
+  lowestMeaning:
+    "O menor saldo previsto é o mais baixo do prazo se tudo o que está lançado for pago e recebido na data. Não garante quanto dá para gastar.",
+  countingReceivable: "Ele já soma o atrasado a receber, que pode não entrar.",
+  notCounted: "Não estão contados aqui:",
   overdue: "Atrasado",
   overdueHelp: "Já venceu e continua em aberto. Escolha o que entra no saldo previsto.",
   countPayable: "Contar o atrasado a pagar",
@@ -61,10 +66,9 @@ export function lineLabel(line: CashForecastLine): string {
   return line.from === line.to ? formatCalendarDate(line.from) : formatCalendarPeriod(line.from, line.to);
 }
 
-export function overdueInBalance(
-  overdue: CashForecast["overdue"],
-  counted: { receivable: boolean; payable: boolean },
-): number {
+export type CountedOverdue = { receivable: boolean; payable: boolean };
+
+export function overdueInBalance(overdue: CashForecast["overdue"], counted: CountedOverdue): number {
   return (counted.receivable ? overdue.receivable : 0) - (counted.payable ? overdue.payable : 0);
 }
 
@@ -104,4 +108,18 @@ export function pendingItems(pending: CashForecast["pending"]): PendingItem[] {
   return items.flatMap(({ count, one, many, href }) =>
     count ? [{ text: countText(count, one, many), href }] : [],
   );
+}
+
+export function notCounted(forecast: CashForecast, counted: CountedOverdue): string[] {
+  const { overdue, undone, pending } = forecast;
+  return [
+    ...(forecast.payroll_hidden ? ["valores que você não tem permissão para ver"] : []),
+    ...(overdue.payable > 0 && !counted.payable ? ["o atrasado a pagar"] : []),
+    ...(overdue.receivable > 0 && !counted.receivable ? ["o atrasado a receber"] : []),
+    ...pendingItems(pending).map((item) => item.text),
+    ...(Object.values(pending).includes(null)
+      ? ["compras, vendas ou contratos sem valor que você não pode ver, se houver"]
+      : []),
+    ...(undone.payable > 0 || undone.receivable > 0 ? ["contas de operações desfeitas"] : []),
+  ];
 }

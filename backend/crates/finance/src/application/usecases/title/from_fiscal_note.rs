@@ -11,6 +11,7 @@ use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::repeated::{NewTitle, repeated};
 use super::{InstallmentInput, TitleView, capped_installments, drafts, label_ids, title_json};
 use crate::application::ports::fiscal_note_reader::{
     FiscalNoteReader, NoteForTitle, NoteMark, NoteOperationKind,
@@ -308,6 +309,8 @@ pub struct CreateTitleFromFiscalNoteRequest {
     pub category_id: Uuid,
     pub description: Option<String>,
     pub draft_sha256: String,
+    /// Save it although a live title looks the same (FIN-P4).
+    pub confirm_duplicate: bool,
 }
 
 #[derive(Debug)]
@@ -324,6 +327,7 @@ struct Prepared {
     partner_id: Option<Uuid>,
     partner_exists: bool,
     partner_name: Option<String>,
+    repeated: Option<UseCaseError>,
 }
 
 /// `POST /titles/from-fiscal-note`.
@@ -346,7 +350,7 @@ impl CreateTitleFromFiscalNoteUseCase {
         // The reads the lock does not need come first, so the locked transaction never waits
         // for a second pool connection on them (CR-L2). Nothing is refused here: the refusals
         // keep the order below.
-        let prepared = self.prepare(company_id, &request).await?;
+        let prepared = self.prepare(actor, &request).await?;
         // Fiscal's link reads finance under the same lock: neither side reads the other until
         // the first one commits (Amendment 2 L6). Only the note and the live title are read
         // under it.
@@ -395,6 +399,9 @@ impl CreateTitleFromFiscalNoteUseCase {
             installments: drafts(&inputs),
         })?;
         title.name_fiscal_invoice(request.invoice_id)?;
+        if let Some(refusal) = prepared.repeated {
+            return Err(refusal);
+        }
 
         let mut after = title_json(&title);
         after["fiscal_invoice_id"] = serde_json::json!(request.invoice_id);
@@ -425,24 +432,38 @@ impl CreateTitleFromFiscalNoteUseCase {
         })
     }
 
-    /// The category, and the partner the note names now, read before the lock.
+    /// The category, the partner the note names now, and the titles that look the same, read
+    /// before the lock.
     async fn prepare(
         &self,
-        company_id: Uuid,
+        actor: &Actor,
         request: &CreateTitleFromFiscalNoteRequest,
     ) -> Result<Prepared, UseCaseError> {
+        let company_id = actor.company_id();
         let category = self
             .deps
             .repositories
             .categories
             .find(company_id, request.category_id)
             .await?;
-        let partner_id = self
+        let note = self
             .deps
             .notes
             .note_for_title(company_id, request.invoice_id)
-            .await?
-            .and_then(|note| note.partner_id);
+            .await?;
+        let partner_id = note.as_ref().and_then(|note| note.partner_id);
+        let repeated = match note.map(|note| NoteTitleDraft::of(&note)) {
+            Some(Ok(draft)) if !request.confirm_duplicate => {
+                let new = NewTitle {
+                    kind: draft.kind,
+                    partner_id: draft.partner_id,
+                    amount: draft.total,
+                    first_due_on: draft.installments.first().map(|first| first.due_on),
+                };
+                repeated(&self.deps.repositories, actor, &new).await?
+            }
+            _ => None,
+        };
         let (partner_exists, partner_name) = match partner_id {
             None => (false, None),
             Some(partner_id) => {
@@ -464,6 +485,7 @@ impl CreateTitleFromFiscalNoteUseCase {
             partner_id,
             partner_exists,
             partner_name,
+            repeated,
         })
     }
 
@@ -677,6 +699,7 @@ mod tests {
                         category_id,
                         description: None,
                         draft_sha256,
+                        confirm_duplicate: false,
                     },
                 )
                 .await
@@ -768,6 +791,7 @@ mod tests {
                     category_id: case.kit.income().id(),
                     description: Some("Venda de soja".to_string()),
                     draft_sha256: response.draft_sha256,
+                    confirm_duplicate: false,
                 },
             )
             .await
@@ -820,6 +844,54 @@ mod tests {
             action.after.as_ref().unwrap()["fiscal_invoice_id"],
             serde_json::json!(note.invoice_id)
         );
+    }
+
+    #[tokio::test]
+    async fn another_note_of_the_same_bill_warns_until_confirmed() {
+        let case = Case::new();
+        let (first, second) = (case.note(), case.note());
+        let owner = case.kit.owner();
+        case.confirm(&owner, first.invoice_id).await;
+        let hash = case
+            .draft(&owner, second.invoice_id)
+            .await
+            .unwrap()
+            .draft_sha256;
+
+        let refused = case
+            .create(
+                &owner,
+                second.invoice_id,
+                case.kit.expense().id(),
+                hash.clone(),
+            )
+            .await
+            .unwrap_err();
+
+        let UseCaseError::Detailed(refusal) = refused else {
+            panic!("unexpected {refused:?}");
+        };
+        assert_eq!(refusal.code, "possible_duplicate_title");
+        assert_eq!(refusal.duplicates.len(), 1);
+        assert_eq!(refusal.duplicates[0].amount, 300_000);
+        assert_eq!(refusal.duplicates[0].due_on, date("2026-11-30"));
+        assert_eq!(case.kit.store.live_titles().len(), 1);
+
+        let saved = CreateTitleFromFiscalNoteUseCase::new(case.deps.clone())
+            .handle(
+                &owner,
+                CreateTitleFromFiscalNoteRequest {
+                    invoice_id: second.invoice_id,
+                    category_id: case.kit.expense().id(),
+                    description: None,
+                    draft_sha256: hash,
+                    confirm_duplicate: true,
+                },
+            )
+            .await
+            .unwrap();
+        assert!(saved.created);
+        assert_eq!(case.kit.store.live_titles().len(), 2);
     }
 
     #[tokio::test]

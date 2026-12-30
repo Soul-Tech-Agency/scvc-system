@@ -78,7 +78,9 @@ describe("CashForecastPage", () => {
       "26/10/2026 a 01/11/2026R$ 5.000,00R$ 0,00R$ 8.000,00",
     ]);
     expect(screen.getByText("Previsão. O saldo de hoje não muda.")).toBeInTheDocument();
-    expect(screen.getByText(/Fica de fora o que ainda não tem valor ou data/)).toBeInTheDocument();
+    expect(screen.getByText(/Fica de fora o que ainda não tem valor ou data, como compra ou venda sem preço/)).toBeInTheDocument();
+    expect(screen.getByText(/Não garante quanto dá para gastar/)).toBeInTheDocument();
+    expect(screen.queryByText("Não estão contados aqui:")).not.toBeInTheDocument();
     expect(figure("Saldo de hoje")).toContain("R$ 10.000,00");
     expect(figure("Menor saldo previsto")).toContain("R$ 3.000,00Em 20/10/2026");
     expect(figure("Saldo no fim da previsão")).toContain("R$ 8.000,00");
@@ -110,6 +112,36 @@ describe("CashForecastPage", () => {
     await userEvent.click(receive);
     await waitFor(() => expect(figure("Menor saldo previsto")).toContain("R$ 3.900,00"));
     expect((await rows())[1]).toContain("R$ 8.900,00");
+  });
+
+  it("lists beside the lowest balance what it does not count", async () => {
+    serveForecast(
+      aForecast({
+        payroll_hidden: true,
+        overdue: { receivable: 90_000, payable: 40_000 },
+        undone: { receivable: 0, payable: 5_000 },
+        pending: { purchases: 2, sales: null, contracts_to_deliver: 0, contracts_to_receive: 1 },
+      }),
+    );
+    renderPage(<CashForecastPage />);
+
+    const figures = await screen.findByRole("region", { name: "Resumo da previsão" });
+    const listed = () => within(figures).getAllByRole("listitem").map((item) => item.textContent);
+    expect(listed()).toEqual([
+      "valores que você não tem permissão para ver",
+      "o atrasado a receber",
+      "2 compras sem preço",
+      "1 contrato de compra a receber",
+      "compras, vendas ou contratos sem valor que você não pode ver, se houver",
+      "contas de operações desfeitas",
+    ]);
+    expect(within(figures).queryByText(/pode não entrar/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("switch", { name: "Contar o atrasado a pagar" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Contar o atrasado a receber" }));
+    await waitFor(() => expect(listed()).toContain("o atrasado a pagar"));
+    expect(listed()).not.toContain("o atrasado a receber");
+    expect(within(figures).getByText(/pode não entrar/)).toBeInTheDocument();
   });
 
   it("asks for the days and the grouping of the address", async () => {

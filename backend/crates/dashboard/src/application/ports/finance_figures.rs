@@ -17,6 +17,16 @@ pub struct TitlesTotals {
     pub payable_overdue: i128,
 }
 
+/// What the payments carried besides the bills' own amount: paid and obtained on what the company
+/// owes, received and given on what it is owed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct InterestAndDiscounts {
+    pub interest_paid: i128,
+    pub interest_received: i128,
+    pub discount_obtained: i128,
+    pub discount_given: i128,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OpenContracts {
     pub to_deliver: i128,
@@ -163,6 +173,13 @@ pub trait FinanceFigures: Send {
 
     /// What the credit cards owe, card by card, never below zero.
     async fn cards_owed(&mut self, call: SourceCall) -> Result<i128, UseCaseError>;
+
+    /// Of the payments made in the window and not undone.
+    async fn interest_and_discounts(
+        &mut self,
+        call: SourceCall,
+        window: MonthWindow,
+    ) -> Result<InterestAndDiscounts, UseCaseError>;
 
     /// One not removed, whether or not it owes.
     async fn has_credit_card(&mut self, call: SourceCall) -> Result<bool, UseCaseError>;

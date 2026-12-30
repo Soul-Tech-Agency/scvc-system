@@ -20,14 +20,15 @@ use crate::adapters::{
     AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources, DashboardSavedCards,
     FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
     FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
-    FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
-    InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryManualExits,
-    InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
-    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
-    PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
-    ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
-    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, fiscal_ports,
-    partner_purge_guard, printable_forms_ports,
+    FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FinanceUndoGuard,
+    FiscalNoteDirectory, InventoryFinanceClosedHarvests, InventoryHarvestCatalog,
+    InventoryManualExits, InventoryProductCatalog, InventoryStockDirectory,
+    PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
+    PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount, PartyOwnerDirectory,
+    PartyPartnerDirectory, PartyUserDirectory, ProcurementPurchaseRequestDirectory,
+    StaffEmployeeDirectory, StaffPayrollEmployeeDirectory, TasksTaskDirectory,
+    WeighingCoveredTickets, WeighingTicketDirectory, fiscal_ports, partner_purge_guard,
+    printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -372,6 +373,7 @@ fn api_routes(
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
                 Arc::new(WeighingCoveredTickets),
+                Arc::new(FinanceUndoGuard::new(pool.clone())),
                 config.inventory_batch,
                 inventory::GrainDebtDirectories {
                     shareholders: grain_debt_finance.clone(),

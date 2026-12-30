@@ -315,9 +315,12 @@ pub(super) const SOLD_BY_BUYER: &str = concat!(
 );
 
 pub(super) const INPUT_PURCHASES_BY_MONTH: &str =
-    "SELECT date_trunc('month', p.purchased_on)::date, SUM(i.cost)::bigint
+    "SELECT date_trunc('month', p.purchased_on)::date, SUM(
+         (SELECT COALESCE(SUM(i.cost), 0) FROM finance.input_purchase_items i
+          WHERE i.input_purchase_id = p.id)
+         + CASE WHEN p.freight_id IS NULL THEN COALESCE(p.freight_value, 0) ELSE 0 END
+       )::bigint
      FROM finance.input_purchases p
-     JOIN finance.input_purchase_items i ON i.input_purchase_id = p.id
      WHERE p.company_id = $1 AND p.status = 'registered'
        AND p.purchased_on >= $2 AND p.purchased_on < $3
      GROUP BY 1

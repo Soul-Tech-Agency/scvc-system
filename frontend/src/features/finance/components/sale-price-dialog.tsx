@@ -33,7 +33,7 @@ import { partnerKeys } from "@/lib/records/partners";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { isCalendarDate } from "@/lib/validators";
 
-import { useBoardPricesInEffectNow } from "../api/board-prices";
+import { useBoardPricesOfDay } from "../api/board-prices";
 import { useContractCandidates, type Contract } from "../api/contracts";
 import { contractKeys, saleKeys } from "../api/keys";
 import { saleQueryOptions, useUpdateSale, type Sale } from "../api/sales";
@@ -184,7 +184,7 @@ function SalePriceForm({
   const noCandidates = candidates.data !== undefined && selectableContracts(candidates.data.data).length === 0;
   const chosen = useChosenContract(mode === "contract" ? contract : null).data ?? null;
   const canReadBoardPrices = useCan("board_price:read");
-  const boardPrices = useBoardPricesInEffectNow({ enabled: canReadBoardPrices });
+  const boardPrices = useBoardPricesOfDay(canReadBoardPrices ? sale.product_id : null, sale.sold_on);
   const board = boardPrices.data?.data.find((each) => each.product_id === sale.product_id)?.price_per_sack ?? null;
   const farText = (typed: unknown) =>
     board !== null && typeof typed === "number" && typed > 0 ? farFromBoardText(typed, board) : null;

@@ -271,6 +271,7 @@ pub fn fixation_title(
     contract: &Contract,
     product_name: Option<&str>,
     category_id: Uuid,
+    due_on: NaiveDate,
     value: i64,
 ) -> Result<Title, DomainError> {
     generated(GeneratedTitle {
@@ -281,10 +282,15 @@ pub fn fixation_title(
         category_id,
         origin: TitleOrigin::Fixation(fixation.id()),
         installments: vec![InstallmentDraft {
-            due_on: contract.due_date(fixation.fixed_on()),
+            due_on,
             amount: value,
         }],
     })
+}
+
+/// A term counts from the later of the fixation and the delivery, so no bill starts overdue.
+fn fixation_due(contract: &Contract, fixed_on: NaiveDate, delivered_on: NaiveDate) -> NaiveDate {
+    contract.due_date(fixed_on.max(delivered_on))
 }
 
 pub fn undo_title(title: Option<Title>, changes: &mut Changes) -> bool {
@@ -316,7 +322,7 @@ pub async fn title_of(
 /// (a settled one it would remove, or one it can't shrink).
 pub fn release_fixation_items(
     sale: &Sale,
-    titles: &HashMap<Uuid, Title>,
+    titles: &HashMap<Uuid, (Title, NaiveDate)>,
 ) -> Result<Vec<Stored<Title>>, Uuid> {
     let mut values: BTreeMap<Uuid, i64> = BTreeMap::new();
     for item in sale.fixation_items() {
@@ -326,7 +332,7 @@ pub fn release_fixation_items(
     }
     let mut released: Vec<Title> = Vec::new();
     for (fixation_id, value) in values {
-        let Some(title) = titles.get(&fixation_id) else {
+        let Some((title, due_on)) = titles.get(&fixation_id) else {
             continue;
         };
         let mut title = title.clone();
@@ -335,7 +341,7 @@ pub fn release_fixation_items(
                 return Err(title.id());
             }
             title.remove();
-        } else if title.shrink(value).is_err() {
+        } else if title.release(*due_on, value).is_err() {
             return Err(title.id());
         }
         released.push(title);
@@ -348,7 +354,7 @@ pub async fn fixation_titles(
     repositories: &Repositories,
     company_id: Uuid,
     sale: &Sale,
-) -> Result<HashMap<Uuid, Title>, UseCaseError> {
+) -> Result<HashMap<Uuid, (Title, NaiveDate)>, UseCaseError> {
     let origins: Vec<TitleOrigin> = sale
         .fixation_items()
         .filter_map(|item| item.fixation_id())
@@ -357,13 +363,31 @@ pub async fn fixation_titles(
     if origins.is_empty() {
         return Ok(HashMap::new());
     }
+    let mut dues: HashMap<Uuid, NaiveDate> = HashMap::new();
+    if let Some(contract_id) = sale.contract_id()
+        && let Some(contract) = repositories.contracts.find(company_id, contract_id).await?
+    {
+        dues = repositories
+            .fixations
+            .of_contract(company_id, contract_id)
+            .await?
+            .iter()
+            .map(|fixation| {
+                let due = fixation_due(&contract, fixation.fixed_on(), sale.sold_on());
+                (fixation.id(), due)
+            })
+            .collect();
+    }
     Ok(repositories
         .titles
         .by_origins(company_id, &origins)
         .await?
         .into_iter()
         .filter_map(|title| match title.origin() {
-            TitleOrigin::Fixation(id) => Some((id, title)),
+            TitleOrigin::Fixation(id) => {
+                let due = dues.get(&id).copied().unwrap_or(sale.sold_on());
+                Some((id, (title, due)))
+            }
             _ => None,
         })
         .collect())
@@ -515,9 +539,10 @@ impl FixationPool {
             if value <= 0 {
                 continue;
             }
+            let due_on = fixation_due(&self.contract, slot.fixation.fixed_on(), sale.sold_on());
             match &mut slot.title {
                 Some(title) => {
-                    title.grow(value)?;
+                    title.grow_due(due_on, value)?;
                     slot.changed = true;
                 }
                 None => {
@@ -526,6 +551,7 @@ impl FixationPool {
                         &self.contract,
                         self.product_name.as_deref(),
                         self.category_id,
+                        due_on,
                         value,
                     )?);
                     slot.is_new = true;
@@ -746,9 +772,17 @@ mod tests {
             .iter()
             .rev()
             .map(|fixation| {
-                let title =
-                    fixation_title(fixation, &contract, None, Uuid::now_v7(), 2_600_000).unwrap();
-                (fixation.id(), title)
+                let due_on = sale.sold_on();
+                let title = fixation_title(
+                    fixation,
+                    &contract,
+                    None,
+                    Uuid::now_v7(),
+                    due_on,
+                    2_600_000,
+                )
+                .unwrap();
+                (fixation.id(), (title, due_on))
             })
             .collect();
 

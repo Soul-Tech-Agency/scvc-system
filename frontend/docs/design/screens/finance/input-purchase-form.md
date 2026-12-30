@@ -32,6 +32,9 @@ A clerk types many notas a day, so the form is a short header and a table of ite
 | [ + Adicionar item ]                                             |
 | Total da compra: R$ 12.000,00                                    |
 |                                                                  |
+| Frete                                                            |
+| (•) Sem frete   ( ) Na mesma nota   ( ) De uma transportadora    |
+|                                                                  |
 | Como foi pago                                                    |
 | (•) A pagar    ( ) Já foi pago                                   |
 | Parcelas  (InstallmentsField)                                    |
@@ -68,8 +71,12 @@ A clerk types many notas a day, so the form is a short header and a table of ite
 | Produto (each item) | `ProductCombobox`; a grain product is shown disabled with "É grão: use a compra de grão." | yes | empty | "Escolha o produto." · from the API: `product_is_grain` | `items[].product_id` |
 | Quantidade (each item) | `QuantityInput` in the product's own unit (kg, L, or un; 7.2); the suffix appears when the product is chosen | yes | empty | "Informe a quantidade." · "A quantidade deve ser maior que zero." · "Use até 3 casas decimais." · "Use um número inteiro." (un) | `items[].quantity` (smallest unit) |
 | Custo total (each item) | `MoneyInput`, zero allowed | yes | empty | "Informe o custo. Use R$ 0,00 se não houver." | `items[].cost` (cents) |
+| Frete | `RadioGroup`: "Sem frete", "Na mesma nota", "De uma transportadora" (only with `freight:create`) | yes | Sem frete | — | `freight` |
+| Valor do frete | `MoneyInput` | with a freight | empty | "Informe o valor do frete." · "O valor do frete deve ser maior que zero." | `freight.value` |
+| Vencimento do frete | `DateInput` | when "De uma transportadora" | the date of the purchase | "Informe o vencimento do frete." · "Data inválida. Use dd/mm/aaaa." | `freight.due_on` |
+| Transportadora | `PartnerCombobox` | when "De uma transportadora" | empty | "Escolha a transportadora." | `freight.carrier_id` |
 | Como foi pago | `RadioGroup`: "A pagar", "Já foi pago" | yes | A pagar | — | `installments` or `paid_from` |
-| Parcelas | `InstallmentsField` (6.14), expected total = the items' total | when "A pagar" | one parcela, due on the date of the purchase | the messages of 6.14 · from the API: `installments_total_mismatch` | `installments[]` |
+| Parcelas | `InstallmentsField` (6.14), expected total = the items' total plus the freight of the same nota | when "A pagar" | one parcela, due on the date of the purchase | the messages of 6.14 · from the API: `installments_total_mismatch` | `installments[]` |
 | Pago com a conta (with cards: Pago com) | `AccountSelect` with the cards (`cards.md`, "Where an account already paid"); with a credit card, "Parcelas no cartão", its bills, and "A conta a pagar nasce já paga com o cartão {nome}: {valor} entram na fatura, e nenhuma conta bancária muda agora." | when "Já foi pago" | the only account, when there is one | "Escolha a conta." | `paid_from.account_id` |
 | Data do pagamento | `DateInput` | when "Já foi pago" | the date of the purchase | "Informe a data do pagamento." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser depois de hoje." | `paid_from.settled_on` |
 
@@ -80,7 +87,8 @@ A clerk types many notas a day, so the form is a short header and a table of ite
 - **The description of the conta is told before it is made** (`backend/crates/finance/docs/input-purchases.md`, Input purchases): "A conta a pagar será descrita como «Compra de insumos em 14/10/2026»", or with a nota "«Compra de insumos (NF 123456) em 14/10/2026»". It updates with the date and the nota.
 - **The items table:** a row is added with "Adicionar item" and focus moves to its product; "Remover" (a `ghost` `sm` button, "Remover o item 2") exists while there is more than one row. Tab crosses product, quantity, and cost, then the next row; Enter inside a field still submits the form (6.3).
 - **Already paid:** with "Já foi pago" the purchase has one parcela, due and settled on the date of the payment, and the payment leaves the chosen account in the same step. The payment's date can not be before the account's opening (the API says so).
-- **The total of the parcelas** must equal the items' total: while the items change, the `InstallmentsField` keeps its single parcela in step with the total (automatic mode).
+- **The freight** (2026-12-29) enters the cost of the products, divided by the value of each one. Under "Frete": "O frete entra no custo dos produtos, dividido pelo valor de cada um. Depois de registrada a compra, ele não muda." With "Na mesma nota" it adds to what the supplier is paid, and the form says "A pagar ao fornecedor, com o frete: R$ 13.000,00." With "De uma transportadora", under the picker: "A transportadora ganha uma conta a pagar própria, separada da conta do fornecedor."
+- **The total of the parcelas** must equal the items' total, plus the freight of the same nota: while the items change, the `InstallmentsField` keeps its single parcela in step with the total (automatic mode).
 
 ## From a purchase request (procurement, slice 2)
 
@@ -104,7 +112,7 @@ The route `/financeiro/compras-de-insumos/nova?pedido={id}` registers the expens
 | Registrar e adicionar outra | registers, shows the toast, keeps the date and the category, clears the supplier, the nota, the items, and the payment; focus on "Fornecedor" | `POST /input-purchases` |
 | Cancelar | back to `/financeiro/compras-de-insumos`; with unsaved changes, asks "Descartar as alterações?"; a new one without `input_purchase:read` goes to `/`, and the list in the breadcrumb is not a link | none |
 
-The body is `supplier_id`, `invoice_number` (optional), `purchased_on` (`yyyy-MM-dd`), `category_id`, `items` (`product_id`, `quantity` in the smallest unit, `cost` in cents), and either `installments` (`[{ due_on, amount }]`, adding up to the items' total) or `paid_from` (`account_id`, `settled_on`). The answer (201) is the purchase with its conta.
+The body is `supplier_id`, `invoice_number` (optional), `purchased_on` (`yyyy-MM-dd`), `category_id`, `items` (`product_id`, `quantity` in the smallest unit, `cost` in cents), `freight` (optional: `value`, and for a carrier `carrier_id` and `due_on`), and either `installments` (`[{ due_on, amount }]`, adding up to the items' total plus the freight of the same nota) or `paid_from` (`account_id`, `settled_on`). The answer (201) is the purchase with its conta.
 
 ## States and texts
 
@@ -112,7 +120,7 @@ The body is `supplier_id`, `invoice_number` (optional), `purchased_on` (`yyyy-MM
 |---|---|
 | Submitting | "Registrando…" with `Spinner` on the button; the form disabled |
 | 422 `product_is_grain` | under that item's product: the API's message and "Use a compra de grão."; the picker is refreshed |
-| 422 `installments_total_mismatch` ("O total das parcelas deve ser igual ao total dos itens.") | under the sum line: the API's message |
+| 422 `installments_total_mismatch` ("O total das parcelas deve ser igual ao total dos itens.") | under the sum line: the API's message (with a freight in the nota, "… ao total dos itens com o frete.") |
 | 422 `category_kind_mismatch` | under "Categoria": the API's message and "Escolha uma categoria de despesa." |
 | 422 `invalid` | the API's message under the field in `field` (an item's field under its row); a field not in the form goes to an `Alert` at the top, and a form with more than 8 fields also shows "Corrija os campos marcados para continuar." |
 | 404 `not_found` (supplier, product, category, or account removed) | the API answers with no `field`, so the screen does not guess: an `Alert` at the top with the API's message, and the pickers are refreshed (section 9) |

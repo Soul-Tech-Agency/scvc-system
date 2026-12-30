@@ -8,10 +8,12 @@ use tokio::time::Instant;
 use super::*;
 use crate::application::evaluation::reader::CALL_LIMIT;
 use crate::application::ports::evaluation_sources::EvaluationSources;
-use crate::application::ports::finance_figures::{OpenContracts, Position};
+use crate::application::ports::finance_figures::{InterestAndDiscounts, OpenContracts, Position};
 use crate::application::usecases::fixtures::{
     SACK, World, card, compared, formatted, function, harvest, layout, metric, op, today, used,
 };
+use crate::enterprise::value_objects::month_window::MonthWindow;
+use crate::enterprise::value_objects::ready_chart::ChartPeriod;
 
 const MERCHANT: CompanyKind = CompanyKind::GrainMerchant;
 
@@ -307,6 +309,44 @@ async fn a_card_with_bills_has_no_balance_and_its_debt_is_a_figure_of_its_own() 
     assert_eq!(state(&world, card(formula)).await, has_bills);
     let owed = metric("finance.cards_owed", json!({}));
     assert_eq!(value(&world, owed).await, "123.45");
+}
+
+#[tokio::test]
+async fn the_interest_and_the_discounts_are_of_this_month_and_one_read() {
+    let world = World::new();
+    let this_month = MonthWindow::of(today(), ChartPeriod::ThisMonth);
+    let last_month = MonthWindow::of(today(), ChartPeriod::LastMonth);
+    let of = |interest_paid| InterestAndDiscounts {
+        interest_paid,
+        interest_received: 2_050,
+        discount_obtained: 300,
+        discount_given: 45,
+    };
+    world.sources.change(|figures| {
+        figures.interest_and_discounts = [(this_month, of(1_600)), (last_month, of(9_999))].into();
+    });
+    let cards = [
+        "finance.interest_paid",
+        "finance.interest_received",
+        "finance.discount_obtained",
+        "finance.discount_given",
+    ]
+    .map(|id| card(metric(id, json!({}))));
+
+    let found: Vec<String> = values_as(&world, &world.owner(), MERCHANT, &cards)
+        .await
+        .into_iter()
+        .map(|answer| match answer.state {
+            CardState::Ok {
+                shown: Shown::Value(value),
+                ..
+            } => value,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+
+    assert_eq!(found, ["16.00", "20.50", "3.00", "0.45"]);
+    assert_eq!(world.sources.calls(), ["interest_and_discounts"]);
 }
 
 #[tokio::test]

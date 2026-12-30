@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use super::close::{CloseContractRequest, CloseContractUseCase, ShortfallChargeInput};
 use super::figures::ContractView;
+use super::reopen::{ReopenContractRequest, ReopenContractUseCase};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::fixtures::{Kit, date, sacks};
 use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
@@ -421,4 +422,53 @@ async fn the_charge_is_in_the_position_only_while_the_producer_is_a_socio() {
     assert_eq!(settled.totals.shareholder_owes, 300_000);
     assert!(matches!(left, Err(UseCaseError::NotFound("partner"))));
     assert_eq!(charges(&kit)[0].open_amount(), 300_000);
+}
+
+async fn reopen(kit: &Kit, actor: &Actor, id: Uuid) -> Result<ContractView, UseCaseError> {
+    ReopenContractUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            actor,
+            ReopenContractRequest {
+                id,
+                reason: "Encerrado por engano.".to_string(),
+            },
+        )
+        .await
+        .map(|response| response.data)
+}
+
+#[tokio::test]
+async fn the_owner_reopens_and_the_unpaid_charge_goes_away() {
+    let kit = Kit::new();
+    lousa(&kit, 12_500);
+    let contract = purchase(&kit, PRICE);
+    receive(&kit, contract.id(), 700).await;
+    close(&kit, &kit.owner(), contract.id(), charge(400_000))
+        .await
+        .unwrap();
+
+    let member = reopen(&kit, &kit.member(&["contract:update"]), contract.id()).await;
+    let reopened = reopen(&kit, &kit.owner(), contract.id()).await.unwrap();
+
+    assert!(matches!(member, Err(UseCaseError::Forbidden("owner"))));
+    assert!(reopened.contract.closed_at().is_none());
+    assert!(reopened.contract.shortfall().is_none());
+    assert!(charges(&kit).is_empty());
+}
+
+#[tokio::test]
+async fn a_contract_whose_charge_was_paid_stays_closed() {
+    let kit = Kit::new();
+    lousa(&kit, 12_500);
+    let contract = purchase(&kit, PRICE);
+    receive(&kit, contract.id(), 700).await;
+    close(&kit, &kit.owner(), contract.id(), charge(400_000))
+        .await
+        .unwrap();
+    kit.pay(&charges(&kit)[0], 100);
+
+    let refused = reopen(&kit, &kit.owner(), contract.id()).await;
+
+    assert_eq!(refusal(refused).0, "contract_shortfall_paid");
+    assert_eq!(charges(&kit).len(), 1);
 }

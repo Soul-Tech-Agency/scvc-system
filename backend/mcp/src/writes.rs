@@ -311,6 +311,13 @@ impl Assistant {
                 Some("create") => {
                     let (method, path, _) =
                         operation(tool.create).ok_or_else(|| at("operação indisponível."))?;
+                    let mut body = body.clone();
+                    let repeated = if tool.create == TITLES.create {
+                        self.repeated_title(identity, &employees, &mut body, &mut batch)
+                            .await
+                    } else {
+                        None
+                    };
                     writes.push(json!({ "method": method, "path": path, "body": body }));
                     let mut entry = json!({ "index": index, "action": "create", "after": body });
                     let mut lines = self
@@ -323,7 +330,8 @@ impl Assistant {
                         .await
                         .map_err(|failure| at(&failure.message))?
                         .lines;
-                    lines.extend(enrichers::incomplete_line(tool.create, body, None));
+                    lines.extend(repeated);
+                    lines.extend(enrichers::incomplete_line(tool.create, &body, None));
                     if !lines.is_empty() {
                         entry["lines"] = json!(lines);
                     }

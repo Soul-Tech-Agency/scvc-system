@@ -1,4 +1,5 @@
 use chrono::NaiveDate;
+use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
@@ -13,8 +14,10 @@ use super::{
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::{barter_value, check_barter};
 use crate::application::usecases::brokerage::{
-    Book, BrokeragePatch, books_json, brokers, change_brokerage, with_brokerage, write_books,
+    Book, BrokeragePatch, NO_LEFTOVER, books_json, brokers, change_brokerage, with_brokerage,
+    write_books,
 };
+use crate::application::usecases::partner_contract::require_member;
 use crate::application::usecases::quality_standard::{
     QualityItemInput, items_json, personal_paths, quality_items,
 };
@@ -24,6 +27,7 @@ use crate::application::usecases::{
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::contract::{Contract, quantity_or_value};
 use crate::enterprise::entities::quality_standard::{CONTRACT_FIELD, ContractQuality};
+use crate::enterprise::entities::settlement::reversal_reason;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
@@ -59,6 +63,7 @@ pub struct UpdateContractUseCase {
     repositories: Repositories,
     ports: Ports,
     by_value_open: bool,
+    leftover: Option<(i64, String)>,
 }
 
 impl UpdateContractUseCase {
@@ -67,7 +72,14 @@ impl UpdateContractUseCase {
             repositories,
             ports,
             by_value_open: CONTRACTS_BY_VALUE_OPEN,
+            leftover: None,
         }
+    }
+
+    /// What a paid broker who leaves keeps, in cents, and why the rest is not owed to him.
+    pub fn with_broker_leftover(mut self, leftover: Option<(i64, String)>) -> Self {
+        self.leftover = leftover;
+        self
     }
 
     #[cfg(test)]
@@ -324,9 +336,28 @@ impl UpdateContractUseCase {
             None => None,
         };
 
+        let leftover = match &self.leftover {
+            Some((keeps, reason)) => {
+                require_member(actor, "contract:update")?;
+                if request.brokerage.is_none() {
+                    return Err(invalid("brokerage_leftover", NO_LEFTOVER));
+                }
+                Some((*keeps, reversal_reason(reason)?))
+            }
+            None => None,
+        };
+
         let books = match &request.brokerage {
             Some(patch) => {
-                change_brokerage(&self.repositories, &self.ports, actor, &stored, patch).await?
+                change_brokerage(
+                    &self.repositories,
+                    &self.ports,
+                    actor,
+                    &stored,
+                    patch,
+                    leftover.as_ref().map(|(keeps, _)| *keeps),
+                )
+                .await?
             }
             None => Vec::new(),
         };
@@ -356,6 +387,10 @@ impl UpdateContractUseCase {
             }
             if !books.is_empty() {
                 after["brokerage_changes"] = books_json(&books);
+            }
+            if let Some((keeps, reason)) = &leftover {
+                after["brokerage_leftover"] = json!({ "keeps": keeps, "reason": reason });
+                personal.push("/brokerage_leftover/reason".to_string());
             }
             let mut subjects = vec![contract.partner_id()];
             subjects.extend(added_buyers.iter().copied());
@@ -2720,7 +2755,10 @@ mod tests {
             match result {
                 Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
                     assert_eq!(field, "broker_id");
-                    assert_eq!(message, crate::application::usecases::brokerage::CONTRACT_STARTED);
+                    assert_eq!(
+                        message,
+                        crate::application::usecases::brokerage::CONTRACT_STARTED
+                    );
                 }
                 other => panic!("expected the started refusal, got {:?}", other.err()),
             }

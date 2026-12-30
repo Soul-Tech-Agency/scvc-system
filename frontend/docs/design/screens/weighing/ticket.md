@@ -339,9 +339,8 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 | corrigido e relançado.                                       |
 |                                                              |
 | O financeiro cancela a venda ou a retirada que essa saída    |
-| gerou e remove a conta dela. Se a conta já tem baixa, ela é  |
-| mantida e a venda ou a retirada fica como «Desfeita»: estorne|
-| a baixa antes. Ao relançar o ticket, o financeiro cria a     |
+| gerou e remove a conta dela. Se a conta já tem baixa, o       |
+| lançamento não é desfeito: estorne a baixa antes. Ao relançar o ticket, o financeiro cria a     |
 | venda ou a retirada de novo. Uma venda nova começa sem o     |
 | preço que você tinha digitado.                               |
 |                                                              |

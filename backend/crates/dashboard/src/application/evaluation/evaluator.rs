@@ -164,6 +164,10 @@ pub fn leaf_unit(leaf: &MetricLeaf, products: &HashMap<Uuid, Product>) -> Option
     Some(match leaf.metric() {
         Metric::AccountBalance
         | Metric::CardsOwed
+        | Metric::InterestPaid
+        | Metric::InterestReceived
+        | Metric::DiscountObtained
+        | Metric::DiscountGiven
         | Metric::ReceivableOpen
         | Metric::PayableOpen
         | Metric::ReceivableOverdue
@@ -389,6 +393,10 @@ pub(super) async fn figure(
     let amount = match leaf.metric() {
         Metric::AccountBalance => money(reader.account_balance(params.account_id).await??),
         Metric::CardsOwed => money(reader.cards_owed().await?),
+        Metric::InterestPaid => money(reader.interest_and_discounts().await?.interest_paid),
+        Metric::InterestReceived => money(reader.interest_and_discounts().await?.interest_received),
+        Metric::DiscountObtained => money(reader.interest_and_discounts().await?.discount_obtained),
+        Metric::DiscountGiven => money(reader.interest_and_discounts().await?.discount_given),
         Metric::ReceivableOpen => money(reader.titles(params.due_until).await?.receivable_open),
         Metric::PayableOpen => money(reader.titles(params.due_until).await?.payable_open),
         Metric::ReceivableOverdue => money(reader.titles(None).await?.receivable_overdue),

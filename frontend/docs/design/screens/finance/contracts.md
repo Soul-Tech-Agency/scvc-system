@@ -196,3 +196,7 @@ Decided by the user, 2026-10-26 (`docs/product/features/farm-vs-grain-merchant.m
 - Row actions "Registrar compra neste contrato" / "Registrar fixação por compra" and "Ligar a contrato de compra" are not drawn; "Cobertura" and "Margem bruta" columns are not drawn (they come from links to purchase contracts); "Fixado" and the sale's fixation action stay.
 - The header button "Novo contrato" opens the form with `tipo=venda` fixed (`contract-form.md`, "On a farm").
 - Everything is decided from `kind` in the company in the session, with no extra call.
+
+## A paid broker replaced or removed (K3)
+
+On saving the contract, with a payment on the broker's bill and `title:read`: dialog "O corretor já recebeu parte", "{nome} ainda tem {R$} a receber neste contrato.". With a fixed amount: "Pagar ao corretor atual" (marked), "Não pagar", "Passar para o novo corretor" (only when replacing; his fixed amount becomes what is left); the last two ask "Motivo". Buttons "Cancelar" and "Continuar".

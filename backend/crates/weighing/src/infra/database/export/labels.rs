@@ -124,6 +124,7 @@ pub fn stock_rejection(code: &str) -> &str {
         "movement_not_found" => "Movimento não encontrado",
         "possible_duplicate" => "Possível duplicado",
         "application_required" => "Só sai por aplicação",
+        "title_has_settlements" => "Conta com baixa",
         other => other,
     }
 }
@@ -263,6 +264,7 @@ mod tests {
                 "movement_not_found",
                 "possible_duplicate",
                 "application_required",
+                "title_has_settlements",
             ]
             .map(stock_rejection),
             [
@@ -275,6 +277,7 @@ mod tests {
                 "Movimento não encontrado",
                 "Possível duplicado",
                 "Só sai por aplicação",
+                "Conta com baixa",
             ]
         );
     }

@@ -14,7 +14,14 @@ import { GRAMS_PER_SACA } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
 import { useRemoveContractLink } from "../api/contract-links";
-import { contractQueryOptions, useCloseContract, useRemoveContract, useUpdateContract, type Contract } from "../api/contracts";
+import {
+  contractQueryOptions,
+  useCloseContract,
+  useRemoveContract,
+  useReopenContract,
+  useUpdateContract,
+  type Contract,
+} from "../api/contracts";
 import { useRemoveFixation, type Fixation } from "../api/fixations";
 import { contractInSentence } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
@@ -52,7 +59,7 @@ export function missingValueText(cents: number): string {
 }
 
 type ContractTarget = Pick<Contract, "id" | "kind" | "number" | "partner_name"> &
-  Partial<Pick<Contract, "brokerage" | "missing" | "missing_value" | "tolerated">>;
+  Partial<Pick<Contract, "brokerage" | "missing" | "missing_value" | "tolerated" | "within_tolerance" | "unpriced_delivered">>;
 
 export function closeContractTitle(contract: ContractTarget): string {
   return `Encerrar ${contractInSentence(contract)}?`;
@@ -92,6 +99,50 @@ type DialogBase = {
   onCloseAutoFocus?: (event: Event) => void;
 };
 
+export const REOPEN_TEXTS = {
+  menu: "Reabrir contrato",
+  title: "Reabrir o contrato?",
+  text: "O contrato volta a receber entregas, fixações e ligações. A cobrança da diferença feita no encerramento, se ainda não foi paga, é retirada.",
+  confirm: "Reabrir contrato",
+  pending: "Reabrindo…",
+  reason: "Motivo da reabertura",
+  reasonRequired: "Informe o motivo da reabertura, com pelo menos 10 caracteres.",
+  done: "Contrato reaberto.",
+};
+
+export function ReopenContractDialog({
+  target,
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+}: {
+  target: Pick<ContractTarget, "id"> | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
+  const reopen = useReopenContract();
+  return (
+    <ConfirmDialog
+      open={open && target !== null}
+      onOpenChange={onOpenChange}
+      title={REOPEN_TEXTS.title}
+      description={REOPEN_TEXTS.text}
+      confirmLabel={REOPEN_TEXTS.confirm}
+      pendingLabel={REOPEN_TEXTS.pending}
+      variant="default"
+      reason={{ label: REOPEN_TEXTS.reason, required: REOPEN_TEXTS.reasonRequired }}
+      codes={["contract_shortfall_paid", "conflict"]}
+      onConfirm={async (reason) => {
+        if (!target) return;
+        await reopen.mutateAsync({ id: target.id, reason });
+        notify.success(REOPEN_TEXTS.done);
+      }}
+      onCloseAutoFocus={onCloseAutoFocus}
+    />
+  );
+}
+
 export function CloseContractDialog({
   target,
   open,
@@ -107,7 +158,8 @@ export function CloseContractDialog({
     staleTime: 0,
     retry: false,
   });
-  const tolerated = Boolean((latest.data ?? target)?.tolerated);
+  const now = latest.data ?? target;
+  const tolerated = Boolean(now?.tolerated || now?.within_tolerance);
   const missing = sacks(tolerated ? 0 : ((latest.data ?? target)?.missing ?? 0));
   const missingValue = tolerated ? 0 : ((latest.data ?? target)?.missing_value ?? 0);
   const brokerage = (latest.data ?? target)?.brokerage;
@@ -117,6 +169,7 @@ export function CloseContractDialog({
   const [typedDate, setTypedDate] = useState({ contract: "", value: "" });
   const dueOn = open && typedDate.contract === target?.id ? typedDate.value.trim() : "";
   const invalidDate = asksDate && dueOn !== "" && !isCalendarDate(dueOn);
+  const unpriced = now?.unpriced_delivered ?? 0;
   return (
     <ConfirmDialog
       open={open && target !== null}
@@ -131,6 +184,11 @@ export function CloseContractDialog({
           ) : null}
           {missingValue > 0 ? (
             <span className="mb-2 block font-medium text-foreground tabular-nums">{missingValueText(missingValue)}</span>
+          ) : null}
+          {unpriced > 0 ? (
+            <span className="mb-2 block font-medium text-foreground tabular-nums">
+              <SackAbbr text={`Ainda há ${sacks(unpriced)} entregues sem preço.`} />
+            </span>
           ) : null}
           {CONTRACT_DIALOG_TEXTS.closeText}
         </>

@@ -28,8 +28,10 @@ use crate::application::usecases::contract::register::{
 use crate::application::usecases::contract::remove::{
     RemoveContractRequest, RemoveContractUseCase,
 };
+use crate::application::usecases::contract::reopen::{ReopenContractRequest, ReopenContractUseCase};
 use crate::application::usecases::contract::tolerate::{
-    TolerateContractRequest, TolerateContractUseCase,
+    SetTolerancePercentRequest, SetTolerancePercentUseCase, TolerateContractRequest,
+    TolerateContractUseCase,
 };
 use crate::application::usecases::contract::update::{
     UpdateContractRequest, UpdateContractUseCase,
@@ -46,6 +48,20 @@ pub struct ContractToleranceData {
 #[serde(deny_unknown_fields)]
 pub struct ContractToleranceBody {
     tolerated: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractTolerancePercentBody {
+    #[schema(example = "0.50")]
+    percent: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractReopenBody {
+    /// Why it is opened again, 10 to 200 characters.
+    reason: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -211,6 +227,14 @@ impl BarterData {
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+pub struct BrokerLeftoverBody {
+    /// What stays with the broker who leaves, in cents: from what was paid to the agreed amount
+    keeps: i64,
+    reason: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateContractBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>, example = "CT-7781")]
@@ -241,6 +265,9 @@ pub struct UpdateContractBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<BrokerageBody>)]
     brokerage: Option<Option<BrokerageBody>>,
+    /// Only when a broker of a fixed amount who was already paid in part leaves or changes; never
+    /// by the assistant
+    brokerage_leftover: Option<BrokerLeftoverBody>,
     quality_items: Option<Vec<QualityItemBody>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<BarterBody>)]
@@ -368,6 +395,13 @@ pub struct ContractData {
     /// Absent while the difference is not tolerated.
     #[serde(skip_serializing_if = "Option::is_none")]
     tolerated: Option<ContractToleranceData>,
+    /// The percentage of the contract that may be missing without a warning; absent when none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(example = "0.50")]
+    tolerance_percent: Option<String>,
+    /// Only when something is missing and it fits in `tolerance_percent`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    within_tolerance: bool,
     #[schema(example = "purchase")]
     kind: String,
     #[schema(required = true, example = "004/2026")]
@@ -496,6 +530,10 @@ impl ContractData {
             },
             closed_at: contract.closed_at(),
             shortfall: ContractShortfallData::of(view),
+            tolerance_percent: view
+                .tolerance_percent
+                .map(|value| format!("{}.{:02}", value / 100, value % 100)),
+            within_tolerance: view.within_tolerance,
             tolerated: view.tolerated.map(|stamp| ContractToleranceData {
                 at: stamp.at,
                 by: AttachmentMemberData::new(stamp.by, &|id| {
@@ -798,6 +836,10 @@ pub async fn update(
     ApiJson(body): ApiJson<UpdateContractBody>,
 ) -> Result<Json<ContractBody>, UseCaseError> {
     let response = UpdateContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .with_broker_leftover(
+            body.brokerage_leftover
+                .map(|leftover| (leftover.keeps, leftover.reason)),
+        )
         .handle(
             &actor,
             UpdateContractRequest {
@@ -856,12 +898,91 @@ pub async fn tolerance(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<ContractToleranceBody>,
 ) -> Result<Json<ContractBody>, UseCaseError> {
-    let response = TolerateContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
+    let response =
+        TolerateContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                TolerateContractRequest {
+                    id,
+                    tolerated: body.tolerated,
+                },
+            )
+            .await?;
+    Ok(Json(ContractBody {
+        data: ContractData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/contracts/{id}/tolerance-percent",
+    operation_id = "finance_contract_tolerance_percent",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The contract's id")),
+    request_body = ContractTolerancePercentBody,
+    responses(
+        (status = 200, description = "The contract with its `tolerance_percent`: a shortage within it gives no warning (`within_tolerance`). No quantity, value, or account changes", body = ContractBody),
+        (status = 400, description = "Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `contract:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 422, description = "A percentage of 0 or less, above 100, or with more than 2 decimals (`invalid`, `percent`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn tolerance_percent(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ContractTolerancePercentBody>,
+) -> Result<Json<ContractBody>, UseCaseError> {
+    let response =
+        SetTolerancePercentUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                SetTolerancePercentRequest {
+                    id,
+                    percent: body.percent,
+                },
+            )
+            .await?;
+    Ok(Json(ContractBody {
+        data: ContractData::new(&response.data, &response.labels),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/contracts/{id}/reopen",
+    operation_id = "finance_contract_reopen",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The contract's id")),
+    request_body = ContractReopenBody,
+    responses(
+        (status = 200, description = "The contract, open again: `shortfall` is gone and the unpaid account of the difference is removed. Reopening an open contract changes nothing", body = ContractBody),
+        (status = 400, description = "Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Not the owner, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "A reason out of 10 to 200 characters (`invalid`, `reason`), or the account of the difference has a payment or a write-off (`contract_shortfall_paid`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reopen(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ContractReopenBody>,
+) -> Result<Json<ContractBody>, UseCaseError> {
+    let response = ReopenContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(
             &actor,
-            TolerateContractRequest {
+            ReopenContractRequest {
                 id,
-                tolerated: body.tolerated,
+                reason: body.reason,
             },
         )
         .await?;

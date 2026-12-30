@@ -699,6 +699,36 @@ async fn a_replayed_input_purchase_pays_and_stocks_once(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_carrier_freight_of_an_input_purchase_is_saved_with_it_and_stays(pool: PgPool) {
+    let http = Http::new(&pool).await;
+    let case = input_purchase(&http).await;
+    let clerk = reader(
+        &case.clerk(&http),
+        &["input_purchase:create", "freight:create", "freight:delete"],
+    );
+    let mut body = case.body.clone();
+    body["freight"] = json!({
+        "value": 100_000, "carrier_id": http.kit.carrier, "due_on": "2026-04-10"
+    });
+
+    let (status, saved) = case.post(&http, &clerk, None, &body).await;
+
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+    let data = &saved["data"];
+    assert_eq!(data["total"], 1_200_000);
+    assert_eq!(data["freight_value"], 100_000);
+    assert_eq!(data["items"][0]["stock_cost"], 1_300_000);
+    let freight = format!("/freights/{}", data["freight_id"].as_str().unwrap());
+    let (status, refused) = read(
+        http.send(Method::DELETE, &freight, &clerk, None, Value::Null)
+            .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "freight_of_input_purchase");
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_key_of_an_input_purchase_undone_since_is_refused(pool: PgPool) {
     let http = Http::new(&pool).await;
     let case = input_purchase(&http).await;

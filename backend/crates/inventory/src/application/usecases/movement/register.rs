@@ -3007,6 +3007,20 @@ mod tests {
             self.0.register(movements, inbox, records).await
         }
 
+        async fn register_reversal(
+            &self,
+            reversals: &[Movement],
+            inbox: Option<&shared_kernel::events::InboxEntry>,
+            records: crate::application::repositories::traits::movement_repository::RecordMovements<
+                '_,
+            >,
+            accounts: &crate::application::ports::undo_check::UndoAccounts,
+        ) -> Result<Registration, shared_kernel::RepositoryError> {
+            self.0
+                .register_reversal(reversals, inbox, records, accounts)
+                .await
+        }
+
         async fn register_exit_reversal(
             &self,
             company_id: Uuid,
@@ -3015,12 +3029,13 @@ mod tests {
             records: crate::application::repositories::traits::movement_repository::RecordMovements<
                 '_,
             >,
+            accounts: &crate::application::ports::undo_check::UndoAccounts,
         ) -> Result<
             crate::application::repositories::traits::movement_repository::ExitReversal,
             shared_kernel::RepositoryError,
         > {
             self.0
-                .register_exit_reversal(company_id, exit_id, reversals, records)
+                .register_exit_reversal(company_id, exit_id, reversals, records, accounts)
                 .await
         }
 

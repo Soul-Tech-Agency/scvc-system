@@ -32,6 +32,8 @@ pub enum RateValueInput {
     Text(String),
 }
 
+pub const NO_LEFTOVER: &str = "Só há sobra quando um corretor já pago sai ou é trocado.";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RateInput {
     pub kind: String,
@@ -338,6 +340,35 @@ impl Book {
         let commission = self.commissions[index].clone();
         self.changed.insert(commission.id());
         Some(commission)
+    }
+
+    /// Before a paid broker of a fixed amount leaves: what stays with him, never below what was
+    /// paid; the rest is no longer owed to him.
+    async fn keep(
+        &mut self,
+        repositories: &Repositories,
+        ports: &Ports,
+        actor: &Actor,
+        amount: i64,
+    ) -> Result<(), UseCaseError> {
+        let CommissionRate::Fixed(total) = self.brokerage.rate() else {
+            return Err(invalid(
+                "brokerage_leftover",
+                "Só a comissão de valor fixo pode ser reduzida.",
+            ));
+        };
+        if amount < self.paid() || amount > total {
+            return Err(invalid(
+                "keeps",
+                "O corretor fica com no mínimo o que já recebeu e no máximo o valor combinado.",
+            ));
+        }
+        let terms = BrokerageTerms {
+            rate: CommissionRate::Fixed(amount),
+            ..self.brokerage.terms()
+        };
+        self.retune(repositories, terms).await?;
+        self.settle(repositories, ports, actor).await
     }
 
     pub fn end(&mut self) {
@@ -898,8 +929,16 @@ pub async fn change_brokerage(
     actor: &Actor,
     contract: &Contract,
     patch: &BrokeragePatch,
+    keeps: Option<i64>,
 ) -> Result<Vec<Book>, UseCaseError> {
-    let current = current_book(repositories, contract).await?;
+    let mut current = current_book(repositories, contract).await?;
+    if let Some(keeps) = keeps {
+        let book = current
+            .as_mut()
+            .filter(|book| book.has_settlements() && leaves(book, patch))
+            .ok_or_else(|| invalid("brokerage_leftover", NO_LEFTOVER))?;
+        book.keep(repositories, ports, actor, keeps).await?;
+    }
     let (input, mut book) = match (patch, current) {
         (BrokeragePatch::Remove, None) => return Ok(Vec::new()),
         (BrokeragePatch::Set(input), None) => {
@@ -961,6 +1000,15 @@ pub async fn change_brokerage(
     let mut next = Book::start(contract, terms);
     next.settle(repositories, ports, actor).await?;
     Ok(vec![book, next])
+}
+
+fn leaves(book: &Book, patch: &BrokeragePatch) -> bool {
+    match patch {
+        BrokeragePatch::Remove => true,
+        BrokeragePatch::Set(input) => input
+            .broker_id
+            .is_some_and(|broker_id| broker_id != book.brokerage().broker_id()),
+    }
 }
 
 /// `commission_below_paid`, with the NC-19 text when the amount stays above what was paid with

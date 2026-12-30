@@ -15,7 +15,7 @@ A farm ties a service or an expense to a talhão in a safra, a plantio of `farmi
 A product bought as an input purchase enters a plantio's cost when it is applied. The same purchase also typed as a payable or an outgoing lançamento of that plantio would count twice. The system warns, and never refuses; no figure changes.
 
 - `GET /input-purchases/alike?supplier_id=&category_id=` finds the `Registered` input purchases of the last 120 days (a proposal), today included, of that supplier **or** of that category: `total`, and up to 10 in `purchases` (`id`, `purchased_on`, `supplier_name`, `category_name`, `total`), latest first. Without either parameter it finds none.
-- It is for who may write the expense: the owner, or `title:create`, `title:update`, `transaction:create`, or `transaction:update`. Without `input_purchase:read` the answer has only `total`, and `purchases` is empty.
+- It is for who may write the expense: the owner, or `title:create`, `title:update`, `transaction:create`, or `transaction:update`. Without `input_purchase:read` the answer says only whether there is one: `total` is 0 or 1, never the count, and `purchases` is empty, so nobody learns supplier by supplier how often the company buys inputs.
 - The forms ask it once a talhão is chosen. A lançamento has no supplier, so only its category counts.
 - On the other side, the form of an application lists the expenses already linked to that plantio, for who has `field_cost:read` (`crates/farming/docs/costs-and-yield.md`).
 

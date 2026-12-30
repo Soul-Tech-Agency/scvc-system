@@ -203,6 +203,18 @@ describe("ContractEditPage, the broker", () => {
     await waitFor(() => expect(patches).toEqual([{ brokerage: { rate: { kind: "per_sack", value: 12 } } }]));
   });
 
+  it("says no other broker can be added when taking it off a contract that started", async () => {
+    editSetup(aSaleContract({ brokerage: aBrokerage(), delivered: sacks(100) }));
+    renderPage(<ContractEditPage id="c" />);
+    await screen.findByRole("textbox", { name: /Comissão por saca/ });
+    await userEvent.click(await screen.findByRole("button", { name: "Limpar corretor" }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+    expect(await screen.findByRole("alertdialog", { name: "Tirar o corretor Valdemar?" })).toHaveAccessibleDescription(
+      /Depois não dá para incluir outro neste contrato; para trocar, escolha o novo em vez de tirar\.$/,
+    );
+  });
+
   it("confirms taking the broker off when commissions were earned", async () => {
     const patches = editSetup(aSaleContract({ brokerage: aBrokerage() }));
     renderPage(<ContractEditPage id="c" />);

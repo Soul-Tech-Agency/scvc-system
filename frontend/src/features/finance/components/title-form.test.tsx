@@ -102,6 +102,58 @@ describe("TitleCreatePage", () => {
     ]);
   });
 
+  const repeated = {
+    error: {
+      ...errorBody("possible_duplicate_title", "Já existe uma conta igual a esta.").error,
+      duplicates: [
+        { id: "t-1", description: "Energia já lançada", amount: 184_000, due_on: "2026-10-10" },
+        { id: null, description: null, amount: 184_000, due_on: "2026-10-10" },
+      ],
+    },
+  };
+
+  async function submitRepeated() {
+    setup();
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/titles", async ({ request, response }) => {
+        const body = await request.json();
+        bodies.push(body);
+        return body.confirm_duplicate ? response(201).json({ data: aTitle() }) : response(409).json(repeated);
+      }),
+    );
+    renderPage(<TitleCreatePage kind="payable" />, { searchParams: `?parceiro=${PARTNER_ID}` });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Pagar a (opcional)" })).toHaveTextContent("CPFL"));
+    await userEvent.type(screen.getByRole("textbox", { name: "Descrição" }), "Energia de setembro");
+    await choose("Categoria", "Energia");
+    await userEvent.type(screen.getByRole("textbox", { name: "Valor total" }), "184000");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar conta a pagar" }));
+    return { bodies, dialog: await screen.findByRole("alertdialog", { name: "Esta conta parece repetida" }) };
+  }
+
+  it("shows the bills that look the same and saves only when confirmed", async () => {
+    const { bodies, dialog } = await submitRepeated();
+    expect(within(dialog).getByText(/^Energia já lançada: R\$\s1\.840,00, vencimento em 10\/10\/2026$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Uma conta que você não pode ver: /)).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty("confirm_duplicate");
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar assim mesmo" }));
+
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/financeiro/contas-a-pagar/${TITLE_ID}`));
+    expect(bodies).toEqual([bodies[0], { ...bodies[0], confirm_duplicate: true }]);
+  });
+
+  it("goes back to the form with what was typed, saving nothing", async () => {
+    const { bodies, dialog } = await submitRepeated();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveFocus());
+    expect(screen.getByRole("textbox", { name: "Descrição" })).toHaveValue("Energia de setembro");
+    expect(bodies).toHaveLength(1);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("registers another, keeping the category and moving the focus to the description", async () => {
     const bodies = setup();
     renderPage(<TitleCreatePage kind="payable" />, { searchParams: `?parceiro=${PARTNER_ID}` });

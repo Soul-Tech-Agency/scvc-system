@@ -680,6 +680,7 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 | 201 | closes; toast "Conta criada." (no action: `notify` has none, and the focus already lands on the conta's link in "Duplicatas"; accepted deviation, S7 9e7918d3); the section reloads; focus on the conta's link |
 | 200 `created: false` | closes; toast "Esta nota já tinha uma conta." (no action, as above); focus on the conta's link. Never a duplicate |
 | 409 `fiscal_note_draft_changed` | the draft reloads; `Alert`: "A nota mudou. Confira as parcelas e confirme de novo." Category and description stay |
+| 409 `possible_duplicate_title` | the dialog "Esta conta parece repetida" of `finance/title-form.md`, over this one; "Salvar assim mesmo" creates the conta, "Voltar" keeps what was typed |
 | 422 `invoice_operation_has_title` | `Alert`: "Esta nota está ligada a uma compra/venda/frete que já gera a conta." |
 | 422 `invoice_linked_to_title` | `Alert` with the API's message and "Ver a conta" |
 | 422 `fiscal_note_without_duplicatas` | `Alert` with the API's message and "Atualizar" |

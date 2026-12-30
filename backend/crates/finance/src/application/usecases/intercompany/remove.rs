@@ -4,7 +4,10 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Counterparties, OnTheirCard, account_not_offered, side_purged, title_has_settlements};
+use super::{
+    Counterparties, OnTheirCard, account_not_offered, audit_readers, side_purged,
+    title_has_settlements,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{bill_touches, purchase_has_refund, purchase_to_undo};
 use crate::application::usecases::paid_by_other::installment_marked;
@@ -162,6 +165,7 @@ impl RemoveIntercompanyPaymentUseCase {
                 "reversal_reason": reason,
             }))
             .personal_fields(["/description", "/account_name", "/reversal_reason"])
+            .read_permission(audit_readers(payment.payroll()))
         };
         let expense_copy = copy(
             PaymentSide::Expense,

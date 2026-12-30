@@ -13,8 +13,8 @@ use super::dashboard_chart_queries::{
     find_withdrawn_by_month,
 };
 use super::dashboard_queries::{
-    HarvestTradeTotals, TradedTotals, find_account_balance_total, find_harvest_trade_totals,
-    find_title_totals,
+    HarvestTradeTotals, InterestAndDiscountTotals, TradedTotals, find_account_balance_total,
+    find_harvest_trade_totals, find_interest_and_discounts, find_title_totals,
 };
 use super::dashboard_queries_tests::{prepare, seed};
 use super::expense_report_tests::{answer, mirror, rich};
@@ -258,6 +258,34 @@ async fn pay(pool: &PgPool, company_id: Uuid, account_id: Uuid, title_id: Uuid, 
     .execute(pool)
     .await
     .unwrap();
+}
+
+async fn pay_with(
+    pool: &PgPool,
+    account: (Uuid, Uuid),
+    title_id: Uuid,
+    (amount, interest, discount): (i64, i64, i64),
+    on: &str,
+) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, account_id, amount, interest, discount,
+            settled_on, created_at)
+         VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, now())",
+    )
+    .bind(id)
+    .bind(account.0)
+    .bind(title_id)
+    .bind(account.1)
+    .bind(amount)
+    .bind(interest)
+    .bind(discount)
+    .bind(date(on))
+    .execute(pool)
+    .await
+    .unwrap();
+    id
 }
 
 struct Boa {
@@ -1076,6 +1104,69 @@ async fn the_income_equals_the_category_report(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn interest_and_discounts_are_a_figure_and_stay_in_the_category_of_the_bill(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let bank = account(&pool, company_id, "Banco", 0, "2026-01-01").await;
+    let energy = new_category(&pool, company_id, "Energia", CategoryKind::Expense).await;
+    let sales = new_category(&pool, company_id, "Vendas", CategoryKind::Income).await;
+    let own = (company_id, bank);
+    let bill = async |kind: &str, category_id: Uuid| {
+        let installments = [("2026-03-10", 80_000, 80_000)];
+        title(&pool, company_id, kind, category_id, &installments).await
+    };
+    let power = bill("payable", energy).await;
+    pay_with(&pool, own, power, (80_000, 1_600, 0), "2026-03-31").await;
+    let early = bill("payable", energy).await;
+    pay_with(&pool, own, early, (80_000, 0, 700), "2026-04-01").await;
+    let undone = bill("payable", energy).await;
+    let payment = pay_with(&pool, own, undone, (80_000, 5_000, 0), "2026-03-15").await;
+    let removed = bill("payable", energy).await;
+    pay_with(&pool, own, removed, (80_000, 6_000, 0), "2026-03-15").await;
+    let sale = bill("receivable", sales).await;
+    pay_with(&pool, own, sale, (40_000, 250, 0), "2026-03-01").await;
+    pay_with(&pool, own, sale, (40_000, 0, 90), "2026-03-20").await;
+    run(
+        &pool,
+        &format!(
+            "UPDATE finance.settlements SET deleted_at = now() WHERE id = '{payment}';
+             UPDATE finance.titles SET deleted_at = now() WHERE id = '{removed}';"
+        ),
+    )
+    .await;
+
+    let totals = async |company_id: Uuid, from: &str, until: &str| {
+        let mut conn = pool.acquire().await.unwrap();
+        find_interest_and_discounts(&mut conn, company_id, date(from), date(until))
+            .await
+            .unwrap()
+    };
+    let march = totals(company_id, "2026-03-01", "2026-04-01").await;
+    let april = totals(company_id, "2026-04-01", "2026-05-01").await;
+    let another = totals(Uuid::now_v7(), "2026-03-01", "2026-05-01").await;
+    let in_report = category(&pool, company_id, energy, "2026-03-01", "2026-04-01").await;
+
+    assert_eq!(
+        march,
+        InterestAndDiscountTotals {
+            interest_paid: 1_600,
+            interest_received: 250,
+            discount_obtained: 0,
+            discount_given: 90,
+        }
+    );
+    assert_eq!(
+        april,
+        InterestAndDiscountTotals {
+            discount_obtained: 700,
+            ..Default::default()
+        }
+    );
+    assert_eq!(another, InterestAndDiscountTotals::default());
+    assert_eq!(paid(&in_report.unwrap(), false), 81_600);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_compensation_counts_and_what_was_not_charged_does_not(pool: PgPool) {
     migrate(&pool).await;
     let kit = Kit::new();
@@ -1664,10 +1755,12 @@ async fn the_input_purchases_of_each_month_equal_the_list(pool: PgPool) {
             &pool,
             &format!(
                 "INSERT INTO finance.input_purchases
-                   (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
+                   (id, company_id, supplier_id, purchased_on, category_id, status, created_at,
+                    freight_value)
                  SELECT uid('{company_id}', 'input', n), '{company_id}', gen_random_uuid(),
                         '{until}'::date - n * 3, '{category}',
-                        (ARRAY['registered', 'registered', 'canceled', 'reverted'])[1 + n % 4], now()
+                        (ARRAY['registered', 'registered', 'canceled', 'reverted'])[1 + n % 4], now(),
+                        CASE WHEN n % 3 = 0 THEN 777 END
                  FROM generate_series(1, 90) n;
                  INSERT INTO finance.input_purchase_items
                    (input_purchase_id, line, product_id, quantity, cost)

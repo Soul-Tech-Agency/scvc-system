@@ -171,7 +171,7 @@ describe("a pending sale changed by someone else", () => {
 
   it("asks to confirm a price far from the lousa and then saves it", async () => {
     const bodies = serve(["ok"]);
-    serveBoardPrices(() => [aBoardPrice({ product_id: opened.product_id, price_per_sack: 12_000 })]);
+    const boards = serveBoardPrices(() => [aBoardPrice({ product_id: opened.product_id, price_per_sack: 12_000 })]);
     const onOpenChange = show();
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "1200");
@@ -181,6 +181,7 @@ describe("a pending sale changed by someone else", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: "Salvar mesmo assim" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(bodies).toEqual([{ price_per_sack: 1_200 }]);
+    expect(boards.queries.map((query) => query.get("in_effect_on"))).toContain(opened.sold_on);
   });
 
   it("names the buyer when the sale was priced for another one", async () => {

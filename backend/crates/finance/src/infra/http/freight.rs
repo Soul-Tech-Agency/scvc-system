@@ -306,7 +306,7 @@ pub async fn get(
         (status = 403, description = "Missing `freight:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such freight, ticket, or carrier in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "It, or its payable, changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Who pays would change (`freight_payer_fixed`), its payable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Who pays would change (`freight_payer_fixed`), it is in the cost of an input purchase (`freight_of_input_purchase`), its payable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -350,7 +350,7 @@ pub async fn update(
         (status = 403, description = "Missing `freight:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such freight in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "It, or its payable, changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Its payable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)", body = ErrorBody),
+        (status = 422, description = "It is in the cost of an input purchase (`freight_of_input_purchase`), or its payable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

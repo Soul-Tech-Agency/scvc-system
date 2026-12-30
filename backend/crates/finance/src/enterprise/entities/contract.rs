@@ -790,6 +790,12 @@ impl Contract {
         Ok(())
     }
 
+    /// Opens it again, without what the closing recorded.
+    pub fn reopen(&mut self) {
+        self.closed_at = None;
+        self.shortfall = None;
+    }
+
     pub fn remove(&mut self) {
         if self.deleted_at.is_none() {
             self.deleted_at = Some(Utc::now());

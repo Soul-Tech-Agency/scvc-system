@@ -42,7 +42,7 @@ async fn title_of(
     }
 }
 
-async fn is_payroll(
+pub(crate) async fn is_payroll(
     repositories: &Repositories,
     actor: &Actor,
     title: &Title,

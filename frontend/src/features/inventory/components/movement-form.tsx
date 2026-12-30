@@ -87,7 +87,7 @@ import { errorBalanceOf } from "../lib/error-balance";
 import { isNotFound } from "../lib/page-errors";
 import { estimatedCost } from "../lib/stock-math";
 import { COMPANY_OWNER, WITHOUT_HARVEST, harvestIdOf, ownerIdOf } from "../lib/stock-params";
-import { useFocusAfterSubmit } from "../lib/use-focus-after-submit";
+import { useFocusAfterSubmit } from "@/lib/use-focus-after-submit";
 import {
   DIRECTIONS,
   MANUAL_KINDS,

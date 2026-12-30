@@ -1084,7 +1084,7 @@ async fn write_settlement(
             let updated = sqlx::query(
                 "UPDATE finance.settlements
                  SET deleted_at = $3, account_id = $4, amount = $5, interest = $6, discount = $7,
-                     settled_on = $8, reversal_reason = $9
+                     settled_on = $8, reversal_reason = $9, adjustment_reason = $10
                  WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
             )
             .bind(settlement.id())
@@ -1096,6 +1096,7 @@ async fn write_settlement(
             .bind(settlement.discount())
             .bind(settlement.settled_on())
             .bind(settlement.reversal_reason())
+            .bind(settlement.adjustment_reason())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -2438,8 +2439,8 @@ async fn write_input_purchase(
             sqlx::query(
                 "INSERT INTO finance.input_purchases
                    (id, company_id, supplier_id, invoice_number, purchased_on, category_id, status,
-                    version, created_at, purchase_request_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                    version, created_at, purchase_request_id, freight_value, freight_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
             )
             .bind(purchase.id())
             .bind(purchase.company_id())
@@ -2451,6 +2452,8 @@ async fn write_input_purchase(
             .bind(purchase.version())
             .bind(purchase.created_at())
             .bind(purchase.purchase_request_id())
+            .bind(purchase.freight_value())
+            .bind(purchase.freight_id())
             .execute(&mut *conn)
             .await?;
             let items = purchase.items();
@@ -2898,15 +2901,49 @@ impl PgUnitOfWork {
                 return Err(conflict("contract_attachments"));
             }
         }
+        for change in &changes.tolerance_percents {
+            let updated = sqlx::query(
+                "UPDATE finance.contracts SET tolerance_hundredths = $3
+                 WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(change.contract_id)
+            .bind(change.company_id)
+            .bind(change.hundredths)
+            .execute(&mut *tx)
+            .await?;
+            expect_one(updated.rows_affected(), "contracts")?;
+        }
+        for reopening in &changes.reopenings {
+            let updated = sqlx::query(
+                "UPDATE finance.contracts
+                 SET closed_at = NULL, shortfall_owed_by = NULL, shortfall_quantity = NULL,
+                     shortfall_contract_price = NULL, shortfall_board_price = NULL,
+                     shortfall_suggested_amount = NULL, shortfall_amount = NULL,
+                     reopened_at = now(), reopened_by = $4, reopen_reason = $5,
+                     version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3
+                   AND closed_at IS NOT NULL AND deleted_at IS NULL",
+            )
+            .bind(reopening.contract.id())
+            .bind(reopening.contract.company_id())
+            .bind(reopening.contract.version())
+            .bind(reopening.by)
+            .bind(&reopening.reason)
+            .execute(&mut *tx)
+            .await?;
+            expect_one(updated.rows_affected(), "contracts")?;
+        }
         for tolerance in &changes.tolerances {
             let updated = sqlx::query(
-                "UPDATE finance.contracts SET tolerated_at = $3, tolerated_by = $4
+                "UPDATE finance.contracts
+                 SET tolerated_at = $3, tolerated_by = $4, tolerated_missing = $5
                  WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
             )
             .bind(tolerance.contract_id)
             .bind(tolerance.company_id)
-            .bind(tolerance.stamp.map(|stamp| stamp.at))
-            .bind(tolerance.stamp.map(|stamp| stamp.by))
+            .bind(tolerance.tolerated.map(|(stamp, _)| stamp.at))
+            .bind(tolerance.tolerated.map(|(stamp, _)| stamp.by))
+            .bind(tolerance.tolerated.map(|(_, missing)| missing))
             .execute(&mut *tx)
             .await?;
             expect_one(updated.rows_affected(), "contracts")?;
@@ -2937,14 +2974,14 @@ impl PgUnitOfWork {
         for change in &changes.withdrawals {
             write_withdrawal(&mut tx, change).await?;
         }
+        for change in &changes.freights {
+            write_freight(&mut tx, change).await?;
+        }
         for change in &changes.input_purchases {
             write_input_purchase(&mut tx, change).await?;
         }
         for change in &changes.employee_payments {
             write_employee_payment(&mut tx, change).await?;
-        }
-        for change in &changes.freights {
-            write_freight(&mut tx, change).await?;
         }
         for change in &changes.harvest_closings {
             match change {

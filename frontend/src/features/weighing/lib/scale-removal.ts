@@ -115,6 +115,9 @@ const REASON_SENTENCES: Readonly<Record<string, string>> = {
 };
 
 export function reviewReasonText(code: string, stockRejection: string | null): { text: string; known: boolean } {
+  if (code === "stock_rejected" && stockRejection === "title_has_settlements") {
+    return { text: "A conta da venda ou da retirada tem baixa. Estorne a baixa antes de estornar o ticket.", known: true };
+  }
   if (code === "stock_rejected") {
     return { text: `O estoque recusou o estorno: ${stockRejection ?? ""}.`, known: true };
   }

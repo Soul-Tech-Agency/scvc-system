@@ -248,7 +248,23 @@ pub struct SettingsChange {
 pub struct ContractTolerance {
     pub company_id: Uuid,
     pub contract_id: Uuid,
-    pub stamp: Option<Stamp>,
+    /// Who and when, with the difference accepted.
+    pub tolerated: Option<(Stamp, i64)>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct TolerancePercent {
+    pub company_id: Uuid,
+    pub contract_id: Uuid,
+    pub hundredths: Option<i32>,
+}
+
+/// A closed contract opened again; `contract` already is as it stays.
+#[derive(Debug, Clone)]
+pub struct ContractReopening {
+    pub contract: Contract,
+    pub by: Uuid,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -309,6 +325,8 @@ pub struct Changes {
     pub settings: Option<SettingsChange>,
     pub contracts: Vec<Stored<Contract>>,
     pub tolerances: Vec<ContractTolerance>,
+    pub reopenings: Vec<ContractReopening>,
+    pub tolerance_percents: Vec<TolerancePercent>,
     pub suggested_numbers: Vec<uuid::Uuid>,
     pub touched_contracts: Vec<Contract>,
     pub removed_attachments: Vec<ContractAttachment>,

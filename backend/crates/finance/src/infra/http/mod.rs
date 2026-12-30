@@ -246,7 +246,12 @@ pub fn router(
                 .delete(contract::remove),
         )
         .route("/contracts/{id}/close", post(contract::close))
+        .route("/contracts/{id}/reopen", post(contract::reopen))
         .route("/contracts/{id}/tolerance", post(contract::tolerance))
+        .route(
+            "/contracts/{id}/tolerance-percent",
+            post(contract::tolerance_percent),
+        )
         .route(
             "/partner-contracts",
             post(partner_contract::register).get(partner_contract::list),
@@ -937,7 +942,9 @@ pub struct StatementsApiDoc;
         contract::get,
         contract::update,
         contract::close,
+        contract::reopen,
         contract::tolerance,
+        contract::tolerance_percent,
         contract::remove,
         partner_contract::register,
         partner_contract::list,
@@ -1334,6 +1341,7 @@ pub struct StatementsApiDoc;
         withdrawal::WithdrawalWaiverAllocationData,
         withdrawal::LinkPartnerContractBody,
         withdrawal::WithdrawalListBody,
+        input_purchase::InputPurchaseFreightBody,
         input_purchase::InputPurchaseItemBody,
         input_purchase::PaidFromBody,
         input_purchase::RegisterInputPurchaseBody,

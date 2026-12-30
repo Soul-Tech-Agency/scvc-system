@@ -571,7 +571,7 @@ async fn the_catalog_follows_the_permissions_and_the_kind(pool: PgPool) {
     };
 
     let (_, all) = catalog(api.world.owner(), CompanyKind::GrainMerchant).await;
-    assert_eq!(ids(&all).len(), 18);
+    assert_eq!(ids(&all).len(), 22);
     assert_eq!(all["data"]["accounts"].as_array().unwrap().len(), 1);
     let products = all["data"]["products"].as_array().unwrap();
     assert_eq!(products[2]["crop"], Value::Null);

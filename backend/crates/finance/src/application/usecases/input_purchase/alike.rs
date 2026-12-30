@@ -70,7 +70,7 @@ impl AlikeInputPurchasesUseCase {
             .await?;
         if !actor.has("input_purchase:read") {
             return Ok(AlikeInputPurchasesResponse {
-                total: purchases.total,
+                total: purchases.total.min(1),
                 ..AlikeInputPurchasesResponse::default()
             });
         }
@@ -156,9 +156,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tells_only_how_many_to_who_may_not_read_purchases() {
+    async fn tells_only_whether_there_is_one_to_who_may_not_read_purchases() {
         let kit = Kit::new();
-        purchase(&kit, kit.supplier, "Combustível", 1);
+        assert_eq!(
+            alike(&kit, &["transaction:create"], Some(kit.supplier), None)
+                .await
+                .unwrap(),
+            (0, vec![])
+        );
+        for days_ago in 1..=3 {
+            purchase(&kit, kit.supplier, "Combustível", days_ago);
+        }
 
         assert_eq!(
             alike(&kit, &["transaction:create"], Some(kit.supplier), None)

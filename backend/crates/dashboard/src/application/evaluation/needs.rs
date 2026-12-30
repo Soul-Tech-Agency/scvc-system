@@ -27,6 +27,7 @@ enum Need {
     HarvestsInProgress(String),
     AccountBalance(Option<Uuid>),
     CardsOwed,
+    InterestAndDiscounts,
     Titles(Option<NaiveDate>),
     OpenContracts,
     UnsignedContracts,
@@ -83,6 +84,12 @@ fn add(needs: &mut HashSet<Need>, leaf: &MetricLeaf, products: &HashMap<Uuid, Pr
         }
         Metric::CardsOwed => {
             needs.insert(Need::CardsOwed);
+        }
+        Metric::InterestPaid
+        | Metric::InterestReceived
+        | Metric::DiscountObtained
+        | Metric::DiscountGiven => {
+            needs.insert(Need::InterestAndDiscounts);
         }
         Metric::ReceivableOpen
         | Metric::PayableOpen

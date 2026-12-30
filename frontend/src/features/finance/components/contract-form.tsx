@@ -113,6 +113,7 @@ import {
   type ContractFormValues,
 } from "../schemas/contract-schema";
 import { qualityItemErrorPath, rowsOf, sameQualityItems } from "../schemas/quality-items-schema";
+import { BrokerLeftoverDialog, type Leftover } from "./broker-leftover-dialog";
 import { BROKER_TEXTS, ContractBrokerFields, fixedDateLocked } from "./contract-broker-fields";
 import { BUYERS_TEXTS } from "./contract-buyers-editor";
 import { ContractBuyersSection } from "./contract-buyers-section";
@@ -178,6 +179,8 @@ export const CONTRACT_FORM_TEXTS = {
   termHelp: "Vale para as compras e vendas daqui em diante. As que já existem mantêm o vencimento.",
   lostOnRefresh: "Ao atualizar, o que você digitou se perde.",
   removeBrokerConfirm: "Tirar o corretor",
+  removeBrokerStarted:
+    "Depois não dá para incluir outro neste contrato; para trocar, escolha o novo em vez de tirar.",
   removeBrokerText: "As comissões já ganhas neste contrato e a conta a pagar do corretor saem junto. Esta ação não pode ser desfeita.",
   removeBrokerPaid: "O que já foi pago e ganho fica. As entregas daqui em diante não ganham comissão.",
   removeBrokerUnknown:
@@ -1216,10 +1219,7 @@ function useContractSteps({
     </>
   );
 
-  const brokerClosed =
-    current !== null &&
-    !current.brokerage &&
-    (current.delivered > 0 || current.fixed > 0 || Boolean(current.barter) || Boolean(current.shortfall));
+  const brokerClosed = current !== null && !current.brokerage && hasStarted(current);
 
   const extrasStep = (
     <>
@@ -1417,6 +1417,10 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
 
 const BLOCKING_CODES = ["contract_in_use", "contract_linked", "conflict", "contract_closed"];
 
+function hasStarted(contract: Contract): boolean {
+  return contract.delivered > 0 || contract.fixed > 0 || Boolean(contract.barter) || Boolean(contract.shortfall);
+}
+
 function removalText(brokerage: ContractBrokerage, canReadCommissions: boolean): string {
   if (!canReadCommissions) return CONTRACT_FORM_TEXTS.removeBrokerUnknown;
   if (brokerage.title_has_settlements) return CONTRACT_FORM_TEXTS.removeBrokerPaid;
@@ -1442,6 +1446,8 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
   const steps = useContractSteps({ form, current, locks, today, onAnnounce: announce });
   const [blocking, setBlocking] = useState<string | null>(null);
   const [removal, setRemoval] = useState<{ resolve: (confirmed: boolean) => void } | null>(null);
+  const [leftover, setLeftover] = useState<{ replacing: boolean; resolve: (answer: Leftover) => void } | null>(null);
+  const canReadTitles = useCan("title:read");
   const blockers = !locks.harvest && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : [];
 
   const refresh = async () => {
@@ -1461,7 +1467,17 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
       rateKind: valid.brokerage?.rate.kind ?? "per_sack",
     });
     const body = contractChanges(current, valid, locks, { dateLocked });
-    if (body.brokerage === null && current.brokerage && asksRemoval(current.brokerage, canReadCommissions)) {
+    const paid = current.brokerage?.title_has_settlements && current.brokerage.title_id && canReadTitles;
+    const replacing = Boolean(body.brokerage?.broker_id && body.brokerage.broker_id !== current.brokerage?.broker_id);
+    if (paid && (body.brokerage === null || replacing)) {
+      const answer = await new Promise<Leftover>((resolve) => setLeftover({ replacing, resolve }));
+      setLeftover(null);
+      if (answer === null) throw new ApiError({ status: 0, code: REMOVAL_KEPT, message: "" });
+      if (answer !== "keep") {
+        body.brokerage_leftover = { keeps: answer.keeps, reason: answer.reason };
+        if (answer.passes !== null && body.brokerage) body.brokerage.rate = { kind: "fixed", value: answer.passes };
+      }
+    } else if (body.brokerage === null && current.brokerage && asksRemoval(current.brokerage, canReadCommissions)) {
       if (!(await confirmRemoval())) {
         throw new ApiError({ status: 0, code: REMOVAL_KEPT, message: "" });
       }
@@ -1504,6 +1520,14 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
         onCancel={() => router.push(contractPath(current.id))}
         onSubmit={onSubmit}
       />
+      {leftover && current.brokerage ? (
+        <BrokerLeftoverDialog
+          brokerage={current.brokerage}
+          name={brokerName}
+          replacing={leftover.replacing}
+          onAnswer={leftover.resolve}
+        />
+      ) : null}
       {current.brokerage ? (
         <ConfirmDialog
           open={removal !== null}
@@ -1514,7 +1538,12 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
             }
           }}
           title={`Tirar o corretor ${brokerName}?`}
-          description={removalText(current.brokerage, canReadCommissions)}
+          description={[
+            removalText(current.brokerage, canReadCommissions),
+            hasStarted(current) ? CONTRACT_FORM_TEXTS.removeBrokerStarted : "",
+          ]
+            .join(" ")
+            .trim()}
           confirmLabel={CONTRACT_FORM_TEXTS.removeBrokerConfirm}
           onConfirm={() => {
             removal?.resolve(true);

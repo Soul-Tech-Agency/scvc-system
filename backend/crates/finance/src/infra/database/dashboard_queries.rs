@@ -44,6 +44,14 @@ pub struct DashboardTitleTotals {
     pub payable: TitleAmounts,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, sqlx::FromRow)]
+pub struct InterestAndDiscountTotals {
+    pub interest_paid: i64,
+    pub interest_received: i64,
+    pub discount_obtained: i64,
+    pub discount_given: i64,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContractOpenQuantities {
     pub to_deliver: i64,
@@ -365,6 +373,35 @@ pub async fn find_cards_owed_total(
          WHERE k.company_id = $1 AND a.deleted_at IS NULL",
     )
     .bind(company_id)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// The interest and the discounts of the payments not undone, settled from `from` up to `until`,
+/// not included. The bill keeps them in its own category: the reports already have them there.
+pub async fn find_interest_and_discounts(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+) -> Result<InterestAndDiscountTotals, RepositoryError> {
+    Ok(sqlx::query_as(
+        "SELECT COALESCE(SUM(s.interest) FILTER (WHERE t.kind = 'payable'), 0)::bigint
+                  AS interest_paid,
+                COALESCE(SUM(s.interest) FILTER (WHERE t.kind = 'receivable'), 0)::bigint
+                  AS interest_received,
+                COALESCE(SUM(s.discount) FILTER (WHERE t.kind = 'payable'), 0)::bigint
+                  AS discount_obtained,
+                COALESCE(SUM(s.discount) FILTER (WHERE t.kind = 'receivable'), 0)::bigint
+                  AS discount_given
+         FROM finance.settlements s JOIN finance.titles t ON t.id = s.title_id
+         WHERE s.company_id = $1 AND s.deleted_at IS NULL
+           AND t.company_id = $1 AND t.deleted_at IS NULL
+           AND s.settled_on >= $2 AND s.settled_on < $3",
+    )
+    .bind(company_id)
+    .bind(from)
+    .bind(until)
     .fetch_one(conn)
     .await?)
 }

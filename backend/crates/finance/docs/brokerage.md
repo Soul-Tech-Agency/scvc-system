@@ -115,3 +115,7 @@ A broker without a rate is `invalid` on `rate` ("Informe a comissão do corretor
 ## Asked when the contract closes (COR-06, K5)
 
 "Encerrar contrato" asks the payment date when the current broker's commission is a percentage with no date. It may be left empty. A typed date is saved by `PATCH /contracts/{id}` before the close; the server has no new rule.
+
+## What is left when a paid broker leaves (COR contradiction 1, K3)
+
+On replacing or removing a broker who was paid in part, the screen shows what is still open and, for a `Fixed` amount, asks: pay it (today's behaviour), don't pay it, or pass it to the new broker. `PATCH /contracts/{id}` takes `brokerage_leftover: { keeps, reason }`: `keeps` from what was paid to the agreed amount; the fixed commission and the payable drop to it before the brokerage ends. Passing it on is the new broker's fixed amount in the same request. The reason goes to the audit. Never by the assistant. Per saca and percentage commissions are only warned about: what was earned stays with the old broker.

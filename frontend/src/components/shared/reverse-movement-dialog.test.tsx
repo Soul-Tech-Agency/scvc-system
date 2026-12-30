@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -194,6 +195,33 @@ describe("ReverseMovementDialog", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: movementKeys.all });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      [
+        { path: "title_id", message: "t1" },
+        { path: "title_kind", message: "payable" },
+      ],
+      "/financeiro/contas-a-pagar/t1",
+    ],
+    [[], null],
+  ])("refuses what still has a baixa and leads who may read it to the conta", async (details, href) => {
+    const message = "A conta já tem baixas. Estorne as baixas antes.";
+    server.use(
+      http.post("/movements/{id}/reverse", () =>
+        HttpResponse.json({ error: { code: "title_has_settlements", message, field: null, details } }, { status: 422 }),
+      ),
+    );
+    renderInCompany(<Harness />);
+
+    await openDialog();
+    await userEvent.click(screen.getByRole("button", { name: "Estornar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    const link = screen.queryByRole("link", { name: "Ver a conta a pagar" });
+    if (href === null) expect(link).toBeNull();
+    else expect(link).toHaveAttribute("href", href);
   });
 
   it("shows the host's warning about a baixa", async () => {

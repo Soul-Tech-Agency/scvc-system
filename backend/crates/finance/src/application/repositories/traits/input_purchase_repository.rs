@@ -41,6 +41,13 @@ pub trait InputPurchaseRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<InputPurchase>, RepositoryError>;
 
+    /// Whether the freight is in the cost of a purchase that stands.
+    async fn has_freight(
+        &self,
+        company_id: Uuid,
+        freight_id: Uuid,
+    ) -> Result<bool, RepositoryError>;
+
     async fn barter_contracts(
         &self,
         company_id: Uuid,

@@ -76,9 +76,19 @@ export async function closeContract(id: string): Promise<Contract> {
   return dataOf(await api.POST("/contracts/{id}/close", { params: { path: { id } } })).data;
 }
 
+export async function reopenContract({ id, reason }: { id: string; reason: string }): Promise<Contract> {
+  const params = { path: { id } };
+  return dataOf(await api.POST("/contracts/{id}/reopen", { params, body: { reason } })).data;
+}
+
 export async function tolerateContract({ id, tolerated }: { id: string; tolerated: boolean }): Promise<Contract> {
   const params = { path: { id } };
   return dataOf(await api.POST("/contracts/{id}/tolerance", { params, body: { tolerated } })).data;
+}
+
+export async function setContractTolerancePercent({ id, percent }: { id: string; percent: string | null }): Promise<Contract> {
+  const params = { path: { id } };
+  return dataOf(await api.POST("/contracts/{id}/tolerance-percent", { params, body: { percent } })).data;
 }
 
 export async function removeContract(id: string): Promise<Contract> {
@@ -181,6 +191,15 @@ export function useUpdateContract(id: string) {
   });
 }
 
+export function useReopenContract() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: reopenContract,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => refreshContracts(queryClient),
+  });
+}
+
 export function useCloseContract() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -198,6 +217,15 @@ export function useTolerateContract() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: tolerateContract,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => refreshContracts(queryClient),
+  });
+}
+
+export function useSetContractTolerancePercent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: setContractTolerancePercent,
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => refreshContracts(queryClient),
   });

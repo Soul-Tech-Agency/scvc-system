@@ -45,6 +45,7 @@ fn payable(kit: &Kit, request: Uuid) -> RegisterTitleRequest {
         purchase_request_id: Some(request),
         purchase_request_version: None,
         retry: None,
+        confirm_duplicate: true,
     }
 }
 
@@ -111,6 +112,7 @@ async fn register_purchase_with(
                 }],
                 installments: Some(installments(TOTAL)),
                 paid_from: None,
+                freight: None,
                 purchase_request_id: Some(request),
                 purchase_request_version: version,
                 retry: None,

@@ -430,7 +430,7 @@ mod tests {
         assert_eq!(titles.len(), 1);
         assert_eq!(titles[0].origin(), TitleOrigin::Fixation(fixation.id()));
         assert_eq!(titles[0].amount(), 7_800_000);
-        assert_eq!(titles[0].installments()[0].due_on(), date("2026-03-15"));
+        assert_eq!(titles[0].installments()[0].due_on(), date("2026-03-17"));
     }
 
     #[tokio::test]

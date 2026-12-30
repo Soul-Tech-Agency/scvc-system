@@ -95,12 +95,20 @@ pub trait ContractRepository: Send + Sync {
         filter: &ContractFilter,
     ) -> Result<Vec<ContractGroupTotals>, RepositoryError>;
 
-    /// Who tolerated the difference of each contract, and when; the others are absent.
+    /// Who tolerated the difference of each contract, when, and how much was missing then (grams,
+    /// or cents by value); the others are absent.
     async fn tolerances(
         &self,
         company_id: Uuid,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, Stamp>, RepositoryError>;
+    ) -> Result<HashMap<Uuid, (Stamp, i64)>, RepositoryError>;
+
+    /// The percentage each contract tolerates missing, in hundredths; the others are absent.
+    async fn tolerance_percents(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i32>, RepositoryError>;
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError>;
 

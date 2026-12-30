@@ -12,6 +12,7 @@ mod import_confirm;
 mod limits;
 mod operations;
 mod privacy;
+mod repeated_title;
 mod shutdown;
 mod stock;
 mod tools;

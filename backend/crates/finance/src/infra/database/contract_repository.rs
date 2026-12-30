@@ -590,9 +590,9 @@ impl ContractRepository for PgContractRepository {
         &self,
         company_id: Uuid,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, Stamp>, RepositoryError> {
-        let rows: Vec<(Uuid, chrono::DateTime<chrono::Utc>, Uuid)> = sqlx::query_as(
-            "SELECT id, tolerated_at, tolerated_by FROM finance.contracts
+    ) -> Result<HashMap<Uuid, (Stamp, i64)>, RepositoryError> {
+        let rows: Vec<(Uuid, chrono::DateTime<chrono::Utc>, Uuid, i64)> = sqlx::query_as(
+            "SELECT id, tolerated_at, tolerated_by, tolerated_missing FROM finance.contracts
              WHERE company_id = $1 AND id = ANY($2) AND tolerated_at IS NOT NULL",
         )
         .bind(company_id)
@@ -601,8 +601,24 @@ impl ContractRepository for PgContractRepository {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(id, at, by)| (id, Stamp { at, by }))
+            .map(|(id, at, by, missing)| (id, (Stamp { at, by }, missing)))
             .collect())
+    }
+
+    async fn tolerance_percents(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i32>, RepositoryError> {
+        let rows: Vec<(Uuid, i32)> = sqlx::query_as(
+            "SELECT id, tolerance_hundredths FROM finance.contracts
+             WHERE company_id = $1 AND id = ANY($2) AND tolerance_hundredths IS NOT NULL",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
     }
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {

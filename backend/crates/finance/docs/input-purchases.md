@@ -6,6 +6,13 @@ A purchase of supplies (fuel, fertilizer, seeds, parts...) is registered once, i
 
 - In one transaction, `register` saves the `InputPurchase`, its payable to the supplier, and the `InputPurchaseRegistered` event. `inventory` then registers one `Entry` per item, with its cost, in the company's own stock, which updates the item's average cost.
 - Without a nota, it is the same, with `invoice_number` empty. When it was already paid, the request says from which account and on which date, and the payable is settled in the same transaction.
+- **Freight** (FAZ-27, FAZ-P4, 2026-12-29). A purchase takes an optional freight, which is part of the cost of what was bought. It is either in the supplier's own nota, and then in the same payable, or of a carrier, and then a `Freight` with a payable of its own (see `docs/freights.md`), due on its own date and saved in the same transaction.
+  - It is shared among the items by value: `floor(freight × item cost ÷ items' total)`, and the cents left go to the largest item (the first of equal ones), so the shares add up exactly. R$ 1.000 on items of R$ 6.000 and R$ 4.000 is R$ 600 and R$ 400.
+  - `InputPurchaseRegistered` carries each item's cost with its share, so the average cost of the stock, and through it the cost of a field, include the freight. The items keep the cost of the nota.
+  - It can't change after the register, because the items already entered the stock with it. A value that was missing is a payable linked to the talhão.
+  - It is never also an expense of a talhão: neither payable can name a plantio.
+  - Undoing the purchase takes the freight out of the stock with the entries, and removes the carrier's freight and its payable. While that payable has settlements, the undo is refused as it is for the supplier's (`title_has_settlements`); if the reversal arrives anyway, both stay and the purchase is marked `Reverted`.
+  - A purchase from before has no freight: its cost doesn't change, and a freight registered on its own is not linked to it.
 - With a nota, its XML or PDF can be attached in `fiscal`, linked to the input purchase.
 - A purchase typed wrong is undone in `inventory`, by reversing its entries (all at once, and only while the stock still has them). `finance` then cancels it and removes its payable; if the payable already has settlements, it keeps both, marked `Reverted`. To undo one already paid, remove the settlement first.
 - The payable is described as `Compra de insumos em {dd/mm/aaaa}`, or `Compra de insumos (NF {invoice_number}) em {dd/mm/aaaa}` with a nota.
@@ -26,7 +33,9 @@ A purchase of supplies (see Input purchases).
 | purchased_on | `NaiveDate` | not in the future |
 | category_id | `Uuid` | an `Expense` category for the payable (e.g., `Combustível`) |
 | items | `Vec<InputPurchaseItem>` | at least one: `product_id` (a product of the company outside the `Grain` category, checked with `ProductCatalog`; `DomainError::Rule` with code `product_is_grain`), `quantity` (greater than 0, in the product's smallest unit), and `cost` (the item's total, in cents, greater than or equal to 0); the items' total must be greater than 0 |
-| status | `InputPurchaseStatus` | `Registered`, `Canceled`, or `Reverted`; it always has a payable to the supplier of the items' total (a title with this input purchase as origin) |
+| freight_value | `Option<i64>` | the freight, in cents, greater than 0 (`invalid` on `freight.value`) |
+| freight_id | `Option<Uuid>` | the `Freight` of the carrier; `None` when the freight is in the supplier's nota |
+| status | `InputPurchaseStatus` | `Registered`, `Canceled`, or `Reverted`; it always has a payable to the supplier of the purchase's total, the items plus the freight of the same nota (a title with this input purchase as origin) |
 | purchase_request_id | `Option<Uuid>` | the `procurement` purchase request this purchase is the expense of; set only by `register` (see `docs/purchase-request-expenses.md`) |
 | created_at | `DateTime<Utc>` | set in `new` |
 
@@ -40,7 +49,7 @@ A purchase of supplies (see Input purchases).
 
 | Usecase | Who can | Rules |
 |---|---|---|
-| register | owner or `input_purchase:create` | see InputPurchase and Input purchases; the request has either the payable's installments, whose total must equal the items' total (`DomainError::Rule` with code `installments_total_mismatch`), or `paid_from` (`account_id`, `settled_on`, and with a card `card_id` and `installments`, `docs/card-bills.md`) for a purchase already paid: then the payable has one installment, due and settled on that date; with an `Idempotency-Key`, the same request again answers the purchase it saved (see Retries of a register) |
+| register | owner or `input_purchase:create`, and `freight:create` too when the freight is of a carrier | see InputPurchase and Input purchases; `freight` is optional: `value`, and for a carrier `carrier_id` with `due_on` (one without the other is `invalid` on `freight.due_on`); the request has either the payable's installments, whose total must equal the purchase's total (`DomainError::Rule` with code `installments_total_mismatch`), or `paid_from` (`account_id`, `settled_on`, and with a card `card_id` and `installments`, `docs/card-bills.md`) for a purchase already paid: then the payable has one installment, due and settled on that date; with an `Idempotency-Key`, the same request again answers the purchase it saved (see Retries of a register) |
 | get / list | owner or `input_purchase:read` | filters: `supplier_id`, `product_id`, status, a period by `purchased_on` |
 | update / remove / purge | — | not exposed: a purchase typed wrong is reversed in `inventory` (see Input purchases); its payable's installments and category change through title `update` |
 
@@ -58,5 +67,5 @@ A purchase of supplies (see Input purchases).
 
 | Table | Description |
 |---|---|
-| `finance.input_purchases` | input purchases; with `version` |
+| `finance.input_purchases` | input purchases; with `version`; `freight_value` and `freight_id` (unique) are `NULL` in every purchase without a freight |
 | `finance.input_purchase_items` | the items of each input purchase |

@@ -268,7 +268,7 @@ test.describe("Uma compra de insumos: the status block", () => {
 
     await expect(
       page.getByText(
-        "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida.",
+        "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
       ),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Editar a conta" })).toHaveAttribute(

@@ -500,9 +500,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_reason_needs_three_to_five_hundred_characters_and_may_break_lines() {
+    fn a_reason_needs_ten_to_five_hundred_characters_and_may_break_lines() {
         let mut closed = closing(Vec::new());
-        for reason in ["ab", "  a ", &"a".repeat(501), "abc\u{0}"] {
+        for reason in ["ab", "  Oito car ", &"a".repeat(501), "abc\u{0}"] {
             assert!(matches!(
                 closed.reopen(Uuid::now_v7(), reason, may_15()),
                 Err(DomainError::Invalid {
@@ -524,7 +524,9 @@ pub(crate) mod tests {
     #[test]
     fn a_reopened_closing_cannot_reopen_again() {
         let mut closed = closing(Vec::new());
-        closed.reopen(Uuid::now_v7(), "Motivo", may_15()).unwrap();
+        closed
+            .reopen(Uuid::now_v7(), "Compra lançada depois", may_15())
+            .unwrap();
 
         match closed.reopen(Uuid::now_v7(), "Outro motivo", may_15()) {
             Err(DomainError::Rule { code, message }) => {
@@ -550,7 +552,9 @@ pub(crate) mod tests {
             })
         ));
         assert!(closed.apply_surplus(SurplusAnswer::Rejected("product_not_found")));
-        closed.reopen(Uuid::now_v7(), "Motivo", may_15()).unwrap();
+        closed
+            .reopen(Uuid::now_v7(), "Compra lançada depois", may_15())
+            .unwrap();
     }
 
     #[test]

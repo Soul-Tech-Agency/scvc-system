@@ -51,6 +51,7 @@ finance_contract_link_update contract_link:update
 finance_contract_register contract:create
 finance_contract_remove contract:delete
 finance_contract_tolerance contract:update
+finance_contract_tolerance_percent contract:update
 finance_contract_update contract:update
 finance_document_link settlement:create
 finance_fixation_register fixation:create

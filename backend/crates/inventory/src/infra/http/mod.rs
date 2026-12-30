@@ -63,6 +63,7 @@ use crate::infra::database::movement_repository::PgMovementRepository;
 use crate::infra::database::product_repository::PgProductRepository;
 use crate::infra::database::residue_setting_repository::PgResidueSettingRepository;
 use crate::infra::database::stock_balance_repository::PgStockBalanceRepository;
+use crate::infra::database::undo_guard::UndoGuard;
 
 struct UseCases {
     register_product: RegisterProductUseCase,
@@ -107,13 +108,17 @@ pub fn router(
     companies: Arc<dyn CompanyDirectory>,
     harvest_closings: Arc<dyn HarvestClosingDirectory>,
     covered_tickets: Arc<dyn CoveredTickets>,
+    undo_guard: Arc<dyn UndoGuard>,
     limits: BatchLimits,
     grain_debts: GrainDebtDirectories,
 ) -> Router {
     let products: Arc<dyn ProductRepository> = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests: Arc<dyn HarvestRepository> = Arc::new(PgHarvestRepository::new(pool.clone()));
-    let movements: Arc<dyn MovementRepository> =
-        Arc::new(PgMovementRepository::new(pool.clone()).with_covered_tickets(covered_tickets));
+    let movements: Arc<dyn MovementRepository> = Arc::new(
+        PgMovementRepository::new(pool.clone())
+            .with_covered_tickets(covered_tickets)
+            .with_undo_guard(undo_guard.clone()),
+    );
     let balances: Arc<dyn StockBalanceRepository> =
         Arc::new(PgStockBalanceRepository::new(pool.clone()));
     let debts: Arc<dyn GrainDebtRepository> = Arc::new(PgGrainDebtRepository::new(pool));
@@ -163,6 +168,7 @@ pub fn router(
             harvests.clone(),
             partners.clone(),
             harvest_closings.clone(),
+            undo_guard,
         ),
         list_stock_balances: ListStockBalancesUseCase::new(
             balances.clone(),
@@ -389,6 +395,7 @@ mod tests {
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::ports::fakes::sale_directory::FakeSaleDirectory;
     use crate::application::ports::fakes::shareholder_directory::FakeShareholderDirectory;
+    use crate::application::ports::fakes::undo_check::FakeUndoCheck;
     use crate::application::ports::fakes::user_directory::FakeUserDirectory;
     use crate::infra::database::covered_tickets::fakes::FakeCoveredTickets;
     use crate::infra::database::testing::{migrate, outbox_types};
@@ -421,6 +428,7 @@ mod tests {
                 Arc::new(FakeCompanyDirectory::default()),
                 Arc::new(FakeHarvestClosingDirectory::default()),
                 Arc::new(FakeCoveredTickets::default()),
+                Arc::new(FakeUndoCheck::default()),
                 BatchLimits::default(),
                 grain_debt_directories(),
             ),
@@ -812,9 +820,7 @@ mod tests {
         let (status, unseen) = api
             .owner(Method::POST, dismiss, body(Uuid::now_v7(), -700))
             .await;
-        let (invalid, _) = api
-            .owner(Method::POST, dismiss, body(api.joao, 700))
-            .await;
+        let (invalid, _) = api.owner(Method::POST, dismiss, body(api.joao, 700)).await;
         let (refused, _) = api
             .call_as(key, Method::POST, dismiss, body(api.joao, -700))
             .await;
@@ -825,9 +831,7 @@ mod tests {
                 Some(json!({ "balances": [], "user_id": Uuid::now_v7() })),
             )
             .await;
-        let (_, dismissed) = api
-            .owner(Method::POST, dismiss, body(api.joao, -700))
-            .await;
+        let (_, dismissed) = api.owner(Method::POST, dismiss, body(api.joao, -700)).await;
         let (_, mine) = api.owner(Method::GET, counted, None).await;
         let (_, theirs) = api.call_as(colleague, Method::GET, counted, None).await;
         let (_, listed) = api
@@ -1214,6 +1218,7 @@ mod tests {
             ),
             Arc::new(FakeHarvestClosingDirectory::default()),
             Arc::new(FakeCoveredTickets::default()),
+            Arc::new(FakeUndoCheck::default()),
             BatchLimits::default(),
             grain_debt_directories(),
         );
@@ -1369,6 +1374,7 @@ mod tests {
             ),
             Arc::new(FakeHarvestClosingDirectory::default()),
             Arc::new(FakeCoveredTickets::default()),
+            Arc::new(FakeUndoCheck::default()),
             BatchLimits::default(),
             grain_debt_directories(),
         );

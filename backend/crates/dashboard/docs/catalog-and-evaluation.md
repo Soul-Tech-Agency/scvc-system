@@ -10,6 +10,7 @@ Defined in `enterprise/value_objects/metric.rs` (id, parameters, kinds) and `app
 | `finance.receivable_open`, `finance.payable_open` | `due_until` | `title:read` | both |
 | `finance.receivable_overdue`, `finance.payable_overdue` | none | `title:read` | both |
 | `finance.cards_owed` | none | `account:read` | both |
+| `finance.interest_paid`, `finance.interest_received`, `finance.discount_obtained`, `finance.discount_given` | none | `finance_report:read` | both |
 | `inventory.stock` | `product_id`, `owner`, `harvest`, `season`, `unit` | `stock_balance:read` | both |
 | `inventory.negative_count` | none | `stock_balance:read` | both |
 | `finance.contracts_to_deliver` | `product_id`, `harvest`, `season` | `contract:read` | both |
@@ -21,6 +22,7 @@ Defined in `enterprise/value_objects/metric.rs` (id, parameters, kinds) and `app
 | `finance.board_price` | `product_id` | `board_price:read` | `GrainMerchant` |
 
 - **Cards** (ADR 0053 D11): "Saldo das contas" leaves the credit cards out, and one named is `unavailable` with `card_has_bills`, never a number. "Total devido nos cartões" is what each card owes, never below zero; it is already in "A pagar em aberto", so a formula never adds or subtracts both.
+- **Interest and discounts** are those of the current month in Brasília, by the day of the payment (`settled_on`), of payments and bills not removed: paid and obtained on payables, received and given on receivables. One query answers the four. The bill keeps its interest in its own category, so the reports by category already have it: a formula never adds both. The interest of a credit card's bill is a transaction of its own and is not in these figures.
 - Grain is read in grams: 60 kg a sack, the default unit. A product that is not grain uses its own unit and has no harvest.
 - **Stock of `third_parties`** adds only the balances above zero, and leaves the sócios out. If the sócios cannot be read, the card is `failed`; it never shows a figure with them in.
 - **Uncovered** = to deliver − (own stock + to receive), of the same product and harvest.

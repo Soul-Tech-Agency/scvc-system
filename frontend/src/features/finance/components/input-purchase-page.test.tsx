@@ -66,6 +66,28 @@ describe("InputPurchasePage", () => {
     );
   });
 
+  it("shows the freight, in the nota or of a carrier, and the cost with its share", async () => {
+    serveNoInvoices();
+    serveMovements(() => [entry]);
+    const items = [anInputPurchaseItem({ stock_cost: 1_300_000 })];
+    serveInputPurchase(() => anInputPurchase({ total: 1_300_000, freight_value: 100_000, items }));
+    const { unmount } = renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+
+    const table = await screen.findByRole("table", { name: "Itens da compra" });
+    expect(plain(within(table).getByRole("row", { name: /^Frete/ }))).toBe("FreteR$ 1.000,00");
+    expect(plain(within(table).getByRole("row", { name: /^Total/ }))).toBe("TotalR$ 13.000,00");
+    expect(plain(within(table).getByText(/\/ L$/))).toBe("R$ 6,50 / L");
+    expect(screen.getByText(/na mesma nota/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver o frete" })).not.toBeInTheDocument();
+    unmount();
+
+    serveInputPurchase(() => anInputPurchase({ freight_value: 100_000, freight_id: "f1", items }));
+    renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
+    expect(await screen.findByRole("link", { name: "Ver o frete" })).toHaveAttribute("href", "/financeiro/fretes/f1");
+    expect(screen.getByText(/de uma transportadora/)).toBeInTheDocument();
+    expect(screen.queryByRole("row", { name: /^Frete/ })).not.toBeInTheDocument();
+  });
+
   it("waits for the stock while the entries do not exist", async () => {
     serveNoInvoices();
     serveInputPurchase(() => anInputPurchase({ invoice_number: null }));
@@ -91,7 +113,7 @@ describe("InputPurchasePage", () => {
     renderPage(<InputPurchasePage id={INPUT_PURCHASE_ID} />);
     expect(
       await screen.findByText(
-        "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida.",
+        "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Estornar compra" }));

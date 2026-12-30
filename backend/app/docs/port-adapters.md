@@ -19,6 +19,7 @@ Each adapter implements a module's port by calling another module's public query
 | `finance::StockDirectory` | `InventoryStockDirectory` | `inventory::find_balances` |
 | `weighing::ManualExits` | `InventoryManualExits` | `inventory::find_manual_exits`, `inventory::find_manual_exits_by_ids`, and `inventory::hold_manual_exit` on the connection of the mark that asks, never the pool (#150) |
 | `inventory::CoveredTickets` | `WeighingCoveredTickets` | `weighing::find_ticket_covered_by_movement`, on the connection of the reversal that asks, never the pool (#150) |
+| `inventory::UndoGuard` | `FinanceUndoGuard` | `finance::check_undo` on the pool, before the reversal's transaction, and `finance::hold_undo` on its connection |
 | `party::StockDirectory` | `InventoryStockDirectory` | `inventory::has_partner_balance` |
 | `party::FinanceDirectory` | `FinancePartnerOpenItems` | `finance::find_partner_open_items`; `adapters::partner_purge_guard` gives both ports to `party::router` (ADR 0058) |
 | `inventory::CompanyDirectory`, `fiscal::CompanyDirectory`, `tasks::CompanyDirectory`, `staff::CompanyDirectory`, and `procurement::CompanyDirectory` | `PartyCompanyDirectory` | `party::find_companies` (companies not removed; `inventory` also reads the kind; for `procurement`, only the company asked for, its name; for `tasks`, the name; for `staff`, only the company asked for, its name and document as stored) |

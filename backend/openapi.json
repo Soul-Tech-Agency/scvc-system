@@ -13337,6 +13337,129 @@
         ]
       }
     },
+    "/contracts/{id}/reopen": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_reopen",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractReopenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The contract, open again: `shortfall` is gone and the unpaid account of the difference is removed. Reopening an open contract changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner, an integration key, or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A reason out of 10 to 200 characters (`invalid`, `reason`), or the account of the difference has a payment or a write-off (`contract_shortfall_paid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/contracts/{id}/tolerance": {
       "post": {
         "tags": [
@@ -13421,6 +13544,122 @@
           },
           "422": {
             "description": "Nothing is missing (`contract_nothing_missing`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/contracts/{id}/tolerance-percent": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_tolerance_percent",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractTolerancePercentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The contract with its `tolerance_percent`: a shortage within it gives no warning (`within_tolerance`). No quantity, value, or account changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `contract:update` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A percentage of 0 or less, above 100, or with more than 2 decimals (`invalid`, `percent`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24631,7 +24870,7 @@
             }
           },
           "422": {
-            "description": "Its payable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)",
+            "description": "It is in the cost of an input purchase (`freight_of_input_purchase`), or its payable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it)",
             "content": {
               "application/json": {
                 "schema": {
@@ -24756,7 +24995,7 @@
             }
           },
           "422": {
-            "description": "Who pays would change (`freight_payer_fixed`), its payable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`)",
+            "description": "Who pays would change (`freight_payer_fixed`), it is in the cost of an input purchase (`freight_of_input_purchase`), its payable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27612,7 +27851,7 @@
           }
         ],
         "requestBody": {
-          "description": "A purchase of supplies (no grain): the supplier, the items with their total costs, and either the payable's `installments` (adding up to the items' total) or `paid_from`, for one already paid (the payable is then settled on that date from that account)",
+          "description": "A purchase of supplies (no grain): the supplier, the items with their total costs, and either the payable's `installments` (adding up to the items' total, with the freight of the same nota) or `paid_from`, for one already paid (the payable is then settled on that date from that account). `freight` enters the stock's cost, shared among the items by value: without `carrier_id` it is in the supplier's nota and payable; with it, the carrier gets a payable of its own, due on `freight.due_on`, and the caller also needs `freight:create`",
           "content": {
             "application/json": {
               "schema": {
@@ -27674,7 +27913,7 @@
             }
           },
           "404": {
-            "description": "The card, or: The supplier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)",
+            "description": "The card, or: The supplier, the carrier, a product, the category, the account, or the purchase request (`purchase_request_id`) doesn't exist in the company (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27758,7 +27997,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The purchases of supplies that may already count what an expense linked to a talhão pays: `registered`, of the last 120 days, of that supplier or of that category, latest first. `total` counts them all and `purchases` lists up to 10, none without `input_purchase:read`. Without `supplier_id` and `category_id`, none",
+            "description": "The purchases of supplies that may already count what an expense linked to a talhão pays: `registered`, of the last 120 days, of that supplier or of that category, latest first. `total` counts them all and `purchases` lists up to 10; without `input_purchase:read`, `total` is only 0 or 1 (whether there is one) and `purchases` is empty. Without `supplier_id` and `category_id`, none",
             "content": {
               "application/json": {
                 "schema": {
@@ -34764,7 +35003,7 @@
             }
           },
           "409": {
-            "description": "The movement was reversed at the same time (`conflict`); nothing was written",
+            "description": "The movement was reversed at the same time, or an account of what it undoes changed since it was checked (`conflict`); nothing was written, ask again",
             "content": {
               "application/json": {
                 "schema": {
@@ -34774,7 +35013,7 @@
             }
           },
           "422": {
-            "description": "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds",
+            "description": "`grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked \"Não lançar\"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds",
             "content": {
               "application/json": {
                 "schema": {
@@ -71626,7 +71865,7 @@
             }
           },
           "409": {
-            "description": "The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`)",
+            "description": "The category was removed at the same time, or another expense of the same purchase request is being registered (`conflict`); a live title of the same kind, partner, total and first due date exists and `confirm_duplicate` was not sent (`possible_duplicate_title`, with `duplicates`; never without a partner), and nothing is saved",
             "content": {
               "application/json": {
                 "schema": {
@@ -78246,6 +78485,24 @@
           }
         }
       },
+      "BrokerLeftoverBody": {
+        "type": "object",
+        "required": [
+          "keeps",
+          "reason"
+        ],
+        "properties": {
+          "keeps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What stays with the broker who leaves, in cents: from what was paid to the agreed amount"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "BrokerageBody": {
         "type": "object",
         "properties": {
@@ -83290,6 +83547,14 @@
             "type": "string",
             "example": "open"
           },
+          "tolerance_percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The percentage of the contract that may be missing without a warning; absent when none.",
+            "example": "0.50"
+          },
           "tolerated": {
             "oneOf": [
               {
@@ -83314,6 +83579,10 @@
               "null"
             ],
             "format": "int64"
+          },
+          "within_tolerance": {
+            "type": "boolean",
+            "description": "Only when something is missing and it fits in `tolerance_percent`."
           }
         }
       },
@@ -83587,6 +83856,19 @@
           }
         }
       },
+      "ContractReopenBody": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why it is opened again, 10 to 200 characters."
+          }
+        },
+        "additionalProperties": false
+      },
       "ContractShortfallData": {
         "type": "object",
         "required": [
@@ -83751,6 +84033,19 @@
             "$ref": "#/components/schemas/AttachmentMemberData"
           }
         }
+      },
+      "ContractTolerancePercentBody": {
+        "type": "object",
+        "properties": {
+          "percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "0.50"
+          }
+        },
+        "additionalProperties": false
       },
       "ContractsTotalsBody": {
         "type": "object",
@@ -88764,6 +89059,13 @@
             "format": "int64",
             "description": "ADR 0045 D9: the number of differences of `period_not_reconciled`; omitted otherwise."
           },
+          "duplicates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ErrorDuplicateTitle"
+            },
+            "description": "The titles found by `possible_duplicate_title`; omitted when empty."
+          },
           "excess_mm": {
             "type": [
               "string",
@@ -88848,6 +89150,43 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "ErrorDuplicateTitle": {
+        "type": "object",
+        "description": "A live title that looks like the one being saved, in `possible_duplicate_title`.",
+        "required": [
+          "id",
+          "description",
+          "amount",
+          "due_on"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The total, in cents"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when the caller may not see the title"
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The first installment's due date"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` when the caller may not see the title"
           }
         }
       },
@@ -91762,6 +92101,8 @@
               "category_name",
               "status",
               "total",
+              "freight_value",
+              "freight_id",
               "items",
               "barter_contract_id",
               "purchase_request_id",
@@ -91790,6 +92131,23 @@
               "created_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "freight_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The freight paid to a carrier, `null` when it is in the supplier's nota"
+              },
+              "freight_value": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The freight in the cost of the items, `null` without one",
+                "example": 100000
               },
               "id": {
                 "type": "string",
@@ -91843,11 +92201,43 @@
               },
               "total": {
                 "type": "integer",
-                "format": "int64"
+                "format": "int64",
+                "description": "What the supplier is paid: the items and the freight of the same nota"
               }
             }
           }
         ]
+      },
+      "InputPurchaseFreightBody": {
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "carrier_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Absent when the freight is in the supplier's own nota"
+          },
+          "due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Of the carrier's payable: required with `carrier_id`, refused without it",
+            "example": "2026-04-10"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64",
+            "example": 100000,
+            "minimum": 1
+          }
+        }
       },
       "InputPurchaseItemBody": {
         "type": "object",
@@ -91882,7 +92272,8 @@
           "product_subcategory",
           "product_unit",
           "quantity",
-          "cost"
+          "cost",
+          "stock_cost"
         ],
         "properties": {
           "cost": {
@@ -91924,6 +92315,11 @@
           "quantity": {
             "type": "integer",
             "format": "int64"
+          },
+          "stock_cost": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the item enters the stock with: its cost and its share of the freight"
           }
         }
       },
@@ -104186,6 +104582,16 @@
             "type": "string",
             "format": "uuid"
           },
+          "freight": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InputPurchaseFreightBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "installments": {
             "type": [
               "array",
@@ -106123,6 +106529,10 @@
           "category_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "confirm_duplicate": {
+            "type": "boolean",
+            "description": "`true`: the person saw the titles of `possible_duplicate_title` and wants to save anyway"
           },
           "description": {
             "type": "string",
@@ -117806,6 +118216,17 @@
       "UpdateContractBody": {
         "type": "object",
         "properties": {
+          "brokerage_leftover": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BrokerLeftoverBody",
+                "description": "Only when a broker of a fixed amount who was already paid in part leaves or changes; never by the assistant"
+              }
+            ]
+          },
           "additional_buyer_ids": {
             "type": [
               "array",

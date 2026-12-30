@@ -2,12 +2,12 @@ use chrono::{NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
-use shared_kernel::value_objects::{PAYROLL_READ, capped_money};
+use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    Counterparties, OnTheirCard, account_not_offered, before_opening, payable_only,
+    Counterparties, OnTheirCard, account_not_offered, audit_readers, before_opening, payable_only,
     title_own_account, with_refunds,
 };
 use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
@@ -311,10 +311,7 @@ impl RegisterIntercompanyPaymentUseCase {
             reversal: None,
         });
 
-        let readers = match payroll {
-            Some(false) => "title:read",
-            _ => PAYROLL_READ,
-        };
+        let readers = audit_readers(payroll);
         let expense_copy = ActionPerformed::new(
             actor,
             "finance.intercompany_payment.create",

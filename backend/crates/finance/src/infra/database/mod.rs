@@ -55,6 +55,7 @@ pub mod statement_retention_repository;
 pub mod ticket_links;
 pub mod title_repository;
 pub mod transaction_repository;
+pub mod undo_hold;
 pub mod unit_of_work;
 pub mod withdrawal_repository;
 pub mod withholding_tax_repository;

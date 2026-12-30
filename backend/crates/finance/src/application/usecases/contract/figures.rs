@@ -58,8 +58,12 @@ pub struct ContractView {
     pub owed: Option<BrokerageOwed>,
     /// The live account of what was charged at the closing (#148), only for who reads titles.
     pub shortfall_title_id: Option<Uuid>,
-    /// Stops the warning of what is missing only; no figure changes.
+    /// Stops the warning of what is missing only; no figure changes. Absent once nothing is
+    /// missing, or more is missing than was accepted.
     pub tolerated: Option<Stamp>,
+    /// Hundredths of a percent of the contract that may be missing without a warning.
+    pub tolerance_percent: Option<i32>,
+    pub within_tolerance: bool,
     pub quality_items: QualityItems,
     pub barter: Option<BarterView>,
     pub attachments: Vec<ContractAttachment>,
@@ -79,6 +83,8 @@ impl ContractView {
             owed: None,
             shortfall_title_id: None,
             tolerated: None,
+            tolerance_percent: None,
+            within_tolerance: false,
             quality_items,
             barter: None,
             attachments,
@@ -320,6 +326,10 @@ pub async fn views(
             .collect()
     };
     let mut tolerances = repositories.contracts.tolerances(company_id, &ids).await?;
+    let mut percents = repositories
+        .contracts
+        .tolerance_percents(company_id, &ids)
+        .await?;
     let mut barters = barter_views(repositories, &contracts).await?;
     let mut attachments: HashMap<Uuid, Vec<ContractAttachment>> = HashMap::new();
     for attachment in repositories
@@ -354,13 +364,22 @@ pub async fn views(
                 &brokerages,
             );
             let quality_items = qualities.remove(&contract.id()).unwrap_or_default();
+            let tolerance_percent = percents.remove(&contract.id());
             ContractView {
+                tolerance_percent,
+                within_tolerance: within(&contract, &figures, tolerance_percent),
                 brokerage: brokerages.get(&contract.id()).cloned(),
                 barter: barters.remove(&contract.id()),
                 attachments: attachments.remove(&contract.id()).unwrap_or_default(),
                 owed: None,
                 shortfall_title_id: None,
-                tolerated: tolerances.remove(&contract.id()),
+                tolerated: tolerances
+                    .remove(&contract.id())
+                    .filter(|(_, accepted)| {
+                        let short = figures.missing.or(figures.missing_value).unwrap_or(0);
+                        short > 0 && short <= *accepted
+                    })
+                    .map(|(stamp, _)| stamp),
                 contract,
                 figures,
                 quality_items,
@@ -455,6 +474,20 @@ pub async fn owe(
         });
     }
     Ok(())
+}
+
+/// Whether what is missing fits in the contract's tolerated percentage.
+fn within(contract: &Contract, figures: &ContractFigures, percent: Option<i32>) -> bool {
+    let (short, agreed) = match (figures.missing, contract.quantity()) {
+        (Some(short), Some(quantity)) => (short, quantity),
+        _ => (
+            figures.missing_value.unwrap_or(0),
+            contract.agreed_value().unwrap_or(0),
+        ),
+    };
+    percent.is_some_and(|percent| {
+        short > 0 && i128::from(short) * 10_000 <= i128::from(agreed) * i128::from(percent)
+    })
 }
 
 pub async fn view(

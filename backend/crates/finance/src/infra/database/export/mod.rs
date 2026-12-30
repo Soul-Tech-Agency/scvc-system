@@ -894,6 +894,11 @@ struct ContractRow {
     deleted_at: Option<DateTime<Utc>>,
     tolerated_at: Option<DateTime<Utc>>,
     tolerated_by: Option<Uuid>,
+    tolerated_missing: Option<i64>,
+    tolerance_hundredths: Option<i32>,
+    reopened_at: Option<DateTime<Utc>>,
+    reopened_by: Option<Uuid>,
+    reopen_reason: Option<String>,
 }
 
 async fn contracts(
@@ -925,13 +930,19 @@ async fn contracts(
         "Preço de cada carga",
         "Diferença tolerada em",
         "Id de quem tolerou",
+        "Falta tolerada (kg ou R$)",
+        "Tolerância (%)",
+        "Reaberto em",
+        "Id de quem reabriu",
+        "Motivo da reabertura",
     ]);
     each_row(
         conn,
         "SELECT id, kind, number, partner_id, product_id, harvest_id, quantity, agreed_value, pricing,
                 price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
                 delivery_from, delivery_until, notes, closed_at, created_at, deleted_at,
-                tolerated_at, tolerated_by
+                tolerated_at, tolerated_by, tolerated_missing,
+                tolerance_hundredths, reopened_at, reopened_by, reopen_reason
          FROM finance.contracts
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -977,6 +988,20 @@ async fn contracts(
                     .map(CsvField::date_time)
                     .unwrap_or_default(),
                 row.tolerated_by.map(CsvField::uuid).unwrap_or_default(),
+                row.tolerated_missing
+                    .map(|missing| match row.agreed_value {
+                        Some(_) => CsvField::money(missing),
+                        None => kilograms(missing),
+                    })
+                    .unwrap_or_default(),
+                row.tolerance_hundredths
+                    .map(percentage)
+                    .unwrap_or_default(),
+                row.reopened_at.map(CsvField::date_time).unwrap_or_default(),
+                row.reopened_by.map(CsvField::uuid).unwrap_or_default(),
+                row.reopen_reason
+                    .map(CsvField::text)
+                    .unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -1480,6 +1505,8 @@ struct InputPurchaseRow {
     status: String,
     purchase_request_id: Option<Uuid>,
     created_at: DateTime<Utc>,
+    freight_value: Option<i64>,
+    freight_id: Option<Uuid>,
 }
 
 async fn input_purchases(
@@ -1495,11 +1522,13 @@ async fn input_purchases(
         "Situação",
         "Id do pedido de compra",
         "Criada em",
+        "Frete",
+        "Id do frete",
     ]);
     each_row(
         conn,
         "SELECT id, supplier_id, invoice_number, purchased_on, category_id, status,
-                purchase_request_id, created_at
+                purchase_request_id, created_at, freight_value, freight_id
          FROM finance.input_purchases
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -1520,6 +1549,8 @@ async fn input_purchases(
                     .map(CsvField::uuid)
                     .unwrap_or_default(),
                 CsvField::date_time(row.created_at),
+                row.freight_value.map(CsvField::money).unwrap_or_default(),
+                row.freight_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },

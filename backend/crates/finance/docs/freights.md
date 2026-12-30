@@ -19,6 +19,8 @@ The freight of a trip.
 | created_at | `DateTime<Utc>` | set in `new` |
 | deleted_at | `Option<DateTime<Utc>>` | set by `remove` |
 
+The freight of an input purchase (`docs/input-purchases.md`) is registered with it: `Fob`, paid by the company, `Fixed`, without a ticket. While the purchase stands, `update` and `remove` refuse it (`freight_of_input_purchase`), because its value is already in the cost of the stock; the payable's installments still change through title `update`.
+
 ### Value objects
 
 - `FreightTerms`: `Cif` or `Fob`. Stored as `cif` / `fob`.
@@ -43,6 +45,7 @@ The freight of a trip.
 
 | Code | Status | Message | When |
 |---|---|---|---|
+| `freight_of_input_purchase` | 422 | Este frete já entrou no custo de uma compra de insumos e não muda mais. Se faltou algum valor, lance uma despesa ligada ao talhão. Se a compra está errada, estorne a compra. | freight `update` or `remove` of the freight of an input purchase that stands |
 | `freight_payer_fixed` | 422 | Quem paga o frete não muda depois de registrado. Remova o frete e registre de novo. | freight `update` that would change `company_pays` |
 
 ## Tables

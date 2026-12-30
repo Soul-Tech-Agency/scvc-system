@@ -1203,6 +1203,14 @@ impl Assistant {
                     self.paid_card_line(identity, employees, batch, &body["paid_from"])
                         .await?,
                 );
+                if operation.id == TITLE_REGISTER {
+                    let mut sent = body.clone();
+                    enriched.lines.extend(
+                        self.repeated_title(identity, employees, &mut sent, batch)
+                            .await,
+                    );
+                    enriched.body = Some(sent);
+                }
                 Ok(enriched)
             }
             TRANSACTION_REGISTER => Ok(Enriched {

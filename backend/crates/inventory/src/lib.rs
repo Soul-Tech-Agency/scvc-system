@@ -12,6 +12,7 @@ pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::sale_directory::SaleDirectory;
 pub use application::ports::shareholder_directory::ShareholderDirectory;
+pub use application::ports::undo_check::{UndoAccounts, UndoCheck, UndoneOperations};
 pub use application::ports::user_directory::UserDirectory;
 pub use application::queries::balance::{BalanceKey, GrainBalanceSummary, PartnerBalanceSummary};
 pub use application::queries::harvest::HarvestSummary;
@@ -27,6 +28,7 @@ pub use infra::database::queries::{
     find_negative_partner_balances, find_products, has_partner_balance, hold_manual_exit,
     search_product_ids,
 };
+pub use infra::database::undo_guard::UndoGuard;
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::{subscribers, subscribers_with};
 pub use infra::http::{ApiDoc, GrainDebtDirectories, residue_settings_router, router};

@@ -1334,6 +1334,8 @@ impl UnitOfWork for FakeFinance {
             settings,
             contracts,
             tolerances,
+            reopenings,
+            tolerance_percents,
             suggested_numbers: _,
             touched_contracts,
             removed_attachments,
@@ -1568,9 +1570,19 @@ impl UnitOfWork for FakeFinance {
             state.settings.push(current);
         }
         apply_versioned!(state.contracts, contracts);
+        for change in tolerance_percents {
+            match change.hundredths {
+                Some(value) => state.tolerance_percents.insert(change.contract_id, value),
+                None => state.tolerance_percents.remove(&change.contract_id),
+            };
+        }
+        for reopening in reopenings {
+            let changed = Stored::Changed(reopening.contract);
+            apply_versioned!(state.contracts, [changed]);
+        }
         for tolerance in tolerances {
-            match tolerance.stamp {
-                Some(stamp) => state.tolerances.insert(tolerance.contract_id, stamp),
+            match tolerance.tolerated {
+                Some(tolerated) => state.tolerances.insert(tolerance.contract_id, tolerated),
                 None => state.tolerances.remove(&tolerance.contract_id),
             };
         }

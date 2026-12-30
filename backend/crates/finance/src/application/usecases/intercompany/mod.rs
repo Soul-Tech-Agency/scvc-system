@@ -11,6 +11,7 @@ pub mod remove_refund;
 #[cfg(test)]
 mod tests;
 
+use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -28,6 +29,15 @@ use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing};
 use crate::application::usecases::{invalid, rule};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
+
+/// Who reads the description, the account and the reason of a payment in both companies' audits:
+/// a payment that is, or may be, of payroll takes the payroll permission.
+fn audit_readers(payroll: Option<bool>) -> &'static str {
+    match payroll {
+        Some(false) => "title:read",
+        _ => PAYROLL_READ,
+    }
+}
 
 pub const ACCOUNT_NOT_OFFERED: &str = "Esta conta não está disponível para esta companhia.";
 pub const PAYABLE_ONLY: &str = "Só contas a pagar podem ser pagas com a conta de outra companhia.";

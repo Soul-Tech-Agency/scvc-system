@@ -29,6 +29,7 @@ use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::movement_repository::PgMovementRepository;
 use crate::infra::database::product_repository::PgProductRepository;
 use crate::infra::database::stock_balance_repository::PgStockBalanceRepository;
+use crate::infra::database::undo_guard::UndoGuard;
 use company_purged::CompanyPurgedSubscriber;
 use field_application_reversal_requested::FieldApplicationReversalRequestedSubscriber;
 use field_application_stock_requested::FieldApplicationStockRequestedSubscriber;
@@ -51,8 +52,15 @@ pub fn subscribers(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
     companies: Arc<dyn CompanyDirectory>,
+    undo_guard: Arc<dyn UndoGuard>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    subscribers_with(pool, partners, companies, OutboundHarvest::OldestFirst)
+    subscribers_with(
+        pool,
+        partners,
+        companies,
+        undo_guard,
+        OutboundHarvest::OldestFirst,
+    )
 }
 
 /// ADR 0055 D5: `MostRecent` is the order from before 2026-12-29, kept to turn back.
@@ -60,9 +68,11 @@ pub fn subscribers_with(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
     companies: Arc<dyn CompanyDirectory>,
+    undo_guard: Arc<dyn UndoGuard>,
     outbound_harvest: OutboundHarvest,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    let movements = Arc::new(PgMovementRepository::new(pool.clone()));
+    let movements =
+        Arc::new(PgMovementRepository::new(pool.clone()).with_undo_guard(undo_guard.clone()));
     let products = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests = Arc::new(PgHarvestRepository::new(pool.clone()));
     let balances = Arc::new(PgStockBalanceRepository::new(pool.clone()));
@@ -81,7 +91,7 @@ pub fn subscribers_with(
             ),
         )),
         Arc::new(TicketStockReversalRequestedSubscriber::new(
-            ReverseTicketStockUseCase::new(movements.clone(), products.clone()),
+            ReverseTicketStockUseCase::new(movements.clone(), products.clone(), undo_guard),
         )),
         Arc::new(InputPurchaseRegisteredSubscriber::new(
             RegisterInputPurchaseEntriesUseCase::new(movements.clone(), products.clone()),
@@ -119,6 +129,7 @@ mod tests {
     use super::*;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::undo_check::FakeUndoCheck;
 
     fn registered() -> Vec<Arc<dyn EventSubscriber>> {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
@@ -126,6 +137,7 @@ mod tests {
             pool,
             Arc::new(FakePartnerDirectory::default()),
             Arc::new(FakeCompanyDirectory::default()),
+            Arc::new(FakeUndoCheck::default()),
         )
     }
 
@@ -248,6 +260,7 @@ mod tests {
                     pool.clone(),
                     Arc::new(partners),
                     Arc::new(FakeCompanyDirectory::default()),
+                    Arc::new(FakeUndoCheck::default()),
                 ),
                 pool,
                 company_id,

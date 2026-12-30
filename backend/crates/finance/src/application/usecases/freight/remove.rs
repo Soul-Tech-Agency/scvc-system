@@ -3,7 +3,7 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::freight_json;
+use super::{freight_json, refuse_purchase_freight};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::title_of;
@@ -40,6 +40,7 @@ impl RemoveFreightUseCase {
             .find(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("freight"))?;
+        refuse_purchase_freight(&self.repositories, &stored).await?;
         let title = title_of(
             &self.repositories,
             actor.company_id(),
@@ -85,7 +86,10 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::enterprise::entities::input_purchase::{
+        InputPurchase, InputPurchaseDraft, InputPurchaseItem,
+    };
 
     #[tokio::test]
     async fn removes_the_freight_and_its_payable() {
@@ -122,6 +126,45 @@ mod tests {
                 ..
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn the_freight_of_a_standing_input_purchase_stays() {
+        let kit = Kit::new();
+        let freight = kit.freight(true);
+        let mut purchase = InputPurchase::new(InputPurchaseDraft {
+            company_id: kit.company_id,
+            supplier_id: kit.supplier,
+            invoice_number: None,
+            purchased_on: date("2026-03-10"),
+            category_id: kit.expense().id(),
+            items: vec![InputPurchaseItem::new(kit.diesel.id, 1, 600_000).unwrap()],
+        })
+        .unwrap();
+        purchase.add_freight(80_000).unwrap();
+        purchase.link_freight(freight.id());
+        kit.store
+            .seed(|state| state.input_purchases.push(purchase.clone()));
+        let usecase = RemoveFreightUseCase::new(kit.repositories.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(&kit.owner(), RemoveFreightRequest { id: freight.id() })
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "freight_of_input_purchase",
+                ..
+            }))
+        ));
+
+        kit.store.seed(|state| state.input_purchases[0].undo(true));
+
+        assert!(
+            usecase
+                .handle(&kit.owner(), RemoveFreightRequest { id: freight.id() })
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]
