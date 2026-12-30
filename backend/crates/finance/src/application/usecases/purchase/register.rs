@@ -895,31 +895,37 @@ mod tests {
         kit.withholding_tax("Funrural", 163, true);
         let late = "2026-03-31T23:30:00-03:00";
 
-        for closed in [false, true] {
-            if closed {
-                kit.store.close_month(kit.company_id, date("2026-03-01"));
-            }
-            for purchased_at in [None, Some(moment(late))] {
-                let purchase = register(
-                    &kit,
-                    RegisterPurchaseRequest {
-                        purchased_on: date("2026-03-31"),
-                        purchased_at,
-                        ..agreed(&kit, late, None)
-                    },
-                )
-                .await;
+        let bought = |purchased_at| RegisterPurchaseRequest {
+            purchased_on: date("2026-03-31"),
+            purchased_at,
+            ..agreed(&kit, late, None)
+        };
 
-                assert_eq!(purchase.item().price_per_sack(), Some(12_250));
-                assert_eq!(purchase.competence().month(), date("2026-03-01"));
-                let payable = kit.payable_of(purchase.id());
-                assert_eq!(payable.installments()[0].due_on(), date("2026-03-31"));
-                assert_eq!(payable.description(), "Compra de Soja em 31/03/2026");
-                let event: PurchaseRegistered = decode(kit.store.events().last().unwrap());
-                assert_eq!(event.occurred_at, moment("2026-03-31T03:00:00Z"));
-            }
+        for purchased_at in [None, Some(moment(late))] {
+            let purchase = register(&kit, bought(purchased_at)).await;
+
+            assert_eq!(purchase.item().price_per_sack(), Some(12_250));
+            assert_eq!(purchase.competence().month(), date("2026-03-01"));
+            let payable = kit.payable_of(purchase.id());
+            assert_eq!(payable.installments()[0].due_on(), date("2026-03-31"));
+            assert_eq!(payable.description(), "Compra de Soja em 31/03/2026");
+            let event: PurchaseRegistered = decode(kit.store.events().last().unwrap());
+            assert_eq!(event.occurred_at, moment("2026-03-31T03:00:00Z"));
         }
         assert_eq!(kit.month_payables().len(), 1);
+
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+        for purchased_at in [None, Some(moment(late))] {
+            let refused = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), bought(purchased_at))
+                .await;
+
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+            ));
+        }
+        assert_eq!(kit.store.state().purchases.len(), 2);
     }
 
     #[tokio::test]
@@ -2028,7 +2034,7 @@ mod tests {
         assert_eq!(notices[0].change.kind(), "tax_removed");
         assert_typed_text_is_personal(
             &kit.store.actions()[0],
-            &["Funrural", "Produtor isento por liminar"],
+            &[senar.name(), "Produtor isento por liminar"],
         );
     }
 

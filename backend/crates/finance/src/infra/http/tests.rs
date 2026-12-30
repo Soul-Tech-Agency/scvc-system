@@ -4278,7 +4278,9 @@ async fn a_tax_is_registered_withheld_on_purchases_and_listed_with_its_month_pay
         "Produtor isento por liminar"
     );
     let own = clerk.ok(Method::GET, "/withholding-notices", None).await;
-    assert_eq!(own["data"], json!([]));
+    assert_eq!(own["data"].as_array().unwrap().len(), 1);
+    assert_eq!(own["data"][0]["kind"], "producer_stopped");
+    assert_eq!(own["data"][0]["reason"], "Produtor paga na folha");
     let told = api.ok(Method::GET, "/withholding-notices", None).await;
     let notice = &told["data"][0];
     assert_eq!(told["data"].as_array().unwrap().len(), 1);

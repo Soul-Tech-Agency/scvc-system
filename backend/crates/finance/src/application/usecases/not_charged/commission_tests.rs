@@ -1,4 +1,6 @@
 use chrono::{NaiveDate, Utc};
+use shared_kernel::events::MovementRegistered;
+use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -11,9 +13,9 @@ use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::brokerage::{
     BrokerageInput, BrokeragePatch, RateInput, RateValueInput, change_brokerage, undo, write_books,
 };
-use crate::application::usecases::fixtures::{Kit, date, sacks};
+use crate::application::usecases::fixtures::{Kit, date, inbox, sacks};
+use crate::application::usecases::movement::apply::{ApplyMovementRequest, ApplyMovementUseCase};
 use crate::application::usecases::reversal::asked_by;
-use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use crate::application::usecases::sale::reallocation::LineRequest;
 use crate::application::usecases::sale::set_allocations::{
     SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
@@ -25,6 +27,7 @@ use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
@@ -348,17 +351,47 @@ async fn undoing_the_not_charged_never_gives_the_commission_back() {
 }
 
 #[tokio::test]
-async fn a_sale_canceled_later_skips_the_commission_already_taken_back() {
+async fn a_sale_undone_later_skips_the_commission_already_taken_back() {
     let sold = sold().await;
     sold.not_charge(6_000_000, true).await;
     sold.undo().await;
 
-    CancelSaleUseCase::new(sold.kit.repositories.clone())
-        .handle(&sold.owner, CancelSaleRequest { id: sold.sale.id() })
+    ApplyMovementUseCase::new(sold.kit.repositories.clone(), sold.kit.ports.clone())
+        .handle(
+            &sold.kit.system(),
+            ApplyMovementRequest {
+                movement: MovementRegistered {
+                    movement_id: Uuid::now_v7(),
+                    company_id: sold.kit.company_id,
+                    product_id: sold.kit.soybean.id,
+                    category: "grain".to_string(),
+                    kind: MovementKind::Reversal,
+                    transfer_purpose: None,
+                    counterparty_id: None,
+                    source_ticket_id: None,
+                    input_purchase_id: None,
+                    purchase_id: None,
+                    reverses_id: Some(sold.sale.movement_id()),
+                    occurred_at: Utc::now(),
+                    changes: Vec::new(),
+                    origin: None,
+                    grain_debt_action_id: None,
+                    price_per_sack: None,
+                    due_on: None,
+                    residue_of_ticket_id: None,
+                    reverses_transfer_purpose: None,
+                    actor_user_id: None,
+                },
+                inbox: inbox("finance.MovementRegistered"),
+            },
+        )
         .await
         .unwrap();
 
-    assert_eq!(sold.kit.store.state().commission_reversals.len(), 1);
+    let state = sold.kit.store.state();
+    assert_eq!(state.sales[0].status(), CommercialStatus::Canceled);
+    assert_eq!(state.commission_reversals.len(), 1);
+    assert!(state.broker_debit_proposals.is_empty());
 }
 
 #[tokio::test]
