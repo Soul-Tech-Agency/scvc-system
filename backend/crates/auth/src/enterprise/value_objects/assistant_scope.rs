@@ -81,6 +81,7 @@ pub const NEVER_GRANTED: &[&str] = &[
     "shareholder_account:",
     "printable_form:",
     "printable_form_template:",
+    "price:",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -305,6 +306,17 @@ mod tests {
         let read = AssistantScope::Read.permissions();
         assert!(!read.contains(&"shareholder_account:read"));
         assert!(!read.contains(&"shareholder_account:post"));
+    }
+
+    #[test]
+    fn no_limited_scope_negotiates_prices() {
+        assert!(NEVER_GRANTED.contains(&"price:"));
+        for scope in AssistantScope::ALL {
+            assert!(
+                !scope.permissions().contains(&"price:negotiate"),
+                "{scope:?}"
+            );
+        }
     }
 
     #[test]

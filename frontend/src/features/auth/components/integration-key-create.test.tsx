@@ -111,6 +111,20 @@ describe("IntegrationKeyCreatePage", { timeout: 20_000 }, () => {
     expect(screen.queryByText(/manual_ticket|Tickets manuais/)).not.toBeInTheDocument();
   });
 
+  it.each(["grain_merchant", "farm"] as const)("offers Negociar preço, unchecked, to a key of a grain merchant only (%s)", async (kind) => {
+    server.use(
+      http.get("/permissions", ({ response }) =>
+        response(200).json({ data: [...KEY_CATALOG, "price:negotiate"], implied: {}, not_configured: [] }),
+      ),
+    );
+    renderInCompany(<IntegrationKeyCreatePage />, { company: aCompany({ kind }) });
+
+    expect(await screen.findByRole("checkbox", { name: "Ver Parceiros" })).toBeInTheDocument();
+    const box = screen.queryByRole("checkbox", { name: "Negociar preço" });
+    if (kind === "farm") expect(box).not.toBeInTheDocument();
+    else expect(box).not.toBeChecked();
+  });
+
   it("hides the scale's rows for a farm", async () => {
     renderCreate({ company: aCompany({ kind: "farm" }) });
 

@@ -1378,6 +1378,7 @@ mod tests {
         assert!(catalog.contains(&"stock_balance:read"));
         assert!(catalog.contains(&"ticket:create"));
         assert!(catalog.contains(&"sale:update"));
+        assert!(catalog.contains(&"price:negotiate"));
         assert!(catalog.contains(&"invoice:create"));
         assert!(catalog.contains(&"payroll:read"));
         assert!(catalog.contains(&"payroll_summary:read"));

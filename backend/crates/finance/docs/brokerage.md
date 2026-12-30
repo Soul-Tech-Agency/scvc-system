@@ -104,7 +104,7 @@ They are partial when the margin is partial or a `Percentage` side isn't priced 
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `commission_below_paid` | 422 | O valor da comissão não pode ficar abaixo do que já foi pago ao corretor. | contract `update` lowering a `Fixed` amount below what its payable already settled |
+| `commission_below_paid` | 422 | O valor da comissão não pode ficar abaixo do que já foi pago ao corretor. | contract `update` lowering a `Fixed` amount below what its payable already settled; purchase `update` whose tax change would leave a net percentage commission below it (nothing is written) |
 | `commission_below_paid` | 422 | Estorne o Não cobrado antes. | the same, when the amount is below what was settled only because of a live "Perdoado pelo credor" on the payable (#140 A11.2) |
 
 A broker without a rate is `invalid` on `rate` ("Informe a comissão do corretor."); a rate out of range, or a percentage with more than 2 decimal places, is `invalid` on `rate`.
