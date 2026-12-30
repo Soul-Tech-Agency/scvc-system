@@ -32,7 +32,6 @@ export function includedQuantity(product: Pick<PreviewProduct, "tickets">, inclu
 
 type ProposedLoads = Pick<PreviewProduct, "tickets" | "company_stock">;
 
-/** Of a closing already kept: what went beyond the stock waits for an entry only when it has a number. */
 export function hasTechnicalSurplus(product: Pick<PreviewProduct, "missing_quantity">): boolean {
   return typeof product.missing_quantity !== "number";
 }

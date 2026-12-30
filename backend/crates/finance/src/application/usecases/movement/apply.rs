@@ -3805,7 +3805,8 @@ mod tests {
         fn refused_on_the_load(result: Result<(), UseCaseError>) -> bool {
             matches!(
                 result,
-                Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) if field == LOAD_FIELD
+                Err(UseCaseError::Domain(shared_kernel::DomainError::Invalid { field, .. }))
+                    if field == LOAD_FIELD
             )
         }
 

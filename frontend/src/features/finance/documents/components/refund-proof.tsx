@@ -34,7 +34,6 @@ export const REFUND_PROOF_CODES = [REFUND_PROOF_NOT_SENT, REQUIRED, AMOUNT_DIFFE
 export type RefundProof = {
   field: ReactNode;
   preparing: boolean;
-  /** The document of the file sent here; the function also gives it in the submit that sent it. */
   sent: string | null;
   sentId: () => string | null;
   send: () => Promise<boolean>;

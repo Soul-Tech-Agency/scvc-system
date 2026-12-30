@@ -19,7 +19,7 @@ use crate::application::ports::fakes::FakeDirectories;
 use crate::application::ports::finance_directory::FinanceTitle;
 use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
 use crate::application::usecases::charges::ChargeSources;
-use crate::application::usecases::costs::{CostSources, EmployerCostsUseCase};
+use crate::application::usecases::costs::{CostSources, EmployerCostsUseCase, FieldAmount};
 use crate::enterprise::entities::cost_center::CostCenter;
 use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::CostCenterKind;
@@ -843,12 +843,11 @@ async fn qa_p4_field_costs_are_the_company_s_and_outlive_a_removed_center(pool: 
         .unwrap()
         .iter()
         .map(|cost| {
-            (
-                cost.field_id,
-                cost.month.to_string(),
-                cost.amount,
-                cost.single_person,
-            )
+            let (amount, one_person) = match cost.amount {
+                FieldAmount::People(amount) => (amount, false),
+                FieldAmount::OnePerson(amount) => (amount, true),
+            };
+            (cost.field_id, cost.month.to_string(), amount, one_person)
         })
         .collect::<Vec<_>>()
     };
