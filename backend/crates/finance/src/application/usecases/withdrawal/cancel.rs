@@ -7,11 +7,13 @@ use super::withdrawal_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::title_of;
-use crate::application::usecases::period_lock::due_months;
+use crate::application::usecases::period_lock::{due_months, refuse_closed};
+use crate::application::usecases::reversal::{asked_by, reversals_json, reverse_title};
 use crate::application::usecases::shortfall_charge::return_waiver;
 use crate::enterprise::entities::title::title_has_settlements;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::waiver_shortfall::LevelingCause;
 
@@ -52,6 +54,12 @@ impl CancelWithdrawalUseCase {
             TitleOrigin::Withdrawal(stored.id()),
         )
         .await?;
+        let mut months = vec![PeriodTouch::month(
+            stored.company_id(),
+            stored.withdrawn_on(),
+        )];
+        months.extend(title.iter().flat_map(due_months));
+        refuse_closed(&self.repositories, &months).await?;
         if let Some(settled) = title.as_ref().filter(|title| title.has_settlements()) {
             return Err(
                 crate::application::usecases::not_charged::origin_guard::settled_refusal(
@@ -66,7 +74,18 @@ impl CancelWithdrawalUseCase {
         let mut withdrawal = stored.clone();
         withdrawal.undo(false);
 
-        let mut changes = Changes::audited(
+        let title_id = title.as_ref().map(|title| title.id());
+        let mut changes = Changes::default();
+        if let Some(title) = title {
+            reverse_title(
+                title,
+                asked_by(actor, ReversalReason::WithdrawalCanceled),
+                None,
+                None,
+                &mut changes,
+            )?;
+        }
+        changes.actions.push(
             ActionPerformed::new(
                 actor,
                 "finance.withdrawal.cancel",
@@ -76,19 +95,12 @@ impl CancelWithdrawalUseCase {
             .before(withdrawal_json(&stored))
             .after(json!({
                 "withdrawal": withdrawal_json(&withdrawal),
-                "removed_title_id": title.as_ref().map(|title| title.id()),
+                "title_id": title_id,
+                "reversals": reversals_json(&changes),
             }))
             .subject_ids([withdrawal.producer_id()]),
         );
-        changes.periods.push(PeriodTouch::month(
-            withdrawal.company_id(),
-            withdrawal.withdrawn_on(),
-        ));
-        if let Some(mut title) = title {
-            changes.periods.extend(due_months(&title));
-            title.remove();
-            changes.titles.push(Stored::Changed(title));
-        }
+        changes.periods.extend(months);
         return_waiver(
             &self.repositories,
             actor,
@@ -145,7 +157,8 @@ mod tests {
             .data;
 
         assert_eq!(canceled.status(), CommercialStatus::Canceled);
-        assert!(kit.store.live_titles().is_empty());
+        assert!(kit.store.active_titles().is_empty());
+        assert!(kit.store.live_titles()[0].is_reversed());
     }
 
     #[tokio::test]
@@ -171,6 +184,36 @@ mod tests {
     async fn a_withdrawal_of_a_closed_month_is_not_canceled() {
         let kit = Kit::new();
         let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+        assert!(matches!(
+            CancelWithdrawalUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.owner(),
+                    CancelWithdrawalRequest {
+                        id: withdrawal.id()
+                    }
+                )
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_closed_month_answers_before_a_bill_already_paid() {
+        let kit = Kit::new();
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateWithdrawalRequest {
+                    id: withdrawal.id(),
+                    fee_per_sack: Some(350),
+                },
+            )
+            .await
+            .unwrap();
+        kit.pay(&kit.store.live_titles()[0], 100);
         kit.store.close_month(kit.company_id, date("2026-03-01"));
 
         assert!(matches!(

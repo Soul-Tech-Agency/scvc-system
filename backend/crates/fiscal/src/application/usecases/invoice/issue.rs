@@ -6,9 +6,9 @@ use uuid::Uuid;
 
 use super::issuing::{
     Fingerprinted, IssuingDeps, PREVIEW_CHANGED, PrepareInput, PrepareMode, PreviewOperation,
-    VehicleInput, VehicleSource, already_invoiced, check_plates, note_vehicles, prepare,
+    ReadSale, VehicleInput, VehicleSource, already_invoiced, check_plates, note_vehicles, prepare,
     preview_document, priced_sale, read_fingerprint, ready_profile, registered_action,
-    sale_conflict, same_as_preview, sign_and_send_detached, today, typed_vehicles,
+    sale_conflict, sale_unchanged, same_as_preview, sign_and_send_detached, today, typed_vehicles,
 };
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, RULE_CHANGED_CONFLICT,
@@ -56,6 +56,7 @@ impl IssueInvoiceUseCase {
         let sale = priced_sale(deps, company_id, request.sale_id).await?;
         already_invoiced(deps, company_id, sale.id, None).await?;
         let total = sale.value;
+        let sale_read = sale.clone();
         let mut prepared = prepare(
             deps,
             actor,
@@ -95,6 +96,7 @@ impl IssueInvoiceUseCase {
             .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
         let mut attempt = 1;
         loop {
+            sale_unchanged(deps, company_id, &sale_read).await?;
             let number = prepared
                 .profile
                 .clone()
@@ -128,6 +130,7 @@ impl IssueInvoiceUseCase {
                         actor,
                         "fiscal.invoice.issue",
                         invoice,
+                        ReadSale::from(&sale_read),
                         prepared.profile,
                         prepared.document,
                     )
@@ -183,6 +186,7 @@ pub(crate) mod tests {
         ready_profile, sale, tax_profile, tax_rule, taxes, without_document,
     };
     use crate::application::usecases::invoice::issuing::HOMOLOGATION_RECIPIENT;
+    use crate::application::usecases::invoice::retry::{RetryInvoiceRequest, RetryInvoiceUseCase};
     use crate::enterprise::entities::customer_tax_profile::CustomerTaxProfile;
     use crate::enterprise::entities::fiscal_profile::FiscalProfile;
     use crate::enterprise::entities::partner_tax_profile::PartnerTaxProfile;
@@ -203,6 +207,7 @@ pub(crate) mod tests {
         pub gateway: Arc<FakeNfeGateway>,
         pub tax_profiles: Arc<FakeCustomerTaxProfileRepository>,
         pub partners: Arc<FakePartnerDirectory>,
+        pub finance: Arc<FakeFinanceDirectory>,
         pub deps: Arc<IssuingDeps>,
     }
 
@@ -305,6 +310,14 @@ pub(crate) mod tests {
             ),
             |directory, extra| directory.with(company_id, extra),
         ));
+        let finance = Arc::new(
+            FakeFinanceDirectory::default().with_sale(
+                company_id,
+                options
+                    .sale
+                    .unwrap_or_else(|| sale(sale_id, buyer_id, product_id)),
+            ),
+        );
         let deps = Arc::new(IssuingDeps {
             profiles: profiles.clone(),
             invoices: invoices.clone(),
@@ -312,14 +325,7 @@ pub(crate) mod tests {
             tax_profiles: tax_profiles.clone(),
             partner_tax_profiles: Arc::new(FakePartnerTaxProfileRepository::with(options.set)),
             tax_rules: Arc::new(FakeTaxRuleRepository::with(rules)),
-            finance: Arc::new(
-                FakeFinanceDirectory::default().with_sale(
-                    company_id,
-                    options
-                        .sale
-                        .unwrap_or_else(|| sale(sale_id, buyer_id, product_id)),
-                ),
-            ),
+            finance: finance.clone(),
             partners: partners.clone(),
             catalog: Arc::new(FakeProductCatalog::default().with(
                 company_id,
@@ -341,6 +347,7 @@ pub(crate) mod tests {
             gateway,
             tax_profiles,
             partners,
+            finance,
             deps,
         }
     }
@@ -1096,6 +1103,103 @@ pub(crate) mod tests {
         let world = world(ids(), |_| Options::default());
         world.issue().await.unwrap();
         assert_eq!(rule_code(world.issue().await), "sale_already_invoiced");
+    }
+
+    #[tokio::test]
+    async fn a_sale_changed_while_its_note_was_built_is_refused() {
+        let (company_id, sale_id, buyer_id, product_id) = ids();
+        let world = world((company_id, sale_id, buyer_id, product_id), |_| {
+            Options::default()
+        });
+        let read = sale(sale_id, buyer_id, product_id);
+        let mut before_the_split = read.clone();
+        before_the_split.value += 1;
+
+        assert!(sale_unchanged(&world.deps, company_id, &read).await.is_ok());
+        assert!(matches!(
+            sale_unchanged(&world.deps, company_id, &before_the_split).await,
+            Err(UseCaseError::Conflict {
+                code: "sale_changed",
+                ..
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_second_issue_that_read_the_sale_before_the_first_was_sent_finds_its_note() {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::authorizing().yielding(),
+            ..Options::default()
+        });
+        let mut second = Box::pin(world.issue());
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(second.as_mut().poll(&mut context).is_pending());
+
+        let first = world.issue().await.unwrap();
+        assert_eq!(first.status(), Some(IssueStatus::Authorized));
+        assert_eq!(world.finance.sale_version(world.sale_id), 1);
+
+        assert_eq!(rule_code(second.await), "sale_already_invoiced");
+        assert_eq!(world.invoices.all().len(), 1);
+        assert_eq!(calls_of(&world, |call| matches!(call, Call::Transmit)), 1);
+    }
+
+    #[tokio::test]
+    async fn an_issue_whose_sale_changed_before_the_numbering_takes_no_number() {
+        let world = world(ids(), |_| Options::default());
+        world.finance.change_sales_after(1, 6_500_000);
+
+        let result = world.issue().await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Conflict {
+                code: "sale_changed",
+                ..
+            })
+        ));
+        assert!(world.invoices.all().is_empty());
+        assert_eq!(calls_of(&world, |call| matches!(call, Call::Transmit)), 0);
+    }
+
+    #[tokio::test]
+    async fn a_sale_changed_after_the_numbering_leaves_the_note_unsent_to_be_sent_again() {
+        let world = world(ids(), |_| Options::default());
+        world.finance.change_sales_after(2, 6_600_000);
+
+        let unsent = world.issue().await.unwrap();
+
+        assert_eq!(unsent.status(), Some(IssueStatus::Rejected));
+        assert!(unsent.access_key().is_none());
+        assert_eq!(unsent.issue().unwrap().answers[0].code, "sale_changed");
+        assert_eq!(calls_of(&world, |call| matches!(call, Call::Transmit)), 0);
+
+        let sent = RetryInvoiceUseCase::new(world.deps.clone())
+            .handle(
+                &actor(world.company_id),
+                RetryInvoiceRequest {
+                    id: unsent.id(),
+                    additional_info: None,
+                    document_sha256: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(sent.status(), Some(IssueStatus::Authorized));
+        assert_eq!(sent.number(), unsent.number());
+        assert_eq!(sent.total(), 6_600_000);
+        assert_eq!(world.invoices.all().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn sending_a_note_claims_the_sale_at_the_version_it_was_built_from() {
+        let world = world(ids(), |_| Options::default());
+
+        world.issue().await.unwrap();
+
+        assert_eq!(world.finance.sale_version(world.sale_id), 1);
     }
 
     #[tokio::test]

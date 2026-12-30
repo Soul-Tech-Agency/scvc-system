@@ -21,6 +21,7 @@ struct ReversalRow {
     reversed_on: NaiveDate,
     created_by: Option<Uuid>,
     created_at: DateTime<Utc>,
+    offset_id: Option<Uuid>,
 }
 
 pub async fn reversals(
@@ -36,10 +37,12 @@ pub async fn reversals(
         "Estornada em",
         "Criado por",
         "Criado em",
+        "Id do Não cobrado",
     ]);
     each_row(
         conn,
-        "SELECT id, commission_id, amount, reason_code, reason, reversed_on, created_by, created_at
+        "SELECT id, commission_id, amount, reason_code, reason, reversed_on, created_by, created_at,
+                offset_id
          FROM finance.commission_reversals
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -57,6 +60,7 @@ pub async fn reversals(
                 CsvField::date(row.reversed_on),
                 row.created_by.map(CsvField::uuid).unwrap_or_default(),
                 CsvField::date_time(row.created_at),
+                row.offset_id.map(CsvField::uuid).unwrap_or_default(),
             ]);
             Ok(())
         },

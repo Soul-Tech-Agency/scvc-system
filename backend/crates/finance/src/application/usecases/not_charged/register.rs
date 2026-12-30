@@ -11,6 +11,7 @@ use super::{
     require_owner_on_screen, title_summary,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::brokerage::{books_json, brokers, write_books};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::title::{TitleView, label_ids};
@@ -48,7 +49,8 @@ impl RegisterNotChargedUseCase {
     }
 
     /// A2.3: one commit writes the offset, its settlements (oldest due first) and the title's new
-    /// version, with no account and no transaction. The token must match what was previewed now.
+    /// version, with no account and no transaction, and, when asked, the commission taken back
+    /// with the broker's bill. The token must match what was previewed now.
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -94,13 +96,8 @@ impl RegisterNotChargedUseCase {
         }
 
         let offset = &checked.planned.offset;
-        let action = ActionPerformed::new(
-            actor,
-            "finance.title.not_charged",
-            "title",
-            checked.title.id(),
-        )
-        .after(json!({
+        let books = &checked.commission.books;
+        let mut after = json!({
             "title": title_summary(&checked.title),
             "offset": offset_summary(offset),
             "reason": offset.reason(),
@@ -112,11 +109,24 @@ impl RegisterNotChargedUseCase {
                 .iter()
                 .map(settlement_json)
                 .collect::<Vec<_>>(),
-        }))
+        });
+        if !books.is_empty()
+            && let Some(object) = after.as_object_mut()
+        {
+            object.insert("commissions".to_string(), books_json(books));
+        }
+        let action = ActionPerformed::new(
+            actor,
+            "finance.title.not_charged",
+            "title",
+            checked.title.id(),
+        )
+        .after(after)
         .personal_fields(["/reason", "/title/description"])
         .read_permission(READ_PERMISSION)
-        .subject_ids(checked.title.partner_id());
+        .subject_ids(checked.title.partner_id().into_iter().chain(brokers(books)));
         let mut changes = Changes::audited(action);
+        write_books(books, &mut changes);
         changes
             .periods
             .push(PeriodTouch::month(actor.company_id(), offset.settled_on()));

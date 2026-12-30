@@ -118,6 +118,33 @@ describe("OperationInvoices on a sale", () => {
     expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument();
   });
 
+  it("does not blame SEFAZ for a note that was not sent because its sale changed", async () => {
+    listInvoices([
+      [
+        anInvoice({
+          issue: anIssue({
+            status: "rejected",
+            answers: [
+              {
+                step: "transmission",
+                result: "rejected",
+                code: "sale_changed",
+                message: "A venda mudou antes do envio, e a nota não foi enviada à SEFAZ.",
+                reference: null,
+                answered_at: "2026-12-28T14:31:07Z",
+              },
+            ],
+          }),
+        }),
+      ],
+    ]);
+    renderSale();
+
+    expect(await screen.findByText(/^A venda mudou antes do envio, e a nota 12 não foi enviada à SEFAZ\./)).toBeInTheDocument();
+    expect(screen.queryByText(/foi rejeitada pela SEFAZ/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Abrir a nota" })).toBeInTheDocument();
+  });
+
   it("offers a new note when every note was denied or canceled", async () => {
     listInvoices([[anInvoice({ issue: anIssue({ status: "canceled" }) })]]);
     renderSale();

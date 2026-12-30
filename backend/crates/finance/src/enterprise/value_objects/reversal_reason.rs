@@ -15,6 +15,8 @@ pub enum ReversalReason {
     WithdrawalCanceled,
     FreightUndone,
     StatementReversed,
+    ContractReopened,
+    NotCharged,
 }
 
 text_enum!(ReversalReason, "reason_code", "Motivo do estorno inválido.", {
@@ -31,12 +33,10 @@ text_enum!(ReversalReason, "reason_code", "Motivo do estorno inválido.", {
     WithdrawalCanceled => "withdrawal_canceled",
     FreightUndone => "freight_undone",
     StatementReversed => "statement_reversed",
+    ContractReopened => "contract_reopened",
+    NotCharged => "not_charged",
 });
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
-)]
 impl ReversalReason {
     pub fn text(self) -> &'static str {
         match self {
@@ -53,6 +53,8 @@ impl ReversalReason {
             Self::WithdrawalCanceled => "Retirada não cobrada",
             Self::FreightUndone => "Frete desfeito",
             Self::StatementReversed => "Medição de serviço estornada",
+            Self::ContractReopened => "Contrato reaberto",
+            Self::NotCharged => "Não cobrado",
         }
     }
 
@@ -84,7 +86,7 @@ mod tests {
     }
 
     #[test]
-    fn the_codes_are_the_ones_of_the_database_check() {
+    fn the_codes_are_the_ones_of_the_database_checks() {
         let codes: Vec<&str> = ReversalReason::ALL
             .iter()
             .map(|code| code.as_str())
@@ -104,7 +106,9 @@ mod tests {
                 "withdrawal_undone",
                 "withdrawal_canceled",
                 "freight_undone",
-                "statement_reversed"
+                "statement_reversed",
+                "contract_reopened",
+                "not_charged"
             ]
         );
     }

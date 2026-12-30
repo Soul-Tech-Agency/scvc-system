@@ -296,6 +296,7 @@ impl PgInvoiceRepository {
         invoice: &Invoice,
         previous: Option<IssueStatus>,
         marked_at: Option<Option<DateTime<Utc>>>,
+        unsent: Option<&Invoice>,
         files: &[NewFile],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
@@ -337,6 +338,23 @@ impl PgInvoiceRepository {
             && stored.and_then(|(_, stored)| stored) != marked_at
         {
             return Err(conflict(TABLE));
+        }
+        if let Some(read) = unsent {
+            let as_read: bool = sqlx::query_scalar(
+                "SELECT EXISTS (
+                   SELECT 1 FROM fiscal.invoices i
+                   JOIN fiscal.issued_invoices s ON s.invoice_id = i.id
+                   WHERE i.id = $1 AND i.access_key IS NOT DISTINCT FROM $2
+                     AND s.processing_since = $3)",
+            )
+            .bind(read.id())
+            .bind(read.access_key().map(AccessKey::as_str))
+            .bind(read.issue().map(|issue| issue.processing_since))
+            .fetch_one(&mut *tx)
+            .await?;
+            if !as_read {
+                return Err(conflict(TABLE));
+            }
         }
         if previous == Some(IssueStatus::Rejected) {
             check_rule_revision(&mut tx, invoice).await?;
@@ -1351,7 +1369,19 @@ impl InvoiceRepository for PgInvoiceRepository {
         files: &[NewFile],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        self.store(invoice, previous, None, files, action).await
+        self.store(invoice, previous, None, None, files, action)
+            .await
+    }
+
+    async fn save_unsent(
+        &self,
+        read: &Invoice,
+        invoice: &Invoice,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.store(invoice, read.status(), None, Some(read), files, action)
+            .await
     }
 
     async fn save_with_mark(
@@ -1362,7 +1392,7 @@ impl InvoiceRepository for PgInvoiceRepository {
         files: &[NewFile],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
-        self.store(invoice, previous, Some(marked_at), files, action)
+        self.store(invoice, previous, Some(marked_at), None, files, action)
             .await
     }
 
@@ -1876,6 +1906,117 @@ mod tests {
             matches!(result, Err(RepositoryError::Conflict(_))),
             "the second save passed over a note another save had moved to processing: {result:?}"
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_signed_since_it_was_read_is_never_rejected_as_unsent(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let read = issued(&setup, 1, Uuid::now_v7());
+        let action = action(read.id());
+        setup
+            .repository
+            .register_issued(&read, 1, &action)
+            .await
+            .unwrap();
+        let mut signed = read.clone();
+        signed.sign(access_key(11)).unwrap();
+        setup
+            .repository
+            .save_unsent(&read, &signed, &[], &action)
+            .await
+            .unwrap();
+        let mut rejected = read.clone();
+        rejected
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Rejected,
+                "1412600",
+            ))
+            .unwrap();
+
+        let refused = setup
+            .repository
+            .save_unsent(&read, &rejected, &[], &action)
+            .await;
+
+        assert!(
+            matches!(refused, Err(RepositoryError::Conflict(_))),
+            "{refused:?}"
+        );
+        let stored = setup
+            .repository
+            .find_by_id(setup.company_id, read.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.status(), Some(IssueStatus::Processing));
+        assert_eq!(stored.access_key(), signed.access_key());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_note_rejected_or_sent_anew_since_it_was_read_refuses_a_late_signature(pool: PgPool) {
+        let setup = setup(&pool).await;
+        let read = issued(&setup, 1, Uuid::now_v7());
+        let action = action(read.id());
+        setup
+            .repository
+            .register_issued(&read, 1, &action)
+            .await
+            .unwrap();
+        let mut late = read.clone();
+        late.sign(access_key(11)).unwrap();
+        let mut current = read.clone();
+        current
+            .record_answer(answer(
+                SefazStep::Transmission,
+                IssueStatus::Rejected,
+                "1412600",
+            ))
+            .unwrap();
+        setup
+            .repository
+            .save_unsent(&read, &current, &[], &action)
+            .await
+            .unwrap();
+
+        let after_the_rejection = setup
+            .repository
+            .save_unsent(&read, &late, &[], &action)
+            .await;
+        current
+            .retry(
+                setup.rule_id,
+                setup.rule_id,
+                0,
+                date("2026-10-16"),
+                Utc::now() + TimeDelta::minutes(5),
+                None,
+            )
+            .unwrap();
+        setup
+            .repository
+            .save(&current, Some(IssueStatus::Rejected), &[], &action)
+            .await
+            .unwrap();
+        let after_the_retry = setup
+            .repository
+            .save_unsent(&read, &late, &[], &action)
+            .await;
+
+        for refused in [after_the_rejection, after_the_retry] {
+            assert!(
+                matches!(refused, Err(RepositoryError::Conflict(_))),
+                "{refused:?}"
+            );
+        }
+        let stored = setup
+            .repository
+            .find_by_id(setup.company_id, read.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.status(), Some(IssueStatus::Processing));
+        assert_eq!(stored.access_key(), None);
     }
 
     #[sqlx::test(migrations = false)]

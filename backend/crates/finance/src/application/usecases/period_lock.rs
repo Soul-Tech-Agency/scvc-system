@@ -329,6 +329,22 @@ pub async fn check_month(
     }
 }
 
+/// An undo looks at the month before the money: a closed one answers `period_closed` even when the
+/// bill was paid. The commit checks the same months again, under their keys.
+pub async fn refuse_closed(
+    repositories: &Repositories,
+    months: &[PeriodTouch],
+) -> Result<(), UseCaseError> {
+    let touched = Changes {
+        periods: months.to_vec(),
+        ..Changes::default()
+    };
+    match first_closed_month(repositories, &touched).await? {
+        Some(month) => Err(refusal_of(ClosedPeriod::Month { month }, None, false).into()),
+        None => Ok(()),
+    }
+}
+
 /// `check_month` for a write that moves the stock: nothing is refused while the stock lock is off.
 pub async fn check_stock_month(
     repositories: &Repositories,

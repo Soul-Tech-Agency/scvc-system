@@ -1781,7 +1781,8 @@ const CATEGORIES_HEADER: &str = "Id;Nome;Tipo;Categoria do sistema;Criada em;Rem
 const TITLES_HEADER: &str = "Id;Tipo;Id do parceiro;Descrição;Id da categoria;Origem;\
                              Id da origem;Id do plantio;Id do pedido de compra;\
                              Criado em;Removido em;Companhia";
-const INSTALLMENTS_HEADER: &str = "Id do título;Número;Vencimento;Valor;Valor baixado";
+const INSTALLMENTS_HEADER: &str =
+    "Id do título;Número;Vencimento;Valor;Valor baixado;Valor estornado";
 const SETTLEMENTS_HEADER: &str = "Id;Id do título;Número da parcela;Id da conta;Valor;\
                                   Juros e multa;Desconto;Data da baixa;Criada em;Estornada em;\
                                   Tipo;Id da compensação;Id do cartão;\
@@ -1799,6 +1800,7 @@ const REIMBURSEMENTS_HEADER: &str =
 const REFUNDS_HEADER: &str =
     "Id;Reembolso de;Id da origem;Id do lançamento do cartão;Data;Valor;Criado em;Estornado em";
 const INTERCOMPANY_REFUNDS_HEADER: &str = "Id;Id do pagamento;Lado;Outra companhia;Data;Valor;Valor abatido da dívida;Id do reembolso da despesa;Id do lançamento do cartão;Id da compensação;Id da conta gerada;Criado em;Estornado em";
+const INTERCOMPANY_SETTLEMENTS_HEADER: &str = "Id;Tipo;Outra companhia;Data;Valor;Motivo;Id da baixa;Id da compensação;Criado em;Estornado em;Motivo do estorno";
 const CARD_CARRIES_HEADER: &str = "Id do lançamento da fatura;Id da fatura de origem;Valor";
 const CONTRACTS_HEADER: &str = "Id;Tipo;Número;Id do parceiro;Id do produto;Id da safra;\
                                 Quantidade (kg);Tipo de preço;Preço por saca;Adicional por saca;\
@@ -1950,7 +1952,7 @@ const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fecha
 const MONTH_MARKS_HEADER: &str =
     "Id;Id do fechamento;Mês;Id da nota;Número da nota;Cancelada na SEFAZ em";
 
-fn headers() -> [(&'static str, &'static str); 75] {
+fn headers() -> [(&'static str, &'static str); 76] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
@@ -2103,6 +2105,10 @@ fn headers() -> [(&'static str, &'static str); 75] {
             INTERCOMPANY_REFUNDS_HEADER,
         ),
         (
+            "financeiro/acertos_entre_companhias.csv",
+            INTERCOMPANY_SETTLEMENTS_HEADER,
+        ),
+        (
             "financeiro/cartoes_de_outras_pessoas.csv",
             CARD_LABELS_HEADER,
         ),
@@ -2151,7 +2157,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 74] = [
+    let rows: [Vec<String>; 76] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2237,10 +2243,10 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             ),
         ],
         vec![
-            format!("{};1;05/04/2026;40000,00;40000,00", s.payable),
-            format!("{};2;05/05/2026;25750,00;0,00", s.payable),
-            format!("{};1;31/03/2026;350,00;0,00", s.manual),
-            format!("{};1;14/03/2026;125,00;0,00", s.receivable),
+            format!("{};1;05/04/2026;40000,00;40000,00;0,00", s.payable),
+            format!("{};2;05/05/2026;25750,00;0,00;0,00", s.payable),
+            format!("{};1;31/03/2026;350,00;0,00;0,00", s.manual),
+            format!("{};1;14/03/2026;125,00;0,00;0,00", s.receivable),
         ],
         vec![
             format!(
@@ -2533,6 +2539,8 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             s.partner_member,
             s.partner_member
         )],
+        Vec::new(),
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),

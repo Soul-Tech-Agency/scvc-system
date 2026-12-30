@@ -101,6 +101,18 @@ impl InputPurchaseRepository for FakeFinance {
         }))
     }
 
+    async fn has_undone_freight(
+        &self,
+        company_id: Uuid,
+        freight_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(self.state().input_purchases.iter().any(|purchase| {
+            purchase.company_id() == company_id
+                && purchase.freight_id() == Some(freight_id)
+                && purchase.is_undone()
+        }))
+    }
+
     async fn barter_contracts(
         &self,
         company_id: Uuid,

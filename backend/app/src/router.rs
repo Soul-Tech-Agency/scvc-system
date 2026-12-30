@@ -430,17 +430,20 @@ fn api_routes(
         .merge(company_kind::serving(
             finance::with_staged_uploads(
                 finance::with_owner_directory(
-                    finance::router(
-                        pool.clone(),
-                        partners.clone(),
-                        products.clone(),
-                        harvests.clone(),
-                        Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                        Arc::new(InventoryStockDirectory::new(pool.clone())),
-                        Arc::new(PartyMemberDirectory::new(pool.clone())),
-                        Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                        Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
-                        gateways.file_storage.clone(),
+                    finance::with_fiscal_notes(
+                        finance::router(
+                            pool.clone(),
+                            partners.clone(),
+                            products.clone(),
+                            harvests.clone(),
+                            Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                            Arc::new(InventoryStockDirectory::new(pool.clone())),
+                            Arc::new(PartyMemberDirectory::new(pool.clone())),
+                            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                            Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+                            gateways.file_storage.clone(),
+                        ),
+                        Arc::new(FiscalNoteDirectory::new(pool.clone())),
                     ),
                     Arc::new(PartyOwnerDirectory::new(pool.clone())),
                 ),

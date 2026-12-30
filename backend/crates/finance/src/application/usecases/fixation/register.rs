@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{FixationView, fixation_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    books_json, brokers, price, sale_delivery, settle_books, write_books,
+    books_json, brokers, contract_sale_delivery, price, settle_books, write_books,
 };
 use crate::application::usecases::commercial::FixationPool;
 use crate::application::usecases::sale::sale_json;
@@ -165,11 +165,12 @@ impl RegisterFixationUseCase {
                 .periods
                 .push(PeriodTouch::month(sale.company_id(), sale.sold_on()));
             priced.push(sale.id());
-            deliveries.push(sale_delivery(&sale));
+            deliveries.push(contract_sale_delivery(&sale, contract.id()));
             changes.sales.push(Stored::Changed(sale));
         }
         let mut books = price(&self.repositories, actor.company_id(), &deliveries).await?;
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
+        pool.finish()?;
         let receivable_id = pool.title_of(fixation.id()).map(|title| title.id());
         pool.write(&mut changes);
         changes.actions.insert(
@@ -264,6 +265,9 @@ mod tests {
                     price_per_sack: None,
                     contract_id: Some(contract_id),
                     due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await
@@ -823,6 +827,9 @@ mod tests {
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
                     due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await
@@ -887,6 +894,9 @@ mod tests {
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
                     due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await

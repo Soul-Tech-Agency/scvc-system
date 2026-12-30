@@ -73,10 +73,6 @@ const PAID_BY_OTHER_UNDONE: &str = "Pagamento com cartão de outra pessoa desfei
 const REFUNDED: &str = "Reembolso entre companhias.";
 const REFUND_UNDONE: &str = "Reembolso entre companhias estornado.";
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
-)]
 pub struct ReversalDraft {
     pub settled_on: NaiveDate,
     pub reason: ReversalReason,
@@ -84,6 +80,7 @@ pub struct ReversalDraft {
     pub created_by: Option<Uuid>,
     pub sale_id: Option<Uuid>,
     pub amount: Option<i64>,
+    pub due_on: Option<NaiveDate>,
 }
 
 pub fn reversal_is_final() -> DomainError {
@@ -153,6 +150,43 @@ fn settle_in_order(
         let part = open.min(rest);
         titles[index].settle(number, part)?;
         settlements.push(settle(&*titles[index], number, part)?);
+        rest -= part;
+    }
+    Ok(settlements)
+}
+
+/// What a released load takes. Nothing stored ties an installment to its load, so the load's own is
+/// the one due on its date that is at least as big as what is taken, an untouched one first. What
+/// that leaves to take, and everything when no installment matches (the term or the date was
+/// changed), comes from the earliest due first. Known limit: when a changed term or a moved date
+/// leaves another load's installment, at least as big, on this load's date, that one is taken and
+/// what stays may fall due sooner. None goes: the reversal settles it.
+fn take_released(
+    title: &mut Title,
+    due_on: NaiveDate,
+    mut rest: i64,
+    mut settle: impl FnMut(&Title, i16, i64) -> Result<Settlement, DomainError>,
+) -> Result<Vec<Settlement>, DomainError> {
+    let taken = rest;
+    let mut slots: Vec<((bool, NaiveDate, bool), i16, i64)> = title
+        .installments()
+        .iter()
+        .filter(|installment| installment.open() > 0)
+        .map(|installment| {
+            let other = installment.due_on() != due_on || installment.amount() < taken;
+            let order = (other, installment.due_on(), installment.settled() > 0);
+            (order, installment.number(), installment.open())
+        })
+        .collect();
+    slots.sort_by_key(|(order, ..)| *order);
+    let mut settlements = Vec::new();
+    for (_, number, open) in slots {
+        if rest == 0 {
+            break;
+        }
+        let part = open.min(rest);
+        title.settle(number, part)?;
+        settlements.push(settle(&*title, number, part)?);
         rest -= part;
     }
     Ok(settlements)
@@ -259,10 +293,6 @@ impl Offset {
         })
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
-    )]
     pub(crate) fn reversal(
         draft: ReversalDraft,
         title: &mut Title,
@@ -289,7 +319,7 @@ impl Offset {
             intercompany_settlement_id: None,
             reason_code: Some(draft.reason),
         };
-        let settlements = settle_in_order(&mut [title], amount, |title, number, part| {
+        let side = |title: &Title, number: i16, part: i64| {
             Settlement::offset(
                 offset.company_id,
                 offset.id,
@@ -298,7 +328,11 @@ impl Offset {
                 part,
                 offset.settled_on,
             )
-        })?;
+        };
+        let settlements = match draft.due_on {
+            Some(due_on) => take_released(title, due_on, amount, side)?,
+            None => settle_in_order(&mut [title], amount, side)?,
+        };
         Ok(PlannedOffset {
             offset,
             settlements,

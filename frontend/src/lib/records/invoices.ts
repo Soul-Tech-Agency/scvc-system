@@ -76,3 +76,13 @@ export async function downloadInvoiceFile(
     fileName: fileNameFromDisposition(result.response.headers.get("Content-Disposition")) ?? fallback,
   };
 }
+
+export const SALE_CHANGED_CODE = "sale_changed";
+
+export function isUnsentAfterSaleChange(invoice: Pick<Invoice, "issue">): boolean {
+  return issueStatusOf(invoice) === "rejected" && invoice.issue?.answers.at(-1)?.code === SALE_CHANGED_CODE;
+}
+
+export function unsentNoteText(number: string): string {
+  return `A venda mudou antes do envio, e a nota ${number} não foi enviada à SEFAZ. Confira a venda e envie a nota de novo: o número continua reservado para ela.`;
+}

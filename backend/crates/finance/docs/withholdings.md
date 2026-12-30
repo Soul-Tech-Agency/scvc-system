@@ -104,7 +104,7 @@ A purchase answers whether it has the producer's note (`producer_note`; user, 20
 
 When a purchase is undone (see Applying a movement in `docs/stock-and-pricing.md`), its withholdings follow its producer's payable:
 
-- **Canceled** (its payable removed): each withholding becomes `Canceled` and its amount leaves its month's payable, which shrinks, or is removed when it reaches 0 without a settlement. If the month's payable would fall below what was already paid on it (the DARF was paid with this amount), it stays as it is, and the withholding becomes `Reverted`: paid to the government for a purchase that didn't happen. The system never takes it off another month by itself; the list of withheld amounts shows it, so the accountant compensates it.
+- **Canceled** (its payable reversed): each withholding becomes `Canceled` and its amount leaves its month's payable, which shrinks, or is removed when it reaches 0 without a settlement. If the month's payable would fall below what was already paid on it (the DARF was paid with this amount), it stays as it is, and the withholding becomes `Reverted`: paid to the government for a purchase that didn't happen. The system never takes it off another month by itself; the list of withheld amounts shows it, so the accountant compensates it.
 - **Reverted** (its payable already had settlements and stays): its withholdings stay `Withheld`, in their months' payables, as the producer's payable stays, for the user to settle both by hand.
 
 ## Competence

@@ -10,12 +10,14 @@ use super::barter;
 use super::commercial::{fixation_titles, release_fixation_items, sale_title_origins, title_of};
 use super::not_charged::origin_guard::settled_refusal;
 use super::period_lock::{closed_months, refusal_of};
+use super::reversal::asked_by;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::{Repositories, require_system};
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// What the stock is about to undo: the purchases by their own ids, the sales and the withdrawals
@@ -161,27 +163,35 @@ async fn of_sale(
     sale: &Sale,
 ) -> Result<Accounts, UseCaseError> {
     let company_id = actor.company_id();
-    if sale.is_priced_by_fixations() {
-        let titles = fixation_titles(repositories, company_id, sale).await?;
-        return Ok(match release_fixation_items(sale, &titles) {
-            Ok(_) => Ok(versions(titles.values().map(|(title, _)| title))),
-            Err(blocking) => match titles
-                .values()
-                .map(|(title, _)| title)
-                .find(|title| title.id() == blocking)
-            {
-                Some(title) => Err(Box::new(title.clone())),
-                None => Ok(versions(titles.values().map(|(title, _)| title))),
-            },
-        });
+    let fixations = fixation_titles(repositories, company_id, sale).await?;
+    if let Err(blocking) = release_fixation_items(
+        sale.fixation_items(),
+        sale.id(),
+        &fixations,
+        asked_by(actor, ReversalReason::SaleCanceled),
+        &mut Changes::default(),
+    ) && let Some((title, _)) = fixations.values().find(|(title, _)| title.id() == blocking)
+    {
+        return Ok(Err(Box::new(title.clone())));
     }
     let mut titles = repositories
         .titles
         .by_origins(company_id, &sale_title_origins(sale))
         .await?;
-    let accounts = versions(&titles);
-    if let Some(title) = titles.first_mut() {
-        barter::undo_offsets(repositories, actor, sale, title, &mut Changes::default()).await?;
+    let accounts = versions(
+        titles
+            .iter()
+            .chain(fixations.values().map(|(title, _)| title)),
+    );
+    if !titles.is_empty() {
+        barter::undo_offsets(
+            repositories,
+            actor,
+            sale,
+            &mut titles,
+            &mut Changes::default(),
+        )
+        .await?;
     }
     Ok(
         match titles.into_iter().find(|title| title.has_settlements()) {

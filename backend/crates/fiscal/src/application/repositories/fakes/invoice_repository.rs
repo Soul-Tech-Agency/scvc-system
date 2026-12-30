@@ -990,6 +990,25 @@ impl InvoiceRepository for FakeInvoiceRepository {
         Ok(())
     }
 
+    async fn save_unsent(
+        &self,
+        read: &Invoice,
+        invoice: &Invoice,
+        files: &[NewFile],
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let attempt = |note: &Invoice| {
+            (
+                note.access_key().cloned(),
+                note.issue().map(|issue| issue.processing_since),
+            )
+        };
+        if self.stored(read.id()).as_ref().map(attempt) != Some(attempt(read)) {
+            return Err(RepositoryError::Conflict("fiscal.invoices".to_string()));
+        }
+        self.save(invoice, read.status(), files, action).await
+    }
+
     async fn save_with_mark(
         &self,
         invoice: &Invoice,

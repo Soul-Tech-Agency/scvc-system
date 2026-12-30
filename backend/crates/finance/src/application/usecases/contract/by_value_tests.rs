@@ -192,6 +192,9 @@ async fn deliver(kit: &Kit, contract_id: Uuid) -> Option<bool> {
                 price_per_sack: None,
                 contract_id: Some(contract_id),
                 due_on: None,
+                version: None,
+                confirm_end_allocations: None,
+                confirm_over_contract: None,
             },
         )
         .await
@@ -486,7 +489,7 @@ async fn a_reversed_load_counts_in_no_figure() {
 }
 
 #[tokio::test]
-async fn a_reverted_load_keeps_the_mode_locked() {
+async fn a_reverted_load_frees_the_mode() {
     let kit = Kit::new();
     let id = with_a_reversed_load(&kit, true).await;
     let to_the_lousa = UpdateContractRequest {
@@ -494,7 +497,9 @@ async fn a_reverted_load_keeps_the_mode_locked() {
         ..patch(id)
     };
 
-    assert_eq!(code_of(update(&kit, to_the_lousa).await), "contract_in_use");
+    let contract = update(&kit, to_the_lousa).await.unwrap().data.contract;
+
+    assert_eq!(contract.pricing(), Pricing::BoardPrice);
 }
 
 #[tokio::test]
@@ -512,7 +517,7 @@ async fn a_canceled_load_frees_the_mode() {
 }
 
 #[tokio::test]
-async fn a_reversed_load_still_counts_in_a_contract_by_quantity() {
+async fn a_reversed_load_leaves_a_contract_by_quantity() {
     let kit = Kit::new();
     let contract = by_quantity(&kit, ContractKind::Sale);
     deliver(&kit, contract.id()).await;
@@ -520,8 +525,8 @@ async fn a_reversed_load_still_counts_in_a_contract_by_quantity() {
 
     let figures = figures_of(&kit, contract.id()).await;
 
-    assert_eq!(figures.delivered, sacks(100));
-    assert_eq!(figures.missing, Some(sacks(400)));
+    assert_eq!(figures.delivered, 0);
+    assert_eq!(figures.missing, Some(sacks(500)));
     assert_eq!(
         (figures.delivered_value, figures.missing_value),
         (None, None)

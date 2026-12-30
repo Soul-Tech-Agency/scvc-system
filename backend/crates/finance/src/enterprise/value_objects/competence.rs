@@ -479,6 +479,14 @@ pub fn resolve(
 pub(crate) mod tests {
     use super::*;
 
+    #[test]
+    fn a_pending_reason_a_newer_version_saved_is_read() {
+        assert_eq!(
+            "held_period_closed".parse::<PendingReason>().ok(),
+            Some(PendingReason::HeldPeriodClosed)
+        );
+    }
+
     pub fn nfe_key(yymm: &str, model: &str) -> String {
         let body = format!("52{yymm}33009911002506{model}012000000780026730161");
         let digit = shared_kernel::nfe::check_digit(body.as_bytes());

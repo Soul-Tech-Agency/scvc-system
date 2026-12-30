@@ -390,7 +390,7 @@ A charge at a price the caller types, below the market, is a waiver in money wit
 
 - `movement_lines.debt_covered` is written on a partner increase line that starts below zero for every origin **except** `grain_debt` (already an action) and `reversal` (a reversal is not a payment).
 - The history derives `source` from the movement, never from a free choice: a `ticket` `Entry` → `delivery`, shown "Quitada com grão" (entrega no ticket {código}); a `Correction` whose origin line is **another partner** → `correction_from_partner`, "Coberta por outro parceiro"; a manual `Entry`, an increase `Adjustment`, a `Correction` whose origin line is the company's own stock → `manual`, "Coberta por lançamento manual" (proposed); a `Sale` transfer from `POST /movements` (lousa plus markup) → `sale`, "Vendida ao parceiro". Only `delivery` (and the `offset` action) count as `paid_with_grain`; the filter `action=paid_with_grain` returns only them; `manual`, `correction_from_partner` and `sale` are `action: covered`. So S1's opening entry (DF-8) shows "Coberta por lançamento manual", never as a payment (GD-13 cases: each source, reversal excluded, DF-8 shape).
-- **Decided R2-Q4 (widened by R3.2; user 2026-12-15, R6):** any manual increase into a negative partner balance (a `Correction` from the company's own stock, a manual `Entry`, an increase `Adjustment`) is today a way to clear a debt without the owner and without a reason. Recommended: owner only; for anyone else `POST /movements` and its batch answer 422 `use_grain_debt_route` ("Use a tela Dívidas de grão para cobrar, não cobrar ou abater esta dívida."). **Nothing new is built until the user answers** (a new restriction, not a decided rule).
+- **Decided R2-Q4 (widened by R3.2; user 2026-12-15, R6):** any manual increase into a negative partner balance (a `Correction` from the company's own stock, a manual `Entry`, an increase `Adjustment`) is today a way to clear a debt without the owner and without a reason. Recommended: owner only; for anyone else `POST /movements` and its batch answer 403 `forbidden` ("Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Deixar de cobrar."). Built (AC-14a).
 
 ### R2.4 Residue products are known by a stored mark (CR F1, F5)
 
@@ -541,7 +541,7 @@ R2-Q1 would narrow the decided Q-8 (a) / AC-8 / AC-9, so nothing narrower is bui
 
 ### R3.2 R2-Q4 covers every manual increase into a negative partner balance (Sec R-1)
 
-The question and the future refusal `use_grain_debt_route` cover a `Correction` from the company's own stock, a manual `Entry` and an increase `Adjustment` into a partner balance below zero (single route and batch). It is a new restriction: **nothing is built until the user answers**; it is listed as pending (R2.14), never built as an interim refusal.
+The refusal, 403 `forbidden`, covers a `Correction` from the company's own stock, a manual `Entry`, an increase `Adjustment` and a transfer without charge into a partner balance below zero by anyone but the owner (single route and batch). Built (AC-14a, `backend/crates/inventory/docs/movements.md`).
 
 ### R3.3 Slices and release gates (CR M2, L1, L3)
 
@@ -715,7 +715,7 @@ All R2.15 recommendations were accepted in the same entry, except P-1, and the P
 |---|---|---|
 | R2-Q2 | reason 10..200, #140's text | as D3.4/R2.13; G4a/G4b no longer wait |
 | R2-Q3 | (a) unmark with waiting tickets only with the confirmation; the assistant never unmarks | R2.2 built as written: `release_waiting_tickets` **accepted** (R3.3's "not accepted yet" withdrawn; fragment updated); O1 builds it |
-| R2-Q4 | (a), widened: **any** manual increase into a negative partner balance (`Correction` from the company's own stock, manual `Entry`, increase `Adjustment`; single route and batch) is the owner's only; anyone else 422 `use_grain_debt_route` | R2.3/R3.2: now built, in G5 (with the history sources); invariant GD-15: those three shapes by a non-owner are refused, by the owner accepted and shown as `manual` coverage |
+| R2-Q4 | (a), widened: **any** manual increase into a negative partner balance (`Correction` from the company's own stock, manual `Entry`, increase `Adjustment`; single route and batch) is the owner's only; anyone else 403 `forbidden` | R2.3/R3.2: now built, in G5 (with the history sources); invariant GD-15: those three shapes by a non-owner are refused, by the owner accepted and shown as `manual` coverage |
 | R2-Q4b | yes, the alert covers "Dono a confirmar" | O3 proceeds after O1 |
 | R2-Q5 | moot: S1's opening quantity is 0 | DF-8 writes no opening `Entry`; D10's DF-8 bullet does not run |
 | R2-Q7 | per harvest: the company's residue balance = physical count + partners' negative residue, per (product, harvest) | D4, R2.11 |

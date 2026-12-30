@@ -74,7 +74,7 @@ describe("MovementPage estorno", () => {
       "O estoque volta ao que era antes. O movimento original continua no histórico e um movimento de estorno é criado.",
     );
     expect(dialog).toHaveTextContent(
-      "O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
+      "O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
     );
     expect(within(dialog).queryByRole("textbox")).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus();
@@ -115,7 +115,7 @@ describe("MovementPage estorno", () => {
 
     expect(await screen.findByText("Objetivo")).toBeInTheDocument();
     const dialog = await openDialog("Estornar a venda de Soja?");
-    expect(dialog).toHaveTextContent("O financeiro cancela a venda e remove a conta a receber dela.");
+    expect(dialog).toHaveTextContent("O financeiro cancela a venda, e a conta a receber dela fica no histórico como «Estornado».");
     expect(dialog).toHaveTextContent("a quantidade volta a ficar livre nas fixações");
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
 

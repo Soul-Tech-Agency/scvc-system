@@ -1,3 +1,4 @@
+use chrono::{DateTime, Utc};
 use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, BalanceChange, InboxEntry, MovementRegistered, ORIGIN_GRAIN_DEBT,
@@ -9,15 +10,16 @@ use uuid::Uuid;
 use crate::application::ports::product_catalog::GRAIN;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    self, Book, books_json, brokers, sale_commission_origins, settle_books, write_books,
+    self, Book, books_json, brokers, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
-    sale_title, sale_title_due_on, title_of, undo_sale, undo_title, withdrawal_title,
+    UndoneSale, sale_title, sale_title_due_on, title_of, undo_sale, undo_title, withdrawal_title,
 };
 use crate::application::usecases::freight::freight_json;
 use crate::application::usecases::input_purchase::input_purchase_json;
 use crate::application::usecases::purchase::purchase_json;
 use crate::application::usecases::purchase_request_expense::input_purchase_changed;
+use crate::application::usecases::reversal::{caused_by_event, retire_undone, reversals_json};
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contracts, return_waiver};
 use crate::application::usecases::withdrawal::partner_contract_link::link_action;
@@ -33,8 +35,11 @@ use crate::enterprise::entities::waiver_shortfall_charge::{
     LevelingSubject, WaiverChange, WaiverContract,
 };
 use crate::enterprise::entities::withdrawal::{Withdrawal, WithdrawalDraft};
+use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+use crate::enterprise::value_objects::reversal_cause::ReversalCause;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::waiver_shortfall::{LevelingCause, ShortfallOrigin};
@@ -175,7 +180,8 @@ impl ApplyMovementUseCase {
         let outcome = if movement.category != GRAIN {
             match (movement.kind, movement.input_purchase_id) {
                 (MovementKind::Reversal, Some(id)) => {
-                    self.undo_input_purchase(actor, id, &mut changes).await?
+                    self.undo_input_purchase(actor, id, movement.occurred_at, &mut changes)
+                        .await?
                 }
                 _ => MovementOutcome::Ignored,
             }
@@ -400,6 +406,7 @@ impl ApplyMovementUseCase {
             let name = product_name(&self.ports, actor.company_id(), movement.product_id).await?;
             title = sale_title_due_on(
                 &sale,
+                None,
                 movement.due_on.unwrap_or(sale.sold_on()),
                 name.as_deref(),
                 category.id(),
@@ -476,7 +483,14 @@ impl ApplyMovementUseCase {
                 TitleOrigin::Purchase(stored.id()),
             )
             .await?;
-            let kept = undo_title(title, changes);
+            let cause = caused_by_event(
+                &self.repositories,
+                actor.company_id(),
+                ReversalReason::PurchaseUndone,
+                date_of(movement.occurred_at),
+            )
+            .await?;
+            let kept = undo_title(title, cause, changes)?;
             let mut purchase = stored.clone();
             purchase.undo(kept, None);
             let months = if kept {
@@ -484,13 +498,12 @@ impl ApplyMovementUseCase {
             } else {
                 withholding::cancel(&self.repositories, actor, &mut purchase, changes).await?
             };
-            let books = self
-                .undo_commission(
-                    actor,
-                    purchase.status(),
-                    &[CommissionOrigin::Purchase(purchase.id())],
-                )
-                .await?;
+            let commissions = if purchase.status() == CommercialStatus::Canceled {
+                vec![CommissionOrigin::Purchase(purchase.id())]
+            } else {
+                Vec::new()
+            };
+            let books = self.undo_commission(actor, &commissions, None).await?;
             let mut personal = withholding::name_paths(&stored, "");
             personal.extend(withholding::name_paths(&purchase, "/purchase"));
             changes.actions.push(
@@ -499,6 +512,7 @@ impl ApplyMovementUseCase {
                     .after(json!({
                         "purchase": purchase_json(&purchase),
                         "title_kept": kept,
+                        "reversals": reversals_json(changes),
                         "withholding_months": withholding::months_json(&months),
                         "commissions": books_json(&books),
                     }))
@@ -536,15 +550,24 @@ impl ApplyMovementUseCase {
                     CHARGE_REVERSAL_UNAVAILABLE,
                 ));
             }
-            let sale = undo_sale(&self.repositories, actor, stored.clone(), changes).await?;
+            let cause = caused_by_event(
+                &self.repositories,
+                actor.company_id(),
+                ReversalReason::TicketReversed,
+                date_of(movement.occurred_at),
+            )
+            .await?;
+            let UndoneSale { sale, commissions } =
+                undo_sale(&self.repositories, actor, stored.clone(), cause, changes).await?;
             let books = self
-                .undo_commission(actor, sale.status(), &sale_commission_origins(&sale))
+                .undo_commission(actor, &commissions, Some(cause))
                 .await?;
             let mut after = sale_json(&sale);
-            if let Some(object) = after.as_object_mut()
-                && !books.is_empty()
-            {
-                object.insert("commissions".to_string(), books_json(&books));
+            if let Some(object) = after.as_object_mut() {
+                if !books.is_empty() {
+                    object.insert("commissions".to_string(), books_json(&books));
+                }
+                object.insert("reversals".to_string(), reversals_json(changes));
             }
             changes.actions.push(
                 ActionPerformed::new(actor, ACTION_SALE, "sale", sale.id())
@@ -552,6 +575,7 @@ impl ApplyMovementUseCase {
                     .after(after)
                     .subject_ids(sale.buyer_id().into_iter().chain(brokers(&books))),
             );
+            retire_undone(&self.repositories, actor, changes).await?;
             write_books(&books, changes);
             return Ok(MovementOutcome::SaleUndone(sale.id()));
         }
@@ -586,7 +610,14 @@ impl ApplyMovementUseCase {
                     TitleOrigin::Withdrawal(stored.id()),
                 )
                 .await?;
-                let kept = undo_title(title, changes);
+                let cause = caused_by_event(
+                    &self.repositories,
+                    actor.company_id(),
+                    ReversalReason::WithdrawalUndone,
+                    date_of(movement.occurred_at),
+                )
+                .await?;
+                let kept = undo_title(title, cause, changes)?;
                 withdrawal.undo(kept);
                 return_waiver(
                     &self.repositories,
@@ -603,6 +634,7 @@ impl ApplyMovementUseCase {
                         .after(json!({
                             "withdrawal": withdrawal_json(&withdrawal),
                             "title_kept": kept,
+                            "reversals": reversals_json(changes),
                         }))
                         .subject_ids([withdrawal.producer_id()]),
                 );
@@ -800,16 +832,11 @@ impl ApplyMovementUseCase {
     async fn undo_commission(
         &self,
         actor: &Actor,
-        status: CommercialStatus,
         origins: &[CommissionOrigin],
+        cause: Option<ReversalCause>,
     ) -> Result<Vec<Book>, UseCaseError> {
-        if status != CommercialStatus::Canceled {
-            return Ok(Vec::new());
-        }
-        let mut books: Vec<Book> = brokerage::undo(&self.repositories, actor.company_id(), origins)
-            .await?
-            .into_iter()
-            .collect();
+        let mut books =
+            brokerage::undo(&self.repositories, actor.company_id(), origins, cause).await?;
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
         Ok(books)
     }
@@ -818,6 +845,7 @@ impl ApplyMovementUseCase {
         &self,
         actor: &Actor,
         input_purchase_id: Uuid,
+        occurred_at: DateTime<Utc>,
         changes: &mut Changes,
     ) -> Result<MovementOutcome, UseCaseError> {
         let Some(stored) = self
@@ -837,8 +865,17 @@ impl ApplyMovementUseCase {
             TitleOrigin::InputPurchase(stored.id()),
         )
         .await?;
-        let freight_kept = self.undo_carrier_freight(actor, &stored, changes).await?;
-        let kept = undo_title(title, changes);
+        let cause = caused_by_event(
+            &self.repositories,
+            actor.company_id(),
+            ReversalReason::InputPurchaseUndone,
+            date_of(occurred_at),
+        )
+        .await?;
+        let freight_kept = self
+            .undo_carrier_freight(actor, &stored, cause, changes)
+            .await?;
+        let kept = undo_title(title, cause, changes)?;
         let mut purchase = stored.clone();
         purchase.undo(kept);
         changes.actions.push(
@@ -853,6 +890,7 @@ impl ApplyMovementUseCase {
                 "input_purchase": input_purchase_json(&purchase),
                 "title_kept": kept,
                 "freight_kept": freight_kept,
+                "reversals": reversals_json(changes),
             }))
             .subject_ids([purchase.supplier_id()]),
         );
@@ -871,6 +909,7 @@ impl ApplyMovementUseCase {
         &self,
         actor: &Actor,
         purchase: &InputPurchase,
+        cause: ReversalCause,
         changes: &mut Changes,
     ) -> Result<bool, UseCaseError> {
         let Some(freight_id) = purchase.freight_id() else {
@@ -890,7 +929,7 @@ impl ApplyMovementUseCase {
             TitleOrigin::Freight(freight_id),
         )
         .await?;
-        if undo_title(title, changes) {
+        if undo_title(title, cause.because(ReversalReason::FreightUndone), changes)? {
             return Ok(true);
         }
         let mut freight = stored.clone();
@@ -901,6 +940,7 @@ impl ApplyMovementUseCase {
                 .after(json!({
                     "freight": freight_json(&freight),
                     "input_purchase_id": purchase.id(),
+                    "reversals": reversals_json(changes),
                 }))
                 .subject_ids([freight.carrier_id()]),
         );
@@ -2394,6 +2434,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_charge_worth_exactly_one_cent_is_accepted_with_its_receivable() {
+        let kit = Kit::new();
+        let movement = MovementRegistered {
+            changes: vec![change(&kit, None, -1), change(&kit, Some(kit.producer), 1)],
+            ..charge(&kit, Some(sacks(1)), None)
+        };
+
+        apply(&kit, movement).await.unwrap();
+
+        let live = kit.store.live_titles();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].amount(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_refused_charge_records_no_action_and_no_event() {
+        let kit = Kit::new();
+
+        let result = apply(&kit, charge(&kit, Some(0), None)).await;
+
+        assert!(result.is_err());
+        let state = kit.store.state();
+        assert!(state.actions.is_empty());
+        assert!(state.events.is_empty());
+    }
+
+    #[tokio::test]
     async fn a_charge_delivered_twice_creates_one_sale_and_one_receivable() {
         let kit = Kit::new();
         let movement = charge(&kit, Some(9_000), None);
@@ -2431,7 +2498,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_reversal_of_an_ordinary_sale_still_cancels_it_and_removes_its_receivable() {
+    async fn the_reversal_of_an_ordinary_sale_still_cancels_it_and_reverses_its_receivable() {
         let kit = Kit::new();
         kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
         let sale = movement(
@@ -2447,7 +2514,9 @@ mod tests {
 
         apply(&kit, reversal_of(&sale)).await.unwrap();
 
-        assert!(kit.store.live_titles().is_empty());
+        let titles = kit.store.live_titles();
+        assert_eq!(titles.len(), 1);
+        assert!(titles[0].is_reversed());
         assert_eq!(
             kit.store.state().sales[0].status(),
             CommercialStatus::Canceled
@@ -2492,7 +2561,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reversing_a_purchase_cancels_it_and_removes_its_payable_unless_settled() {
+    async fn reversing_a_purchase_keeps_its_settled_payable() {
         let kit = Kit::new();
         let mut purchase = Purchase::new(PurchaseDraft {
             company_id: kit.company_id,
@@ -2544,7 +2613,11 @@ mod tests {
             kit.store.state().purchases[0].status(),
             CommercialStatus::Reverted
         );
-        assert_eq!(kit.store.live_titles(), [payable]);
+        let live = kit.store.live_titles();
+        assert_eq!(live.len(), 1);
+        assert_eq!((live[0].id(), live[0].settled()), (payable.id(), 10_000));
+        assert!(!live[0].is_reversed());
+        assert_eq!(live[0].version(), payable.version() + 1);
     }
 
     #[tokio::test]
@@ -2614,7 +2687,7 @@ mod tests {
             stored.withholdings()[0].status(),
             WithholdingStatus::Canceled
         );
-        assert!(kit.store.live_titles().is_empty());
+        assert!(kit.store.active_titles().is_empty());
         let action = kit.store.actions().pop().unwrap();
         assert_eq!(action.subject_ids, [kit.producer, kit.government]);
         assert_eq!(
@@ -2807,7 +2880,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reversing_a_priced_sale_cancels_it_and_removes_its_receivable() {
+    async fn reversing_a_priced_sale_cancels_it_and_reverses_its_receivable() {
         let kit = Kit::new();
         let exit = MovementRegistered {
             counterparty_id: Some(kit.buyer),
@@ -2829,6 +2902,9 @@ mod tests {
                     price_per_sack: Some(6_500),
                     contract_id: None,
                     due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await
@@ -2841,7 +2917,10 @@ mod tests {
             kit.store.state().sales[0].status(),
             CommercialStatus::Canceled
         );
-        assert!(kit.store.live_titles().is_empty());
+        let titles = kit.store.live_titles();
+        assert_eq!(titles.len(), 1);
+        assert!(titles[0].is_reversed());
+        assert_eq!((titles[0].amount(), titles[0].open_amount()), (650_000, 0));
     }
 
     #[tokio::test]
@@ -2878,6 +2957,9 @@ mod tests {
                         price_per_sack: None,
                         contract_id: Some(contract.id()),
                         due_on: None,
+                        version: None,
+                        confirm_end_allocations: None,
+                        confirm_over_contract: None,
                     },
                 )
                 .await
@@ -2888,7 +2970,10 @@ mod tests {
 
         apply(&kit, reversal_of(&exits[1])).await.unwrap();
 
-        assert_eq!(kit.store.live_titles()[0].amount(), 7_800_000);
+        let receivable = kit.store.live_titles()[0].clone();
+        assert_eq!(receivable.amount(), 13_000_000);
+        assert_eq!(receivable.open_amount(), 7_800_000);
+        assert!(!receivable.is_reversed());
         assert_eq!(
             kit.store.state().sales[1].status(),
             CommercialStatus::Canceled
@@ -2934,8 +3019,23 @@ mod tests {
             items: vec![InputPurchaseItem::new(kit.diesel.id, 1_000, 600_000).unwrap()],
         })
         .unwrap();
-        kit.store
-            .seed(|state| state.input_purchases.push(purchase.clone()));
+        let payable = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: Some(kit.supplier),
+            description: "Compra de insumos",
+            category_id: kit.category("Combustível").id(),
+            origin: TitleOrigin::InputPurchase(purchase.id()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-03-10"),
+                amount: 600_000,
+            }],
+        })
+        .unwrap();
+        kit.store.seed(|state| {
+            state.input_purchases.push(purchase.clone());
+            state.titles.push(payable);
+        });
         let reversal = MovementRegistered {
             category: "fuel".to_string(),
             product_id: kit.diesel.id,
@@ -2959,6 +3059,13 @@ mod tests {
             InputPurchaseStatus::Canceled
         );
         assert_eq!(again, MovementOutcome::Ignored);
+        let state = kit.store.state();
+        assert!(state.titles[0].is_reversed());
+        assert_eq!(state.offsets.len(), 1);
+        assert_eq!(
+            state.offsets[0].reason_code(),
+            Some(ReversalReason::InputPurchaseUndone)
+        );
     }
 
     async fn undo_a_purchase_with_a_carrier(paid: bool) -> Kit {
@@ -3036,7 +3143,8 @@ mod tests {
     async fn undoing_an_input_purchase_removes_its_unpaid_carrier_freight() {
         let kit = undo_a_purchase_with_a_carrier(false).await;
 
-        assert!(kit.store.live_titles().is_empty());
+        assert!(kit.store.active_titles().is_empty());
+        assert_eq!(kit.store.live_titles().len(), 2);
         assert!(kit.store.state().freights[0].is_removed());
         undone_with(&kit, false);
     }
@@ -3045,7 +3153,7 @@ mod tests {
     async fn a_paid_carrier_freight_stays_and_its_undone_purchase_frees_the_request() {
         let kit = undo_a_purchase_with_a_carrier(true).await;
 
-        let live = kit.store.live_titles();
+        let live = kit.store.active_titles();
         assert_eq!(live.len(), 1);
         let freight = kit.store.state().freights[0].clone();
         assert_eq!(live[0].origin(), TitleOrigin::Freight(freight.id()));
@@ -3215,7 +3323,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reversing_a_withdrawal_removes_its_receivable_unless_it_was_settled() {
+    async fn reversing_a_withdrawal_reverses_its_receivable_unless_it_was_settled() {
         let kit = Kit::new();
         kit.settings(Some(350));
         let mut exits = Vec::new();
@@ -3241,13 +3349,14 @@ mod tests {
         assert!(matches!(reverted, MovementOutcome::WithdrawalUndone(_)));
         assert_eq!(state.withdrawals[0].status(), CommercialStatus::Canceled);
         assert_eq!(state.withdrawals[1].status(), CommercialStatus::Reverted);
-        let live: Vec<_> = state
-            .titles
-            .iter()
-            .filter(|title| !title.is_removed())
-            .collect();
-        assert_eq!(live.len(), 1);
-        assert_eq!(live[0].settled(), 1_000);
+        assert!(state.titles.iter().all(|title| !title.is_removed()));
+        assert!(state.titles[0].is_reversed());
+        assert_eq!(
+            state.offsets[0].reason_code(),
+            Some(ReversalReason::WithdrawalUndone)
+        );
+        assert!(!state.titles[1].is_reversed());
+        assert_eq!(state.titles[1].settled(), 1_000);
     }
 
     #[tokio::test]
@@ -3380,6 +3489,9 @@ mod tests {
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
                     due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await
@@ -3535,13 +3647,189 @@ mod tests {
         ));
     }
 
+    mod split_sale {
+        use super::*;
+        use crate::application::usecases::sale::reallocation::LineRequest;
+        use crate::application::usecases::sale::set_allocations::{
+            SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+        };
+        use crate::enterprise::entities::commission::Commission;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::commission_status::CommissionStatus;
+
+        struct Split {
+            exit: MovementRegistered,
+            sale_id: Uuid,
+            plain: Uuid,
+            brokered: Uuid,
+        }
+
+        async fn split_sale(kit: &Kit) -> Split {
+            let plain = kit.contract(
+                ContractKind::Sale,
+                1_000,
+                Pricing::Fixed(12_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            let brokered = kit.contract(
+                ContractKind::Sale,
+                1_000,
+                Pricing::Fixed(12_500),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            kit.brokerage(&brokered, CommissionRate::PerSack(10), Some("2026-06-30"));
+            let exit = MovementRegistered {
+                counterparty_id: Some(kit.buyer),
+                ..movement(
+                    kit,
+                    MovementKind::Exit,
+                    None,
+                    vec![change(kit, None, -sacks(100))],
+                )
+            };
+            apply(kit, exit.clone()).await.unwrap();
+            let sale = kit.store.state().sales[0].clone();
+            let saved = SetSaleAllocationsUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.fiscal_notes.clone(),
+            )
+            .handle(
+                &kit.owner(),
+                SetSaleAllocationsRequest {
+                    id: sale.id(),
+                    version: sale.version(),
+                    allocations: vec![
+                        LineRequest {
+                            contract_id: plain.id(),
+                            quantity: sacks(60),
+                        },
+                        LineRequest {
+                            contract_id: brokered.id(),
+                            quantity: sacks(40),
+                        },
+                    ],
+                    remainder_price_per_sack: None,
+                    confirm_over_contract: false,
+                    confirm_end_allocations: false,
+                    correction: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+            Split {
+                exit,
+                sale_id: saved.id(),
+                plain: saved.allocation_of(plain.id()).unwrap().id(),
+                brokered: saved.allocation_of(brokered.id()).unwrap().id(),
+            }
+        }
+
+        #[tokio::test]
+        async fn reversing_a_split_ticket_reverses_every_allocations_receivable_and_commission() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            assert_eq!(kit.store.live_titles().len(), 3);
+
+            let outcome = apply(&kit, reversal_of(&split.exit)).await.unwrap();
+
+            assert_eq!(outcome, MovementOutcome::SaleUndone(split.sale_id));
+            assert_eq!(
+                kit.store.state().sales[0].status(),
+                CommercialStatus::Canceled
+            );
+            assert!(kit.store.active_titles().is_empty());
+            assert_eq!(
+                kit.store
+                    .live_titles()
+                    .iter()
+                    .filter(|title| title.is_reversed())
+                    .count(),
+                2
+            );
+            assert_eq!(
+                kit.commissions()
+                    .iter()
+                    .map(Commission::status)
+                    .collect::<Vec<_>>(),
+                [CommissionStatus::Reversed]
+            );
+        }
+
+        async fn delivered(kit: &Kit, contract_id: Uuid) -> i64 {
+            kit.repositories
+                .contracts
+                .totals(kit.company_id, &[contract_id])
+                .await
+                .unwrap()
+                .get(&contract_id)
+                .map_or(0, |totals| totals.delivered)
+        }
+
+        #[tokio::test]
+        async fn a_settled_allocation_keeps_its_receivable_and_the_sale_ends_reverted() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            let plain = kit
+                .store
+                .live_titles()
+                .into_iter()
+                .find(|title| title.origin() == TitleOrigin::SaleAllocation(split.plain))
+                .unwrap();
+            kit.pay(&plain, 1_000);
+
+            let contracts: Vec<Uuid> = kit.store.state().sales[0]
+                .allocated_contract_ids()
+                .collect();
+
+            apply(&kit, reversal_of(&split.exit)).await.unwrap();
+
+            let sale = kit.store.state().sales[0].clone();
+            assert_eq!(sale.status(), CommercialStatus::Reverted);
+            assert_eq!(delivered(&kit, contracts[0]).await, sacks(60));
+            assert_eq!(delivered(&kit, contracts[1]).await, 0);
+            assert_eq!(sale.unallocated_quantity(), 0);
+            assert_eq!(sale.allocations().active()[0].id(), split.plain);
+            let live = kit.store.active_titles();
+            assert!(
+                live.iter()
+                    .any(|title| title.origin() == TitleOrigin::SaleAllocation(split.plain))
+            );
+            assert!(
+                live.iter()
+                    .all(|title| title.origin() != TitleOrigin::SaleAllocation(split.brokered))
+            );
+        }
+
+        #[tokio::test]
+        async fn the_reversal_of_a_split_ticket_delivered_twice_changes_nothing_the_second_time() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            let reversal = reversal_of(&split.exit);
+            apply(&kit, reversal.clone()).await.unwrap();
+            let sales = kit.store.state().sales.clone();
+            let titles = kit.store.titles();
+            let commissions = kit.commissions();
+
+            apply(&kit, reversal).await.unwrap();
+
+            assert_eq!(kit.store.state().sales, sales);
+            assert_eq!(kit.store.titles(), titles);
+            assert_eq!(kit.commissions(), commissions);
+        }
+    }
+
     mod brokerage {
         use super::*;
         use crate::enterprise::entities::brokerage::Brokerage;
         use crate::enterprise::entities::commission::Commission;
         use crate::enterprise::value_objects::commission_rate::CommissionRate;
         use crate::enterprise::value_objects::commission_status::CommissionStatus;
-        use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
         async fn brokered_sales(kit: &Kit) -> (Brokerage, Vec<MovementRegistered>) {
             let contract = kit.contract(
@@ -3576,6 +3864,9 @@ mod tests {
                             price_per_sack: None,
                             contract_id: Some(contract.id()),
                             due_on: None,
+                            version: None,
+                            confirm_end_allocations: None,
+                            confirm_over_contract: None,
                         },
                     )
                     .await
@@ -3590,7 +3881,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn reversing_a_sale_cancels_its_commission_and_takes_it_off_the_payable() {
+        async fn reversing_a_sale_reverses_its_commission_and_takes_it_off_the_payable() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 10_000);
@@ -3599,7 +3890,7 @@ mod tests {
 
             assert_eq!(
                 statuses(&kit),
-                [CommissionStatus::Earned, CommissionStatus::Canceled]
+                [CommissionStatus::Earned, CommissionStatus::Reversed]
             );
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
             let action = kit.store.actions().last().unwrap().clone();
@@ -3607,7 +3898,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_commission_the_brokers_payable_already_paid_stays_reverted() {
+        async fn a_commission_already_paid_is_reversed_and_its_debit_proposed() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;
             kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 10_000);
@@ -3620,21 +3911,29 @@ mod tests {
             );
             assert_eq!(
                 statuses(&kit),
-                [CommissionStatus::Earned, CommissionStatus::Reverted]
+                [CommissionStatus::Earned, CommissionStatus::Reversed]
             );
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 10_000);
+            let state = kit.store.state();
+            assert_eq!(state.commission_reversals.len(), 1);
+            assert_eq!(state.commission_reversals[0].amount(), 5_000);
+            assert_eq!(state.broker_debit_proposals.len(), 1);
+            assert_eq!(state.broker_debit_proposals[0].amount(), 5_000);
+            assert_eq!(state.broker_debit_proposals[0].broker_id(), kit.broker);
         }
 
         #[tokio::test]
         async fn a_sale_that_ends_reverted_keeps_its_commission() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;
-            let sale_id = kit.store.state().sales[1].id();
+            let origin = crate::application::usecases::commercial::sale_title_origin(
+                &kit.store.state().sales[1],
+            );
             let receivable = kit
                 .store
                 .live_titles()
                 .into_iter()
-                .find(|title| title.origin() == TitleOrigin::Sale(sale_id))
+                .find(|title| title.origin() == origin)
                 .unwrap();
             kit.pay(&receivable, 100_000);
 
@@ -3775,7 +4074,7 @@ mod tests {
 
             assert_eq!(
                 statuses(&kit),
-                [CommissionStatus::Earned, CommissionStatus::Canceled]
+                [CommissionStatus::Earned, CommissionStatus::Reversed]
             );
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
             assert_eq!(
@@ -3789,7 +4088,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_commission_is_canceled_while_the_payable_keeps_at_least_what_was_paid() {
+        async fn a_commission_reversed_proposes_no_debit_while_the_payable_keeps_what_was_paid() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;
             kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 5_000);
@@ -3798,15 +4097,16 @@ mod tests {
 
             assert_eq!(
                 statuses(&kit),
-                [CommissionStatus::Earned, CommissionStatus::Canceled]
+                [CommissionStatus::Earned, CommissionStatus::Reversed]
             );
             let payable = kit.broker_payable(brokerage.id()).unwrap();
             assert_eq!(payable.amount(), 5_000);
             assert_eq!(payable.settled(), 5_000);
+            assert!(kit.store.state().broker_debit_proposals.is_empty());
         }
 
         #[tokio::test]
-        async fn a_commission_stays_reverted_when_one_cent_more_than_what_is_left_was_paid() {
+        async fn one_cent_paid_above_what_is_left_is_the_debit_proposed() {
             let kit = Kit::new();
             let (brokerage, exits) = brokered_sales(&kit).await;
             kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 5_001);
@@ -3815,11 +4115,12 @@ mod tests {
 
             assert_eq!(
                 statuses(&kit),
-                [CommissionStatus::Earned, CommissionStatus::Reverted]
+                [CommissionStatus::Earned, CommissionStatus::Reversed]
             );
             let payable = kit.broker_payable(brokerage.id()).unwrap();
-            assert_eq!(payable.amount(), 10_000);
+            assert_eq!(payable.amount(), 5_001);
             assert_eq!(payable.settled(), 5_001);
+            assert_eq!(kit.store.state().broker_debit_proposals[0].amount(), 1);
         }
     }
 
@@ -3882,6 +4183,9 @@ mod tests {
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
                     due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await
@@ -3930,17 +4234,23 @@ mod tests {
         assert_eq!(outcome, MovementOutcome::SaleUndone(sale_id));
         let state = kit.store.state();
         assert_eq!(state.sales[0].status(), CommercialStatus::Canceled);
-        assert!(state.offsets.iter().all(|offset| offset.is_removed()));
         assert!(
             state
-                .settlements
+                .offsets
                 .iter()
-                .all(|settlement| settlement.is_removed())
+                .all(|offset| offset.is_removed() != offset.is_reversal())
         );
+        let live: Vec<_> = state
+            .settlements
+            .iter()
+            .filter(|settlement| !settlement.is_removed())
+            .collect();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].amount(), 7_200_000);
         let titles: Vec<&Title> = state
             .titles
             .iter()
-            .filter(|title| !title.is_removed())
+            .filter(|title| !title.is_removed() && !title.is_reversed())
             .collect();
         assert_eq!(titles.len(), 1);
         assert_eq!(titles[0].id(), payable.id());
@@ -4009,15 +4319,21 @@ mod tests {
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
                     due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await
             .unwrap();
+        let origin = crate::application::usecases::commercial::sale_title_origin(
+            &kit.store.state().sales[0],
+        );
         let receivable = kit
             .store
             .live_titles()
             .into_iter()
-            .find(|title| title.origin() == TitleOrigin::Sale(sale_id))
+            .find(|title| title.origin() == origin)
             .unwrap();
         crate::application::usecases::settlement::register::RegisterSettlementUseCase::new(
             kit.repositories.clone(),

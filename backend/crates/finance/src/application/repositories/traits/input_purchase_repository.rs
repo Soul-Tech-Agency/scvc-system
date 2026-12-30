@@ -48,6 +48,13 @@ pub trait InputPurchaseRepository: Send + Sync {
         freight_id: Uuid,
     ) -> Result<bool, RepositoryError>;
 
+    /// Whether the freight came in a purchase already undone, which kept it because it was paid.
+    async fn has_undone_freight(
+        &self,
+        company_id: Uuid,
+        freight_id: Uuid,
+    ) -> Result<bool, RepositoryError>;
+
     async fn barter_contracts(
         &self,
         company_id: Uuid,

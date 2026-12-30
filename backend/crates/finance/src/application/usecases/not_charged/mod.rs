@@ -1,6 +1,9 @@
 //! "Não cobrar" on one title of one company (#140 N1, ADR 0042 amendment A2, A11, A12): the
 //! owner's choice, item by item, with a reason, closing a receivable (`not_charged`) or a payable
 //! (`creditor_forgave`) with no account and no transaction; undone by a reversal with a reason.
+pub mod commission;
+#[cfg(test)]
+mod commission_tests;
 pub mod origin_guard;
 #[cfg(test)]
 mod origin_guard_tests;
@@ -19,7 +22,6 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::usecases::brokerage::sale_commission_origins;
 use crate::application::usecases::period_lock::check_month;
 use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::offset::{NotChargedDraft, Offset, PlannedOffset};
@@ -28,7 +30,10 @@ use crate::enterprise::value_objects::calendar::{AFTER_TODAY, date_of, today};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
+use crate::enterprise::value_objects::reversal_cause::ReversalCause;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use commission::{TitleCommission, commission_of};
 use token::{PreviewClaims, SESSION_CHANNEL, TitleBinding};
 
 pub const READ_PERMISSION: &str = "title:read";
@@ -38,7 +43,8 @@ pub const ORIGIN_EXCLUDED: &str =
     "Esta conta não pode deixar de ser cobrada (folha de pagamento ou guia de impostos).";
 pub const TITLE_INTERCOMPANY: &str =
     "Contas de acerto entre companhias só deixam de ser cobradas pelas duas companhias juntas.";
-pub const COMMISSION_PENDING: &str = "Esta conta tem comissão de corretor. O Não cobrar dela estará disponível junto com o estorno de comissões.";
+pub const COMMISSION_PENDING: &str =
+    "Esta conta tem comissão de corretor e, por enquanto, não pode deixar de ser cobrada.";
 pub const PREVIEW_STALE: &str =
     "A conta mudou depois da prévia. Confira de novo antes de confirmar.";
 pub const BEFORE_ISSUE: &str = "A data não pode ser antes da emissão da conta.";
@@ -88,6 +94,8 @@ pub struct NotChargedInput {
     pub settled_on: NaiveDate,
     pub reason: String,
     pub version: i64,
+    /// "Estornar a comissão também?": the commission of a sale's bill, taken back whole.
+    pub reverse_commission: bool,
 }
 
 pub struct Checked {
@@ -95,6 +103,7 @@ pub struct Checked {
     pub reason: NotChargedReason,
     pub planned: PlannedOffset,
     pub after: Title,
+    pub commission: TitleCommission,
 }
 
 pub fn issued_on(title: &Title) -> NaiveDate {
@@ -105,47 +114,17 @@ fn live(status: CommissionStatus) -> bool {
     matches!(status, CommissionStatus::Pending | CommissionStatus::Earned)
 }
 
-async fn sale_origins(
-    repositories: &Repositories,
-    company_id: Uuid,
-    sale_id: Uuid,
-) -> Result<Vec<CommissionOrigin>, UseCaseError> {
-    Ok(repositories
-        .sales
-        .find(company_id, sale_id)
-        .await?
-        .map_or_else(
-            || vec![CommissionOrigin::Sale(sale_id)],
-            |sale| sale_commission_origins(&sale),
-        ))
-}
-
-/// A12.2 and A12.7: a sale receivable or purchase payable whose delivery has a live commission,
-/// and a fixation receivable whose contract has a live commission, wait for slice N1d.
-async fn has_live_commission(
+/// A12.7 (CR 2): a purchase payable whose delivery has a live commission, and a fixation receivable
+/// whose contract has one, wait for a later design. A sale's bill asks what to do with its own.
+async fn has_undecided_commission(
     repositories: &Repositories,
     company_id: Uuid,
     title: &Title,
 ) -> Result<bool, UseCaseError> {
-    let origins = match title.origin() {
-        TitleOrigin::Sale(id) => sale_origins(repositories, company_id, id).await?,
-        TitleOrigin::SaleAllocation(id) => {
-            let sales = repositories
-                .sales
-                .sales_of_allocations(company_id, &[id])
-                .await?;
-            match sales.get(&id) {
-                Some(sale_id) => sale_origins(repositories, company_id, *sale_id).await?,
-                None => vec![CommissionOrigin::SaleAllocation(id)],
-            }
-        }
-        TitleOrigin::Purchase(id) => vec![CommissionOrigin::Purchase(id)],
-        _ => Vec::new(),
-    };
-    if !origins.is_empty() {
+    if let TitleOrigin::Purchase(id) = title.origin() {
         return Ok(repositories
             .commissions
-            .of_deliveries(company_id, &origins)
+            .of_deliveries(company_id, &[CommissionOrigin::Purchase(id)])
             .await?
             .iter()
             .any(|commission| live(commission.status())));
@@ -175,8 +154,8 @@ async fn has_live_commission(
 }
 
 /// A11.10 `can_not_charge`: whether the actor, an owner as a user, may "Não cobrar" the title now
-/// (open, not inter-company, of an allowed origin and category, with no live commission). The
-/// screen hides the action otherwise; the register still checks everything.
+/// (open, not inter-company, of an allowed origin and category). The screen hides the action
+/// otherwise; the register still checks everything.
 pub async fn can_not_charge(
     repositories: &Repositories,
     actor: &Actor,
@@ -191,8 +170,8 @@ pub async fn can_not_charge(
 }
 
 /// A2.1 and A12.7: the refusal of a title "Não cobrar" never closes (inter-company, payroll, a
-/// withheld tax by origin or by its system category, user 2026-12-16; a live commission), or
-/// `None`.
+/// withheld tax by origin or by its system category, user 2026-12-16; a live commission of a
+/// purchase or fixation), or `None`.
 async fn excluded(
     repositories: &Repositories,
     company_id: Uuid,
@@ -223,7 +202,7 @@ async fn excluded(
     {
         return Ok(Some(rule("not_charged_origin_excluded", ORIGIN_EXCLUDED)));
     }
-    if has_live_commission(repositories, company_id, title).await? {
+    if has_undecided_commission(repositories, company_id, title).await? {
         return Ok(Some(rule(
             "not_charged_commission_pending",
             COMMISSION_PENDING,
@@ -277,11 +256,20 @@ pub async fn check(
         &mut after,
     )?;
     check_month(repositories, company_id, input.settled_on).await?;
+    let cause = input.reverse_commission.then_some(ReversalCause {
+        reason: ReversalReason::NotCharged,
+        settled_on: input.settled_on,
+        month_closed: false,
+        created_by: Some(user_id),
+        offset_id: Some(planned.offset.id()),
+    });
+    let commission = commission_of(repositories, company_id, &title, cause).await?;
     Ok(Checked {
         title,
         reason,
         planned,
         after,
+        commission,
     })
 }
 
@@ -303,8 +291,9 @@ pub fn claims(
         amount: input.amount,
         settled_on: input.settled_on,
         reason: checked.reason.as_str().to_string(),
-        reverse_commission: false,
-        commission_present: false,
+        reverse_commission: input.reverse_commission,
+        commissions: checked.commission.bindings.clone(),
+        broker_payables: checked.commission.payable_bindings.clone(),
     }
 }
 

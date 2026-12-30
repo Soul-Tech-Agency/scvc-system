@@ -83,6 +83,8 @@ const PURGE_ORDER: [&str; 112] = [
     "DELETE FROM finance.settlement_commissions WHERE company_id = $1",
     "DELETE FROM finance.settlements WHERE company_id = $1",
     "DELETE FROM finance.offset_card_labels WHERE company_id = $1",
+    "DELETE FROM finance.broker_debit_proposals WHERE company_id = $1",
+    "DELETE FROM finance.commission_reversals WHERE company_id = $1",
     "DELETE FROM finance.offsets WHERE company_id = $1",
     "DELETE FROM finance.card_labels WHERE company_id = $1",
     "DELETE FROM finance.barter_purchases WHERE company_id = $1",
@@ -109,8 +111,6 @@ const PURGE_ORDER: [&str; 112] = [
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charge_reductions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charges WHERE company_id = $1",
-    "DELETE FROM finance.broker_debit_proposals WHERE company_id = $1",
-    "DELETE FROM finance.commission_reversals WHERE company_id = $1",
     "DELETE FROM finance.sale_allocation_legacy_links WHERE company_id = $1",
     // installments_title_company_fkey (composite, NO ACTION): children before the titles.
     "DELETE FROM finance.installments WHERE company_id = $1",

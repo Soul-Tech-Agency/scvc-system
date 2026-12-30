@@ -18,7 +18,7 @@ import { discountsTotal, sentBeforeRule, stockWeightOf } from "../lib/ticket-vie
 import { UNDO_REASON_REQUIRED, UndoLinks, undoLabel } from "./undo-links";
 
 export const OUTBOUND_FINANCE =
-  "O financeiro cancela a venda ou a retirada que essa saída gerou e remove a conta dela. Se a conta já tem baixa, o lançamento não é desfeito: estorne a baixa antes. Ao relançar o ticket, o financeiro cria a venda ou a retirada de novo. Uma venda nova começa sem o preço que você tinha digitado.";
+  "O financeiro cancela a venda ou a retirada que essa saída gerou. O valor da venda é estornado na conta a receber, que continua no histórico; a conta da retirada é removida. Se a conta já tem baixa, o lançamento não é desfeito: estorne a baixa antes. Ao relançar o ticket, o financeiro cria a venda ou a retirada de novo. Uma venda nova começa sem o preço que você tinha digitado.";
 export const INBOUND_FINANCE = "A entrada não gera cobrança, então o financeiro não muda.";
 
 const REMOVE_TEXT =

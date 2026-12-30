@@ -585,6 +585,14 @@ describe("the estorno: more", () => {
     return screen.findByRole("dialog", { name: "Estornar o Não cobrado?" });
   }
 
+  it.each([true, false])("says the commission stays reversed only when it was (%s)", async (commission_reversed) => {
+    serveTitle(() => waived([anEntry({ commission_reversed })]));
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openReverse();
+    const note = within(dialog).queryByText("A comissão estornada junto com o Não cobrado continua estornada.");
+    expect(note !== null).toBe(commission_reversed);
+  });
+
   it("sends the reason trimmed with the version and refuses nine characters", async () => {
     vi.spyOn(notify, "success").mockImplementation(() => 1);
     serveTitle(() => waived());

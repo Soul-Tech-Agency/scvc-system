@@ -93,8 +93,8 @@ type FilterValues = {
 
 export function rejectedLine(count: number): string {
   return count === 1
-    ? "1 nota foi rejeitada pela SEFAZ e espera correção."
-    : `${count} notas foram rejeitadas pela SEFAZ e esperam correção.`;
+    ? "1 nota foi rejeitada e espera correção."
+    : `${count} notas foram rejeitadas e esperam correção.`;
 }
 
 export function processingLine(count: number): string {

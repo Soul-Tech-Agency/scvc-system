@@ -82,7 +82,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Sem taxa | "A retirada ainda não tem taxa, então não gerou conta a receber." then "O que falta:" and the list "A taxa de secagem e limpeza por saca." When the company has no default fee, a line adds "A taxa padrão ainda não foi definida em Configurações." with the link "Definir a taxa padrão" for an owner (to `/financeiro/configuracoes`), or "Peça a um dono da companhia para definir a taxa padrão." for the others | "Definir taxa" (`default`; owner or `withdrawal:update`) |
 | Taxa definida, value above zero | "A retirada está registrada: {valor} a receber de {produtor}, com a taxa de {taxa} por saca." and the link "Ver a conta a receber" | "Definir taxa" (`outline`; unless the conta has a baixa) |
 | Taxa definida, value zero | "A taxa é R$ 0,00, então não há cobrança." | "Definir taxa" (`outline`) |
-| Não cobrada | "Esta retirada não é cobrada. A conta a receber foi removida." | none |
+| Não cobrada | "Esta retirada não é cobrada. A conta a receber foi desfeita." | none |
 | Isenta pelo contrato de serviço (`charged_quantity` 0, #84 W1) | "A taxa de secagem e limpeza não foi cobrada: as {x} sc saíram dentro do saldo de isenção do contrato de serviço {número}." ("…de um contrato de serviço." without `service_contract:read`) and the link "Ver o contrato". A partly waived retirada keeps its Sem taxa or Taxa definida sentence, on the charged sacas, plus "{isenta} sc saíram com isenção do contrato de serviço {número}." (`service-contract-waiver.md`, section 4) | none (the allocations never change) |
 | Desfeita | `warning`: "O estoque desfez o movimento desta retirada, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a receber" | none |
 
@@ -118,7 +118,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Sem taxa | "Defina a taxa para gerar a conta a receber, ou diga que esta retirada não é cobrada." | "Definir taxa", "Não cobrar" |
 | Taxa definida | "Você pode mudar a taxa ou deixar de cobrar enquanto a conta não tem baixa." | "Definir taxa", "Não cobrar" |
 | Taxa definida, and the conta has a baixa | "A conta a receber já tem baixa. Para mudar a taxa, estorne a baixa antes." | the link "Ver a conta a receber" |
-| From a ticket | "Esta retirada veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a retirada e remove a conta a receber." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
+| From a ticket | "Esta retirada veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a retirada e estorna a conta a receber." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
 | From a manual exit | "Esta saída foi registrada à mão e não pode ser estornada. Para corrigir o estoque, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
 | Não cobrada | "Nada a corrigir." | none |
 | Desfeita | "Estorne as baixas da conta a receber." | the link "Ver a conta a receber" |

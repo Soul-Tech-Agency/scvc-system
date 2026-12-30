@@ -207,6 +207,21 @@ impl InputPurchaseRepository for PgInputPurchaseRepository {
         .await?)
     }
 
+    async fn has_undone_freight(
+        &self,
+        company_id: Uuid,
+        freight_id: Uuid,
+    ) -> Result<bool, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM finance.input_purchases
+             WHERE company_id = $1 AND freight_id = $2 AND status <> 'registered')",
+        )
+        .bind(company_id)
+        .bind(freight_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     async fn barter_contracts(
         &self,
         company_id: Uuid,

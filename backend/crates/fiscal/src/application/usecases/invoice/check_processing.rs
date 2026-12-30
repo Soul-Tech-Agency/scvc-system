@@ -9,8 +9,8 @@ use uuid::Uuid;
 use super::cancel::{authorized_note, cancellation_status, clear_mark, save_registered};
 use super::invoice_json;
 use super::issuing::{
-    IssuingDeps, PrepareInput, PrepareMode, VehicleSource, certificate, changed_action, prepare,
-    priced_sale, record_reply, sign_and_send, transmit,
+    IssuingDeps, PrepareInput, PrepareMode, ReadSale, VehicleSource, certificate, changed_action,
+    prepare, priced_sale, record_reply, sign_and_send, transmit,
 };
 use crate::application::gateways::nfe_gateway::{CancellationStatus, QueryReply};
 use crate::application::repositories::traits::invoice_repository::FileContent;
@@ -246,6 +246,7 @@ impl CheckProcessingInvoicesUseCase {
                     .and_then(|series| series.parse().ok())
                     .ok_or_else(unusable)?;
                 let sale = priced_sale(deps, actor.company_id(), sale_id).await?;
+                let (sale_read, total) = (ReadSale::from(&sale), sale.value);
                 let prepared = prepare(
                     deps,
                     actor,
@@ -267,7 +268,8 @@ impl CheckProcessingInvoicesUseCase {
                     deps,
                     actor,
                     ACTION,
-                    invoice,
+                    invoice.with_total(total),
+                    sale_read,
                     &prepared.profile,
                     &prepared.document,
                 )
@@ -279,6 +281,7 @@ impl CheckProcessingInvoicesUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::RepositoryError;
     use shared_kernel::events::ActionPerformed;
     use uuid::Uuid;
 
@@ -286,6 +289,7 @@ mod tests {
     use crate::application::gateways::fakes::nfe_gateway::{
         Call, FakeNfeGateway, authorized, registered_cancellation, reply,
     };
+    use crate::application::gateways::nfe_gateway::NfeDocument;
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
     use crate::application::repositories::traits::invoice_repository::InvoiceRepository;
@@ -494,6 +498,158 @@ mod tests {
             .filter(|call| **call == Call::Transmit)
             .count();
         assert_eq!(transmissions, 2);
+    }
+
+    /// A note left `processing` without its signature, the document it was built with, and from now
+    /// on `gateway`.
+    async fn left_unsigned(gateway: FakeNfeGateway) -> (World, Invoice, NfeDocument) {
+        let world = world(ids(), |_| Options {
+            gateway: FakeNfeGateway::authorizing().failing_signature(),
+            ..Options::default()
+        });
+        let unsigned = IssueInvoiceUseCase::new(world.deps.clone())
+            .handle(
+                &member(world.company_id, &["invoice:create"]),
+                IssueInvoiceRequest {
+                    sale_id: world.sale_id,
+                    additional_info: None,
+                    document_sha256: None,
+                    vehicles: Vec::new(),
+                },
+            )
+            .await;
+        assert!(unsigned.is_err());
+        assert_eq!(world.finance.sale_version(world.sale_id), 0);
+        let note = world.invoices.all().remove(0);
+        let document = world.gateway.signed_documents().remove(0);
+        let gateway = Arc::new(gateway);
+        let deps = Arc::new(IssuingDeps {
+            profiles: world.deps.profiles.clone(),
+            invoices: world.deps.invoices.clone(),
+            product_taxes: world.deps.product_taxes.clone(),
+            tax_profiles: world.deps.tax_profiles.clone(),
+            partner_tax_profiles: world.deps.partner_tax_profiles.clone(),
+            tax_rules: world.deps.tax_rules.clone(),
+            finance: world.deps.finance.clone(),
+            partners: world.deps.partners.clone(),
+            catalog: world.deps.catalog.clone(),
+            tickets: world.deps.tickets.clone(),
+            companies: world.deps.companies.clone(),
+            gateway: gateway.clone(),
+            cipher: world.deps.cipher.clone(),
+        });
+        let world = World {
+            deps,
+            gateway,
+            ..world
+        };
+        (world, note, document)
+    }
+
+    async fn sale_now(world: &World) -> ReadSale {
+        ReadSale::from(
+            &priced_sale(&world.deps, world.company_id, world.sale_id)
+                .await
+                .unwrap(),
+        )
+    }
+
+    /// The end of a sender that stalled holding `note` as it was read.
+    async fn send_late(
+        world: &World,
+        note: Invoice,
+        sale: ReadSale,
+        document: &NfeDocument,
+    ) -> Result<Invoice, UseCaseError> {
+        let profile = world
+            .deps
+            .profiles
+            .find(world.company_id)
+            .await
+            .unwrap()
+            .unwrap();
+        sign_and_send(
+            &world.deps,
+            &system(world.company_id),
+            ACTION,
+            note,
+            sale,
+            &profile,
+            document,
+        )
+        .await
+    }
+
+    fn transmissions(world: &World) -> usize {
+        world
+            .gateway
+            .calls()
+            .iter()
+            .filter(|call| **call == Call::Transmit)
+            .count()
+    }
+
+    #[tokio::test]
+    async fn a_never_signed_note_whose_sale_changed_is_left_rejected_and_unsent() {
+        let (world, _, _) = left_unsigned(FakeNfeGateway::authorizing()).await;
+        world.finance.change_sales_after(1, 6_500_000);
+
+        let response = check(&world, 4).await;
+
+        assert_eq!(response.data[0].status(), Some(IssueStatus::Rejected));
+        assert_eq!(
+            response.data[0].issue().unwrap().answers[0].code,
+            "sale_changed"
+        );
+        assert_eq!(transmissions(&world), 0);
+    }
+
+    #[tokio::test]
+    async fn a_sender_stalled_until_the_check_rejected_the_note_sends_nothing() {
+        let (world, note, document) = left_unsigned(FakeNfeGateway::authorizing()).await;
+        world.finance.change_sales_after(1, 6_500_000);
+        let rejected = check(&world, 4).await.data.remove(0);
+        assert_eq!(rejected.status(), Some(IssueStatus::Rejected));
+
+        let sale = sale_now(&world).await;
+        let late = send_late(&world, note, sale, &document).await;
+
+        assert!(
+            matches!(
+                late,
+                Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+            ),
+            "{late:?}"
+        );
+        assert_eq!(transmissions(&world), 0);
+        assert!(world.invoices.file_kinds(rejected.id()).is_empty());
+        assert_eq!(world.invoices.stored(rejected.id()), Some(rejected));
+    }
+
+    #[tokio::test]
+    async fn a_note_signed_meanwhile_is_neither_rejected_nor_sent_twice() {
+        let (world, note, document) =
+            left_unsigned(FakeNfeGateway::default().failing_transmission()).await;
+        let stale = sale_now(&world).await;
+        let sent = check(&world, 4).await.data.remove(0);
+        assert_eq!(sent.status(), Some(IssueStatus::Processing));
+        assert!(sent.access_key().is_some());
+
+        let current = sale_now(&world).await;
+        for sale in [stale, current] {
+            let late = send_late(&world, note.clone(), sale, &document).await;
+
+            assert!(
+                matches!(
+                    late,
+                    Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+                ),
+                "{late:?}"
+            );
+        }
+
+        assert_eq!(transmissions(&world), 1);
+        assert_eq!(world.invoices.stored(sent.id()), Some(sent));
     }
 
     #[tokio::test]

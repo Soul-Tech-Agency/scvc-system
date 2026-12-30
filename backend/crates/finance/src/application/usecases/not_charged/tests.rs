@@ -40,6 +40,7 @@ fn input(title: &Title, amount: i64) -> NotChargedInput {
         settled_on: today(),
         reason: REASON.to_string(),
         version: title.version(),
+        reverse_commission: false,
     }
 }
 
@@ -574,24 +575,6 @@ fn delivery_commission(kit: &Kit, origin: CommissionOrigin) -> Commission {
 }
 
 #[tokio::test]
-async fn rejects_a_sale_receivable_with_a_live_commission() {
-    let kit = Kit::new();
-    let sale_id = Uuid::now_v7();
-    delivery_commission(&kit, CommissionOrigin::Sale(sale_id));
-    let title = title_with(
-        &kit,
-        TitleKind::Receivable,
-        TitleOrigin::Sale(sale_id),
-        &[9_000],
-    );
-
-    assert_code(
-        preview(&kit, &kit.owner(), input(&title, 9_000)).await,
-        "not_charged_commission_pending",
-    );
-}
-
-#[tokio::test]
 async fn rejects_a_purchase_payable_with_a_live_commission() {
     let kit = Kit::new();
     let purchase_id = Uuid::now_v7();
@@ -750,7 +733,8 @@ async fn an_expired_or_forged_token_is_stale() {
         settled_on: today(),
         reason: REASON.to_string(),
         reverse_commission: false,
-        commission_present: false,
+        commissions: Vec::new(),
+        broker_payables: Vec::new(),
     };
     let expired = key().sign(&claims, Utc::now() - TimeDelta::minutes(1));
     let forged = PreviewKey::new(&[1u8; 32])
@@ -1773,7 +1757,7 @@ async fn removing_a_fixation_whose_receivable_not_charged_was_reversed_is_refuse
     .unwrap();
     let commits = kit.store.commits();
 
-    let removed = RemoveFixationUseCase::new(kit.repositories.clone())
+    let removed = RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
             &owner,
             RemoveFixationRequest {
@@ -1890,25 +1874,6 @@ async fn what_was_not_charged_before_a_reimbursement_mark_is_not_reversed() {
 }
 
 #[tokio::test]
-async fn rejects_a_sale_allocation_receivable_with_a_live_commission() {
-    let kit = Kit::new();
-    let allocation_id = Uuid::now_v7();
-    delivery_commission(&kit, CommissionOrigin::SaleAllocation(allocation_id));
-    let title = title_with(
-        &kit,
-        TitleKind::Receivable,
-        TitleOrigin::SaleAllocation(allocation_id),
-        &[9_000],
-    );
-
-    assert_code(
-        preview(&kit, &kit.owner(), input(&title, 9_000)).await,
-        "not_charged_commission_pending",
-    );
-    assert_eq!(kit.store.commits(), 0);
-}
-
-#[tokio::test]
 async fn a_sale_allocation_receivable_whose_commission_was_canceled_may_be_not_charged() {
     let kit = Kit::new();
     let allocation_id = Uuid::now_v7();
@@ -1986,34 +1951,4 @@ async fn a_company_never_sees_the_live_commission_of_another_sale_allocation() {
             .await
             .is_ok()
     );
-}
-
-#[tokio::test]
-async fn a_sale_receivable_and_its_commission_may_be_under_different_origins() {
-    for receivable_under_the_sale in [true, false] {
-        let kit = Kit::new();
-        let mut sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
-        sale.price_by_fixed_contract(Uuid::now_v7(), 6_500, None)
-            .unwrap();
-        kit.store_sale(&sale);
-        let allocation_id = sale.whole_allocation_id().unwrap();
-        let (title_origin, commission_origin) = if receivable_under_the_sale {
-            (
-                TitleOrigin::Sale(sale.id()),
-                CommissionOrigin::SaleAllocation(allocation_id),
-            )
-        } else {
-            (
-                TitleOrigin::SaleAllocation(allocation_id),
-                CommissionOrigin::Sale(sale.id()),
-            )
-        };
-        delivery_commission(&kit, commission_origin);
-        let title = title_with(&kit, TitleKind::Receivable, title_origin, &[9_000]);
-
-        assert_code(
-            preview(&kit, &kit.owner(), input(&title, 9_000)).await,
-            "not_charged_commission_pending",
-        );
-    }
 }

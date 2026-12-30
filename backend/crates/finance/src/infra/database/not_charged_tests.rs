@@ -100,6 +100,7 @@ fn input(title: &Title, amount: i64, reason: &str) -> NotChargedInput {
         settled_on: today(),
         reason: reason.to_string(),
         version: title.version(),
+        reverse_commission: false,
     }
 }
 

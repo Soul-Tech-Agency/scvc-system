@@ -5,9 +5,12 @@ use super::{DELETE, StatementView, audited};
 use crate::application::repositories::traits::service_contract_repository::ServiceContractTouch;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::period_lock::refuse_closed;
+use crate::application::usecases::reversal::{asked_by, reversals_json, reverse_title};
 use crate::application::usecases::service_contract::find_contract;
 use crate::enterprise::entities::title::{Title, title_has_settlements};
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct ReverseServiceStatementRequest {
@@ -51,6 +54,8 @@ impl ReverseServiceStatementUseCase {
             .await?
             .into_iter()
             .find(|title| !title.is_removed());
+        let month = PeriodTouch::month(company_id, stored.issued_on());
+        refuse_closed(&self.repositories, &[month]).await?;
         if let Some(settled) = title.as_ref().filter(|title| title.has_settlements()) {
             return Err(
                 crate::application::usecases::not_charged::origin_guard::settled_refusal(
@@ -63,27 +68,39 @@ impl ReverseServiceStatementUseCase {
             );
         }
         let title_id = title.as_ref().map(Title::id);
-        let mut changes = Changes::audited(audited(
+        let mut changes = Changes::default();
+        if let Some(title) = title {
+            reverse_title(
+                title,
+                asked_by(actor, ReversalReason::StatementReversed),
+                None,
+                None,
+                &mut changes,
+            )?;
+        }
+        let mut action = audited(
             actor,
             "finance.service_statement.reverse",
             contract.partner_id(),
             Some((&stored, title_id)),
             &statement,
             title_id,
-        ));
+        );
+        if let Some(after) = action
+            .after
+            .as_mut()
+            .and_then(|after| after.as_object_mut())
+        {
+            after.insert("reversals".to_string(), reversals_json(&changes));
+        }
+        changes.actions.push(action);
         changes.service.touched.push(ServiceContractTouch {
             id: contract.id(),
             company_id,
             version: contract.version(),
             open_only: false,
         });
-        changes
-            .periods
-            .push(PeriodTouch::month(company_id, stored.issued_on()));
-        if let Some(mut title) = title {
-            title.remove();
-            changes.titles.push(Stored::Changed(title));
-        }
+        changes.periods.push(month);
         changes
             .service
             .statements
@@ -141,7 +158,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reverses_on_a_closed_contract_removes_the_title_and_frees_the_tickets_to_bill_after_reopen()
+    async fn reverses_on_a_closed_contract_reverses_the_title_and_frees_the_tickets_to_bill_after_reopen()
      {
         let kit = Kit::new();
         let contract = registered(&kit).await;
@@ -168,7 +185,11 @@ mod tests {
 
         assert!(!reversed.is_confirmed());
         assert!(reversed.reversed_at().is_some());
-        assert!(kit.store.live_titles().is_empty());
+        assert!(kit.store.active_titles().is_empty());
+        assert_eq!(
+            kit.store.state().offsets[0].reason_code(),
+            Some(ReversalReason::StatementReversed)
+        );
         assert!(kit.store.state().service_links[0].statement_id().is_none());
         assert_eq!(
             kit.store.actions().pop().unwrap().action,

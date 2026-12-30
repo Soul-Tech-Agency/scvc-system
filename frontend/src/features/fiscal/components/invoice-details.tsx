@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
 import { formatCalendarDate } from "@/lib/formatters";
-import { INVOICE_STATUSES, downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
+import { INVOICE_STATUSES, SALE_CHANGED_CODE, downloadInvoiceFile, type Invoice } from "@/lib/records/invoices";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { answersOf, type SefazAnswer } from "../lib/invoice-answers";
@@ -224,7 +224,7 @@ function stepLabel(step: string): string {
 
 export function SefazAnswers({ invoice }: { invoice: Invoice }) {
   const isWide = useMediaQuery("(min-width: 1024px)", true);
-  const answers = answersOf(invoice);
+  const answers = answersOf(invoice).filter((answer) => answer.code !== SALE_CHANGED_CODE);
   if (answers.length === 0) return null;
   const key = (answer: SefazAnswer, index: number) => `${answer.answered_at}-${index}`;
 

@@ -11,6 +11,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::{GeneratedTitle, generated};
 use crate::application::usecases::partner_contract::require_member;
 use crate::application::usecases::period_lock::due_months;
+use crate::application::usecases::reversal::number_reissue;
 use crate::application::usecases::{
     Labels, Ports, Repositories, invalid, load_labels, rule, system_category_of,
 };
@@ -178,7 +179,7 @@ impl CloseContractUseCase {
             SystemCategory::ContractShortfallReceivable,
         )
         .await?;
-        Ok(generated(GeneratedTitle {
+        let mut title = generated(GeneratedTitle {
             company_id,
             kind: TitleKind::Receivable,
             partner_id: contract.partner_id(),
@@ -189,7 +190,9 @@ impl CloseContractUseCase {
                 due_on: charge.due_on,
                 amount: charge.amount,
             }],
-        })?)
+        })?;
+        number_reissue(&self.repositories, &mut title).await?;
+        Ok(title)
     }
 }
 

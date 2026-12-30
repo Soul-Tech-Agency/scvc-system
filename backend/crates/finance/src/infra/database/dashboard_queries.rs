@@ -202,13 +202,14 @@ const CONTRACT_OPEN_QUANTITIES: &str = concat!(
        SELECT contract_id, SUM(quantity) AS quantity FROM (
          SELECT p.contract_id, i.quantity
          FROM finance.purchases p JOIN finance.purchase_items i ON i.purchase_id = p.id
-         WHERE p.company_id = $1 AND p.status <> 'canceled'
+         WHERE p.company_id = $1 AND p.status NOT IN ('canceled', 'reverted')
            AND p.contract_id IN (SELECT id FROM open_contracts)
          UNION ALL
          SELECT a.contract_id, a.quantity
          FROM finance.sale_allocations a
          JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
          WHERE a.company_id = $1 AND a.ended_at IS NULL AND s.status <> 'canceled'
+           AND (s.status <> 'reverted' OR a.quantity < s.quantity)
            AND a.contract_id IN (SELECT id FROM open_contracts)
        ) parts GROUP BY contract_id
      )
@@ -281,7 +282,8 @@ const RECEIVING_CAPACITY_TOTALS: &str = concat!(
                   FROM finance.sale_allocations a
                   JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
                   WHERE a.contract_id = c.id AND a.company_id = $1 AND a.ended_at IS NULL
-                    AND s.status <> 'canceled'), 0) AS moved
+                    AND s.status <> 'canceled'
+                    AND (s.status <> 'reverted' OR a.quantity < s.quantity)), 0) AS moved
          FROM sale_contracts c WHERE c.pricing = 'fixed'
          UNION ALL
          SELECT GREATEST(LEAST(free, cap - COALESCE(SUM(free) OVER (
@@ -294,13 +296,17 @@ const RECEIVING_CAPACITY_TOTALS: &str = concat!(
                     SELECT SUM(i.quantity)
                     FROM finance.sale_items i JOIN finance.sales s ON s.id = i.sale_id
                     WHERE i.fixation_id = x.id AND s.company_id = $1
-                      AND s.status <> 'canceled'), 0), 0) AS free,
+                      AND s.status <> 'canceled'
+                      AND (s.status <> 'reverted' OR EXISTS (
+                        SELECT 1 FROM finance.sale_allocations a
+                        WHERE a.id = i.allocation_id AND a.ended_at IS NULL AND a.quantity < s.quantity))), 0), 0) AS free,
                   c.quantity - COALESCE((
                     SELECT SUM(a.quantity)
                     FROM finance.sale_allocations a
                     JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
                     WHERE a.contract_id = c.id AND a.company_id = $1 AND a.ended_at IS NULL
-                      AND s.status <> 'canceled'), 0) AS cap
+                      AND s.status <> 'canceled'
+                      AND (s.status <> 'reverted' OR a.quantity < s.quantity)), 0) AS cap
            FROM finance.fixations x JOIN sale_contracts c ON c.id = x.contract_id
            WHERE x.company_id = $1 AND c.pricing = 'to_be_fixed'
          ) fixed

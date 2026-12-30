@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{PageRequest, RepositoryError};
@@ -6,6 +8,7 @@ use uuid::Uuid;
 
 use super::brokerage_repository::rate_of;
 use super::corrupt;
+use super::figure_rules::reversed_shares;
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
@@ -160,6 +163,24 @@ impl CommissionRepository for PgCommissionRepository {
         )
     }
 
+    async fn not_charged(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT r.commission_id FROM finance.commission_reversals r
+             JOIN finance.commissions c ON c.id = r.commission_id AND c.company_id = r.company_id
+             WHERE r.company_id = $1 AND c.brokerage_id = ANY($2)
+               AND r.reason_code = 'not_charged'",
+        )
+        .bind(company_id)
+        .bind(brokerage_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(ids.into_iter().collect())
+    }
+
     async fn list(
         &self,
         company_id: Uuid,
@@ -208,9 +229,20 @@ impl CommissionRepository for PgCommissionRepository {
                             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS before
                    FROM marked k
                  ), paid AS (
-                   SELECT t.origin_id AS brokerage_id, SUM(i.settled) AS settled
+                   SELECT t.origin_id AS brokerage_id, SUM(i.settled - COALESCE(r.amount, 0))
+                            - CASE WHEN EXISTS (
+                                SELECT 1 FROM finance.commissions e
+                                WHERE e.company_id = $1 AND e.brokerage_id = t.origin_id
+                                  AND e.status = 'reversed')
+                              THEN GREATEST(SUM(i.amount) - COALESCE((
+                                SELECT SUM(e.value) FROM counted e
+                                WHERE e.brokerage_id = t.origin_id), 0), 0)
+                              ELSE 0 END AS settled
                    FROM finance.titles t
                    JOIN finance.installments i ON i.title_id = t.id
+                   LEFT JOIN ",
+                reversed_shares!(),
+                " r ON r.title_id = i.title_id AND r.installment_number = i.number
                    WHERE t.company_id = $1 AND t.origin = 'brokerage' AND t.deleted_at IS NULL
                    GROUP BY t.origin_id
                  ), shares AS (
