@@ -17,6 +17,7 @@ use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::ticket_directory::TicketDirectory;
+use crate::enterprise::value_objects::technical_supplier::TechnicalSupplier;
 use gateways::aes_cipher::AesCertificateCipher;
 use gateways::certificate_reader::X509CertificateReader;
 use gateways::fiscal_crate_gateway::FiscalCrateGateway;
@@ -45,9 +46,9 @@ pub struct FiscalGateways {
 }
 
 impl FiscalGateways {
-    pub fn new(certificate_key: [u8; 32]) -> Result<Self, String> {
+    pub fn new(certificate_key: [u8; 32], supplier: TechnicalSupplier) -> Result<Self, String> {
         Ok(Self {
-            nfe: Arc::new(FiscalCrateGateway::new()?),
+            nfe: Arc::new(FiscalCrateGateway::new(supplier)?),
             cipher: Arc::new(AesCertificateCipher::new(certificate_key)),
             notes: Arc::new(KernelNoteReader::new(signature_anchors()?)),
         })
@@ -61,7 +62,7 @@ impl FiscalGateways {
     ) -> Result<Self, String> {
         Ok(Self {
             nfe,
-            ..Self::new(certificate_key)?
+            ..Self::new(certificate_key, TechnicalSupplier::default())?
         })
     }
 

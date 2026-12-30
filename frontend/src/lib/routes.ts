@@ -11,6 +11,8 @@ export const STOCK_BALANCES_PATH = "/estoque/saldos";
 export const PARTICIPANT_CODES_PATH = "/balanca/codigos/participantes";
 export const PRODUCT_CODES_PATH = "/balanca/codigos/produtos";
 export const LICENSES_PATH = "/licencas";
+export const PAYABLES_PATH = "/financeiro/contas-a-pagar";
+export const WITHHOLDING_TAXES_PATH = "/financeiro/impostos-retidos/impostos";
 export const PENDING_EXPENSES_HREF = "/comercial/compras/pedidos?situacao=falta-lancar&periodo=todos";
 
 export const ACCOUNT_SECTION_LABEL = "Minha conta";
@@ -27,6 +29,14 @@ export const CERTIFICATE_UPLOAD_HREF = `${FISCAL_PROFILE_PATH}?certificado=envia
 export const ASSISTANT_CONSENT_PATH = "/conectar-assistente";
 export const ASSISTANT_ATTACH_PATH = "/anexar";
 export const ALWAYS_BARE_PATHS = [REMOVED_COMPANIES_PATH, COMPANY_EXPORTS_PATH, ASSISTANT_CONSENT_PATH, ASSISTANT_ATTACH_PATH] as const;
+
+export function producerWithholdingsHref(partnerId: string): string {
+  return `/parceiros/${partnerId}/impostos-retidos`;
+}
+
+export function purchaseHref(purchaseId: string): string {
+  return `/comercial/compras/${purchaseId}`;
+}
 
 export function removedCompanyPurgePath(companyId: string): string {
   return `${REMOVED_COMPANIES_PATH}/${companyId}/apagar`;

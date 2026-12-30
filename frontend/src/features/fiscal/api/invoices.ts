@@ -9,10 +9,12 @@ import {
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
+import { fileNameFromDisposition } from "@/lib/files";
 import {
   fetchInvoices,
   invoiceKeys,
   issueStatusOf,
+  type DownloadedFile,
   type Invoice,
   type InvoiceIssueStatus,
   type InvoiceListParams,
@@ -22,6 +24,7 @@ import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 export const ATTACH_INVOICE_PATH = "/invoices";
 
 export type UpdateInvoiceBody = components["schemas"]["UpdateInvoiceBody"];
+export type CorrectInvoiceBody = components["schemas"]["CorrectInvoiceBody"];
 export type AttachInvoiceForm = components["schemas"]["AttachInvoiceForm"];
 
 export type AttachInvoiceParts = {
@@ -46,6 +49,26 @@ export async function cancelInvoice(id: string, reason: string): Promise<Invoice
   return dataOf(
     await api.POST("/invoices/{id}/cancel", { params: { path: { id } }, body: { reason } }),
   ).data;
+}
+
+export async function correctInvoice(id: string, body: CorrectInvoiceBody) {
+  return dataOf(await api.POST("/invoices/{id}/corrections", { params: { path: { id } }, body })).data;
+}
+
+export async function downloadCorrectionFile(
+  invoice: Pick<Invoice, "id" | "access_key">,
+  sequence: number,
+): Promise<DownloadedFile> {
+  const result = await api.GET("/invoices/{id}/corrections/{sequence}/xml", {
+    params: { path: { id: invoice.id, sequence } },
+    parseAs: "blob",
+  });
+  return {
+    blob: dataOf(result),
+    fileName:
+      fileNameFromDisposition(result.response.headers.get("Content-Disposition")) ??
+      `${invoice.access_key ?? invoice.id}-cce-${sequence}.xml`,
+  };
 }
 
 export async function removeInvoice(id: string): Promise<Invoice> {
@@ -134,6 +157,10 @@ export function useRetryInvoice() {
 
 export function useCancelInvoice(id: string) {
   return useInvoiceMutation((reason: string) => cancelInvoice(id, reason));
+}
+
+export function useCorrectInvoice(id: string) {
+  return useMutation({ mutationFn: (body: CorrectInvoiceBody) => correctInvoice(id, body) });
 }
 
 export function useUpdateInvoice(id: string) {

@@ -1,4 +1,8 @@
+#[macro_use]
+mod numbering;
+
 pub mod company_fiscal_repository;
+pub mod correction_writes;
 pub mod customer_tax_profile_repository;
 pub mod export;
 pub mod fiscal_profile_repository;
@@ -10,6 +14,7 @@ pub mod partner_tax_profile_repository;
 pub mod product_tax_repository;
 pub mod public_queries;
 pub mod tax_rule_repository;
+pub mod voiding_writes;
 pub mod write_idempotency;
 
 use shared_kernel::{DomainError, RepositoryError};

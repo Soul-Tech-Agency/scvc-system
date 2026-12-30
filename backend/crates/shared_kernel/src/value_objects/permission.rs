@@ -17,7 +17,8 @@ const ACTIONS: [&str; 11] = [
 ];
 
 /// Permissions only an owner may grant to a member (ADR 0025 D1.2, ADR 0042 D8.1, ADR 0049 D5,
-/// ADR 0045 R4.3 Q-32), and the accountant's guides (FOL F13).
+/// ADR 0045 R4.3 Q-32, the accountant's guides, FOL F13, and the fiscal ones,
+/// `accountant-tax-rules` AC-7 and AC-8).
 /// Integration keys never carry them. Removing one stays open to whoever may update the member,
 /// since it narrows access.
 pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
@@ -28,6 +29,15 @@ pub const OWNER_GRANTED_PERMISSIONS: &[&str] = &[
     "bank_statement:create",
     "bank_statement:reconcile",
     "payroll_guide:manage",
+    "tax_rule:create",
+    "tax_rule:update",
+    "tax_rule:delete",
+    "fiscal_profile:read",
+    "product_tax:update",
+    "tax_profile:create",
+    "tax_profile:update",
+    "tax_profile:delete",
+    "partner_tax_profile:update",
 ];
 
 const NO_CAMERAS: &str = "Chaves de integração não acessam câmeras nem gravações.";
@@ -348,6 +358,37 @@ mod tests {
     fn only_an_owner_grants_the_bank_statement_permissions() {
         assert!(OWNER_GRANTED_PERMISSIONS.contains(&"bank_statement:create"));
         assert!(OWNER_GRANTED_PERMISSIONS.contains(&"bank_statement:reconcile"));
+    }
+
+    #[test]
+    fn only_an_owner_grants_the_fiscal_changes_and_the_fiscal_profile() {
+        for permission in [
+            "tax_rule:create",
+            "tax_rule:update",
+            "tax_rule:delete",
+            "fiscal_profile:read",
+            "product_tax:update",
+            "tax_profile:create",
+            "tax_profile:update",
+            "tax_profile:delete",
+            "partner_tax_profile:update",
+        ] {
+            assert!(
+                OWNER_GRANTED_PERMISSIONS.contains(&permission),
+                "{permission}"
+            );
+        }
+        for permission in [
+            "tax_rule:read",
+            "tax_profile:read",
+            "product_tax:read",
+            "partner_tax_profile:read",
+        ] {
+            assert!(
+                !OWNER_GRANTED_PERMISSIONS.contains(&permission),
+                "{permission}"
+            );
+        }
     }
 
     #[test]

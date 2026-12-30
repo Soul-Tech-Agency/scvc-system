@@ -32,12 +32,23 @@ use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
 use crate::enterprise::entities::document::LinkTarget;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxDraft};
 use crate::enterprise::value_objects::competence::tests::nfe_key;
 use crate::enterprise::value_objects::doc_type::DocType;
+use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
+use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
 
 const FUNRURAL: i64 = 48_900;
+const STOPS_UP: &str =
+    include_str!("../../../migrations/20270127120000_add_withholding_notices_stops.up.sql");
+const STOPS_DOWN: &str =
+    include_str!("../../../migrations/20270127120000_add_withholding_notices_stops.down.sql");
+const NOTICES_UP: &str =
+    include_str!("../../../migrations/20270127110000_create_withholding_notices.up.sql");
+const NOTICES_DOWN: &str =
+    include_str!("../../../migrations/20270127110000_create_withholding_notices.down.sql");
 
 struct Case {
     docs: Docs,
@@ -120,6 +131,7 @@ impl Case {
             .handle(
                 &self.docs.owner(),
                 RegisterPurchaseRequest {
+                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: self.docs.kit.producer,
@@ -133,8 +145,9 @@ impl Case {
                         premium: None,
                     }),
                     contract: None,
-                    producer_note: None,
+                    producer_note: Some(ProducerNote::WithNote),
                     withholding_tax_ids: None,
+                    withholding_reason: None,
                     installments: None,
                 },
             )
@@ -269,6 +282,21 @@ impl Case {
         .collect()
     }
 
+    async fn notices(&self) -> Vec<WithholdingNotice> {
+        self.docs
+            .repositories
+            .withholding_taxes
+            .notices(
+                self.docs.company_id(),
+                date("2026-01-01")
+                    .and_time(chrono::NaiveTime::MIN)
+                    .and_utc(),
+                false,
+            )
+            .await
+            .unwrap()
+    }
+
     async fn settle_month(&self, month: &str, amount: i64) {
         let title = self.month(month).await.unwrap();
         self.docs.settle(&title, amount, 0, 0).await;
@@ -335,6 +363,150 @@ async fn a_fiscal_invoice_of_october_moves_a_september_purchase_in_the_same_tran
     assert_eq!(october.amount(), FUNRURAL);
     assert_eq!(october.installments()[0].due_on(), date("2026-11-20"));
     assert_eq!(case.audits("finance.purchase.competence_change").await, 1);
+    let notices = case.notices().await;
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].tax_name, "Funrural");
+    assert_eq!(
+        notices[0].change,
+        WithholdingChange::MonthMoved {
+            purchase_id: purchase.id(),
+            previous: month("2026-09-01"),
+            month: month("2026-10-01"),
+        }
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_note_never_moves_a_purchase_out_of_or_into_a_guide_with_any_payment(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    for day in ["2026-09-05", "2026-09-10"] {
+        case.purchase(day).await;
+    }
+    let leaving = case.purchase("2026-09-28").await;
+    case.settle_month("2026-09-01", 1).await;
+    let entering = case.purchase("2026-08-28").await;
+
+    case.note(&leaving, Some("2026-10-02"), 1, false).await;
+    case.note(&entering, Some("2026-09-02"), 1, false).await;
+
+    for (purchase, stays, reason) in [
+        (&leaving, "2026-09-01", "held_leaving_settled"),
+        (&entering, "2026-08-01", "held_entering_settled"),
+    ] {
+        let stored = case.stored(purchase).await;
+        assert_eq!(stored.competence().month(), month(stays));
+        assert_eq!(
+            stored.competence().pending().unwrap().reason().as_str(),
+            reason
+        );
+    }
+    assert_eq!(case.amount("2026-09-01").await, 3 * FUNRURAL);
+    assert!(case.notices().await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_closed_month_holds_the_note_until_the_owner_recomputes_after_the_reopen(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    sqlx::query(
+        "INSERT INTO finance.month_closes
+           (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES ($1, $2, '2026-10-01', $1, now(), 'manual')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(case.docs.company_id())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    case.note(&purchase, Some("2026-10-02"), 1, false).await;
+
+    let stored = case.stored(&purchase).await;
+    assert_eq!(stored.competence().month(), month("2026-09-01"));
+    assert_eq!(
+        stored.competence().pending().unwrap().reason().as_str(),
+        "held_period_closed"
+    );
+    assert_eq!(case.amount("2026-09-01").await, FUNRURAL);
+    assert!(case.notices().await.is_empty());
+
+    sqlx::query(
+        "UPDATE finance.month_closes SET reopened_by = closed_by, reopened_at = now(),
+           reopen_reason = 'Nota chegou atrasada', reopen_cause = 'month_reopen'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let Recomputed::Planned(dry) = case
+        .mover()
+        .dry_run(&case.plan_request(false))
+        .await
+        .unwrap()
+    else {
+        panic!("expected a plan");
+    };
+    case.apply(false, &dry.digest).await;
+
+    assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
+    assert!(case.notices().await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_notices_migration_is_undone_only_while_it_keeps_nothing(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let purchase = case.purchase("2026-09-28").await;
+    let mut tx = pool.begin().await.unwrap();
+    for sql in [STOPS_DOWN, NOTICES_DOWN, NOTICES_UP, STOPS_UP] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(case.stored(&purchase).await, purchase);
+    case.note(&purchase, Some("2026-10-02"), 1, false).await;
+
+    let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(NOTICES_DOWN))
+        .execute(&pool)
+        .await;
+
+    let message = refused.unwrap_err().to_string();
+    assert!(message.contains("undoing would lose it"), "{message}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tax_and_a_producer_no_longer_withheld_are_kept_and_block_the_undoing(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let reason = || WithholdingReason::parse("reason", "Produtor isento por liminar").unwrap();
+    let producer_id = Uuid::now_v7();
+    let kept: Vec<WithholdingNotice> = [
+        WithholdingChange::TaxStopped { reason: reason() },
+        WithholdingChange::ProducerStopped {
+            producer_id,
+            reason: reason(),
+        },
+    ]
+    .map(|change| WithholdingNotice::new(case.docs.company_id(), &["Funrural"], change, None))
+    .into();
+    case.docs
+        .repositories
+        .unit_of_work
+        .commit(Changes {
+            withholding_notices: kept.clone(),
+            ..Changes::default()
+        })
+        .await
+        .unwrap();
+
+    let mut stored = case.notices().await;
+    stored.sort_by_key(|notice| notice.id);
+    assert_eq!(stored, kept);
+    let refused = sqlx::raw_sql(sqlx::AssertSqlSafe(STOPS_DOWN))
+        .execute(&pool)
+        .await;
+
+    let message = refused.unwrap_err().to_string();
+    assert!(message.contains("undoing would lose it"), "{message}");
 }
 
 #[sqlx::test(migrations = false)]
@@ -1046,6 +1218,7 @@ async fn a_purchase_write_waiting_on_a_locked_month_answers_conflict_after_the_t
             .handle(
                 &case.docs.owner(),
                 RegisterPurchaseRequest {
+                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: case.docs.kit.producer,
@@ -1059,8 +1232,9 @@ async fn a_purchase_write_waiting_on_a_locked_month_answers_conflict_after_the_t
                         premium: None,
                     }),
                     contract: None,
-                    producer_note: None,
+                    producer_note: Some(ProducerNote::WithNote),
                     withholding_tax_ids: None,
+                    withholding_reason: None,
                     installments: None,
                 },
             )
@@ -1222,6 +1396,7 @@ async fn a_link_racing_a_purchase_update_never_deadlocks_and_keeps_the_months_co
             UpdatePurchaseRequest {
                 id: purchase.id(),
                 withholding_tax_ids: Some(vec![]),
+                withholding_reason: Some("Produtor isento por liminar".to_string()),
                 ..UpdatePurchaseRequest::default()
             },
         );

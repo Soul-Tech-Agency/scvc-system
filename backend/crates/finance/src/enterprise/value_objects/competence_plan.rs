@@ -298,6 +298,8 @@ fn hold_leavers(
     admitted.len() != before
 }
 
+/// A live trigger moves by itself, so it never takes anything out of a month with a payment;
+/// the owner's recompute may, down to what was paid. No mode touches a closed month.
 pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) -> Plan {
     let figures: BTreeMap<MonthKey, &PlanMonth> = months
         .iter()
@@ -376,7 +378,7 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
                     let month = figures.get(key).copied();
                     let settled = settled_of(month);
                     let net = month.map_or(0, |month| month.withheld) + delta;
-                    if settled <= 0 || net >= settled {
+                    if settled <= 0 || (net >= settled && mode != PlanMode::Live) {
                         return None;
                     }
                     let outcome = if net <= 0 {
@@ -663,6 +665,20 @@ mod tests {
     }
 
     #[test]
+    fn a_live_trigger_takes_nothing_out_of_a_month_with_any_payment() {
+        let tax = Uuid::now_v7();
+        let purchases = [purchase(tax, "2026-09-10", 300, to(oct()))];
+        let months = [month(tax, sep(), 1_000, 1)];
+
+        let live = plan(&purchases, &months, PlanMode::Live);
+        let recompute = plan(&purchases, &months, PlanMode::Recompute { force: false });
+
+        assert_eq!(outcomes(&live), [Some(Outcome::HeldLeavingSettled)]);
+        assert_eq!(figures(&live, tax, sep()).withheld_after, 1_000);
+        assert_eq!(outcomes(&recompute), [Some(Outcome::Move)]);
+    }
+
+    #[test]
     fn a_move_into_a_month_with_any_settlement_is_held_unless_forced() {
         let tax = Uuid::now_v7();
         let purchases = [purchase(tax, "2026-09-28", 100, to(oct()))];
@@ -684,6 +700,11 @@ mod tests {
 
     const EVERY_MODE: [PlanMode; 3] = [
         PlanMode::Live,
+        PlanMode::Recompute { force: false },
+        PlanMode::Recompute { force: true },
+    ];
+
+    const EVERY_RECOMPUTE: [PlanMode; 2] = [
         PlanMode::Recompute { force: false },
         PlanMode::Recompute { force: true },
     ];
@@ -819,7 +840,7 @@ mod tests {
     }
 
     #[test]
-    fn leavers_that_together_leave_a_paid_month_exactly_at_what_was_paid_all_move_in_every_mode() {
+    fn leavers_that_together_leave_a_paid_month_exactly_at_what_was_paid_all_move_in_a_recompute() {
         let tax = Uuid::now_v7();
         let purchases = [
             purchase(tax, "2026-09-10", 300, to(oct())),
@@ -827,7 +848,7 @@ mod tests {
             purchase(tax, "2026-09-12", 100, to(oct())),
         ];
         let months = [month(tax, sep(), 1_000, 400)];
-        for mode in EVERY_MODE {
+        for mode in EVERY_RECOMPUTE {
             let plan = plan(&purchases, &months, mode);
 
             assert_eq!(outcomes(&plan), [Some(Outcome::Move); 3], "{mode:?}");
@@ -901,11 +922,11 @@ mod tests {
     }
 
     #[test]
-    fn ac_19_a_leaver_of_r_8_alone_leaving_r_100_with_r_90_paid_moves_in_every_mode() {
+    fn ac_19_a_leaver_of_r_8_alone_leaving_r_100_with_r_90_paid_moves_in_a_recompute() {
         let tax = Uuid::now_v7();
         let purchases = [purchase(tax, "2026-09-10", 800, to(oct()))];
         let months = [month(tax, sep(), 10_000, 9_000)];
-        for mode in EVERY_MODE {
+        for mode in EVERY_RECOMPUTE {
             let plan = plan(&purchases, &months, mode);
 
             assert_eq!(outcomes(&plan), [Some(Outcome::Move)], "{mode:?}");
@@ -1581,13 +1602,9 @@ mod tests {
     }
 
     #[test]
-    fn a_paid_month_left_exactly_at_what_was_paid_lets_the_move_through_in_every_mode() {
+    fn a_paid_month_left_exactly_at_what_was_paid_lets_the_move_through_in_a_recompute() {
         let tax = Uuid::now_v7();
-        for mode in [
-            PlanMode::Live,
-            PlanMode::Recompute { force: false },
-            PlanMode::Recompute { force: true },
-        ] {
+        for mode in EVERY_RECOMPUTE {
             let plan = plan(
                 &[purchase(tax, "2026-09-10", 300, to(oct()))],
                 &[month(tax, sep(), 1_000, 700)],

@@ -121,6 +121,7 @@ mod tests {
     use crate::enterprise::entities::purchase::PurchaseDraft;
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+    use crate::enterprise::value_objects::producer_note::ProducerNote;
     use crate::enterprise::value_objects::title_kind::TitleKind;
     use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
@@ -259,6 +260,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
@@ -272,8 +274,9 @@ mod tests {
                         premium: None,
                     }),
                     contract: None,
-                    producer_note: None,
+                    producer_note: Some(ProducerNote::WithNote),
                     withholding_tax_ids: None,
+                    withholding_reason: None,
                     installments: None,
                 },
             )
@@ -414,6 +417,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
@@ -424,8 +428,9 @@ mod tests {
                     purchased_at: None,
                     spot_price: None,
                     contract: None,
-                    producer_note: None,
+                    producer_note: Some(ProducerNote::WithNote),
                     withholding_tax_ids: None,
+                    withholding_reason: None,
                     installments: None,
                 },
             )
@@ -505,6 +510,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
@@ -518,8 +524,9 @@ mod tests {
                         contract_id: contract.id(),
                         board_price_id: None,
                     }),
-                    producer_note: None,
+                    producer_note: Some(ProducerNote::WithNote),
                     withholding_tax_ids: Some(Vec::new()),
+                    withholding_reason: Some("Produtor isento por liminar".to_string()),
                     installments: None,
                 },
             )
@@ -579,6 +586,7 @@ mod tests {
                     .handle(
                         &kit.owner(),
                         RegisterPurchaseRequest {
+                            farm: false,
                             retry: None,
                             confirm_negative_balance: false,
                             producer_id: kit.producer,
@@ -592,8 +600,9 @@ mod tests {
                                 contract_id: contract.id(),
                                 board_price_id: None,
                             }),
-                            producer_note: None,
+                            producer_note: Some(ProducerNote::WithNote),
                             withholding_tax_ids: Some(Vec::new()),
+                            withholding_reason: Some("Produtor isento por liminar".to_string()),
                             installments: None,
                         },
                     )

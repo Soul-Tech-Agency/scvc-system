@@ -30,6 +30,7 @@ pub use application::usecases::import::{
 };
 pub use enterprise::value_objects::invoice::{IssueStatus, OperationKind};
 pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
+pub use enterprise::value_objects::technical_supplier::{SupplierField, TechnicalSupplier};
 pub use infra::assistant::{assistant_write_environment, sends_to_sefaz};
 pub use infra::database::export::export_company_page;
 pub use infra::database::public_queries::{
@@ -68,6 +69,7 @@ pub const PERMISSIONS: &[&str] = &[
     "partner_tax_profile:update",
     "product_tax:read",
     "product_tax:update",
+    "fiscal_profile:read",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::Farm, CompanyKind::GrainMerchant];
@@ -106,6 +108,7 @@ mod tests {
                 "partner_tax_profile:update",
                 "product_tax:read",
                 "product_tax:update",
+                "fiscal_profile:read",
             ]
         );
     }
@@ -117,6 +120,27 @@ mod tests {
                 Permission::new(permission, PERMISSIONS).is_ok(),
                 "{permission}"
             );
+        }
+    }
+
+    #[test]
+    fn the_owner_granted_permissions_of_this_module_are_in_its_catalog() {
+        for permission in [
+            "tax_rule:create",
+            "tax_rule:update",
+            "tax_rule:delete",
+            "fiscal_profile:read",
+            "product_tax:update",
+            "tax_profile:create",
+            "tax_profile:update",
+            "tax_profile:delete",
+            "partner_tax_profile:update",
+        ] {
+            assert!(
+                shared_kernel::value_objects::OWNER_GRANTED_PERMISSIONS.contains(&permission),
+                "{permission}"
+            );
+            assert!(PERMISSIONS.contains(&permission), "{permission}");
         }
     }
 

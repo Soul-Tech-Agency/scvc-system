@@ -655,6 +655,21 @@ fn api_routes(
         ),
         finance::SHAREHOLDER_COMPANY_KINDS,
     ));
+    let routes = routes.merge(company_kind::serving(
+        finance::withholdings_router(
+            pool.clone(),
+            partners.clone(),
+            products.clone(),
+            harvests.clone(),
+            Arc::new(WeighingTicketDirectory::new(pool.clone())),
+            Arc::new(InventoryStockDirectory::new(pool.clone())),
+            Arc::new(PartyMemberDirectory::new(pool.clone())),
+            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+            Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+            gateways.file_storage.clone(),
+        ),
+        finance::WITHHOLDING_COMPANY_KINDS,
+    ));
 
     let routes = match &config.assistant {
         Some(settings) => routes
@@ -824,6 +839,7 @@ mod tests {
             awaiting_alert_mode: weighing::AwaitingAlertMode::Hourly,
             messaging: crate::config::Messaging::Log,
             certificate_key: [7; 32],
+            technical_supplier: fiscal::TechnicalSupplier::default(),
             file_storage: crate::config::FileStorageSettings::Local,
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
@@ -6012,6 +6028,90 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn the_withheld_taxes_exist_only_for_grain_merchants(pool: PgPool) {
+        let api = Running::start(pool.clone()).await;
+        let token = api.sign_up_and_log_in().await;
+        let grain_merchant = api.company_of(&token).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Rita",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let farm = body["data"]["id"].as_str().unwrap().to_string();
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.withholding_taxes
+             (id, company_id, name, rate, withheld_by_default, active, payee_id, due_day, created_at)
+             VALUES ($1, $2, 'Funrural', 163, true, true, $3, 20, now())",
+        )
+        .bind(id)
+        .bind(farm.parse::<Uuid>().unwrap())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (of_merchant, _, merchant_body) = api
+            .call(
+                "GET",
+                "/withholding-taxes",
+                Some(&token),
+                Some(&grain_merchant),
+                None,
+            )
+            .await;
+        let (of_anonymous, _, _) = api
+            .call("GET", "/withholding-taxes", None, None, None)
+            .await;
+        assert_eq!(of_merchant, StatusCode::OK, "{merchant_body}");
+        assert_eq!(of_anonymous, StatusCode::UNAUTHORIZED);
+
+        for (method, path) in [
+            ("GET", "/withholding-taxes".to_string()),
+            ("POST", "/withholding-taxes".to_string()),
+            ("GET", format!("/withholding-taxes/{id}")),
+            ("PATCH", format!("/withholding-taxes/{id}")),
+            ("DELETE", format!("/withholding-taxes/{id}")),
+            ("GET", format!("/producer-withholdings/{id}")),
+            ("PATCH", format!("/producer-withholdings/{id}")),
+            (
+                "GET",
+                "/purchase-withholdings?from=2026-03-01&to=2026-03-31".to_string(),
+            ),
+            ("GET", "/withholding-notices".to_string()),
+            (
+                "POST",
+                "/purchase-withholdings/recompute-competence".to_string(),
+            ),
+        ] {
+            let sent = matches!(method, "POST" | "PATCH").then(|| json!({}));
+            let (status, _, body) = api
+                .call(method, &path, Some(&token), Some(&farm), sent)
+                .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
+            assert_eq!(body["error"]["code"], "not_found", "{method} {path}");
+        }
+
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.withholding_taxes WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kept, 1);
+    }
+
+    #[sqlx::test]
     async fn payroll_is_mounted_inside_the_auth_and_module_gates(pool: PgPool) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
@@ -9009,7 +9109,8 @@ mod tests {
                     },
                     "series": 1,
                     "last_homologation_number": 0,
-                    "last_production_number": 0
+                    "last_production_number": 0,
+                    "payment_means": "15"
                 })),
             )
             .await;

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -15,6 +17,7 @@ use crate::application::repositories::traits::purchase_withholding_repository::{
 };
 use crate::application::repositories::traits::withholding_tax_repository::ProducerTax;
 use crate::application::usecases::Labels;
+use crate::application::usecases::period_close::month_text;
 use crate::application::usecases::producer_withholding::get::{
     GetProducerWithholdingsRequest, GetProducerWithholdingsUseCase,
 };
@@ -33,6 +36,7 @@ use crate::application::usecases::withholding_tax::get::{
 use crate::application::usecases::withholding_tax::list::{
     ListWithholdingTaxesRequest, ListWithholdingTaxesUseCase,
 };
+use crate::application::usecases::withholding_tax::notices::ListWithholdingNoticesUseCase;
 use crate::application::usecases::withholding_tax::register::{
     RegisterWithholdingTaxRequest, RegisterWithholdingTaxUseCase,
 };
@@ -42,6 +46,7 @@ use crate::application::usecases::withholding_tax::remove::{
 use crate::application::usecases::withholding_tax::update::{
     UpdateWithholdingTaxRequest, UpdateWithholdingTaxUseCase,
 };
+use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::competence::NoteRef;
 
@@ -68,7 +73,14 @@ pub struct UpdateWithholdingTaxBody {
     name: Option<String>,
     #[schema(example = "1.50")]
     rate: Option<String>,
+    /// Why the rate changes, at least 10 characters. Required when it does.
+    #[schema(example = "Nova lei do Funrural")]
+    rate_reason: Option<String>,
     withheld_by_default: Option<bool>,
+    /// Why the tax stops being withheld, at least 10 characters. Required when it is turned off
+    /// or `withheld_by_default` goes from `true` to `false`.
+    #[schema(example = "Lei nova dispensou a retenção")]
+    withholding_reason: Option<String>,
     active: Option<bool>,
     payee_id: Option<Uuid>,
     #[schema(minimum = 1, maximum = 31)]
@@ -220,6 +232,9 @@ pub struct ProducerWithholdingSettingBody {
 #[serde(deny_unknown_fields)]
 pub struct UpdateProducerWithholdingsBody {
     taxes: Vec<ProducerWithholdingSettingBody>,
+    /// Why the producer is left without a tax, at least 10 characters. Required when he is.
+    #[schema(example = "Produtor paga na folha de pagamento")]
+    withholding_reason: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -366,7 +381,7 @@ pub struct PurchaseWithholdingListQuery {
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "The payee doesn't exist in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "The payee doesn't exist in the company (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another tax has this name (`withholding_tax_name_in_use`), or one was registered with it at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -412,6 +427,7 @@ pub async fn register(
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company is a farm (`not_found`)", body = ErrorBody),
         (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -454,7 +470,7 @@ pub async fn list(
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:read` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such tax in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such tax in the company, or it was removed (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -481,16 +497,16 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The tax's id")),
     request_body(
         content = UpdateWithholdingTaxBody,
-        description = "Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners"
+        description = "Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners; a new `rate` needs `rate_reason`, and a tax turned off or no longer withheld by default needs `withholding_reason`; both tell them in the bell"
     ),
     responses(
         (status = 200, description = "The tax, and in `meta` how many of its months had their due date recalculated (`months_recalculated`) and how many kept dates off the new rule because their payable ever had a settlement or has several installments (`months_kept`); a month already on the computed date counts in neither", body = WithholdingTaxUpdateBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another tax has this name (`withholding_tax_name_in_use`), or it, one of its months' payables, or its months (one created at the same time) changed meanwhile (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: `name`, `rate`, `rate_reason` when the rate changes without one, `withholding_reason` when the tax stops being withheld without one, `due_day`, or `due_day_adjustment`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -508,7 +524,9 @@ pub async fn update(
                     id,
                     name: body.name,
                     rate: body.rate,
+                    rate_reason: body.rate_reason,
                     withheld_by_default: body.withheld_by_default,
+                    withholding_reason: body.withholding_reason,
                     active: body.active,
                     payee_id: body.payee_id,
                     due_day: body.due_day,
@@ -525,6 +543,143 @@ pub async fn update(
     }))
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithholdingNoticeData {
+    id: Uuid,
+    /// `tax_removed`, `rate_changed`, `month_moved`, `tax_stopped` or `producer_stopped`
+    #[schema(example = "month_moved")]
+    kind: &'static str,
+    /// Only in `tax_removed` and `month_moved`
+    #[schema(required = true)]
+    purchase_id: Option<Uuid>,
+    /// Only in `producer_stopped`
+    #[schema(required = true)]
+    producer_id: Option<Uuid>,
+    #[schema(required = true, example = "João da Silva")]
+    producer_name: Option<String>,
+    /// The tax, or the taxes separated by commas
+    #[schema(example = "Funrural")]
+    tax_name: String,
+    /// Personal field; null in `month_moved`
+    #[schema(required = true, example = "Produtor isento por liminar")]
+    reason: Option<String>,
+    /// Only in `rate_changed`
+    #[schema(required = true, example = "1.50")]
+    previous_rate: Option<String>,
+    #[schema(required = true, example = "1.63")]
+    rate: Option<String>,
+    /// `yyyy-MM`, only in `month_moved`
+    #[schema(required = true, example = "2026-09")]
+    previous_month: Option<String>,
+    #[schema(required = true, example = "2026-10")]
+    month: Option<String>,
+    /// Null when a key or the system made the change
+    #[schema(required = true)]
+    changed_by_name: Option<String>,
+    occurred_at: DateTime<Utc>,
+}
+
+impl WithholdingNoticeData {
+    fn new(notice: &WithholdingNotice, names: &HashMap<Uuid, String>, labels: &Labels) -> Self {
+        let data = Self {
+            id: notice.id,
+            kind: notice.change.kind(),
+            purchase_id: None,
+            producer_id: None,
+            producer_name: None,
+            tax_name: notice.tax_name.clone(),
+            reason: None,
+            previous_rate: None,
+            rate: None,
+            previous_month: None,
+            month: None,
+            changed_by_name: notice.changed_by.and_then(|id| names.get(&id)).cloned(),
+            occurred_at: notice.created_at,
+        };
+        match &notice.change {
+            WithholdingChange::TaxRemoved {
+                purchase_id,
+                reason,
+            } => Self {
+                purchase_id: Some(*purchase_id),
+                reason: Some(reason.as_str().to_string()),
+                ..data
+            },
+            WithholdingChange::RateChanged {
+                reason,
+                previous,
+                rate,
+            } => Self {
+                reason: Some(reason.as_str().to_string()),
+                previous_rate: Some(previous.as_decimal()),
+                rate: Some(rate.as_decimal()),
+                ..data
+            },
+            WithholdingChange::MonthMoved {
+                purchase_id,
+                previous,
+                month,
+            } => Self {
+                purchase_id: Some(*purchase_id),
+                previous_month: Some(month_text(*previous)),
+                month: Some(month_text(*month)),
+                ..data
+            },
+            WithholdingChange::TaxStopped { reason } => Self {
+                reason: Some(reason.as_str().to_string()),
+                ..data
+            },
+            WithholdingChange::ProducerStopped {
+                producer_id,
+                reason,
+            } => Self {
+                producer_id: Some(*producer_id),
+                producer_name: labels.partner(*producer_id).map(str::to_string),
+                reason: Some(reason.as_str().to_string()),
+                ..data
+            },
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WithholdingNoticesBody {
+    /// Newest first
+    data: Vec<WithholdingNoticeData>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/withholding-notices",
+    operation_id = "finance_withholding_notices",
+    tag = "finance",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "The changes of the last 7 days in what is withheld, at most the 100 newest: for an owner, the taxes taken off a purchase, the rates changed, and the taxes and producers no longer withheld, by somebody else, and the withholdings a note moved to another month; for any other member, only these. Not paged", body = WithholdingNoticesBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `title:read`, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company is a farm (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn notices(
+    State(finance): FinanceState,
+    actor: Actor,
+) -> Result<Json<WithholdingNoticesBody>, UseCaseError> {
+    let response =
+        ListWithholdingNoticesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(&actor)
+            .await?;
+    Ok(Json(WithholdingNoticesBody {
+        data: response
+            .data
+            .iter()
+            .map(|notice| WithholdingNoticeData::new(notice, &response.names, &response.labels))
+            .collect(),
+    }))
+}
+
 #[utoipa::path(
     delete,
     path = "/withholding-taxes/{id}",
@@ -537,7 +692,7 @@ pub async fn update(
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:delete` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such tax in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such tax in the company, or it was removed (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "A purchase withheld it at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Some purchase withheld it: deactivate it instead (`withholding_tax_in_use`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -568,7 +723,7 @@ pub async fn remove(
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:read` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such partner in the company (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such partner in the company (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -595,16 +750,16 @@ pub async fn producer_get(
     params(("producer_id" = Uuid, Path, description = "The producer's id (a partner of the company)")),
     request_body(
         content = UpdateProducerWithholdingsBody,
-        description = "The producer's setting for each tax given: `withheld` `true` or `false` (e.g., `false` for the Funrural of a producer who contributes on his payroll), or `null` to go back to the tax's default; the taxes left out keep theirs"
+        description = "The producer's setting for each tax given: `withheld` `true` or `false` (e.g., `false` for the Funrural of a producer who contributes on his payroll), or `null` to go back to the tax's default; the taxes left out keep theirs. Leaving the producer without a tax needs `withholding_reason` and tells the owners in the bell; withholding it again needs none"
     ),
     responses(
         (status = 200, description = "Each tax not removed with the producer's setting, as `finance_producer_withholding_get`", body = ProducerWithholdingsBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `withholding_tax:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such partner, or a tax not in the company or removed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such partner, or a tax not in the company or removed (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "A tax was removed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A tax given twice (`invalid`, with `field` `taxes`)", body = ErrorBody),
+        (status = 422, description = "A tax given twice (`invalid`, with `field` `taxes`), or the producer left without a tax and no reason of at least 10 characters (`invalid`, with `field` `withholding_reason`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -628,6 +783,7 @@ pub async fn producer_update(
                             withheld: setting.withheld,
                         })
                         .collect(),
+                    reason: body.withholding_reason,
                 },
             )
             .await?;
@@ -648,6 +804,7 @@ pub async fn producer_update(
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `purchase:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "The company is a farm (`not_found`)", body = ErrorBody),
         (status = 422, description = "Invalid page or period, a `period` other than `competence` or `purchased_on`, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is \"Situação inválida.\")", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -900,7 +1057,7 @@ impl RecomputeCompetenceData {
         (status = 400, description = "Malformed body or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not the owner, an integration key, or the assistant (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "A purchase in `purchase_ids` that the company doesn't have (`not_found`)", body = ErrorBody),
+        (status = 404, description = "A purchase in `purchase_ids` that the company doesn't have (`not_found`), or the company is a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The data changed since the dry run (`recompute_plan_changed`, \"Os dados mudaram desde a simulação. Simule de novo antes de aplicar.\"), or a lock wait or a concurrent change (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid `mode`, period, `purchase_ids` (over 500 or repeated), `note` (\"Informe o motivo para mover meses já pagos.\") or a missing `plan_digest` (\"Simule antes de aplicar.\") (`invalid`, with `field`); or more than 5.000 purchases in scope (`recompute_too_large`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),

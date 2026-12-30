@@ -6,11 +6,13 @@ use super::{NAME_IN_USE, label_ids, withholding_tax_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, RecalculatedTax, Stored};
 use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::title::title_json;
+use crate::application::usecases::withholding::required_reason;
 use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, load_labels, require_partner,
 };
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
+use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
@@ -22,7 +24,9 @@ pub struct UpdateWithholdingTaxRequest {
     pub id: Uuid,
     pub name: Option<String>,
     pub rate: Option<String>,
+    pub rate_reason: Option<String>,
     pub withheld_by_default: Option<bool>,
+    pub withholding_reason: Option<String>,
     pub active: Option<bool>,
     pub payee_id: Option<Uuid>,
     pub due_day: Option<i16>,
@@ -105,6 +109,36 @@ impl UpdateWithholdingTaxUseCase {
             {
                 return Err(conflict("withholding_tax_name_in_use", NAME_IN_USE));
             }
+            let rate_reason = if tax.rate() != stored.rate() {
+                Some(required_reason(
+                    "rate_reason",
+                    "Diga por que o percentual mudou.",
+                    request.rate_reason.as_deref(),
+                )?)
+            } else {
+                None
+            };
+            let stopped = (stored.is_active() && !tax.is_active())
+                || (stored.withheld_by_default() && !tax.withheld_by_default());
+            let stop_reason = if stopped {
+                Some(required_reason(
+                    "withholding_reason",
+                    "Diga por que o imposto deixa de ser retido.",
+                    request.withholding_reason.as_deref(),
+                )?)
+            } else {
+                None
+            };
+            let mut after = withholding_tax_json(&tax);
+            let mut personal = vec!["/name"];
+            if let Some(reason) = &rate_reason {
+                after["rate_reason"] = reason.as_str().into();
+                personal.push("/rate_reason");
+            }
+            if let Some(reason) = &stop_reason {
+                after["withholding_reason"] = reason.as_str().into();
+                personal.push("/withholding_reason");
+            }
             let mut subjects = vec![stored.payee_id(), tax.payee_id()];
             subjects.dedup();
             let action = ActionPerformed::new(
@@ -114,12 +148,30 @@ impl UpdateWithholdingTaxUseCase {
                 tax.id(),
             )
             .before(withholding_tax_json(&stored))
-            .after(withholding_tax_json(&tax))
-            .personal_fields(["/name"])
+            .after(after)
+            .personal_fields(personal)
             .subject_ids(subjects);
             let mut changes = Changes::audited(action);
             changes.withholding_taxes.push(Stored::Changed(tax.clone()));
             changes.withholding_taxes_read.push(stored.clone());
+            let told = [
+                rate_reason.map(|reason| WithholdingChange::RateChanged {
+                    reason,
+                    previous: stored.rate(),
+                    rate: tax.rate(),
+                }),
+                stop_reason.map(|reason| WithholdingChange::TaxStopped { reason }),
+            ];
+            changes
+                .withholding_notices
+                .extend(told.into_iter().flatten().map(|change| {
+                    WithholdingNotice::new(
+                        actor.company_id(),
+                        &[tax.name()],
+                        change,
+                        actor.user_id(),
+                    )
+                }));
             let setting_changed = tax.due_day() != stored.due_day()
                 || tax.due_day_adjustment() != stored.due_day_adjustment();
             if setting_changed {
@@ -300,6 +352,8 @@ mod tests {
                 UpdateWithholdingTaxRequest {
                     id: tax.id(),
                     rate: Some("1.5".to_string()),
+                    rate_reason: Some("Nova lei do Funrural".to_string()),
+                    withholding_reason: Some("Lei nova dispensou".to_string()),
                     active: Some(false),
                     ..UpdateWithholdingTaxRequest::default()
                 },
@@ -313,6 +367,117 @@ mod tests {
         assert_eq!(updated.name(), "Funrural");
         assert_eq!(updated.due_day(), 20);
         assert_eq!(kit.store.state().withholding_taxes, [updated]);
+    }
+
+    #[tokio::test]
+    async fn a_new_rate_needs_a_reason_which_goes_to_the_audit_and_to_the_bell() {
+        let kit = Kit::new();
+        let tax = kit.withholding_tax("Funrural", 163, true);
+        let usecase = UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let request = |reason: Option<&str>| UpdateWithholdingTaxRequest {
+            id: tax.id(),
+            rate: Some("1.5".to_string()),
+            rate_reason: reason.map(str::to_string),
+            ..UpdateWithholdingTaxRequest::default()
+        };
+        let actor = kit.member(&["withholding_tax:update"]);
+
+        for reason in [None, Some(" "), Some("curto")] {
+            assert!(matches!(
+                usecase.handle(&actor, request(reason)).await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "rate_reason",
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(kit.store.commits(), 0);
+        usecase
+            .handle(&actor, request(Some("Nova lei do Funrural")))
+            .await
+            .unwrap();
+
+        let notices = kit.store.state().withholding_notices.clone();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].changed_by, actor.user_id());
+        assert_eq!(
+            notices[0].change,
+            WithholdingChange::RateChanged {
+                reason: required_reason("rate_reason", "", Some("Nova lei do Funrural")).unwrap(),
+                previous: tax.rate(),
+                rate: WithholdingRate::new(150).unwrap(),
+            }
+        );
+        assert_typed_text_is_personal(
+            &kit.store.actions()[0],
+            &["Funrural", "Nova lei do Funrural"],
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tax_no_longer_withheld_needs_a_reason_which_goes_to_the_audit_and_to_the_bell() {
+        for (withheld_by_default, active) in [(None, Some(false)), (Some(false), None)] {
+            let kit = Kit::new();
+            let tax = kit.withholding_tax("Funrural", 163, true);
+            let usecase =
+                UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone());
+            let request = |reason: Option<&str>| UpdateWithholdingTaxRequest {
+                id: tax.id(),
+                withheld_by_default,
+                active,
+                withholding_reason: reason.map(str::to_string),
+                ..UpdateWithholdingTaxRequest::default()
+            };
+            let actor = kit.member(&["withholding_tax:update"]);
+
+            for reason in [None, Some(" "), Some("curto")] {
+                assert!(matches!(
+                    usecase.handle(&actor, request(reason)).await,
+                    Err(UseCaseError::Domain(DomainError::Invalid {
+                        field: "withholding_reason",
+                        ..
+                    }))
+                ));
+            }
+            assert_eq!(kit.store.commits(), 0);
+            usecase
+                .handle(&actor, request(Some("Lei nova dispensou")))
+                .await
+                .unwrap();
+
+            let notices = kit.store.state().withholding_notices.clone();
+            assert_eq!(notices.len(), 1);
+            assert_eq!(notices[0].changed_by, actor.user_id());
+            assert_eq!(notices[0].change.kind(), "tax_stopped");
+            assert_typed_text_is_personal(
+                &kit.store.actions()[0],
+                &["Funrural", "Lei nova dispensou"],
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn turning_the_withholding_on_needs_no_reason_and_tells_nobody() {
+        let kit = Kit::new();
+        let mut tax = kit.withholding_tax("Funrural", 163, false);
+        tax.set_active(false);
+        kit.store_tax(&tax);
+
+        UpdateWithholdingTaxUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                UpdateWithholdingTaxRequest {
+                    id: tax.id(),
+                    withheld_by_default: Some(true),
+                    active: Some(true),
+                    ..UpdateWithholdingTaxRequest::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(kit.store.commits(), 1);
+        assert!(kit.store.state().withholding_notices.is_empty());
     }
 
     #[tokio::test]
@@ -549,7 +714,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_change_of_the_name_the_rate_or_the_flags_tells_nobody() {
+    async fn a_change_of_the_name_the_rate_or_the_flags_sends_no_message() {
         let kit = Kit::new();
         let tax = kit.withholding_tax("Funrural", 163, true);
 
@@ -560,7 +725,9 @@ mod tests {
                     id: tax.id(),
                     name: Some("Funrural PF".to_string()),
                     rate: Some("1.5".to_string()),
+                    rate_reason: Some("Nova lei do Funrural".to_string()),
                     withheld_by_default: Some(false),
+                    withholding_reason: Some("Lei nova dispensou".to_string()),
                     active: Some(false),
                     payee_id: Some(kit.government),
                     due_day: Some(20),

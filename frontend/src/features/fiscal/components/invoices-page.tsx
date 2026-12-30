@@ -46,6 +46,7 @@ import { isForbidden } from "../lib/page-errors";
 import { hiddenChips, phoneChips } from "@/lib/filter-chip-sources";
 import { InvoiceDirectionBadge, InvoiceKindBadge, InvoiceSituation, NoOperationBadge, NoteMarkBadges } from "./fiscal-badges";
 import { InvoiceRowActions } from "./invoice-actions";
+import { InvoicesNav } from "./fiscal-section-nav";
 import { OperationText, useOperationTarget } from "./operation-link";
 import { CreateLink, FilteredEmpty, ListCount } from "./page-parts";
 import { RemoveInvoiceDialog } from "./remove-invoice-dialog";
@@ -403,6 +404,7 @@ function InvoicesList() {
           ) : null
         }
       />
+      <InvoicesNav />
       <AttentionStrip title={INVOICES_TEXTS.strip} lines={attention.lines} className="mb-4" />
       <div className="mb-4 flex flex-col gap-3">
         <FilterBar<FilterValues>

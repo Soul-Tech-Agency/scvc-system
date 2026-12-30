@@ -39,6 +39,7 @@ export const TAX_RULES_TEXTS = {
   complete: "Todas as combinações têm regra",
   caption: "Regras fiscais da venda, por tipo de cliente e destino",
   customer: "Tipo de cliente",
+  missingTaxes: "Faltam os tributos. Abra a regra para preencher.",
   noRule: "Sem regra",
   register: "Cadastrar regra",
   emptyTitle: "Nenhuma regra fiscal ainda",
@@ -126,6 +127,16 @@ type CellProps = {
   onShowNcm: (profileId: string, destination: Destination) => void;
 };
 
+function MissingTaxes({ rule }: { rule: TaxRule }) {
+  if (!rule.current_version?.pending_taxes.length) return null;
+  return (
+    <span className="flex items-start gap-1.5 text-sm text-warning">
+      <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      {TAX_RULES_TEXTS.missingTaxes}
+    </span>
+  );
+}
+
 function RuleCell({ rules, profile, destination, canCreate, actionsFor, onShowNcm }: CellProps) {
   const rule = generalRule(rules, profile.id, destination);
   const exceptions = ncmCount(rules, profile.id, destination);
@@ -176,6 +187,7 @@ function RuleCell({ rules, profile, destination, canCreate, actionsFor, onShowNc
             </>
           ) : null}
         </span>
+        <MissingTaxes rule={rule} />
       </div>
       <RowActions label={`Ações da regra ${rule.name}`} actions={actionsFor(rule)} />
     </div>
@@ -285,7 +297,12 @@ function NcmRules({
       id: "name",
       header: "Nome",
       meta: { className: "whitespace-normal" },
-      cell: (info) => <TextLink href={`/fiscal/regras/${info.row.original.id}`}>{info.row.original.name}</TextLink>,
+      cell: (info) => (
+        <span className="flex flex-col items-start gap-1">
+          <TextLink href={`/fiscal/regras/${info.row.original.id}`}>{info.row.original.name}</TextLink>
+          <MissingTaxes rule={info.row.original} />
+        </span>
+      ),
     }),
     helper.display({
       id: "profile",

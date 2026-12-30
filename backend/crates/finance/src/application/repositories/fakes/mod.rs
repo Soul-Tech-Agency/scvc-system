@@ -78,6 +78,7 @@ use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::entities::withholding_notice::WithholdingNotice;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +140,7 @@ pub struct State {
     pub repeating_salary_lines: Vec<RepeatingSalaryLines>,
     pub freights: Vec<Freight>,
     pub withholding_taxes: Vec<WithholdingTax>,
+    pub withholding_notices: Vec<WithholdingNotice>,
     pub producer_withholdings: Vec<ProducerWithholding>,
     pub monthly_withholdings: Vec<MonthlyWithholding>,
     pub brokerages: Vec<Brokerage>,

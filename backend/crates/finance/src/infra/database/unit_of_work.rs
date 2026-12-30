@@ -2061,9 +2061,9 @@ async fn write_purchase(
                    (id, company_id, producer_id, product_id, quantity, purchased_on, harvest_id,
                     contract_id, status, stock_movement_id, rejection_code, version, created_at,
                     competence, competence_source, competence_pending, competence_pending_reason,
-                    competence_warnings, purchased_at, producer_note)
+                    competence_warnings, purchased_at, producer_note, withholding_reason)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17, $18, $19, $20)",
+                         $17, $18, $19, $20, $21)",
             )
             .bind(purchase.id())
             .bind(purchase.company_id())
@@ -2085,6 +2085,7 @@ async fn write_purchase(
             .bind(super::competence::warnings_json(competence.warnings()))
             .bind(purchase.purchased_at())
             .bind(purchase.producer_note().map(|note| note.as_str()))
+            .bind(purchase.withholding_reason())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -2096,7 +2097,7 @@ async fn write_purchase(
                  SET contract_id = $4, status = $5, stock_movement_id = $6, rejection_code = $7,
                      competence = $8, competence_source = $9, competence_pending = $10,
                      competence_pending_reason = $11, competence_warnings = $12,
-                     producer_note = $13,
+                     producer_note = $13, withholding_reason = $14,
                      version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
@@ -2113,6 +2114,7 @@ async fn write_purchase(
             .bind(pending.map(|pending| pending.reason().as_str()))
             .bind(super::competence::warnings_json(competence.warnings()))
             .bind(purchase.producer_note().map(|note| note.as_str()))
+            .bind(purchase.withholding_reason())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -2898,6 +2900,7 @@ impl PgUnitOfWork {
         for change in &changes.withholding_taxes {
             write_withholding_tax(&mut tx, change).await?;
         }
+        super::withholding_notices::write_notices(&mut tx, &changes.withholding_notices).await?;
         if let Some(recalculated) = &changes.recalculated_tax {
             check_recalculated_months(&mut tx, recalculated).await?;
         }

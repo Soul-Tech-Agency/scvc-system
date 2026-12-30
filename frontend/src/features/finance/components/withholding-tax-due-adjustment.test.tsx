@@ -122,10 +122,11 @@ describe("WithholdingTaxEditPage: due date adjustment", () => {
     const bodies = patch();
     const success = vi.spyOn(notify, "success");
     await userEvent.click(screen.getByRole("checkbox", { name: "Ativo" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }), "Lei nova dispensou");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(bodies).toEqual([{ active: false }]);
+    expect(bodies).toEqual([{ active: false, withholding_reason: "Lei nova dispensou" }]);
   });
 
   it("confirms before redoing the months, shows the wait, then says how many months were redone", async () => {

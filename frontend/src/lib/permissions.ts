@@ -69,6 +69,30 @@ export const SHAREHOLDER_PERMISSIONS: readonly OwnerGrantedPermission[] = [
   },
 ];
 
+export const FISCAL_OWNER_GRANTED: readonly string[] = [
+  "tax_rule:create",
+  "tax_rule:update",
+  "tax_rule:delete",
+  "fiscal_profile:read",
+  "product_tax:update",
+  "tax_profile:create",
+  "tax_profile:update",
+  "tax_profile:delete",
+  "partner_tax_profile:update",
+];
+
+export const ACCOUNTANT_PERMISSIONS: readonly string[] = [
+  "tax_rule:read",
+  "tax_rule:create",
+  "tax_rule:update",
+  "tax_profile:read",
+  "tax_profile:create",
+  "tax_profile:update",
+  "product_tax:read",
+  "product_tax:update",
+  "fiscal_profile:read",
+];
+
 export function isOwnerGrantedPermission(code: string): boolean {
   return (
     code === SHARED_ACCOUNT_USE ||
@@ -127,6 +151,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   tax_profile: "Perfis fiscais de cliente",
   partner_tax_profile: "Perfis fiscais dos parceiros",
   product_tax: "Dados fiscais dos produtos",
+  fiscal_profile: "Perfil fiscal",
   employee_payment: "Pagamentos a funcionários",
   sector: "Áreas e setores",
   task: "Tarefas",
@@ -382,6 +407,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   tax_profile: "fiscal",
   partner_tax_profile: "fiscal",
   product_tax: "fiscal",
+  fiscal_profile: "fiscal",
   employee_payment: "finance",
   sector: "tasks",
   task: "tasks",

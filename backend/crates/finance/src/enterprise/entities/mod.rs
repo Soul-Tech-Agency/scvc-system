@@ -42,4 +42,5 @@ pub mod title;
 pub mod transaction;
 pub mod waiver_shortfall_charge;
 pub mod withdrawal;
+pub mod withholding_notice;
 pub mod withholding_tax;

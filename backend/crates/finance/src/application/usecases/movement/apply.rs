@@ -939,6 +939,7 @@ mod tests {
     use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
+    use crate::enterprise::value_objects::producer_note::ProducerNote;
     use crate::enterprise::value_objects::title_kind::TitleKind;
 
     const SUBSCRIBER: &str = "finance.MovementRegistered";
@@ -2568,6 +2569,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
@@ -2581,8 +2583,9 @@ mod tests {
                         premium: None,
                     }),
                     contract: None,
-                    producer_note: None,
+                    producer_note: Some(ProducerNote::WithNote),
                     withholding_tax_ids: None,
+                    withholding_reason: None,
                     installments: None,
                 },
             )
@@ -2644,6 +2647,7 @@ mod tests {
             .handle(
                 &kit.owner(),
                 RegisterPurchaseRequest {
+                    farm: false,
                     retry: None,
                     confirm_negative_balance: false,
                     producer_id: kit.producer,
@@ -2657,8 +2661,9 @@ mod tests {
                         premium: None,
                     }),
                     contract: None,
-                    producer_note: None,
+                    producer_note: Some(ProducerNote::WithNote),
                     withholding_tax_ids: None,
+                    withholding_reason: None,
                     installments: None,
                 },
             )
@@ -3680,6 +3685,7 @@ mod tests {
                         .handle(
                             &kit.owner(),
                             RegisterPurchaseRequest {
+                                farm: false,
                                 retry: None,
                                 confirm_negative_balance: false,
                                 producer_id: kit.producer,
@@ -3693,8 +3699,9 @@ mod tests {
                                     contract_id,
                                     board_price_id: None,
                                 }),
-                                producer_note: None,
+                                producer_note: Some(ProducerNote::WithNote),
                                 withholding_tax_ids: Some(Vec::new()),
+                                withholding_reason: Some("Produtor isento por liminar".to_string()),
                                 installments: None,
                             },
                         )

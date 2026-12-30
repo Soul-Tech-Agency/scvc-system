@@ -45,7 +45,7 @@ const PURCHASE_REGISTER: &str = "finance_purchase_register";
 const PURCHASE_UPDATE: &str = "finance_purchase_update";
 const OVER_CONTRACT_FLAG: &str = "confirm_over_contract";
 const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido desta compra.";
-const NOTE_UNANSWERED: &str = "Nota do produtor não informada: os impostos seguem como em uma compra com nota. O produtor tem nota, emitida ou a emitir?";
+const NOTE_UNANSWERED: &str = "Nota do produtor não informada: se a empresa retém imposto, a compra só é lançada com a resposta. O produtor tem nota, emitida ou a emitir?";
 const TAXES_KEPT: &str = "Os impostos desta compra não mudam.";
 const NOTE_MISSING: &str = "Nota do produtor não informada.";
 const NOTE_BACK: &str = "Nota do produtor passa a \"com nota\": os impostos dele voltam a valer; se houver imposto retido, o valor a pagar diminui.";
@@ -990,10 +990,19 @@ fn producer_note_line(body: &Value, stored: &Value) -> Option<&'static str> {
     let taxes_sent = !body["withholding_tax_ids"].is_null();
     match answer.or(stored.as_str()) {
         Some("without_note") => Some(WITHOUT_NOTE),
-        Some(_) => (answer == Some("with_note") && stored == "without_note" && !taxes_sent)
-            .then_some(NOTE_BACK),
+        Some(_) => {
+            (answer.is_some() && stored == "without_note" && !taxes_sent).then_some(NOTE_BACK)
+        }
         None if taxes_sent => Some(NOTE_MISSING),
         None => Some(NOTE_UNANSWERED),
+    }
+}
+
+/// A new purchase needs the answer even when it names its taxes.
+fn register_note_line(body: &Value) -> Option<&'static str> {
+    match producer_note_line(body, &Value::Null) {
+        Some(NOTE_MISSING) => Some(NOTE_UNANSWERED),
+        line => line,
     }
 }
 
@@ -1180,7 +1189,7 @@ impl Assistant {
                     .extend(self.purchase_moment_line(identity, employees, body).await);
                 enriched
                     .lines
-                    .extend(producer_note_line(body, &Value::Null).map(str::to_string));
+                    .extend(register_note_line(body).map(str::to_string));
                 if let Some(sent) = enriched.body.as_mut() {
                     let over = self
                         .purchase_over_contract(identity, employees, sent, &body["quantity"], batch)

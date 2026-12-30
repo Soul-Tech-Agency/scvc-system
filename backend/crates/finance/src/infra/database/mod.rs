@@ -59,6 +59,7 @@ pub mod transaction_repository;
 pub mod undo_hold;
 pub mod unit_of_work;
 pub mod withdrawal_repository;
+mod withholding_notices;
 pub mod withholding_tax_repository;
 pub mod write_idempotency_repository;
 

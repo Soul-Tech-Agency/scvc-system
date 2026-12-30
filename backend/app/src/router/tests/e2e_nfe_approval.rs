@@ -303,7 +303,7 @@ pub(super) async fn journey_in(
             "destination": "in_state",
             "nature": "Venda de produção do estabelecimento",
             "cfop": "5102",
-            "taxes": { "accountant": "5102" },
+            "taxes": { "icms": { "cst": "41", "origin": "0" }, "pis": { "cst": "07" }, "cofins": { "cst": "07" } },
         }),
     )
     .await;

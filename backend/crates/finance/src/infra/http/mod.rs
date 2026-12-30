@@ -387,25 +387,6 @@ pub fn router(
                 .patch(freight::update)
                 .delete(freight::remove),
         )
-        .route(
-            "/withholding-taxes",
-            post(withholding::register).get(withholding::list),
-        )
-        .route(
-            "/withholding-taxes/{id}",
-            get(withholding::get)
-                .patch(withholding::update)
-                .delete(withholding::remove),
-        )
-        .route(
-            "/producer-withholdings/{producer_id}",
-            get(withholding::producer_get).patch(withholding::producer_update),
-        )
-        .route("/purchase-withholdings", get(withholding::purchase_list))
-        .route(
-            "/purchase-withholdings/recompute-competence",
-            post(withholding::recompute_competence),
-        )
         .route("/commissions", get(commission::list))
         .route("/commissions/{id}", get(commission::get))
         .route("/quality-standards", get(quality_standard::list))
@@ -571,6 +552,62 @@ pub fn not_charged_router(
         .route("/titles/{id}/not-charged", post(not_charged::register))
         .route("/offsets/{id}/reverse", post(not_charged::reverse))
         .with_state(Arc::new(not_charged::NotChargedHttp { finance, key }))
+}
+
+/// The taxes the company withholds (Funrural and others). `app` mounts this router behind its
+/// company-kind gate with `WITHHOLDING_COMPANY_KINDS`, so a farm gets 404 on all of them.
+#[allow(clippy::too_many_arguments)]
+pub fn withholdings_router(
+    pool: PgPool,
+    partners: Arc<dyn PartnerDirectory>,
+    products: Arc<dyn ProductCatalog>,
+    harvests: Arc<dyn HarvestCatalog>,
+    tickets: Arc<dyn TicketDirectory>,
+    stock: Arc<dyn StockDirectory>,
+    members: Arc<dyn MemberDirectory>,
+    plantings: Arc<dyn PlantingDirectory>,
+    purchase_requests: Arc<dyn PurchaseRequestDirectory>,
+    file_storage: Arc<dyn FileStorage>,
+) -> Router {
+    let finance = Finance {
+        repositories: repositories(&pool),
+        ports: Ports {
+            partners,
+            products,
+            harvests,
+            tickets,
+            stock,
+            members,
+            plantings,
+            purchase_requests,
+        },
+        file_storage,
+        competence: Arc::new(crate::infra::database::competence::PgCompetence::new(
+            pool.clone(),
+        )),
+    };
+    Router::new()
+        .route(
+            "/withholding-taxes",
+            post(withholding::register).get(withholding::list),
+        )
+        .route(
+            "/withholding-taxes/{id}",
+            get(withholding::get)
+                .patch(withholding::update)
+                .delete(withholding::remove),
+        )
+        .route(
+            "/producer-withholdings/{producer_id}",
+            get(withholding::producer_get).patch(withholding::producer_update),
+        )
+        .route("/purchase-withholdings", get(withholding::purchase_list))
+        .route("/withholding-notices", get(withholding::notices))
+        .route(
+            "/purchase-withholdings/recompute-competence",
+            post(withholding::recompute_competence),
+        )
+        .with_state(Arc::new(finance))
 }
 
 /// The sócio's position (ADR 0042 D8). `app` mounts this router behind its company-kind gate with
@@ -1078,6 +1115,7 @@ pub struct StatementsApiDoc;
         withholding::list,
         withholding::get,
         withholding::update,
+        withholding::notices,
         withholding::remove,
         withholding::producer_get,
         withholding::producer_update,
@@ -1461,6 +1499,8 @@ pub struct StatementsApiDoc;
         withholding::WithholdingTaxData,
         withholding::WithholdingTaxBody,
         withholding::WithholdingTaxUpdateBody,
+        withholding::WithholdingNoticeData,
+        withholding::WithholdingNoticesBody,
         withholding::WithholdingTaxUpdateMeta,
         withholding::WithholdingTaxListBody,
         withholding::ProducerWithholdingTaxData,

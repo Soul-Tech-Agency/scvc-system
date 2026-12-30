@@ -13,7 +13,37 @@ export type WithholdingSetting = { setting: boolean | null; withheld_by_default:
 
 export const WITHHOLDING_MESSAGES = {
   atOrAbove100: "Os impostos retidos somam 100% ou mais do valor da compra.",
+  leftOut: "Diga por que esta compra fica sem o imposto.",
+  rateChanged: "Diga por que o percentual mudou.",
+  taxStopped: "Diga por que o imposto deixa de ser retido.",
+  producerStopped: "Diga por que este produtor fica sem o imposto.",
+  reasonLength: "Escreva o motivo com pelo menos 10 caracteres.",
 };
+
+export const WITHHOLDING_REASON_TEXTS = {
+  leftOut: "Por que esta compra fica sem o imposto?",
+  rateChanged: "Por que o percentual mudou?",
+  taxStopped: "Por que o imposto deixa de ser retido?",
+  producerStopped: "Por que este produtor fica sem o imposto?",
+  help: "Pelo menos 10 caracteres. Os donos da companhia recebem um aviso com este motivo.",
+  shown: "Motivo do imposto tirado",
+};
+
+const REASON_MIN = 10;
+
+export function leavesTaxOut(
+  expected: readonly { tax_id: string }[],
+  chosen: readonly { tax_id: string }[],
+): boolean {
+  const ids = new Set(chosen.map((choice) => choice.tax_id));
+  return expected.some((tax) => !ids.has(tax.tax_id));
+}
+
+export function withholdingReasonIssue(reason: string, missing: string): string | null {
+  const length = [...reason.trim()].length;
+  if (length === 0) return missing;
+  return length < REASON_MIN ? WITHHOLDING_MESSAGES.reasonLength : null;
+}
 
 export const WITHHOLDING_TEXTS = {
   inactiveKept: "Inativo: não é retido em compras novas. Esta compra já o retém e pode continuar com ele.",
