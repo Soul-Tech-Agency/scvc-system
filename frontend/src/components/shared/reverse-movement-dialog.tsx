@@ -11,6 +11,7 @@ import {
 import { RefusedTitleLink, TITLE_HAS_SETTLEMENTS } from "@/components/shared/settled-title-notice";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
+import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import {
   movementKeys,
   reverseMovement,
@@ -92,6 +93,7 @@ export function ReverseMovementDialog({
       Promise.all([
         queryClient.invalidateQueries({ queryKey: movementKeys.all }),
         queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
+        queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
       ]),
   });
 

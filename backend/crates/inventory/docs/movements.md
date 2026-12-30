@@ -98,7 +98,7 @@ Loss, adjustment and correction need their own permission, apart from the one of
 
 ## Closed harvests
 
-A harvest with a closing in force ("Fechar safra", partial included) refuses one thing on `POST /movements`, the batch and its preview, until it is reopened: a withdrawal typed by hand, the `Exit` of a partner's grain (EST-P6 and questions 16 and 35, user, 2026-12-29: "Recusar compra e retirada à mão e deixar o ticket da balança entrar com aviso"; "Manter só esses dois"). The assistant and the integration keys get the same answer.
+A harvest with a closing in force ("Fechar safra", partial included) refuses one thing on `POST /movements`, the batch and its preview, until it is reopened: a withdrawal typed by hand, the `Exit` of a partner's grain (EST-P6 and the recommendations of questions 16 and 35, accepted by the user on 2026-12-30: "Recusar compra e retirada à mão e deixar o ticket da balança entrar com aviso"; "Manter só esses dois"). The assistant and the integration keys get the same answer.
 
 - Every other typed movement is accepted there: entry, the company's own exit, loss, adjustment, correction, sale by transfer, transfer between companies.
 - What the closed harvest already refused stays: undoing a movement typed by hand (`docs/transfers-and-reversals.md`) and a manual ticket dated in it (`weighing`).
