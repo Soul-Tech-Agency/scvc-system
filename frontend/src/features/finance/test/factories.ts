@@ -861,6 +861,7 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     competence_source: "purchased_on",
     competence_pending_reason: null,
     competence_warnings: [],
+    withholding_reason: null,
     producer_note: null,
     ...overrides,
   };

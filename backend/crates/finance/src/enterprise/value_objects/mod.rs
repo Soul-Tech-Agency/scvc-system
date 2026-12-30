@@ -125,4 +125,5 @@ pub mod transaction_origin;
 pub mod value_left;
 pub mod waiver_shortfall;
 pub mod withholding_rate;
+pub mod withholding_reason;
 pub mod withholding_status;

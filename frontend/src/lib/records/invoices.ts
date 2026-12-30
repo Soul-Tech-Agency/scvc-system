@@ -7,7 +7,7 @@ export type InvoicePage = components["schemas"]["InvoiceListBody"];
 export type InvoiceListParams = NonNullable<operations["fiscal_invoice_list"]["parameters"]["query"]>;
 export type IssueInvoiceBody = components["schemas"]["IssueInvoiceBody"];
 
-export type InvoiceIssueStatus = "processing" | "authorized" | "rejected" | "denied" | "canceled";
+export type InvoiceIssueStatus = "processing" | "authorized" | "rejected" | "denied" | "canceled" | "voided";
 export type InvoiceOperation = "sale" | "purchase" | "input_purchase" | "freight";
 export type InvoiceFileKind = "xml" | "pdf";
 
@@ -17,6 +17,7 @@ export const INVOICE_STATUSES: readonly InvoiceIssueStatus[] = [
   "rejected",
   "denied",
   "canceled",
+  "voided",
 ];
 
 export const invoiceKeys = {

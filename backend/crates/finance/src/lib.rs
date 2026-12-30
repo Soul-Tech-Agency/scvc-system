@@ -90,7 +90,7 @@ pub use infra::http::{
     ApiDoc, DocumentsApiDoc, NotChargedPreviewKey, StatementsApiDoc, attach_targets_router,
     card_preview_router, documents_router, intercompany_not_charged_router, not_charged_router,
     router, service_contracts_router, shareholder_router, sharing_router, statements_router,
-    upload_prechecks, with_owner_directory, with_staged_uploads,
+    upload_prechecks, with_owner_directory, with_staged_uploads, withholdings_router,
 };
 
 /// Asked before the stock undoes an operation: 422 `title_has_settlements` while one of the targets
@@ -286,6 +286,10 @@ pub const SERVICE_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 /// ADR 0042 D8.1: the sócio's position serves grain merchants only (#128 Q-8 default).
 pub const SHAREHOLDER_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
 
+/// The withheld taxes' router serves grain merchants only (user, 2026-12-29): a farm is withheld
+/// from, it doesn't withhold.
+pub const WITHHOLDING_COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
+
 pub async fn migrate(db: impl Acquire<'_, Database = Postgres>) -> sqlx::Result<()> {
     sqlx::migrate!().run(db).await?;
     Ok(())
@@ -442,6 +446,11 @@ mod tests {
     #[test]
     fn the_shareholder_position_serves_grain_merchants_only() {
         assert_eq!(SHAREHOLDER_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
+    }
+
+    #[test]
+    fn the_withheld_taxes_serve_grain_merchants_only() {
+        assert_eq!(WITHHOLDING_COMPANY_KINDS, [CompanyKind::GrainMerchant]);
     }
 
     #[sqlx::test(migrations = false)]

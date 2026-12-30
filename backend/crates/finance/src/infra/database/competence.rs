@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, WithholdingCompetenceStale};
+use shared_kernel::period_lock::share_periods;
 use shared_kernel::{Caller, RepositoryError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -11,6 +12,7 @@ use uuid::Uuid;
 use super::monthly_withholding_repository::MonthRow;
 use super::title_repository::{TitleRow, assemble};
 use super::unit_of_work::{apply_months, enqueue, referenced_installments, withheld_total};
+use super::withholding_notices::write_notices;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::competence_mover::{
     ApplyRequest, CompetenceMover, PlanRequest, Planned, RecomputeScope, Recomputed,
@@ -27,13 +29,14 @@ use crate::application::usecases::withholding_competence::{
 use crate::enterprise::entities::monthly_withholding::{
     MonthlyWithholding, MonthlyWithholdingRecord, adjusted_due_date, describe,
 };
+use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::value_objects::calendar::first_of_month;
 use crate::enterprise::value_objects::competence::{
     Competence, CompetenceSource, CompetenceWarning, DocumentKeys, FiscalDate, IgnoredNote,
     PendingCompetence, PendingReason, Resolved, WarningCode, key_month, keys_in_name, resolve,
 };
 use crate::enterprise::value_objects::competence_plan::{
-    Plan, PlanMode, PlanMonth, PlanPurchase, plan,
+    Plan, PlanItem, PlanMode, PlanMonth, PlanPurchase, plan,
 };
 
 const BATCH: usize = 500;
@@ -447,6 +450,47 @@ async fn load_purchases(
     Ok(found)
 }
 
+/// The shared keys of every month a move may leave or enter, before any purchase or payable is
+/// locked, so a month never closes between the check and the write.
+async fn share_months(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    purchase_ids: &[Uuid],
+    candidates: &BTreeSet<NaiveDate>,
+) -> Result<(), RepositoryError> {
+    let stored: Vec<NaiveDate> = sqlx::query_scalar(
+        "SELECT DISTINCT COALESCE(competence, date_trunc('month', purchased_on::timestamp)::date)
+         FROM finance.purchases WHERE company_id = $1 AND id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(purchase_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let months: BTreeSet<NaiveDate> = candidates.iter().copied().chain(stored).collect();
+    let keys: Vec<(Uuid, NaiveDate)> = months
+        .into_iter()
+        .map(|month| (company_id, month))
+        .collect();
+    share_periods(conn, &keys).await
+}
+
+async fn closed_months(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    keys: &BTreeSet<(Uuid, NaiveDate)>,
+) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
+    let months: Vec<NaiveDate> = keys.iter().map(|(_, month)| *month).collect();
+    let closed: Vec<NaiveDate> = sqlx::query_scalar(
+        "SELECT month FROM finance.month_closes
+         WHERE company_id = $1 AND month = ANY($2) AND reopened_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(&months)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(closed.into_iter().collect())
+}
+
 async fn lock(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -455,6 +499,9 @@ async fn lock(
     extra_title_ids: &[Uuid],
     for_update: bool,
 ) -> Result<Locked, RepositoryError> {
+    if for_update {
+        share_months(conn, company_id, purchase_ids, candidates).await?;
+    }
     let purchases = load_purchases(conn, company_id, purchase_ids, for_update).await?;
     let mut months = candidates.clone();
     months.extend(purchases.iter().map(|purchase| purchase.competence.month()));
@@ -527,6 +574,7 @@ async fn month_inputs(
     company_id: Uuid,
     keys: &BTreeSet<(Uuid, NaiveDate)>,
 ) -> Result<Vec<PlanMonth>, RepositoryError> {
+    let closed = closed_months(conn, company_id, keys).await?;
     let mut inputs = Vec::with_capacity(keys.len());
     for (tax_id, month) in keys {
         let withheld = withheld_total(conn, company_id, *tax_id, *month).await?;
@@ -557,6 +605,7 @@ async fn month_inputs(
             withheld,
             payable,
             referenced,
+            closed: closed.contains(month),
         });
     }
     Ok(inputs)
@@ -666,6 +715,37 @@ async fn month_rows(
     .map(MonthRow::into_month)
     .map(|month| ((month.tax_id(), month.month()), month))
     .collect())
+}
+
+/// What a trigger moved by itself, one notice per purchase, for who cares for the payables.
+fn move_notices(
+    company_id: Uuid,
+    moving: &[&PlanItem],
+    taxes: &HashMap<Uuid, TaxRow>,
+    audit: &CompetenceAudit,
+) -> Vec<WithholdingNotice> {
+    moving
+        .iter()
+        .filter_map(|item| {
+            let mut names: Vec<&str> = item
+                .amounts
+                .iter()
+                .filter_map(|(tax_id, _)| taxes.get(tax_id))
+                .map(|tax| tax.name.as_str())
+                .collect();
+            names.sort_unstable();
+            Some(WithholdingNotice::new(
+                company_id,
+                &names,
+                WithholdingChange::MonthMoved {
+                    purchase_id: item.purchase_id,
+                    previous: item.competence,
+                    month: item.resolved?,
+                },
+                audit.requested_by.or(audit.caller.user_id()),
+            ))
+        })
+        .collect()
 }
 
 /// Writes the plan: the purchases (each with its version bump), the month rows and payables,
@@ -826,6 +906,9 @@ async fn write(
     }
     if !actions.is_empty() {
         enqueue(conn, &actions, &[]).await?;
+    }
+    if audit.trigger != CompetenceTrigger::Recompute {
+        write_notices(conn, &move_notices(company_id, &moving, &taxes, audit)).await?;
     }
     Ok(true)
 }

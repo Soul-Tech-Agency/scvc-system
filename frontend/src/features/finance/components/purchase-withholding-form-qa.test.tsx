@@ -11,7 +11,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 
 import { PURCHASE_ID, TITLE_ID, aPurchase, aTitle, anInstallment } from "../test/factories";
-import { renderPage, servePurchase, serveTitle } from "../test/helpers";
+import { TAX_REASON, giveTaxReason, renderPage, servePurchase, serveTitle } from "../test/helpers";
 import {
   FUNRURAL_ID,
   PIS_ID,
@@ -117,8 +117,11 @@ describe("PurchaseWithholdingPage: money and what is sent", () => {
     setup(priced, producerWithholdings([aProducerTax({ active: false, withheld: false }), taxes.taxes[1]]));
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "Funrural · 1,63%" }));
+    await giveTaxReason();
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await waitFor(() => expect(bodies).toEqual([{ withholding_tax_ids: [] }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ withholding_tax_ids: [], withholding_reason: TAX_REASON }]),
+    );
   });
 
   it("does not offer an inactive tax the purchase does not have", async () => {
@@ -191,6 +194,7 @@ describe("PurchaseWithholdingPage: failures keep what was typed", () => {
     const error = vi.spyOn(notify, "error");
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
     await userEvent.click(await screen.findByRole("checkbox", { name: "Funrural · 1,63%" }));
+    await giveTaxReason();
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
     expect(screen.getByRole("checkbox", { name: "Funrural · 1,63%" })).not.toBeChecked();

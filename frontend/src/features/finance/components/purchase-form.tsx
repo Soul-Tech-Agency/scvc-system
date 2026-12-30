@@ -80,7 +80,9 @@ import { purchaseMomentOf, type PurchaseMoment } from "../lib/purchase-moment";
 import { useMissingHarvest, useMissingPartner, useMissingProduct } from "../lib/missing-records";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
+  WITHHOLDING_REASON_TEXTS,
   WITHHOLDING_TEXTS,
+  leavesTaxOut,
   withholdingBreakdown,
   withholdingSourceLine,
   type WithholdingChoice,
@@ -106,6 +108,7 @@ import { InstallmentsField } from "./installments-field";
 import { isOverContract, useOverContractConfirm } from "./over-contract-confirm";
 import { PurchasePriceFields, announcementFor, useChosenContract } from "./purchase-price-fields";
 import { RadioField } from "@/components/shared/radio-field";
+import { WithholdingReasonField } from "./withholding-reason-field";
 import { WithholdingTaxesField } from "./withholding-taxes-field";
 import { WithoutNoteConfirm } from "./without-note-confirm";
 
@@ -194,6 +197,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     "contract.board_price_id": "boardPrice",
     producer_note: "producerNote",
     withholding_tax_ids: "withholdings",
+    withholding_reason: "withholdingReason",
   },
 };
 
@@ -239,6 +243,8 @@ function defaultsOf(today: string, prefill: Prefill, locked: Contract | null): P
     payment: "single",
     installments: [{ due_on: today, amount: null }],
     withholdings: null,
+    usualTaxes: [],
+    withholdingReason: "",
   };
 }
 
@@ -673,6 +679,7 @@ function PurchaseForm({
 
   useEffect(() => {
     if (!taxData) return;
+    form.setValue("usualTaxes", defaultChoices(taxData));
     const current = form.getValues("withholdings");
     if (!current) return;
     const options = taxData.taxes.filter((tax) => tax.active).map((tax) => ({ ...choiceOf(tax), line: null }));
@@ -810,6 +817,7 @@ function PurchaseForm({
       premium: 0,
       installments: [{ due_on: valid.purchased_on, amount: null }],
       withholdings: locked ? current.withholdings : null,
+      withholdingReason: "",
     });
     if (!locked) setTaxesTouched(false);
     setResetKey((key) => key + 1);
@@ -1063,6 +1071,13 @@ function PurchaseForm({
                 options={taxOptions}
                 onToggle={() => setTaxesTouched(true)}
               />
+              {taxData && chosenTaxes && leavesTaxOut(defaultChoices(taxData), chosenTaxes) ? (
+                <WithholdingReasonField
+                  control={form.control}
+                  name="withholdingReason"
+                  label={WITHHOLDING_REASON_TEXTS.leftOut}
+                />
+              ) : null}
             </section>
           </>
         ) : null}

@@ -133,6 +133,7 @@ const PURGE_ORDER: [&str; 108] = [
      WHERE i.sale_id = s.id AND s.company_id = $1",
     "DELETE FROM finance.sale_allocations WHERE company_id = $1",
     "DELETE FROM finance.sales WHERE company_id = $1",
+    "DELETE FROM finance.withholding_notices WHERE company_id = $1",
     "DELETE FROM finance.purchases WHERE company_id = $1",
     "DELETE FROM finance.monthly_withholdings WHERE company_id = $1",
     "DELETE FROM finance.producer_withholdings WHERE company_id = $1",

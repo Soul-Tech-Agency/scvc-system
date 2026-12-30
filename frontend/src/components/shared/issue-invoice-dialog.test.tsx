@@ -98,6 +98,9 @@ describe("IssueInvoiceDialog", () => {
     expect(dialog).toHaveTextContent(
       "O sistema escolhe a regra fiscal pelo tipo do cliente e pelo destino da venda. Você não precisa escolher.",
     );
+    expect(dialog).toHaveTextContent(
+      "As bases de cálculo do PIS, da COFINS, do IBS e da CBS ainda precisam ser confirmadas pelo contador.",
+    );
     expect(dialog).not.toHaveTextContent("Ambiente de homologação");
   });
 

@@ -1,6 +1,10 @@
 pub mod attach;
 pub mod cancel;
+pub mod check_corrections;
 pub mod check_processing;
+pub mod correct;
+pub mod correction_file;
+pub mod correction_preview;
 pub mod detail;
 pub mod download;
 pub mod file_content;

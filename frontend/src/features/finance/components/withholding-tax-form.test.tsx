@@ -178,9 +178,13 @@ describe("WithholdingTaxEditPage", () => {
     expect(rate).toHaveValue("1,63");
     await userEvent.clear(rate);
     await userEvent.type(rate, "1,50");
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Por que o percentual mudou?" }),
+      "Nova lei do Funrural",
+    );
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
-    expect(bodies).toEqual([{ rate: "1.50" }]);
+    expect(bodies).toEqual([{ rate: "1.50", rate_reason: "Nova lei do Funrural" }]);
     expect(router.push).toHaveBeenCalledWith("/financeiro/impostos-retidos/impostos");
   });
 

@@ -2,10 +2,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import { Info } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch, type Control, type UseFormReturn } from "react-hook-form";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -22,7 +21,6 @@ import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { StepForm, type StepDefinition } from "@/components/shared/step-form";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -46,6 +44,7 @@ import { useFormRouter } from "@/lib/use-form-router";
 import {
   taxRuleKeys,
   taxRuleQueryOptions,
+  useRegisterTaxRule,
   useRemoveTaxRule,
   useTaxRule,
   useTaxRules,
@@ -57,6 +56,7 @@ import {
 import { taxProfileKeys, useTaxProfiles } from "../api/tax-profiles";
 import { DESTINATIONS, DESTINATION_LABELS, REMOVED_PROFILE_LABEL, asDestination } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
+import { ruleTaxesBody, ruleTaxesInput, sameRuleTaxes } from "../lib/rule-taxes";
 import {
   ADDITIONAL_INFO_MAX_LENGTH,
   CFOP_LENGTH,
@@ -73,6 +73,7 @@ import { AlertButton, BlocksSkeleton, ErrorNotice, InfoNotice, ReadOnlyNotice, R
 import { RadioField } from "@/components/shared/radio-field";
 import { TAX_PROFILES_NO_PERMISSION, TaxProfileSelect } from "./tax-profile-select";
 import { TextLink } from "@/components/shared/text-link";
+import { TaxRuleTaxesFields, TaxRuleTaxesValues, WarningNotice, pendingTaxesText } from "./tax-rule-taxes";
 
 const LIST_PATH = "/fiscal/regras";
 const TRAIL = [{ label: "Regras fiscais", href: LIST_PATH }] as const;
@@ -96,12 +97,10 @@ export const TAX_RULE_FORM_TEXTS = {
   additionalInfo: "Texto legal da nota",
   taxes: "Tributos",
   taxesHelp: "Preencha com os dados do seu contador.",
-  taxGroups: ["ICMS (com diferimento)", "PIS", "COFINS", "IBS e CBS"],
-  taxesPending:
-    "Os campos dos tributos ainda estão sendo definidos com o contador. Até lá, não é possível cadastrar uma regra.",
   change: "Trocar",
   register: "Cadastrar regra",
   registering: "Cadastrando…",
+  registered: "Regra cadastrada.",
   save: "Salvar",
   saving: "Salvando…",
   saved: "Alterações salvas.",
@@ -144,31 +143,7 @@ type Preset = { operation: string | null; profile: string | null; destination: s
 
 const NO_PRESET: Preset = { operation: null, profile: null, destination: null };
 const FORM_ID = "regra-fiscal";
-const DRAFT_VERSION = 1;
-
-function TaxGroups() {
-  return (
-    <ul className="flex flex-col gap-1 md:flex-row md:flex-wrap md:gap-x-4">
-      {TAX_RULE_FORM_TEXTS.taxGroups.map((group) => (
-        <li key={group} className="text-sm font-medium">
-          {group}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function TaxRuleTaxesFields() {
-  return (
-    <section aria-labelledby="tributos" className="flex flex-col gap-3">
-      <h2 id="tributos" className="text-lg font-semibold tracking-tight">
-        {TAX_RULE_FORM_TEXTS.taxes}
-      </h2>
-      <p className="text-sm text-muted-foreground">{TAX_RULE_FORM_TEXTS.taxesHelp}</p>
-      <TaxGroups />
-    </section>
-  );
-}
+const DRAFT_VERSION = 2;
 
 function NcmField({ control }: { control: TaxRuleControl }) {
   return (
@@ -369,6 +344,7 @@ function inputOf(rule: TaxRule | null, preset: Preset): TaxRuleInput {
     nature: rule?.nature ?? "",
     cfop: rule?.cfop ?? "",
     additional_info: rule?.additional_info ?? "",
+    taxes: ruleTaxesInput(rule?.taxes),
   };
 }
 
@@ -382,16 +358,42 @@ function changesOf(values: TaxRuleValues, rule: TaxRule): UpdateTaxRuleBody {
     ...(values.nature !== rule.nature ? { nature: values.nature } : {}),
     ...(values.cfop !== rule.cfop ? { cfop: values.cfop } : {}),
     ...(values.additional_info !== rule.additional_info ? { additional_info: values.additional_info } : {}),
+    ...(sameRuleTaxes(values.taxes, ruleTaxesInput(rule.taxes)) ? {} : { taxes: ruleTaxesBody(values.taxes) }),
   };
+}
+
+function useScopeHolder(ruleId: string | null) {
+  const canRead = useCan("tax_rule:read");
+  const loaded = useTaxRules({ operation: "sale", per_page: TAX_RULE_PAGE_SIZE }, { enabled: canRead });
+  return (values: TaxRuleValues) =>
+    (loaded.data?.data ?? []).find(
+      (item) =>
+        item.id !== ruleId &&
+        item.operation === values.operation &&
+        item.profile_id === values.profile_id &&
+        item.destination === values.destination &&
+        item.ncm === values.ncm,
+    );
+}
+
+function conflictAlert(error: unknown, holderOf: () => TaxRule | undefined): TopAlert | null {
+  if (!isApiError(error) || (error.code !== SCOPE_IN_USE && error.code !== "conflict")) return null;
+  const holder = error.code === SCOPE_IN_USE ? holderOf() : undefined;
+  return holder
+    ? { message: scopeConflictText(holder), ruleId: holder.id, refresh: false }
+    : { message: error.message, ruleId: null, refresh: true };
 }
 
 function TaxRuleCreateForm({ preset }: { preset: Preset }) {
   const router = useFormRouter();
-  const pendingId = useId();
+  const queryClient = useQueryClient();
+  const register = useRegisterTaxRule();
+  const holderOf = useScopeHolder(null);
+  const [top, setTop] = useState<TopAlert | null>(null);
   const fromCellStart = preset.profile !== null && asDestination(preset.destination) !== null;
   const [fromCell, setFromCell] = useState(fromCellStart);
   const form = useForm<TaxRuleInput, unknown, TaxRuleValues>({
-    resolver: zodResolver(taxRuleSchema),
+    resolver: zodResolver(taxRuleSchema()),
     mode: "onTouched",
     defaultValues: inputOf(null, preset),
   });
@@ -402,13 +404,31 @@ function TaxRuleCreateForm({ preset }: { preset: Preset }) {
     if (fromCellStart) form.setFocus("nature");
   }, [fromCellStart, form]);
 
+  const onSubmit = async (values: TaxRuleValues) => {
+    setTop(null);
+    try {
+      await register.mutateAsync({ ...values, taxes: ruleTaxesBody(values.taxes) });
+    } catch (error) {
+      setTop(conflictAlert(error, () => holderOf(values)));
+      if (isNotFound(error)) {
+        setFromCell(false);
+        void queryClient.invalidateQueries({ queryKey: taxProfileKeys.all });
+      }
+      throw error;
+    }
+    notify.success(TAX_RULE_FORM_TEXTS.registered);
+    leave();
+  };
+
+  const refresh = () => {
+    setTop(null);
+    void queryClient.invalidateQueries({ queryKey: taxRuleKeys.lists() });
+  };
+
   return (
-    <Form form={form} onSubmit={() => undefined} apiErrors={API_ERRORS} className="gap-6">
+    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} className="gap-6">
       <InfoNotice>{TAX_RULE_FORM_TEXTS.accountant}</InfoNotice>
-      <Alert variant="info" role="note">
-        <Info aria-hidden="true" />
-        <AlertDescription id={pendingId}>{TAX_RULE_FORM_TEXTS.taxesPending}</AlertDescription>
-      </Alert>
+      {top ? <TopAlertView top={top} onRefresh={refresh} /> : null}
       <section aria-labelledby="a-que-se-aplica" className="flex flex-col gap-4">
         <h2 id="a-que-se-aplica" className="text-lg font-semibold tracking-tight">
           {TAX_RULE_FORM_TEXTS.scope}
@@ -426,12 +446,16 @@ function TaxRuleCreateForm({ preset }: { preset: Preset }) {
         <OutputFields control={form.control} />
       </section>
       <Separator />
-      <TaxRuleTaxesFields />
+      <section aria-labelledby="tributos" className="flex flex-col gap-4">
+        <h2 id="tributos" className="text-lg font-semibold tracking-tight">
+          {TAX_RULE_FORM_TEXTS.taxes}
+        </h2>
+        <p className="text-sm text-muted-foreground">{TAX_RULE_FORM_TEXTS.taxesHelp}</p>
+        <TaxRuleTaxesFields control={form.control} />
+      </section>
       <FormActions
         submitLabel={TAX_RULE_FORM_TEXTS.register}
         pendingLabel={TAX_RULE_FORM_TEXTS.registering}
-        submitDisabled
-        submitDescribedBy={pendingId}
         onCancel={leave}
       />
     </Form>
@@ -443,10 +467,10 @@ function TaxRuleEditForm({ rule }: { rule: TaxRule }) {
   const queryClient = useQueryClient();
   const canReadProfiles = useCan("tax_profile:read");
   const update = useUpdateTaxRule(rule.id);
-  const loaded = useTaxRules({ operation: "sale", per_page: TAX_RULE_PAGE_SIZE });
+  const holderOf = useScopeHolder(rule.id);
   const [top, setTop] = useState<TopAlert | null>(null);
   const form = useForm<TaxRuleInput, unknown, TaxRuleValues>({
-    resolver: zodResolver(taxRuleSchema),
+    resolver: zodResolver(taxRuleSchema(ruleTaxesInput(rule.taxes))),
     mode: "onTouched",
     defaultValues: inputOf(rule, NO_PRESET),
   });
@@ -457,23 +481,8 @@ function TaxRuleEditForm({ rule }: { rule: TaxRule }) {
     try {
       await update.mutateAsync(changesOf(values, rule));
     } catch (error) {
-      if (isApiError(error) && error.code === SCOPE_IN_USE) {
-        const holder = (loaded.data?.data ?? []).find(
-          (item) =>
-            item.id !== rule.id &&
-            item.operation === values.operation &&
-            item.profile_id === values.profile_id &&
-            item.destination === values.destination &&
-            item.ncm === values.ncm,
-        );
-        setTop(
-          holder
-            ? { message: scopeConflictText(holder), ruleId: holder.id, refresh: false }
-            : { message: error.message, ruleId: null, refresh: true },
-        );
-      } else if (isApiError(error) && error.code === "conflict") {
-        setTop({ message: error.message, ruleId: null, refresh: true });
-      } else if (isNotFound(error)) {
+      setTop(conflictAlert(error, () => holderOf(values)));
+      if (isNotFound(error)) {
         void queryClient.invalidateQueries({ queryKey: taxProfileKeys.all });
         void queryClient.invalidateQueries({ queryKey: taxRuleKeys.detail(rule.id) });
       }
@@ -518,8 +527,8 @@ function TaxRuleEditForm({ rule }: { rule: TaxRule }) {
       id: "tributos",
       title: TAX_RULE_FORM_TEXTS.taxes,
       description: TAX_RULE_FORM_TEXTS.taxesHelp,
-      fields: [],
-      render: () => <TaxGroups />,
+      fields: ["taxes"],
+      render: () => <TaxRuleTaxesFields control={form.control} />,
     },
   ];
 
@@ -527,6 +536,7 @@ function TaxRuleEditForm({ rule }: { rule: TaxRule }) {
     <div className="flex flex-col gap-6">
       <InfoNotice>{TAX_RULE_FORM_TEXTS.accountant}</InfoNotice>
       <InfoNotice>{TAX_RULE_FORM_TEXTS.editNotice}</InfoNotice>
+      <PendingTaxesNotice rule={rule} />
       {top ? <TopAlertView top={top} onRefresh={() => void refresh()} /> : null}
       <StepForm
         form={form}
@@ -545,12 +555,18 @@ function TaxRuleEditForm({ rule }: { rule: TaxRule }) {
   );
 }
 
+function PendingTaxesNotice({ rule }: { rule: TaxRule }) {
+  const pending = rule.current_version?.pending_taxes ?? [];
+  return pending.length > 0 ? <WarningNotice>{pendingTaxesText(pending)}</WarningNotice> : null;
+}
+
 function TaxRuleReadOnly({ rule }: { rule: TaxRule }) {
   const destination = asDestination(rule.destination);
   const operation = asFiscalOperation(rule.operation);
   return (
     <div className="flex flex-col gap-6">
       <ReadOnlyNotice />
+      <PendingTaxesNotice rule={rule} />
       <LabeledValueList>
         <LabeledValue label={TAX_RULE_FORM_TEXTS.operation} value={operation ? FISCAL_OPERATION_LABELS[operation] : rule.operation} />
         <LabeledValue label={TAX_RULE_FORM_TEXTS.profile} value={rule.profile_name ?? REMOVED_PROFILE_LABEL} />
@@ -561,6 +577,12 @@ function TaxRuleReadOnly({ rule }: { rule: TaxRule }) {
         <LabeledValue label={TAX_RULE_FORM_TEXTS.cfop} value={<span className="tabular-nums">{rule.cfop}</span>} />
         <LabeledValue label={TAX_RULE_FORM_TEXTS.additionalInfo} value={rule.additional_info} />
       </LabeledValueList>
+      <section aria-labelledby="tributos" className="flex flex-col gap-4">
+        <h2 id="tributos" className="text-lg font-semibold tracking-tight">
+          {TAX_RULE_FORM_TEXTS.taxes}
+        </h2>
+        <TaxRuleTaxesValues taxes={ruleTaxesInput(rule.taxes)} />
+      </section>
       <div className="flex md:justify-end">
         <Button asChild variant="outline" className="max-md:w-full">
           <Link href={LIST_PATH}>Voltar</Link>

@@ -433,6 +433,12 @@ export async function answerNote(answer = "Sim, a nota já está aqui") {
   await userEvent.click(screen.getByRole("radio", { name: answer }));
 }
 
+export const TAX_REASON = "Produtor isento por liminar";
+
+export async function giveTaxReason() {
+  await userEvent.type(screen.getByRole("textbox", { name: "Por que esta compra fica sem o imposto?" }), TAX_REASON);
+}
+
 export function servePurchase(read: () => PurchaseData): Served {
   const record = served();
   server.use(

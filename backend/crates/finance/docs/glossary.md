@@ -19,7 +19,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 | Fixação | a `Purchase` of a `ToBeFixed` purchase contract; a `Fixation` of a `ToBeFixed` sale contract |
 | Preço da lousa / adicional | `board_price` / `premium` |
 | Data e hora da compra | `purchased_on` / `purchased_at` |
-| Nota do produtor (com nota / sem nota) | `producer_note` (`with_note` / `without_note`) |
+| Nota do produtor (já está aqui / ainda vai chegar / não tem) | `producer_note` (`with_note` / `note_to_come` / `without_note`) |
 | Ligação entre contrato de compra e de venda | `ContractLink` |
 | Coberto / descoberto / margem | computed from a contract's `ContractLink`s (see ContractLink in `docs/contracts.md`) |
 | Compra de grão do produtor | `Purchase` |

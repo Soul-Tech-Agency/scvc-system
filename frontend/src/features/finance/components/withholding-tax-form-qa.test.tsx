@@ -244,6 +244,10 @@ describe("WithholdingTaxEditPage: more than the rate", () => {
     const rate = await screen.findByRole("textbox", { name: "Percentual" });
     await userEvent.clear(rate);
     await userEvent.type(rate, "1,5");
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Por que o percentual mudou?" }),
+      "Nova lei do Funrural",
+    );
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(error).toHaveBeenCalledWith(NETWORK));
     expect(rate).toHaveValue("1,5");

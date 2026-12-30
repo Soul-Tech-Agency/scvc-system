@@ -212,6 +212,9 @@ impl CompanyDataRepository for FakeFinance {
             .withholding_taxes
             .retain(|item| item.company_id() != company_id);
         state
+            .withholding_notices
+            .retain(|notice| notice.company_id != company_id);
+        state
             .producer_withholdings
             .retain(|item| item.company_id() != company_id);
         state

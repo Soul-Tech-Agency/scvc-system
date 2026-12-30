@@ -44,9 +44,10 @@ import {
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { WITHHOLDING_PATHS } from "../lib/paths";
-import { monthsRedoneText } from "../lib/withholdings";
+import { WITHHOLDING_REASON_TEXTS, monthsRedoneText } from "../lib/withholdings";
 import {
   dueDayAdjustmentOf,
+  rateChanged,
   withholdingTaxFormSchema,
   type WithholdingTaxFormInput,
   type WithholdingTaxFormValues,
@@ -54,6 +55,7 @@ import {
 import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton } from "./detail-parts";
 import { TaxActiveBadge } from "./finance-badges";
 import { RadioField } from "@/components/shared/radio-field";
+import { WithholdingReasonField } from "./withholding-reason-field";
 import { RemoveWithholdingTaxDialog } from "./withholding-tax-dialogs";
 
 const LIST_PATH = WITHHOLDING_PATHS.taxes;
@@ -123,6 +125,7 @@ const API_ERRORS: ApiErrorOptions<WithholdingTaxFormInput> = {
   fields: {
     name: "name",
     rate: "rate",
+    rate_reason: "rateReason",
     due_day: "dueDay",
     due_day_adjustment: "dueDayAdjustment",
     payee_id: "payee",
@@ -163,6 +166,7 @@ function defaultsOf(tax: WithholdingTax | null): WithholdingTaxFormInput {
     return {
       name: "",
       rate: null,
+      rateReason: "",
       withheldByDefault: null,
       payee: null,
       dueDay: "",
@@ -173,6 +177,7 @@ function defaultsOf(tax: WithholdingTax | null): WithholdingTaxFormInput {
   return {
     name: tax.name,
     rate: percentInputText(tax.rate) === "" ? null : tax.rate,
+    rateReason: "",
     withheldByDefault: tax.withheld_by_default ? "true" : "false",
     payee: tax.payee_id,
     dueDay: String(tax.due_day),
@@ -181,14 +186,13 @@ function defaultsOf(tax: WithholdingTax | null): WithholdingTaxFormInput {
   };
 }
 
-function sameRate(a: string, b: string): boolean {
-  return percentInputText(a) === percentInputText(b);
-}
-
 function changesOf(tax: WithholdingTax, values: WithholdingTaxFormValues): UpdateWithholdingTaxBody {
   const body: UpdateWithholdingTaxBody = {};
   if (values.name !== tax.name) body.name = values.name;
-  if (!sameRate(values.rate, tax.rate)) body.rate = values.rate;
+  if (values.rate_reason !== undefined) {
+    body.rate = values.rate;
+    body.rate_reason = values.rate_reason;
+  }
   if (values.withheld_by_default !== tax.withheld_by_default) body.withheld_by_default = values.withheld_by_default;
   if (values.payee_id !== null && values.payee_id !== tax.payee_id) body.payee_id = values.payee_id;
   if (values.due_day !== tax.due_day) body.due_day = values.due_day;
@@ -232,8 +236,8 @@ function WithholdingTaxForm({ tax }: { tax: WithholdingTax | null }) {
   const editing = current !== null;
   const payeeEditable = canReadPartners;
   const schema = useMemo(
-    () => withholdingTaxFormSchema({ payeeRequired: payeeEditable }),
-    [payeeEditable],
+    () => withholdingTaxFormSchema({ payeeRequired: payeeEditable, savedRate: current?.rate ?? null }),
+    [payeeEditable, current?.rate],
   );
   const form = useForm<WithholdingTaxFormInput, unknown, WithholdingTaxFormValues>({
     resolver: zodResolver(schema),
@@ -241,6 +245,7 @@ function WithholdingTaxForm({ tax }: { tax: WithholdingTax | null }) {
     defaultValues: defaultsOf(tax),
   });
   const blocked = !editing && !canReadPartners;
+  const asksRateReason = rateChanged(current?.rate ?? null, useWatch({ control: form.control, name: "rate" }));
 
   useEffect(() => {
     if (!editing) form.setFocus("name");
@@ -365,6 +370,13 @@ function WithholdingTaxForm({ tax }: { tax: WithholdingTax | null }) {
             />
           )}
         />
+        {asksRateReason ? (
+          <WithholdingReasonField
+            control={form.control}
+            name="rateReason"
+            label={WITHHOLDING_REASON_TEXTS.rateChanged}
+          />
+        ) : null}
         <RadioField
           control={form.control}
           name="withheldByDefault"

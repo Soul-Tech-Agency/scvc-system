@@ -22,7 +22,7 @@ macro_rules! select_purchases {
     () => {
         "SELECT p.id, p.company_id, p.producer_id, p.product_id, p.quantity, p.purchased_on,
                 p.purchased_at, p.harvest_id, p.contract_id, p.status, p.stock_movement_id, p.rejection_code,
-                p.producer_note,
+                p.producer_note, p.withholding_reason,
                 p.version, p.created_at,
                 COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
                   AS competence,
@@ -66,6 +66,7 @@ struct PurchaseRow {
     stock_movement_id: Option<Uuid>,
     rejection_code: Option<String>,
     producer_note: Option<String>,
+    withholding_reason: Option<String>,
     version: i64,
     created_at: DateTime<Utc>,
     competence: NaiveDate,
@@ -165,6 +166,7 @@ impl PurchaseRow {
                 .transpose()
                 .map_err(corrupt)?,
             withholdings,
+            withholding_reason: self.withholding_reason,
             status: self.status.parse::<CommercialStatus>().map_err(corrupt)?,
             stock_movement_id: self.stock_movement_id,
             rejection_code: self.rejection_code,

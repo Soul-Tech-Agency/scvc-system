@@ -10,6 +10,7 @@ use crate::enterprise::value_objects::money::{cents, value_of};
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::text::NAME;
 use crate::enterprise::value_objects::withholding_rate::{FULL_RATE, WithholdingRate};
+use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
 /// How far ahead of the server's clock a caller's may be.
@@ -207,6 +208,7 @@ pub struct Purchase {
     item: PurchaseItem,
     producer_note: Option<ProducerNote>,
     withholdings: Vec<PurchaseWithholding>,
+    withholding_reason: Option<String>,
     status: CommercialStatus,
     stock_movement_id: Option<Uuid>,
     rejection_code: Option<String>,
@@ -239,6 +241,7 @@ pub struct PurchaseRecord {
     pub item: PurchaseItem,
     pub producer_note: Option<ProducerNote>,
     pub withholdings: Vec<PurchaseWithholding>,
+    pub withholding_reason: Option<String>,
     pub status: CommercialStatus,
     pub stock_movement_id: Option<Uuid>,
     pub rejection_code: Option<String>,
@@ -306,6 +309,7 @@ impl Purchase {
             item: PurchaseItem::unpriced(draft.quantity),
             producer_note: None,
             withholdings: Vec::new(),
+            withholding_reason: None,
             status: CommercialStatus::Pending,
             stock_movement_id: None,
             rejection_code: None,
@@ -337,6 +341,7 @@ impl Purchase {
             item: record.item,
             producer_note: record.producer_note,
             withholdings: record.withholdings,
+            withholding_reason: record.withholding_reason,
             status: record.status,
             stock_movement_id: record.stock_movement_id,
             rejection_code: record.rejection_code,
@@ -438,6 +443,15 @@ impl Purchase {
         &self.withholdings
     }
 
+    /// Why a tax left this purchase, while it has the producer's note.
+    pub fn withholding_reason(&self) -> Option<&str> {
+        self.withholding_reason.as_deref()
+    }
+
+    pub fn explain_withholdings(&mut self, reason: &WithholdingReason) {
+        self.withholding_reason = Some(reason.as_str().to_string());
+    }
+
     pub fn withheld_value(&self) -> Option<i64> {
         self.value()?;
         Some(
@@ -462,16 +476,19 @@ impl Purchase {
         self.check_pending()
     }
 
-    /// Without the producer's note nothing is withheld, so the taxes it had leave it.
+    /// Without the producer's note nothing is withheld, so the taxes it had leave it and the
+    /// answer is their reason.
     pub fn answer_note(&mut self, note: ProducerNote) -> Result<(), DomainError> {
         self.check_open()?;
         if note == ProducerNote::WithoutNote {
             self.withholdings.clear();
+            self.withholding_reason = None;
         }
         self.producer_note = Some(note);
         Ok(())
     }
 
+    /// A tax that comes in clears the reason one had left for.
     pub fn withhold(&mut self, taxes: &[WithholdingTax]) -> Result<(), DomainError> {
         self.check_open()?;
         if self.producer_note == Some(ProducerNote::WithoutNote) && !taxes.is_empty() {
@@ -486,6 +503,7 @@ impl Purchase {
             return Err(invalid_taxes("Um imposto foi informado mais de uma vez."));
         }
         let mut withholdings = Vec::with_capacity(taxes.len());
+        let mut gained = false;
         for tax in taxes {
             let kept = self
                 .withholdings
@@ -500,6 +518,7 @@ impl Purchase {
                 None => {
                     tax.check_withholdable()?;
                     withholdings.push(PurchaseWithholding::of(tax));
+                    gained = true;
                 }
             }
         }
@@ -514,6 +533,9 @@ impl Purchase {
         }
         withholdings.sort_by(|a, b| (&a.name, a.tax_id).cmp(&(&b.name, b.tax_id)));
         self.withholdings = withholdings;
+        if gained {
+            self.withholding_reason = None;
+        }
         self.compute_withholdings()
     }
 

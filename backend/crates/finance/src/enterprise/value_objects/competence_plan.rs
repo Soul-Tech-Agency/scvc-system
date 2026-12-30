@@ -29,6 +29,7 @@ pub enum Outcome {
     HeldEnteringSettled,
     EmptyingSettledMonth,
     HeldInstallments,
+    HeldPeriodClosed,
     PendingCleared,
     CompetenceOnly,
     IssueDateUnknown,
@@ -42,6 +43,7 @@ text_enum!(Outcome, "outcome", "Resultado inválido.", {
     HeldEnteringSettled => "held_entering_settled",
     EmptyingSettledMonth => "emptying_settled_month",
     HeldInstallments => "held_installments",
+    HeldPeriodClosed => "held_period_closed",
     PendingCleared => "pending_cleared",
     CompetenceOnly => "competence_only",
     IssueDateUnknown => "issue_date_unknown",
@@ -59,6 +61,7 @@ impl Outcome {
             Self::HeldEnteringSettled => Some(PendingReason::HeldEnteringSettled),
             Self::EmptyingSettledMonth => Some(PendingReason::EmptyingSettledMonth),
             Self::HeldInstallments => Some(PendingReason::HeldInstallments),
+            Self::HeldPeriodClosed => Some(PendingReason::HeldPeriodClosed),
             Self::AwaitingRecompute => Some(PendingReason::AwaitingRecompute),
             _ => None,
         }
@@ -84,6 +87,7 @@ pub struct PlanMonth {
     pub withheld: i64,
     pub payable: Option<Title>,
     pub referenced: Vec<i16>,
+    pub closed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,6 +225,8 @@ fn hold_leavers(
     admitted.len() != before
 }
 
+/// A live trigger moves by itself, so it never takes anything out of a month with a payment;
+/// the owner's recompute may, down to what was paid. No mode touches a closed month.
 pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) -> Plan {
     let figures: BTreeMap<MonthKey, &PlanMonth> = months
         .iter()
@@ -248,6 +254,17 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
     for &index in &candidates {
         let purchase = &purchases[index];
         let to = target(purchase);
+        let closed = purchase.counted.iter().any(|(tax_id, _)| {
+            [purchase.stored.month(), to].iter().any(|month| {
+                figures
+                    .get(&(*tax_id, *month))
+                    .is_some_and(|month| month.closed)
+            })
+        });
+        if closed {
+            outcomes[index] = Some(Outcome::HeldPeriodClosed);
+            continue;
+        }
         let paid = purchase
             .counted
             .iter()
@@ -290,7 +307,7 @@ pub fn plan(purchases: &[PlanPurchase], months: &[PlanMonth], mode: PlanMode) ->
                     let month = figures.get(key).copied();
                     let settled = settled_of(month);
                     let net = month.map_or(0, |month| month.withheld) + delta;
-                    if settled <= 0 || net >= settled {
+                    if settled <= 0 || (net >= settled && mode != PlanMode::Live) {
                         return None;
                     }
                     let outcome = if net <= 0 {
@@ -489,6 +506,7 @@ mod tests {
             withheld,
             payable: (withheld > 0).then(|| payable(withheld, settled)),
             referenced: if settled > 0 { vec![1] } else { vec![] },
+            closed: false,
         }
     }
 
@@ -546,6 +564,48 @@ mod tests {
     }
 
     #[test]
+    fn a_live_trigger_takes_nothing_out_of_a_month_with_any_payment() {
+        let tax = Uuid::now_v7();
+        let purchases = [purchase(tax, "2026-09-10", 300, to(oct()))];
+        let months = [month(tax, sep(), 1_000, 1)];
+
+        let live = plan(&purchases, &months, PlanMode::Live);
+        let recompute = plan(&purchases, &months, PlanMode::Recompute { force: false });
+
+        assert_eq!(outcomes(&live), [Some(Outcome::HeldLeavingSettled)]);
+        assert_eq!(figures(&live, tax, sep()).withheld_after, 1_000);
+        assert_eq!(outcomes(&recompute), [Some(Outcome::Move)]);
+    }
+
+    #[test]
+    fn a_closed_month_is_neither_left_nor_entered_in_any_mode() {
+        let tax = Uuid::now_v7();
+        let purchases = [purchase(tax, "2026-09-10", 300, to(oct()))];
+        for closed in [sep(), oct()] {
+            let months = [sep(), oct()].map(|key| PlanMonth {
+                closed: key == closed,
+                ..month(tax, key, 1_000, 0)
+            });
+            for mode in EVERY_MODE {
+                let plan = plan(&purchases, &months, mode);
+
+                assert_eq!(
+                    outcomes(&plan),
+                    [Some(Outcome::HeldPeriodClosed)],
+                    "{closed} {mode:?}"
+                );
+                let after = plan.items[0].after.as_ref().unwrap();
+                assert_eq!(after.month(), sep());
+                assert_eq!(
+                    after.pending().unwrap().reason(),
+                    PendingReason::HeldPeriodClosed
+                );
+                assert!(plan.months.iter().all(|figures| figures.delta == 0));
+            }
+        }
+    }
+
+    #[test]
     fn a_move_into_a_month_with_any_settlement_is_held_unless_forced() {
         let tax = Uuid::now_v7();
         let purchases = [purchase(tax, "2026-09-28", 100, to(oct()))];
@@ -567,6 +627,11 @@ mod tests {
 
     const EVERY_MODE: [PlanMode; 3] = [
         PlanMode::Live,
+        PlanMode::Recompute { force: false },
+        PlanMode::Recompute { force: true },
+    ];
+
+    const EVERY_RECOMPUTE: [PlanMode; 2] = [
         PlanMode::Recompute { force: false },
         PlanMode::Recompute { force: true },
     ];
@@ -613,6 +678,7 @@ mod tests {
             withheld: 1_000,
             payable: Some(title),
             referenced: vec![],
+            closed: false,
         }
     }
 
@@ -702,7 +768,7 @@ mod tests {
     }
 
     #[test]
-    fn leavers_that_together_leave_a_paid_month_exactly_at_what_was_paid_all_move_in_every_mode() {
+    fn leavers_that_together_leave_a_paid_month_exactly_at_what_was_paid_all_move_in_a_recompute() {
         let tax = Uuid::now_v7();
         let purchases = [
             purchase(tax, "2026-09-10", 300, to(oct())),
@@ -710,7 +776,7 @@ mod tests {
             purchase(tax, "2026-09-12", 100, to(oct())),
         ];
         let months = [month(tax, sep(), 1_000, 400)];
-        for mode in EVERY_MODE {
+        for mode in EVERY_RECOMPUTE {
             let plan = plan(&purchases, &months, mode);
 
             assert_eq!(outcomes(&plan), [Some(Outcome::Move); 3], "{mode:?}");
@@ -784,11 +850,11 @@ mod tests {
     }
 
     #[test]
-    fn ac_19_a_leaver_of_r_8_alone_leaving_r_100_with_r_90_paid_moves_in_every_mode() {
+    fn ac_19_a_leaver_of_r_8_alone_leaving_r_100_with_r_90_paid_moves_in_a_recompute() {
         let tax = Uuid::now_v7();
         let purchases = [purchase(tax, "2026-09-10", 800, to(oct()))];
         let months = [month(tax, sep(), 10_000, 9_000)];
-        for mode in EVERY_MODE {
+        for mode in EVERY_RECOMPUTE {
             let plan = plan(&purchases, &months, mode);
 
             assert_eq!(outcomes(&plan), [Some(Outcome::Move)], "{mode:?}");
@@ -1381,13 +1447,9 @@ mod tests {
     }
 
     #[test]
-    fn a_paid_month_left_exactly_at_what_was_paid_lets_the_move_through_in_every_mode() {
+    fn a_paid_month_left_exactly_at_what_was_paid_lets_the_move_through_in_a_recompute() {
         let tax = Uuid::now_v7();
-        for mode in [
-            PlanMode::Live,
-            PlanMode::Recompute { force: false },
-            PlanMode::Recompute { force: true },
-        ] {
+        for mode in EVERY_RECOMPUTE {
             let plan = plan(
                 &[purchase(tax, "2026-09-10", 300, to(oct()))],
                 &[month(tax, sep(), 1_000, 700)],

@@ -1,8 +1,8 @@
 # Company kinds: what a farm and a grain merchant see
 
-`finance` serves both company kinds (`COMPANY_KINDS = [Farm, GrainMerchant]`), so every route answers both, except the service contracts' router (#84, below). Some of its features are a cerealista's: they exist for grain stored for third parties, priced by the lousa and charged by drying fees. A farm grows and sells its own grain, and that grain is at the cerealista, as the farm's balance there (see `crates/farming/docs/harvest-records.md`). Decided by the user, 2026-10-26; spec: `docs/product/features/farm-vs-grain-merchant.md` (at the repository root).
+`finance` serves both company kinds (`COMPANY_KINDS = [Farm, GrainMerchant]`), so every route answers both, except the routers of the service contracts (#84), the sócio's position, and the withheld taxes (below). Some of its features are a cerealista's: they exist for grain stored for third parties, priced by the lousa and charged by drying fees. A farm grows and sells its own grain, and that grain is at the cerealista, as the farm's balance there (see `crates/farming/docs/harvest-records.md`). Decided by the user, 2026-10-26; spec: `docs/product/features/farm-vs-grain-merchant.md` (at the repository root).
 
-**For now, only the screens restrict** (as with the receiving capacity): the menu hides the entry and its pages show the "not available" state without calling the API. The routes and the usecases don't change, and usecases never check the kind (see Company kinds in `backend/docs/authorization.md`). Enforcing it in the API, with the permission matrix by kind, comes later (backlog #59).
+**For now, only the screens restrict** (as with the receiving capacity), except those three routers and the taxes of a farm's purchase: the menu hides the entry and its pages show the "not available" state without calling the API. The routes and the usecases don't change, and usecases never check the kind, those of purchases excepted (see Company kinds in `backend/docs/authorization.md`). Enforcing it in the API, with the permission matrix by kind, comes later (backlog #59).
 
 | Feature | Topic file | `Farm` | `GrainMerchant` | Why |
 |---|---|---|---|---|
@@ -10,7 +10,7 @@
 | Grain purchases (`Purchase`) | `docs/purchases-sales-withdrawals.md` | no | yes | a purchase is a producer's grain already in the company's warehouse, priced by the lousa or a purchase contract |
 | Withdrawals (`Withdrawal`) | `docs/purchases-sales-withdrawals.md` | no | yes | a producer taking his stored grain and paying the drying and cleaning fee |
 | Finance settings (`Settings`): every field | `docs/board-price-and-settings.md` | no | yes | the withdrawal markup and the drying and cleaning fee serve withdrawals; the sócios and the payment terms serve only the receiving capacity and the harvest position |
-| Taxes withheld (Funrural and others) | `docs/withholdings.md` | no | yes | the buyer of a producer's grain withholds them; a farm selling its grain is withheld from, it doesn't withhold |
+| Taxes withheld (Funrural and others) | `docs/withholdings.md` | no | yes | the buyer of a producer's grain withholds them; a farm selling its grain is withheld from, it doesn't withhold; enforced in the API too (user, 2026-12-29): `app` mounts `finance::withholdings_router` with `finance::WITHHOLDING_COMPANY_KINDS = [GrainMerchant]`, so every route of `docs/withholdings.md` answers a farm 404 (see A farm's withheld taxes) |
 | Purchase contracts | `docs/contracts.md` | no | yes | a contract with a producer for grain he stores and sells to the company |
 | Sale contracts, their fixations, quality standards, and brokers | `docs/contracts.md`, `docs/quality-standards.md`, `docs/brokerage.md` | yes | yes | a farm sells its harvest by contract, often through a broker |
 | Contract links (purchase × sale) | `docs/contracts.md` | no | yes | they need a purchase contract |
@@ -23,3 +23,9 @@
 
 - **A farm buying third parties' grain is out of scope** (decided by the user): in this system, a company that buys and stores grain of others is a grain merchant.
 - Grain purchase requests (`procurement`) serve both kinds: hiding the grain purchases from a farm never hides its purchase requests.
+
+## A farm's withheld taxes
+
+A farm can't register, read, or change a tax, a producer's setting, or a competence (404 `not_found`, "route"). Nothing stored changes: taxes, producers' settings, purchases, months, and their payables of a farm that already has them stay as they are, its payables are still seen and paid in Contas a pagar, and the export still carries them.
+
+The purchases' routes serve both kinds, but a farm withholds nothing on a new purchase, even with an active tax `withheld_by_default` from before (see Routes in `docs/withholdings.md`).

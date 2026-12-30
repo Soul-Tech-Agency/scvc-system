@@ -11,7 +11,9 @@ import { restrictedTo } from "@/test/render";
 
 import { HARVEST_ID, PRODUCER_ID, PURCHASE_ID, SOY_ID, aBoardPrice, aPurchase, sacks } from "../test/factories";
 import {
+  TAX_REASON,
   answerNote,
+  giveTaxReason,
   renderPage,
   serveBoardPrices,
   serveContract,
@@ -129,6 +131,20 @@ describe("PurchaseFormPage: taxes withheld", () => {
         installments: [{ due_on: todayInBrasilia(), amount: 2_951_100 }],
       }),
     ]);
+  });
+
+  it("asks why the usual tax was taken off, and sends the reason", async () => {
+    const { bodies } = setup();
+    renderPage(<PurchaseFormPage />);
+    await fill();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Funrural · 1,63%" }));
+    await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
+    expect(await screen.findByText("Diga por que esta compra fica sem o imposto.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    await giveTaxReason();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ withholding_tax_ids: [], withholding_reason: TAX_REASON });
   });
 
   it("starts without the tax for a producer who pays it on payroll, and sends the empty list (AC-3)", async () => {

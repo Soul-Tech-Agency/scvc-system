@@ -19,6 +19,7 @@ import { applyFilters, isPhone, openFilters } from "./support/phone-filters";
 import { API_URL } from "./support/mock-api";
 import { answerNote } from "./support/producer-note";
 
+const TAX_REASON = "Produtor isento por liminar";
 const INTERNAL_TEXT = "Erro interno. Tente novamente.";
 const LIST = "/financeiro/impostos-retidos/impostos";
 
@@ -349,11 +350,13 @@ test.describe("The purchase and its taxes", () => {
     await tabTo(page, funrural);
     await page.keyboard.press("Space");
     await expect(funrural).not.toBeChecked();
+    await tabTo(page, page.getByRole("textbox", { name: "Por que esta compra fica sem o imposto?" }));
+    await page.keyboard.type(TAX_REASON);
     await tabTo(page, page.getByRole("button", { name: "Salvar" }));
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Nota e impostos da compra atualizados.")).toBeVisible();
-    expect(body).toEqual({ withholding_tax_ids: [] });
+    expect(body).toEqual({ withholding_tax_ids: [], withholding_reason: TAX_REASON });
     await page.waitForURL(`**/comercial/compras/${PURCHASE_ID}`);
   });
 
@@ -364,6 +367,7 @@ test.describe("The purchase and its taxes", () => {
     });
 
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
+    await page.getByRole("textbox", { name: "Por que esta compra fica sem o imposto?" }).fill(TAX_REASON);
     await page.getByRole("button", { name: "Salvar" }).click();
 
     await page.waitForURL(`**/comercial/compras/${PURCHASE_ID}`);
@@ -379,6 +383,7 @@ test.describe("The purchase and its taxes", () => {
     });
 
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
+    await page.getByRole("textbox", { name: "Por que esta compra fica sem o imposto?" }).fill(TAX_REASON);
     await page.getByRole("button", { name: "Salvar" }).click();
 
     await expect(page.getByRole("alert").filter({ hasText: message })).toBeVisible();
@@ -395,6 +400,7 @@ test.describe("The purchase and its taxes", () => {
     );
 
     await page.getByRole("checkbox", { name: "Funrural · 1,63%" }).uncheck();
+    await page.getByRole("textbox", { name: "Por que esta compra fica sem o imposto?" }).fill(TAX_REASON);
     await page.getByRole("button", { name: "Salvar" }).click();
 
     await expect(page.getByText(NETWORK_TEXT)).toBeVisible();

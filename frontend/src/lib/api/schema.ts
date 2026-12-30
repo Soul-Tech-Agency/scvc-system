@@ -3204,6 +3204,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{id}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fiscal_invoice_correct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoices/{id}/corrections/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fiscal_invoice_correct_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/invoices/{id}/corrections/{sequence}/xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_correction_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices/{id}/partner-draft": {
         parameters: {
             query?: never;
@@ -3534,6 +3582,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["inventory_movement_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/number-voidings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_number_voiding_list"];
+        put?: never;
+        post: operations["fiscal_number_void"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/number-voidings/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["fiscal_number_void_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/number-voidings/{id}/xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_number_voiding_download"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7436,6 +7532,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/withholding-notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_withholding_notices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/withholding-taxes": {
         parameters: {
             query?: never;
@@ -9606,16 +9718,6 @@ export interface components {
         CommissionBody: {
             data: components["schemas"]["CommissionData"];
         };
-        CommissionPaymentBody: {
-            /**
-             * Format: int64
-             * @description Cents, above zero and at most what is still open of the commission
-             * @example 5000
-             */
-            amount: number;
-            /** Format: uuid */
-            commission_id: string;
-        };
         CommissionData: {
             /** Format: uuid */
             broker_id: string;
@@ -9681,6 +9783,16 @@ export interface components {
             /** Format: int64 */
             total: number;
             totals: components["schemas"]["CommissionTotalsData"];
+        };
+        CommissionPaymentBody: {
+            /**
+             * Format: int64
+             * @description Cents, above zero and at most what is still open of the commission
+             * @example 5000
+             */
+            amount: number;
+            /** Format: uuid */
+            commission_id: string;
         };
         CommissionTotalsData: {
             /**
@@ -10385,6 +10497,15 @@ export interface components {
         CopyTemplateBody: {
             name?: string | null;
         };
+        CorrectInvoiceBody: {
+            /**
+             * Format: int32
+             * @example 1
+             */
+            expected_sequence: number;
+            /** @example A transportadora correta é a Boa Viagem */
+            text: string;
+        };
         CorrectRunBody: {
             /** Format: int32 */
             base_number: number;
@@ -10392,6 +10513,39 @@ export interface components {
             /** @example Faltou a gratificação */
             reason: string;
             reported: components["schemas"]["TotalsData"];
+        };
+        CorrectionPreviewBody: {
+            data: components["schemas"]["CorrectionPreviewData"];
+        };
+        CorrectionPreviewData: {
+            access_key: string | null;
+            /** @example homologation */
+            environment: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            expected_sequence: number;
+            in_force: components["schemas"]["InvoiceCorrectionData"] | null;
+            /** Format: uuid */
+            invoice_id: string;
+            /** Format: date */
+            issued_on: string;
+            number: string;
+            /** @example João da Silva */
+            recipient_name: string | null;
+            series: string | null;
+            /** @example A transportadora correta é a Boa Viagem */
+            text: string;
+            /**
+             * Format: int64
+             * @example 6500000
+             */
+            total: number;
+        };
+        CorrectionPreviewRequestBody: {
+            /** @example A transportadora correta é a Boa Viagem */
+            text: string;
         };
         /** @enum {string} */
         CorrectionSourceData: "user" | "scale" | "scale_transport" | "scale_redo";
@@ -13497,6 +13651,40 @@ export interface components {
             protocol: string;
             reason: string;
         };
+        InvoiceCorrectionBody: {
+            data: components["schemas"]["InvoiceCorrectionData"];
+        };
+        InvoiceCorrectionData: {
+            /** @example 135 */
+            code: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @example Evento registrado e vinculado a NF-e */
+            message: string | null;
+            /** @example 141260000000088 */
+            protocol: string | null;
+            /** Format: date-time */
+            registered_at: string | null;
+            /** Format: date-time */
+            sent_at: string;
+            /** Format: uuid */
+            sent_by: string | null;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            sequence: number;
+            /** @example registered */
+            status: string;
+            /** @example A transportadora correta é a Boa Viagem */
+            text: string;
+        };
+        InvoiceCorrectionItemData: components["schemas"]["InvoiceCorrectionData"] & {
+            in_force: boolean;
+            late: boolean;
+            /** @example Ana Souza */
+            sent_by_name: string | null;
+        };
         InvoiceData: {
             access_key: string | null;
             /** @example recipient */
@@ -13543,6 +13731,7 @@ export interface components {
             data: components["schemas"]["InvoiceDetailData"];
         };
         InvoiceDetailData: components["schemas"]["InvoiceData"] & {
+            corrections: components["schemas"]["InvoiceCorrectionItemData"][];
             duplicatas: components["schemas"]["InvoiceDuplicatasData"] | null;
             link_suggestion: components["schemas"]["LinkSuggestionData"] | null;
             protocol: components["schemas"]["InvoiceProtocolData"] | null;
@@ -14519,6 +14708,60 @@ export interface components {
             max_decimals: number;
             /** @example 0 */
             min: string;
+        };
+        NumberVoidingBody: {
+            data: components["schemas"]["NumberVoidingData"];
+        };
+        NumberVoidingData: {
+            /** @example 102 */
+            code: string | null;
+            /**
+             * Format: int64
+             * @example 4
+             */
+            count: number;
+            /** @example homologation */
+            environment: string;
+            /**
+             * Format: int64
+             * @example 12
+             */
+            first_number: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @example 15
+             */
+            last_number: number;
+            late: boolean;
+            /** @example Inutilização de número homologado */
+            message: string | null;
+            /** @example 141260000000102 */
+            protocol: string | null;
+            /** @example Números pulados na troca de sistema */
+            reason: string;
+            /** Format: date-time */
+            registered_at: string | null;
+            /** Format: date-time */
+            sent_at: string;
+            /** Format: uuid */
+            sent_by: string | null;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            series: number;
+            /** @example registered */
+            status: string;
+        };
+        NumberVoidingItemData: components["schemas"]["NumberVoidingData"] & {
+            /** @example Ana Souza */
+            sent_by_name: string | null;
+        };
+        NumberVoidingListBody: {
+            data: components["schemas"]["NumberVoidingItemData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         OAuthError: {
             /** @example invalid_grant */
@@ -15890,10 +16133,10 @@ export interface components {
             approval_required: boolean;
         };
         /**
-         * @description Whether the purchase has the producer's note, issued or to be issued; without it nothing is withheld
+         * @description Whether the purchase has the producer's note: already here, still to come, or none, which withholds nothing
          * @enum {string}
          */
-        ProducerNoteData: "with_note" | "without_note";
+        ProducerNoteData: "with_note" | "note_to_come" | "without_note";
         ProducerWithholdingSettingBody: {
             /** Format: uuid */
             tax_id: string;
@@ -16106,6 +16349,8 @@ export interface components {
              */
             next_production_number: number | null;
             next_production_number_locked: boolean;
+            /** @example 15 */
+            payment_means: string | null;
             /**
              * Format: int32
              * @example 1
@@ -16259,6 +16504,11 @@ export interface components {
              * @example 48900
              */
             withheld_value: number | null;
+            /**
+             * @description Why a tax left it; `null` when none did, or when it has no producer's note
+             * @example Produtor isento por liminar
+             */
+            withholding_reason: string | null;
             withholdings: components["schemas"]["PurchaseWithholdingData"][];
         };
         PurchaseItemData: {
@@ -17754,6 +18004,11 @@ export interface components {
              */
             quantity: number;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
+            /**
+             * @description Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.
+             * @example Produtor isento por liminar
+             */
+            withholding_reason?: string | null;
             withholding_tax_ids?: string[] | null;
         };
         RegisterPurchaseRequestBody: {
@@ -20722,6 +20977,12 @@ export interface components {
             /** Format: uuid */
             id: string;
             nature: string;
+            /**
+             * @example [
+             *       "taxes.icms.cst"
+             *     ]
+             */
+            pending_taxes: string[];
             /** Format: uuid */
             rule_id: string;
             taxes: Record<string, never>;
@@ -22276,6 +22537,8 @@ export interface components {
             last_production_number?: number | null;
             /** @example Cerealista Boa Safra Ltda */
             legal_name?: string | null;
+            /** @example 15 */
+            payment_means?: string | null;
             /**
              * Format: int32
              * @example 1
@@ -22298,6 +22561,11 @@ export interface components {
             installments?: components["schemas"]["InstallmentBody"][] | null;
             producer_note?: components["schemas"]["ProducerNoteData"] | null;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
+            /**
+             * @description Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.
+             * @example Produtor isento por liminar
+             */
+            withholding_reason?: string | null;
             withholding_tax_ids?: string[] | null;
         };
         UpdatePurchaseRequestBody: {
@@ -22712,6 +22980,11 @@ export interface components {
             payee_id?: string | null;
             /** @example 1.50 */
             rate?: string | null;
+            /**
+             * @description Why the rate changes, at least 10 characters. Required when it does.
+             * @example Nova lei do Funrural
+             */
+            rate_reason?: string | null;
             withheld_by_default?: boolean | null;
         };
         UploadOpenInput: {
@@ -22888,6 +23161,81 @@ export interface components {
             /** @example read */
             action: string;
         };
+        VoidNumbersBody: {
+            /**
+             * Format: int64
+             * @example 12
+             */
+            first_number: number;
+            /**
+             * Format: int64
+             * @example 15
+             */
+            last_number: number;
+            preview_sha256: string;
+            /** @example Números pulados na troca de sistema */
+            reason: string;
+        };
+        VoidingNoteData: {
+            /** Format: uuid */
+            id: string;
+            /** @example 12 */
+            number: string;
+            /** @example João da Silva */
+            recipient_name: string | null;
+            /** Format: uuid */
+            sale_id: string | null;
+        };
+        VoidingPreviewBody: {
+            data: components["schemas"]["VoidingPreviewData"];
+        };
+        VoidingPreviewData: {
+            /**
+             * Format: int64
+             * @example 4
+             */
+            count: number;
+            /** @example homologation */
+            environment: string;
+            /**
+             * Format: int64
+             * @example 12
+             */
+            first_number: number;
+            /**
+             * Format: int64
+             * @example 15
+             */
+            last_number: number;
+            /**
+             * Format: int64
+             * @example 20
+             */
+            next_number: number;
+            preview_sha256: string;
+            /** @example Números pulados na troca de sistema */
+            reason: string;
+            rejected_notes: components["schemas"]["VoidingNoteData"][];
+            /**
+             * Format: int32
+             * @example 1
+             */
+            series: number;
+        };
+        VoidingPreviewRequestBody: {
+            /**
+             * Format: int64
+             * @example 12
+             */
+            first_number: number;
+            /**
+             * Format: int64
+             * @example 15
+             */
+            last_number: number;
+            /** @example Números pulados na troca de sistema */
+            reason: string;
+        };
         /**
          * @description Grams: the linked tickets' measured final weight, what the client's withdrawals took with the
          *     waiver, and the difference (signed: below 0 when more was waived than is measured now)
@@ -23050,7 +23398,7 @@ export interface components {
             competence_pending: string | null;
             /**
              * @description Why the move to `competence_pending` waits: `held_leaving_settled`,
-             *     `held_entering_settled`, `emptying_settled_month`, `held_installments`, or
+             *     `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, or
              *     `awaiting_recompute`; null exactly when `competence_pending` is
              * @example held_leaving_settled
              */
@@ -23129,6 +23477,52 @@ export interface components {
             guide: number | null;
             /** Format: int64 */
             run: number;
+        };
+        WithholdingNoticeData: {
+            /** @description Null when a key or the system made the change */
+            changed_by_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `tax_removed`, `rate_changed` or `month_moved`
+             * @example month_moved
+             */
+            kind: string;
+            /** @example 2026-10 */
+            month: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+            /**
+             * @description `yyyy-MM`, only in `month_moved`
+             * @example 2026-09
+             */
+            previous_month: string | null;
+            /**
+             * @description Only in `rate_changed`
+             * @example 1.50
+             */
+            previous_rate: string | null;
+            /**
+             * Format: uuid
+             * @description Null in `rate_changed`
+             */
+            purchase_id: string | null;
+            /** @example 1.63 */
+            rate: string | null;
+            /**
+             * @description Personal field; null in `month_moved`
+             * @example Produtor isento por liminar
+             */
+            reason: string | null;
+            /**
+             * @description The tax, or the taxes of the purchase separated by commas
+             * @example Funrural
+             */
+            tax_name: string;
+        };
+        WithholdingNoticesBody: {
+            /** @description Newest first */
+            data: components["schemas"]["WithholdingNoticeData"][];
         };
         WithholdingTaxBody: {
             data: components["schemas"]["WithholdingTaxData"];
@@ -40662,7 +41056,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Only an owner reads it (`forbidden`) */
+            /** @description Without `fiscal_profile:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -40711,7 +41105,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series`, `last_homologation_number`, and `last_production_number`, which start empty. `series` is 0 to 889. Each last number is the number of the last note issued in this series in that environment (0 to 999,999,998; 0 when none was issued); the profile stores it plus 1 as that environment's `next_number` / `next_production_number`. A `series` different from the stored one empties both counters, locked or not, and a last number sent with it sets its environment's counter. `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400 */
+        /** @description Only the fields that change; the first save creates the profile (in homologation) and needs every field but `trade_name`, `series`, `last_homologation_number`, `last_production_number`, and `payment_means`, which start empty. `payment_means` is the NF-e code of the installments' payment means: 01 dinheiro, 02 cheque, 15 boleto, 16 depósito, 17 PIX dinâmico, 18 transferência, 20 PIX estático, or 90 sem pagamento. `series` is 0 to 889. Each last number is the number of the last note issued in this series in that environment (0 to 999,999,998; 0 when none was issued); the profile stores it plus 1 as that environment's `next_number` / `next_production_number`. A `series` different from the stored one empties both counters, locked or not, and a last number sent with it sets its environment's counter. `trade_name: null` clears it. The environment and the certificate have their own routes, and any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateProfileBody"];
@@ -40772,7 +41166,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, a last number outside 0 to 999,999,998 or below a note of that environment and series), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`) */
+            /** @description Invalid data (`invalid`, with `field`: `series` outside 0 to 889, `payment_means` outside its codes, a last number outside 0 to 999,999,998, below a note of that environment and series, or right before a voided number), or an environment's counter changed, without a series change, after that environment's first issued note on the current series (`next_number_locked`), or the address's state changed while a voiding waits for SEFAZ's answer (`voiding_pending`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -40982,7 +41376,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An unknown environment (`invalid`), production without a valid certificate (`fiscal_profile_incomplete`), checked first, or production without its counter (`production_number_missing`) */
+            /** @description An unknown environment (`invalid`); a move to production while issuing there is closed (`production_issuing_closed`); or, for a profile already in production that asks for it again, no valid certificate (`fiscal_profile_incomplete`), checked first, or no production counter (`production_number_missing`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -46342,7 +46736,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the accountant's data not defined yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken */
+            /** @description `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (one sentence per missing item: the profile's series, the counter of the note's environment, checked right after `fiscal_profile_incomplete`, or the taxes of the rule and the profile's payment means), `production_issuing_closed` (the note is of the production environment, not open yet), `nfe_not_buildable` (a text over its NF-e limit, a plate that is not 7 letters and digits, more than 5 trailers, or data the engine can't build), `vehicle_uf_missing` (field `vehicles`: a plate of the ticket without its UF), `series_exhausted`, or invalid data (`invalid`, with `field`, also a `document_sha256` that is not 64 lowercase hex characters, or a UF that is not one of the 27 states, field `vehicles`); no number is taken */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -46434,7 +46828,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`) */
+            /** @description The check that fails first, in the issue's order, with the issue's code and message: `fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending` (for an issue preview also the profile's empty series or counter of the note's environment, checked right after `fiscal_profile_incomplete`), `production_issuing_closed`, `nfe_not_buildable`, `series_exhausted`, or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -46479,7 +46873,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The note, an issued one with its answers and cancellation; a received one with its signature, protocol, duplicatas, title and link suggestion */
+            /** @description The note, an issued one with its answers, cancellation, and correction letters (`corrections`, newest first: `status` sending, registered or rejected; `in_force` on the latest registered one); a received one with its signature, protocol, duplicatas, title and link suggestion */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -46842,6 +47236,288 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    fiscal_invoice_correct: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Sends a correction letter (CC-e) of an authorized note to SEFAZ, in the note's own environment. `text` has 15 to 1,000 characters in one line, only those of the event's official schema (from the space to `ÿ`), and replaces every earlier letter. `expected_sequence` is the one the preview answered: the letter is sent only if it is still the note's next sequence */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectInvoiceBody"];
+            };
+        };
+        responses: {
+            /** @description The letter registered at SEFAZ, with its protocol */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceCorrectionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The earlier letter has no answer yet (`correction_pending`), or the note changed after the preview: it is not authorized any more, has an unanswered cancellation, or has another next sequence (`correction_preview_changed`); nothing is sent */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A text outside the limits or with a character SEFAZ does not accept (`invalid` on `text`), 20 numbers already taken (`correction_limit_reached`), no valid certificate (`fiscal_profile_incomplete`), or SEFAZ refused it (`correction_rejected`, with SEFAZ's message; the letter is kept as refused) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description SEFAZ could not be reached (`gateway_error`): the letter stays `sending` and the 5-minute check settles it */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_correct_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Runs every check of the correction letter without saving, signing, or calling SEFAZ */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionPreviewRequestBody"];
+            };
+        };
+        responses: {
+            /** @description The note, the letter in force that this one would replace, the text as it would be sent, and `expected_sequence`, to send with the letter */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorrectionPreviewBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The earlier letter has no answer yet (`correction_pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The letter's own codes: `invoice_not_correctable`, `invalid` on `text`, `correction_limit_reached`, `fiscal_profile_incomplete` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description finance or party could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_correction_download: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+                /** @description The letter's sequence in the note, 1 to 20 */
+                sequence: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The registered letter's event XML (`procEventoNFe`), named `<access_key>-cce-<sequence>.xml` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
+                };
+            };
+            /** @description Malformed id or sequence (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company, or no registered letter with this sequence (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     fiscal_invoice_partner_draft: {
         parameters: {
             query?: never;
@@ -47177,7 +47853,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the issue (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -47272,7 +47948,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
+            /** @description Not a rejected note (`invoice_not_rejected`), the codes of the retry (`fiscal_profile_incomplete`, `sale_not_priced`, `sale_already_invoiced`, `recipient_incomplete` (also a recipient without CPF/CNPJ), `carrier_incomplete` (the freight's carrier without CPF/CNPJ), `product_without_ncm`, `tax_rule_missing`, `nfe_data_pending`, `production_issuing_closed`, `nfe_not_buildable`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -48999,6 +49675,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            503: components["responses"]["Timeout"];
         };
     };
     inventory_movement_get: {
@@ -49149,6 +49826,327 @@ export interface operations {
             };
             /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_number_voiding_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's voidings, newest first (`status` sending, registered or rejected; `late` when SEFAZ has not answered for an hour) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NumberVoidingListBody"];
+                };
+            };
+            /** @description Malformed parameters (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_number_void: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Asks SEFAZ to void (inutilizar) numbers of the profile's current series and environment that the system already passed, at most 10,000 at once. `reason` has 15 to 255 characters, only those of the official schema (from the space to `ÿ`). It can't be undone. `preview_sha256` is the one the preview answered: the numbers are voided only if they did not change since */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidNumbersBody"];
+            };
+        };
+        responses: {
+            /** @description The numbers voided at SEFAZ, with the protocol; each rejected note among them became `voided` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NumberVoidingBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The numbers changed after the preview, or can not be voided any more (`voiding_preview_changed`), or changed at the same time (`conflict`); nothing is sent */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A number or a reason outside the limits (`invalid` on the field), a company whose document is a CPF (`voiding_needs_cnpj`), the production environment (`production_voiding_closed`, while it is closed), an incomplete profile (`fiscal_profile_incomplete`, `nfe_data_pending`), or SEFAZ refused it (`voiding_rejected`, with SEFAZ's message; the request is kept as refused) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description SEFAZ could not be reached (`gateway_error`): the request stays `sending` and the 5-minute check settles it */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_number_void_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Runs every check of the voiding without saving, signing, or calling SEFAZ */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidingPreviewRequestBody"];
+            };
+        };
+        responses: {
+            /** @description The series, environment and numbers as they would be sent, the rejected notes among them, and `preview_sha256`, to send with the voiding */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoidingPreviewBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The voiding's own codes: `invalid`, `voiding_needs_cnpj`, `production_voiding_closed`, `numbers_not_skipped`, `numbers_in_use`, `numbers_already_voided`, `fiscal_profile_incomplete`, `nfe_data_pending` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description finance or party could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_number_voiding_download: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The voiding's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The registered voiding's XML (`ProcInutNFe`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such voiding in the company, or not registered (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -57691,6 +58689,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            503: components["responses"]["Timeout"];
         };
     };
     app_permission_list: {
@@ -60413,7 +61412,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such partner in the company (`not_found`) */
+            /** @description No such partner in the company (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -60490,7 +61489,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such partner, or a tax not in the company or removed (`not_found`) */
+            /** @description No such partner, or a tax not in the company or removed (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -64268,6 +65267,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description The company is a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Invalid page or period, a `period` other than `competence` or `purchased_on`, or a `status` other than `withheld` or `reverted` (`invalid`, with `field`; the status's message is "Situação inválida.") */
             422: {
                 headers: {
@@ -64306,7 +65314,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move); `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending */
+            /** @description The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move); `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -64342,7 +65350,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A purchase in `purchase_ids` that the company doesn't have (`not_found`) */
+            /** @description A purchase in `purchase_ids` that the company doesn't have (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -64477,7 +65485,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at `purchased_at`, its exact start included, or, without `purchased_at`, the one in effect at the end of `purchased_on` or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `producer_note` answers whether the purchase has the producer's note, issued or to be issued: `without_note` withholds nothing, even without `withholding_tax_ids`, and refuses a tax named with it; `with_note`, `null` or absent, the taxes are chosen as above. `installments` only with a price, adding up to its net value (the value minus the taxes withheld) */
+        /** @description A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at `purchased_at`, its exact start included, or, without `purchased_at`, the one in effect at the end of `purchased_on` or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. A list that leaves one of those out needs `withholding_reason` (except with `without_note`, its own reason) and tells the owners in the bell. `producer_note` answers whether the purchase has the producer's note: with `with_note` (it is already here) or `note_to_come` the taxes are chosen as above; `without_note` withholds nothing, even without `withholding_tax_ids`, and refuses a tax named with it. Required when the company has an active withholding tax; in any other company, `null` or absent leaves it unanswered. A farm withholds nothing: the taxes it names are ignored, and it is asked for neither the answer nor the reason. `installments` only with a price, adding up to its net value (the value minus the taxes withheld) */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterPurchaseBody"];
@@ -64547,7 +65555,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
+            /** @description The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`; no answer in a company with an active withholding tax, on `producer_note`; a tax left out without a reason of at least 10 characters, on `withholding_reason`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -64653,7 +65661,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`, by the purchase's own `purchased_at`, which never changes. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `producer_note` changes the answer about the producer's note under the same conditions: `without_note` takes every tax off, `with_note` over `without_note` takes the producer's taxes unless `withholding_tax_ids` names them, and otherwise keeps the ones the purchase has; `null` or absent keeps the answer. `installments` only with `withholding_tax_ids`. Any other field answers 400 */
+        /** @description Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`, by the purchase's own `purchased_at`, which never changes. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate; in a farm none is added, a new one it names is ignored), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `producer_note` changes the answer about the producer's note under the same conditions: `without_note` takes every tax off, `with_note` or `note_to_come` over `without_note` takes the producer's taxes unless `withholding_tax_ids` names them, and otherwise keeps the ones the purchase has; `null` or absent keeps the answer. A tax that leaves the purchase needs `withholding_reason`, which stays on it until a tax comes in, and tells the owners in the bell; `without_note` is its own reason and tells nobody, and a farm is not asked for one. `installments` only with `withholding_tax_ids`. Any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdatePurchaseBody"];
@@ -73117,7 +74125,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One rule per scope (`operation`, `profile_id`, `destination`, and `ncm`, `null` for every product). `taxes` is the accountant's data, kept as given (a JSON object): its fields are still being defined with the accountant. The content becomes the rule's first version; `valid_from` (optional, today or later in Brasília) is when it starts, empty for "desde sempre" */
+        /** @description One rule per scope (`operation`, `profile_id`, `destination`, and `ncm`, `null` for every product). `taxes` holds the accountant's values as text, never suggested: `icms` (`cst` 00, 20, 40, 41, 50, 51 or 90; `origin`; `base_mode`, `rate`, `base_reduction`, `deferral` and `exemption_reason` when the CST carries them), `pis` and `cofins` (`cst`, `rate` when taxed), `ibs_cbs` (`cst`, `class_code`, `ibs_state_rate`, `ibs_municipal_rate`, `cbs_rate`; empty for a note without the group) and the optional `benefit_code`; a field missing or not carried by the CST answers 422 `invalid` on it (e.g., `taxes.icms.rate`). The content becomes the rule's first version; `valid_from` (optional, today or later in Brasília) is when it starts, empty for "desde sempre" */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterTaxRuleBody"];
@@ -78653,6 +79661,75 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_withholding_notices: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The changes of the last 7 days in what is withheld, at most the 100 newest: for an owner, the taxes taken off a purchase and the rates changed by somebody else, and the withholdings a note moved to another month; for any other member, only these. Not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithholdingNoticesBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `title:read`, an integration key, or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_withholding_tax_list: {
         parameters: {
             query?: {
@@ -78700,6 +79777,15 @@ export interface operations {
             };
             /** @description Missing `withholding_tax:read` (`forbidden`) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is a farm (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -78781,7 +79867,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The payee doesn't exist in the company (`not_found`) */
+            /** @description The payee doesn't exist in the company (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -78871,7 +79957,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such tax in the company, or it was removed (`not_found`) */
+            /** @description No such tax in the company, or it was removed (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -78943,7 +80029,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such tax in the company, or it was removed (`not_found`) */
+            /** @description No such tax in the company, or it was removed (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -78995,7 +80081,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners */
+        /** @description Only the fields that change; any other field answers 400. Purchases registered or updated, and months created, from then on take the new values; the purchases that already withheld it keep their copied name and rate. A new `due_day` or `due_day_adjustment` also recalculates, in the same transaction, the due date of the tax's existing months whose payable never had a settlement (reversed ones included) and has one installment, overwriting a date moved by hand; the others keep their dates. A new payee, due day, or adjustment tells the owners; a new `rate` needs `rate_reason` and tells them in the bell */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateWithholdingTaxBody"];
@@ -79038,7 +80124,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`) */
+            /** @description No such tax in the company, it was removed, or the new payee doesn't exist (`not_found`), or the company is a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -79056,7 +80142,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, `due_day`, or `due_day_adjustment`) */
+            /** @description Invalid data (`invalid`, with `field`: `name`, `rate`, `rate_reason` when the rate changes without one, `due_day`, or `due_day_adjustment`) */
             422: {
                 headers: {
                     [name: string]: unknown;

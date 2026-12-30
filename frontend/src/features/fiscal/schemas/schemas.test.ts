@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { ruleTaxesBody, ruleTaxesInput } from "../lib/rule-taxes";
 import { cancelInvoiceSchema } from "./cancel-invoice-schema";
 import { certificateSchema } from "./certificate-schema";
 import { issuerSchema } from "./fiscal-profile-schema";
@@ -32,6 +33,7 @@ describe("issuerSchema", () => {
     trade_name: "",
     state_registration: "123.456",
     tax_regime: "normal",
+    payment_means: null,
     address,
     series: "1",
     last_homologation_number: "12",
@@ -44,6 +46,7 @@ describe("issuerSchema", () => {
       trade_name: null,
       state_registration: "123456",
       tax_regime: "normal",
+      payment_means: null,
       address: { ...address, zip: "18000000", complement: null },
       series: 1,
       last_homologation_number: 12,
@@ -81,6 +84,7 @@ describe("issuerSchema numbering", () => {
     trade_name: "",
     state_registration: "123",
     tax_regime: "normal",
+    payment_means: null,
     address,
   };
 
@@ -206,7 +210,7 @@ describe("invoiceNoteSchema", () => {
 
 describe("taxRuleSchema", () => {
   it("asks for the scope and what goes on the note", () => {
-    const result = taxRuleSchema.safeParse({
+    const result = taxRuleSchema().safeParse({
       operation: null,
       profile_id: null,
       destination: null,
@@ -215,6 +219,7 @@ describe("taxRuleSchema", () => {
       nature: " ",
       cfop: "51",
       additional_info: "",
+      taxes: ruleTaxesInput(null),
     });
     expect(messages(result)).toEqual({
       operation: "Escolha a operação.",
@@ -224,12 +229,16 @@ describe("taxRuleSchema", () => {
       name: "Informe o nome da regra.",
       nature: "Informe a natureza da operação.",
       cfop: "Informe o CFOP com 4 números.",
+      "taxes.icms.cst": "Escolha o CST do ICMS.",
+      "taxes.icms.origin": "Escolha a origem da mercadoria.",
+      "taxes.pis.cst": "Escolha o CST do PIS.",
+      "taxes.cofins.cst": "Escolha o CST da COFINS.",
     });
   });
 
   it("sends null for an empty NCM and an empty legal text", () => {
     expect(
-      taxRuleSchema.parse({
+      taxRuleSchema(ruleTaxesInput(null)).parse({
         operation: "sale",
         profile_id: "p",
         destination: "in_state",
@@ -238,8 +247,71 @@ describe("taxRuleSchema", () => {
         nature: "Venda",
         cfop: "5101",
         additional_info: " ",
+        taxes: ruleTaxesInput(null),
       }),
     ).toMatchObject({ ncm: null, additional_info: null });
+  });
+
+  const rule = {
+    operation: "sale",
+    profile_id: "p",
+    destination: "in_state",
+    ncm: "",
+    name: "Venda",
+    nature: "Venda",
+    cfop: "5101",
+    additional_info: "",
+  };
+  const simple = { icms: { cst: "40", origin: "0" }, pis: { cst: "06" }, cofins: { cst: "06" } };
+
+  function taxErrors(taxes: Record<string, unknown>) {
+    return messages(taxRuleSchema().safeParse({ ...rule, taxes: ruleTaxesInput({ ...simple, ...taxes }) }));
+  }
+
+  it("asks for what each ICMS CST takes", () => {
+    expect(taxErrors({})).toEqual({});
+    expect(taxErrors({ icms: { cst: "20", origin: "0" } })).toEqual({
+      "taxes.icms.base_mode": "Escolha a modalidade da base de cálculo do ICMS.",
+      "taxes.icms.base_reduction": "Informe o percentual de redução da base do ICMS.",
+      "taxes.icms.rate": "Informe a alíquota do ICMS.",
+    });
+    expect(taxErrors({ icms: { cst: "51", origin: "0" } })).toEqual({});
+    expect(taxErrors({ icms: { cst: "51", origin: "0", rate: "12" } })).toEqual({
+      "taxes.icms.base_mode": "Escolha a modalidade da base de cálculo do ICMS.",
+      "taxes.icms.deferral": "Informe o percentual do diferimento do ICMS.",
+    });
+    expect(taxErrors({ icms: { cst: "90", origin: "0", exemption_reason: "1" } })).toEqual({
+      "taxes.icms.exemption_reason": "Escolha o motivo da desoneração do ICMS.",
+    });
+  });
+
+  it("asks for the rates, the whole IBS and CBS group, and valid percentages", () => {
+    expect(taxErrors({ pis: { cst: "01" }, cofins: { cst: "01", rate: "100.1" } })).toEqual({
+      "taxes.pis.rate": "Informe a alíquota do PIS.",
+      "taxes.cofins.rate": "Informe um percentual de 0 a 100, com até 4 casas decimais. Exemplo: 1,2345.",
+    });
+    expect(taxErrors({ ibs_cbs: { cbs_rate: "0.9" }, benefit_code: "PR1" })).toEqual({
+      "taxes.ibs_cbs.cst": "Informe o CST do IBS e da CBS com 3 números.",
+      "taxes.ibs_cbs.class_code": "Informe a classificação tributária do IBS e da CBS com 6 números.",
+      "taxes.ibs_cbs.ibs_state_rate": "Informe a alíquota do IBS do estado.",
+      "taxes.ibs_cbs.ibs_municipal_rate": "Informe a alíquota do IBS do município.",
+      "taxes.benefit_code": "Informe 8 ou 10 letras maiúsculas e números, ou SEM CBENEF.",
+    });
+  });
+
+  it("sends only the filled fields that the CST takes, with a point in the percentages", () => {
+    const taxes = ruleTaxesInput({
+      icms: { cst: "40", origin: "0", base_mode: "3", rate: "12" },
+      pis: { cst: "01", rate: "1.65" },
+      cofins: { cst: "06", rate: "7.6" },
+    });
+
+    expect(taxes.pis.rate).toBe("1,65");
+    expect(ruleTaxesBody(taxes)).toEqual({
+      icms: { cst: "40", origin: "0" },
+      pis: { cst: "01", rate: "1.65" },
+      cofins: { cst: "06" },
+    });
   });
 });
 

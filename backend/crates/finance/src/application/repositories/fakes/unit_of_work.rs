@@ -1353,6 +1353,7 @@ impl UnitOfWork for FakeFinance {
             freights,
             withholding_taxes,
             withholding_taxes_read: _,
+            withholding_notices,
             producer_withholdings,
             cleared_producer_withholdings,
             monthly_withholdings: _,
@@ -1404,6 +1405,7 @@ impl UnitOfWork for FakeFinance {
             }
         }
         apply_plain!(state.withholding_taxes, withholding_taxes);
+        state.withholding_notices.extend(withholding_notices);
         for setting in cleared_producer_withholdings
             .into_iter()
             .chain(producer_withholdings.iter().copied())

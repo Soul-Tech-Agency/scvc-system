@@ -41,6 +41,7 @@ export const ISSUE_TEXTS = {
   helper: "Saem no corpo da nota, junto com o texto legal da regra fiscal.",
   plates: "A placa do caminhão ainda não vai na nota.",
   rule: "O sistema escolhe a regra fiscal pelo tipo do cliente e pelo destino da venda. Você não precisa escolher.",
+  bases: "As bases de cálculo do PIS, da COFINS, do IBS e da CBS ainda precisam ser confirmadas pelo contador.",
   homologation: "Ambiente de homologação: a nota é de teste e não tem valor fiscal.",
   submit: "Emitir nota",
   pending: "Enviando para a SEFAZ…",
@@ -376,6 +377,7 @@ export function IssueInvoiceDialog({
                 ) : null}
               </Field>
               <p className="text-sm text-muted-foreground">{ISSUE_TEXTS.rule}</p>
+              <p className="text-sm text-muted-foreground">{ISSUE_TEXTS.bases}</p>
             </fieldset>
             <p aria-live="polite" className="sr-only">
               {sending ? ISSUE_TEXTS.sending : ""}

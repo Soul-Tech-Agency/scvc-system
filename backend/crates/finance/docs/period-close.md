@@ -229,7 +229,7 @@ Not built: every row of the table below except the intercompany one. `find_close
 
 ### Funrural (decision 3, Q-11, Q-30 (fech.))
 
-Not built: today none of the writes below looks at the closed month. Decided: while M is closed:
+Built: only the last item, the competence move. The first three aren't: today none of those writes looks at the closed month. Decided: while M is closed:
 
 - a purchase `register`, or the `update` that prices one, whose competence is M: `period_closed`;
 - a purchase `update` that changes its taxes when its competence is M: `period_closed`;

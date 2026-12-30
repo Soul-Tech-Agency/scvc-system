@@ -56,7 +56,7 @@ import {
   titleHref,
 } from "../lib/paths";
 import { producerNoteLabel } from "../lib/producer-note";
-import { WITHHOLDING_TEXTS, monthText, monthWithholdingsPath, withholdingLabel } from "../lib/withholdings";
+import { WITHHOLDING_REASON_TEXTS, WITHHOLDING_TEXTS, monthText, monthWithholdingsPath, withholdingLabel } from "../lib/withholdings";
 import { TitleSkeleton } from "./detail-parts";
 import { CommercialStatusBadge, WithholdingStatusBadge, commercialStatusLabel } from "./finance-badges";
 import {
@@ -704,6 +704,9 @@ function PurchaseView({
               </time>
             } />
           <ProducerNoteRow purchase={purchase} />
+          {purchase.withholding_reason ? (
+            <LabeledValue label={WITHHOLDING_REASON_TEXTS.shown} value={purchase.withholding_reason} />
+          ) : null}
           {purchase.contract_id ? <LabeledValue label="Contrato" value={<ContractValue purchase={purchase} />} /> : null}
           {purchase.commission ? (
             <LabeledValue

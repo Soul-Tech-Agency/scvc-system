@@ -341,7 +341,7 @@ mod tests {
         "weighing_ticket_do_not_post",
         "weighing_ticket_do_not_post_undo",
     ];
-    const WAITING_FOR_AN_ENRICHER: [&str; 25] = [
+    const WAITING_FOR_AN_ENRICHER: [&str; 27] = [
         "auth_integration_key_register",
         "auth_integration_key_remove",
         "auth_integration_key_update",
@@ -361,6 +361,8 @@ mod tests {
         "finance_shareholder_reference_price_set",
         "finance_title_paid_by_other_register",
         "finance_title_paid_by_other_undo",
+        "fiscal_invoice_correct",
+        "fiscal_number_void",
         "party_member_register",
         "party_member_remove",
         "party_member_update",

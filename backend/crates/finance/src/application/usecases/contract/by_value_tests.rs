@@ -156,6 +156,7 @@ async fn buy(kit: &Kit, contract_id: Uuid, day: &str) -> Result<(), UseCaseError
         .handle(
             &kit.owner(),
             RegisterPurchaseRequest {
+                farm: false,
                 retry: None,
                 producer_id: kit.producer,
                 product_id: kit.soybean.id,
@@ -170,6 +171,7 @@ async fn buy(kit: &Kit, contract_id: Uuid, day: &str) -> Result<(), UseCaseError
                 }),
                 producer_note: None,
                 withholding_tax_ids: Some(Vec::new()),
+                withholding_reason: None,
                 installments: None,
                 confirm_negative_balance: true,
             },
