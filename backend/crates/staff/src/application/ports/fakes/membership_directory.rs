@@ -1,19 +1,33 @@
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
-use crate::application::ports::membership_directory::{DirectoryMember, MembershipDirectory};
+use crate::application::ports::membership_directory::{
+    DirectoryAccount, DirectoryMember, MembershipDirectory,
+};
 
 #[derive(Default, Clone)]
 pub struct FakeMembershipDirectory {
     users: HashMap<Uuid, String>,
     members: HashMap<(Uuid, Uuid), DirectoryMember>,
+    phones: Arc<Mutex<HashMap<String, DirectoryAccount>>>,
 }
 
 impl FakeMembershipDirectory {
+    pub fn sign_up(&self, phone: &str, user_id: Uuid, name: &str) {
+        self.phones.lock().unwrap().insert(
+            phone.to_string(),
+            DirectoryAccount {
+                user_id,
+                name: name.to_string(),
+            },
+        );
+    }
+
     pub fn user(mut self, user_id: Uuid, name: &str) -> Self {
         self.users.insert(user_id, name.to_string());
         self
@@ -59,6 +73,13 @@ impl MembershipDirectory for FakeMembershipDirectory {
                     .map(|member| (*id, member.clone()))
             })
             .collect())
+    }
+
+    async fn account_with_phone(
+        &self,
+        phone: &str,
+    ) -> Result<Option<DirectoryAccount>, UseCaseError> {
+        Ok(self.phones.lock().unwrap().get(phone).cloned())
     }
 
     async fn user_names(&self, user_ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError> {

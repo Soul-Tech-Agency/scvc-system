@@ -77,7 +77,7 @@ describe("staff QA", () => {
     serveEmployee(anEmployee({ partner_document: null, user_id: "u1", user_phone: null, user_is_member: true }));
     serveMembers([aMember({ id: "m1", user_id: "u1", role: "restricted" })]);
     renderPage(<EmployeePage id={anEmployee().id} />);
-    expect(await screen.findByText(/Acesso pelo celular/)).toBeInTheDocument();
+    expect(await screen.findByText("Pronto para bater ponto.")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/null|undefined/);
   });
 

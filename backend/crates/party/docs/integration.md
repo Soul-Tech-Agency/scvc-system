@@ -73,6 +73,8 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 - `purge_unconfirmed` ends no membership (an unconfirmed user has none), and neither does a company `remove`; a company `purge` publishes only `CompanyPurged`;
 - the rule binds every future path: one that ends a membership, such as `remove_employee_access` (`EmployeeTerminated`), uses the same save or publishes the same event in its transaction.
 
+**Port** `EmployeeDirectory` (`is_linked(company_id, employee_id, user_id)`), implemented by `app` over `staff::is_employee_linked`: whether the employee is linked to the account now, for `add_employee_access`. `party::subscribers` takes it.
+
 **Consumes**
 
 | Event | Source module | What it does |
@@ -82,6 +84,7 @@ Read-only queries this module offers to other modules and to `app` (see Queries 
 | `CompanyPurgeConfirmed` | `auth` | schedules the purge (see `docs/company-purge.md`) |
 | `CompanyExportReady` | `data_export` | purges the company (see `docs/company-purge.md`) |
 | `EmployeeTerminated` | `staff` | removes the former employee's membership and publishes `MemberRemoved` (ADR 0030 D8) (see `remove_employee_access` in `docs/companies-and-members.md`) |
+| `TimeClockReleased` | `staff` | adds the employee's account as a member without permissions and publishes `MemberAdded` (see `add_employee_access` in `docs/companies-and-members.md`) |
 
 ## Tables
 

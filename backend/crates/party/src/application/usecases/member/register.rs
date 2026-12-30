@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
-use shared_kernel::events::{ActionPerformed, EventEnvelope, MemberAdded};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 
-use super::{ensure_can_grant, member_json, parse_permissions};
+use super::{ensure_can_grant, member_added, parse_permissions};
 use crate::application::repositories::traits::company_repository::CompanyRepository;
 use crate::application::repositories::traits::user_repository::UserRepository;
 use crate::application::usecases::conflict;
@@ -80,17 +79,7 @@ impl RegisterMemberUseCase {
             .add_member(user.id(), request.role, permissions)?
             .clone();
 
-        let action = ActionPerformed::new(actor, "party.member.register", "member", member.id())
-            .after(member_json(&member))
-            .subject_ids([user.id()]);
-        let event = EventEnvelope::new(
-            actor,
-            &MemberAdded {
-                company_id: company.id(),
-                company_name: company.name().to_string(),
-                user_id: user.id(),
-            },
-        );
+        let (action, event) = member_added(actor, &company, &member);
         self.company_repository
             .save(&company, &action, &[event])
             .await?;
@@ -103,6 +92,8 @@ impl RegisterMemberUseCase {
 mod tests {
     use crate::enterprise::entities::user::User;
     use uuid::Uuid;
+
+    use shared_kernel::events::MemberAdded;
 
     use super::*;
     use crate::application::repositories::fakes::company_repository::FakeCompanyRepository;

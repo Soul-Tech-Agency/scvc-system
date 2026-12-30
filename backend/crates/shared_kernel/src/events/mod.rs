@@ -62,7 +62,7 @@ pub use staff::{
     EmployeeSalaryLaunchWithdrawn, EmployeeTerminated, ScheduledSalaryAmountChangeRefused,
     ScheduledSalaryAmountChanged, ScheduledSalaryCancelRefused, ScheduledSalaryCanceled,
     ScheduledSalaryRegistered, ScheduledSalaryRejected, ScheduledSalaryReplacedByManual,
-    ScheduledSalarySettled,
+    ScheduledSalarySettled, TimeClockReleased,
 };
 pub use weighing::{
     AwaitingSummaryReason, MissingProducer, MissingProduct, ScaleAutoReversalCapReached,

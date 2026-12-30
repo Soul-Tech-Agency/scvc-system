@@ -11,8 +11,11 @@ pub use application::ports::finance_directory::{
     DirectoryCategory, DirectoryCategoryKind, DirectoryPaidSalary, DirectorySalaryPayment,
     FinanceDirectory,
 };
-pub use application::ports::membership_directory::{DirectoryMember, MembershipDirectory};
+pub use application::ports::membership_directory::{
+    DirectoryAccount, DirectoryMember, MembershipDirectory,
+};
 pub use application::ports::partner_directory::{DirectoryPartner, PartnerDirectory};
+pub use application::ports::time_clock_limits::{NameShown, TimeClockLimits};
 pub use application::usecases::employee::publish_terminations::TerminationRunCounts;
 pub use application::usecases::salary::access::FINANCE_PERMISSIONS;
 pub use application::usecases::salary::run::LaunchRunCounts;
@@ -22,12 +25,12 @@ pub use infra::database::payroll_queries::{
 };
 pub use infra::database::queries::{
     EmployeePartners, EmployeePerson, find_employee_partner_ids, find_employee_people,
-    find_employee_salary_flags,
+    find_employee_salary_flags, is_employee_linked,
 };
 pub use infra::database::write_idempotency::sweep_write_idempotency;
 pub use infra::events::subscribers;
 pub use infra::http::{ApiDoc, router_with_finance};
-pub use infra::jobs::{launch_salaries, publish_terminations};
+pub use infra::jobs::{clear_time_clock_invitations, launch_salaries, publish_terminations};
 
 pub const PERMISSIONS: &[&str] = &[
     "employee:create",

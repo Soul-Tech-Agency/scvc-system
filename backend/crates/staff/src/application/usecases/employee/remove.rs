@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::{EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, employee_json};
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::time_clock_limits::TimeClockLimits;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::usecases::{rule, subjects};
@@ -34,6 +35,7 @@ pub struct RemoveEmployeeUseCase {
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
     salary: SalaryPorts,
+    time_clock_limits: Option<Arc<dyn TimeClockLimits>>,
 }
 
 impl RemoveEmployeeUseCase {
@@ -50,6 +52,15 @@ impl RemoveEmployeeUseCase {
             partner_directory,
             membership_directory,
             salary,
+            time_clock_limits: None,
+        }
+    }
+
+    /// Tells the limits of the time clock's invitation when the account of a release changes.
+    pub fn with_time_clock_limits(self, limits: Arc<dyn TimeClockLimits>) -> Self {
+        Self {
+            time_clock_limits: Some(limits),
+            ..self
         }
     }
 
@@ -89,6 +100,9 @@ impl RemoveEmployeeUseCase {
             .save(&employee, &[action], &LedgerCommand::Remove, actor, now)
             .await?;
         employee.mark_saved();
+        if let Some(limits) = &self.time_clock_limits {
+            limits.linked(actor.company_id(), employee.id(), None);
+        }
 
         let labels = EmployeeLabels::load(
             self.employee_repository.as_ref(),

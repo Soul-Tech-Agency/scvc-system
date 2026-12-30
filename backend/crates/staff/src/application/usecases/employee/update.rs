@@ -7,12 +7,13 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, check_account, check_account_free,
+    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, account_taken, check_account, check_account_free,
     check_cost_center, employee_exists, employee_json, punch_span,
 };
 use crate::application::ports::cost_center_directory::CostCenterDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::time_clock_limits::TimeClockLimits;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::usecases::salary::{
@@ -96,6 +97,7 @@ pub struct UpdateEmployeeUseCase {
     membership_directory: Arc<dyn MembershipDirectory>,
     salary: SalaryPorts,
     cost_centers: Option<Arc<dyn CostCenterDirectory>>,
+    time_clock_limits: Option<Arc<dyn TimeClockLimits>>,
 }
 
 impl UpdateEmployeeUseCase {
@@ -113,6 +115,15 @@ impl UpdateEmployeeUseCase {
             membership_directory,
             salary,
             cost_centers: None,
+            time_clock_limits: None,
+        }
+    }
+
+    /// Tells the limits of the time clock's invitation when the account of a release changes.
+    pub fn with_time_clock_limits(self, limits: Arc<dyn TimeClockLimits>) -> Self {
+        Self {
+            time_clock_limits: Some(limits),
+            ..self
         }
     }
 
@@ -389,8 +400,12 @@ impl UpdateEmployeeUseCase {
                 now,
             )
             .await
-            .map_err(pending_is_a_conflict)?;
+            .map_err(pending_is_a_conflict)
+            .map_err(account_taken)?;
         employee.mark_saved();
+        if let Some(limits) = &self.time_clock_limits {
+            limits.linked(actor.company_id(), employee.id(), employee.user_id());
+        }
         let paid_at_old_amount = raise.zip(employee.salary()).and_then(|(raise, terms)| {
             paid_at_old_amount(&paid_salaries, raise.start, |month| {
                 let launched = effects.days_to_pay.get(&month).copied();
