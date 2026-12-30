@@ -315,8 +315,7 @@ pub struct WithdrawalListQuery {
     /// Only the withdrawals created fee-free as a sócio's; any other value answers 400
     fee_exemption: Option<FeeExemptionData>,
     /// "Sócios com taxa": with `true`, only the withdrawals neither canceled nor reverted whose
-    /// producer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no
-    /// filter; a value other than `true` or `false` answers 400
+    /// producer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no filter
     shareholder_with_fee: Option<bool>,
 }
 

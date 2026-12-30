@@ -75493,9 +75493,9 @@ export interface operations {
                 subcategory?: string;
                 include_zero?: boolean;
                 negative?: boolean;
-                /** @description `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts. */
+                /** @description `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included). With `negative=true`, the balances the notice counts. */
                 exclude_closed_harvests?: boolean;
-                /** @description `true` leaves out the negative balances the person asking has dismissed ("Estou ciente", `POST /stock-balances/dismiss-negative`), until they are at least twice as negative as then, or are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. */
+                /** @description `true` leaves out the negative balances the person asking has dismissed ("Estou ciente"), until they double or go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. */
                 exclude_dismissed?: boolean;
             };
             header?: {
@@ -83313,8 +83313,7 @@ export interface operations {
                 fee_exemption?: components["schemas"]["FeeExemptionData"];
                 /**
                  * @description "Sócios com taxa": with `true`, only the withdrawals neither canceled nor reverted whose
-                 *     producer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no
-                 *     filter; a value other than `true` or `false` answers 400
+                 *     producer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no filter
                  */
                 shareholder_with_fee?: boolean;
             };

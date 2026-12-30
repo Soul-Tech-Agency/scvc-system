@@ -68636,7 +68636,7 @@
           {
             "name": "exclude_closed_harvests",
             "in": "query",
-            "description": "`true` leaves out the balances of the harvests with a closing in force (\"Fechar safra\", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts.",
+            "description": "`true` leaves out the balances of the harvests with a closing in force (\"Fechar safra\", partial included). With `negative=true`, the balances the notice counts.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -68645,7 +68645,7 @@
           {
             "name": "exclude_dismissed",
             "in": "query",
-            "description": "`true` leaves out the negative balances the person asking has dismissed (\"Estou ciente\", `POST /stock-balances/dismiss-negative`), until they are at least twice as negative as then, or are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts.",
+            "description": "`true` leaves out the negative balances the person asking has dismissed (\"Estou ciente\"), until they double or go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -79653,7 +79653,7 @@
           {
             "name": "shareholder_with_fee",
             "in": "query",
-            "description": "\"Sócios com taxa\": with `true`, only the withdrawals neither canceled nor reverted whose\nproducer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no\nfilter; a value other than `true` or `false` answers 400",
+            "description": "\"Sócios com taxa\": with `true`, only the withdrawals neither canceled nor reverted whose\nproducer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no filter",
             "required": false,
             "schema": {
               "type": "boolean"
