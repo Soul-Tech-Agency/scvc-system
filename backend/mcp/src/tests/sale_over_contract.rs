@@ -160,13 +160,18 @@ async fn a_purchase_past_its_contract_shows_the_price_of_each_part() {
         })
     };
 
-    for (quantity, price, prices) in [
-        (sc(400), Value::Null, ""),
-        (sc(400), json!(11_000), ""),
+    let pinned = |shown: &Value, index: usize| {
+        shown["apply"]["items"][index]["body"]["over_contract_quantity"].clone()
+    };
+
+    for (quantity, price, prices, above) in [
+        (sc(400), Value::Null, "", Value::Null),
+        (sc(400), json!(11_000), "", Value::Null),
         (
             sc(400),
             json!(12_000),
             " Ficam 300,00 sc a R$ 110,00 (preço do contrato) e 100,00 sc a R$ 120,00: total R$ 45.000,00.",
+            json!(sc(100)),
         ),
     ] {
         let shown = preview(&server, json!([purchase(quantity, price)])).await;
@@ -177,7 +182,12 @@ async fn a_purchase_past_its_contract_shows_the_price_of_each_part() {
             )]
         );
         assert_eq!(flag(&shown, 0), Some(&json!(true)));
+        assert_eq!(pinned(&shown, 0), above);
     }
+
+    let batch = [sc(400), sc(50)].map(|quantity| purchase(quantity, json!(12_000)));
+    let shown = preview(&server, json!(batch)).await;
+    assert_eq!(pinned(&shown, 1), json!(sc(50)));
 
     let shown = preview(&server, json!([purchase(sc(300), Value::Null)])).await;
     assert_eq!(warnings(&shown), Vec::<&str>::new());

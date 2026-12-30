@@ -106,6 +106,7 @@ pub struct RegisterPurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
     confirm_over_contract: bool,
+    over_contract_quantity: Option<i64>,
     typed_price: Option<i64>,
 }
 
@@ -115,6 +116,7 @@ impl RegisterPurchaseUseCase {
             repositories,
             ports,
             confirm_over_contract: false,
+            over_contract_quantity: None,
             typed_price: None,
         }
     }
@@ -129,6 +131,12 @@ impl RegisterPurchaseUseCase {
     /// The person confirmed the quantity above the purchase contract.
     pub fn confirming_over_contract(mut self, confirmed: bool) -> Self {
         self.confirm_over_contract = confirmed;
+        self
+    }
+
+    /// The grams above the contract the person saw, required for them to take another price.
+    pub fn seeing_over_contract(mut self, quantity: Option<i64>) -> Self {
+        self.over_contract_quantity = quantity;
         self
     }
 
@@ -351,6 +359,7 @@ impl RegisterPurchaseUseCase {
             contract.as_ref(),
             self.typed_price,
             self.confirm_over_contract,
+            self.over_contract_quantity,
         )
         .await?;
         let title = if purchase.value().is_some() {
@@ -486,7 +495,7 @@ impl RegisterPurchaseUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
+    use shared_kernel::{Detailed, DetailedStatus, DomainError};
 
     use super::*;
     use crate::application::usecases::fixtures::{
@@ -648,13 +657,27 @@ mod tests {
         contract_id: Uuid,
         sacks_count: i64,
         price: i64,
-        confirmed: bool,
+        above: Option<i64>,
+    ) -> Result<Purchase, UseCaseError> {
+        let member = kit.member(&["purchase:create"]);
+        buy_as(kit, &member, contract_id, sacks_count, price, above).await
+    }
+
+    /// `above`: the sacks above the contract the person saw and confirmed.
+    async fn buy_as(
+        kit: &Kit,
+        actor: &Actor,
+        contract_id: Uuid,
+        sacks_count: i64,
+        price: i64,
+        above: Option<i64>,
     ) -> Result<Purchase, UseCaseError> {
         RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .typing_price(Some(price))
-            .confirming_over_contract(confirmed)
+            .confirming_over_contract(above.is_some())
+            .seeing_over_contract(above.map(sacks))
             .handle(
-                &kit.member(&["purchase:create"]),
+                actor,
                 RegisterPurchaseRequest {
                     contract: Some(ContractInput {
                         contract_id,
@@ -692,13 +715,15 @@ mod tests {
         kit.withholding_tax("Funrural", 163, true);
 
         assert!(matches!(
-            buy_at(&kit, contract_id, 400, 12_000, false).await,
+            buy_at(&kit, contract_id, 400, 12_000, None).await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "allocation_over_contract",
                 ..
             }))
         ));
-        let split = buy_at(&kit, contract_id, 400, 12_000, true).await.unwrap();
+        let split = buy_at(&kit, contract_id, 400, 12_000, Some(100))
+            .await
+            .unwrap();
 
         let over = split.over_contract().unwrap();
         assert_eq!(over.contract_price_per_sack, 11_000);
@@ -714,9 +739,47 @@ mod tests {
         );
         assert_eq!(audited["over_contract_excess"], json!(sacks(100)));
 
-        let all_above = buy_at(&kit, contract_id, 50, 12_000, true).await.unwrap();
+        let all_above = buy_at(&kit, contract_id, 50, 12_000, Some(50))
+            .await
+            .unwrap();
         assert_eq!(all_above.over_contract().unwrap().quantity, sacks(50));
         assert_eq!(all_above.value(), Some(600_000));
+    }
+
+    #[tokio::test]
+    async fn a_purchase_saved_after_the_person_looked_asks_again_with_the_new_figure() {
+        let kit = Kit::new();
+        let contract_id = fixed_contract(&kit);
+        buy_at(&kit, contract_id, 300, 11_000, None).await.unwrap();
+        let refusal = |refused: Result<Purchase, UseCaseError>| -> Box<Detailed> {
+            match refused {
+                Err(UseCaseError::Detailed(refusal)) => refusal,
+                other => panic!("expected the new figure, got {:?}", other.err()),
+            }
+        };
+
+        let told = refusal(buy_as(&kit, &kit.owner(), contract_id, 400, 12_000, Some(100)).await);
+        let untold = refusal(buy_at(&kit, contract_id, 400, 12_000, Some(100)).await);
+
+        assert_eq!(told.status, DetailedStatus::Conflict);
+        assert_eq!(told.over_contract[0].excess, sacks(400));
+        assert!(
+            told.message.contains("24.000 kg (400,00 sc)"),
+            "{}",
+            told.message
+        );
+        assert_eq!(
+            (told.code, untold.code),
+            ("over_contract_changed", "over_contract_changed")
+        );
+        assert!(untold.over_contract.is_empty());
+        assert!(!untold.message.contains("400,00"), "{}", untold.message);
+        assert_eq!(kit.store.state().purchases.len(), 1);
+
+        let saved = buy_at(&kit, contract_id, 400, 12_000, Some(400))
+            .await
+            .unwrap();
+        assert_eq!(saved.value(), Some(4_800_000));
     }
 
     #[tokio::test]
@@ -724,9 +787,9 @@ mod tests {
         let kit = Kit::new();
         let contract_id = fixed_contract(&kit);
 
-        for confirmed in [false, true] {
+        for above in [None, Some(0)] {
             assert!(matches!(
-                buy_at(&kit, contract_id, 300, 12_000, confirmed).await,
+                buy_at(&kit, contract_id, 300, 12_000, above).await,
                 Err(UseCaseError::Domain(DomainError::Invalid {
                     field: "price_per_sack",
                     ..
@@ -735,8 +798,10 @@ mod tests {
         }
         assert!(kit.store.state().purchases.is_empty());
 
-        let inside = buy_at(&kit, contract_id, 300, 11_000, false).await.unwrap();
-        let above = buy_at(&kit, contract_id, 100, 11_000, true).await.unwrap();
+        let inside = buy_at(&kit, contract_id, 300, 11_000, None).await.unwrap();
+        let above = buy_at(&kit, contract_id, 100, 11_000, Some(100))
+            .await
+            .unwrap();
         assert_eq!(inside.value(), Some(3_300_000));
         assert_eq!(above.value(), Some(1_100_000));
         assert_eq!(inside.over_contract().or(above.over_contract()), None);

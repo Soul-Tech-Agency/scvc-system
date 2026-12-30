@@ -62,7 +62,7 @@ Desktop, a retirada with the fee defined:
 | Part | What a farm sees |
 |---|---|
 | Badge and status block | **Registrada** (`success`, `CircleCheck`): "O grão deste produtor saiu do estoque da fazenda." and, when `uncovered_quantity` is above 0, "Na hora da saída, {x} sc passaram do saldo do produtor. Se ele ainda dever, a dívida está em Dívidas de grão." **Cancelada** (`default`, `Ban`): "Esta retirada foi cancelada. O movimento dela mostra se o grão voltou ao estoque." and the link "Ver o movimento". **Desfeita**: as below |
-| A retirada | without "Cobrada", "Taxa" and "Valor", and without the actions of "Contrato de sócio" |
+| A retirada | without "Cobrada", "Taxa" and "Valor", and without the actions of "Contrato de sócio"; "Grão a comprar", here and in the badge, is "Além do saldo" (a farm buys no grain) |
 | No financeiro e no estoque | only when the retirada has a conta (`title_id`) |
 | Como corrigir | only the row of its origin (the way to the movement), "Nada a corrigir." or the one of Desfeita |
 | Actions | none; the menu has only the links |

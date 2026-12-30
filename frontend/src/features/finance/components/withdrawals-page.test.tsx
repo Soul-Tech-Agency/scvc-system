@@ -177,13 +177,22 @@ describe("WithdrawalsPage on a farm", () => {
     ]);
     expect(within(table).getByText("Registrada")).toBeInTheDocument();
     expect(within(table).getByText("Cancelada")).toBeInTheDocument();
-    expect(within(table).getByText("40,00 sc a comprar")).toBeInTheDocument();
+    expect(within(table).getByText("40,00 sc além do saldo")).toBeInTheDocument();
     expect(
       screen.getByText("Quando o grão de outro dono sai do estoque da fazenda, a saída aparece aqui."),
     ).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/taxa|cobra|R\$/i);
     expect(settings).not.toHaveBeenCalled();
     expect(withdrawals.queries.some((query) => query.get("per_page") === "1")).toBe(false);
+  });
+
+  it.each([1280, 320])("never says that the farm has grain to buy, at %i px", async (width) => {
+    setViewportWidth(width);
+    serveFarm([{ ...registered, charged_quantity: 0, uncovered_quantity: sacks(100) }]);
+    renderPage(<WithdrawalsPage />, { company: farmCompany });
+    expect(await screen.findByText("Além do saldo")).toBeInTheDocument();
+    expect(screen.getByText("100,00 sc além do saldo")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/a comprar/i);
   });
 
   it("offers only the ways to look at a withdrawal", async () => {
@@ -222,6 +231,14 @@ describe("WithdrawalsPage on a farm", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/taxa|cobra|R\$/i);
     expect(await seriousAxeViolations()).toEqual([]);
+  });
+
+  it.each([1280, 320])("shows no amount of a withdrawal that was charged before, at %i px", async (width) => {
+    setViewportWidth(width);
+    serveFarm([aWithdrawal()]);
+    renderPage(<WithdrawalsPage />, { company: farmCompany });
+    expect(await screen.findByText("Registrada")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/taxa|R\$/i);
   });
 
   it("opens only for who may see the withdrawals", async () => {

@@ -9,10 +9,11 @@ import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
+import { boardPriceKeys } from "../api/keys";
 import type { Sale } from "../api/sales";
 import type { Withdrawal } from "../api/withdrawals";
 import { BUYER_ID, SALE_CONTRACT_ID, aSale, aSaleContract, aWithdrawal, someSettings, aBoardPrice } from "../test/factories";
-import { renderPage, serveContract, serveContracts, servePartners, serveSale, serveWithdrawal, serveBoardPrices } from "../test/helpers";
+import { renderPage, serveContract, serveContracts, servePartners, serveSale, serveSettings, serveWithdrawal, serveBoardPrices } from "../test/helpers";
 import { SalePriceDialog } from "./sale-price-dialog";
 import { WithdrawalFeeDialog } from "./withdrawal-fee-dialog";
 
@@ -178,14 +179,16 @@ describe("a pending sale changed by someone else", () => {
     expect(success).toHaveBeenLastCalledWith("Venda precificada.");
   });
 
-  it("comes with the lousa of the sale's day written, and saves it when the person leaves it", async () => {
+  it("comes with the last lousa posted, whatever the sale's day, and saves it when the person leaves it", async () => {
     const bodies = serve(["ok"]);
-    const boards = serveBoardPrices(() => [aBoardPrice(), aBoardPrice({ id: "earlier", price_per_sack: 11_500 })]);
+    const boards = serveBoardPrices(() => [aBoardPrice({ effective_at: "2026-03-20T11:00:00Z" })]);
     const onOpenChange = show();
     const price = await priceField();
     await waitFor(() => expect(price).toHaveValue("120,00"));
-    expect(price).toHaveAccessibleDescription(/^Lousa de 12\/03\/2026: R\$\s120,00 por saca\.$/);
-    expect(boards.queries.map((query) => query.get("in_effect_on"))).toEqual([opened.sold_on]);
+    expect(price).toHaveAccessibleDescription(/^Lousa de 20\/03\/2026: R\$\s120,00 por saca\.$/);
+    expect(boards.queries.map((query) => Object.fromEntries(query))).toEqual([
+      { product_id: opened.product_id, per_page: "1" },
+    ]);
     await userEvent.click(screen.getByRole("button", { name: "Definir comprador e preço" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(bodies).toEqual([{ price_per_sack: 12_000 }]);
@@ -221,12 +224,12 @@ describe("a pending sale changed by someone else", () => {
     const price = await priceField();
     await userEvent.type(price, "11800");
     arrive();
-    expect(await screen.findByText(/^Lousa de 12\/03\/2026/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Lousa de 10\/03\/2026/)).toBeInTheDocument();
     expect(price).toHaveValue("118,00");
   });
 
   it.each([
-    ["when the product had no lousa that day", { product_id: "another" }, {}, 1],
+    ["when the product never had a lousa", { product_id: "another" }, {}, 1],
     ["without the permission to read the lousa", {}, { membership: restrictedTo("sale:read", "sale:update") }, 0],
   ])("comes empty %s", async (_when, board, options, asked) => {
     serve([]);
@@ -257,7 +260,7 @@ describe("a pending sale changed by someone else", () => {
 
   it("asks to confirm a price far from the lousa and then saves it", async () => {
     const bodies = serve(["ok"]);
-    const boards = serveBoardPrices(() => [aBoardPrice({ product_id: opened.product_id, price_per_sack: 12_000 })]);
+    serveBoardPrices(() => [aBoardPrice({ product_id: opened.product_id, price_per_sack: 12_000 })]);
     const onOpenChange = show();
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "1200");
@@ -267,7 +270,87 @@ describe("a pending sale changed by someone else", () => {
     await userEvent.click(await within(dialog).findByRole("button", { name: "Salvar mesmo assim" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(bodies).toEqual([{ price_per_sack: 1_200 }]);
-    expect(boards.queries.map((query) => query.get("in_effect_on"))).toContain(opened.sold_on);
+  });
+
+  describe("in a sale to a producer, by transfer", () => {
+    const toProducer = aSale({ ...opened, movement_kind: "transfer" });
+
+    function showTransfer() {
+      const bodies = serve(["ok"]);
+      serveBoardPrices(() => [aBoardPrice({ price_per_sack: 6_000 })]);
+      const onOpenChange = vi.fn();
+      renderPage(<SalePriceDialog open onOpenChange={onOpenChange} sale={toProducer} />);
+      return { bodies, onOpenChange };
+    }
+
+    it("suggests the lousa of R$ 60,00 plus the markup of R$ 10,00, says both, and does not warn", async () => {
+      serveSettings(someSettings({ withdrawal_markup_per_sack: 1_000 }));
+      const { bodies, onOpenChange } = showTransfer();
+      const price = await priceField();
+      await waitFor(() => expect(price).toHaveValue("70,00"));
+      expect(price).toHaveAccessibleDescription(
+        /^Lousa de 10\/03\/2026 \(R\$\s60,00\) mais o acréscimo da retirada \(R\$\s10,00\): R\$\s70,00 por saca\.$/,
+      );
+      expect(screen.queryByText(/Confira antes de salvar/)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Definir comprador e preço" }));
+      await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+      expect(bodies).toEqual([{ price_per_sack: 7_000 }]);
+    });
+
+    it("warns about the lousa without the markup", async () => {
+      serveSettings(someSettings({ withdrawal_markup_per_sack: 1_000 }));
+      const { bodies } = showTransfer();
+      const price = await priceField();
+      await waitFor(() => expect(price).toHaveValue("70,00"));
+      await userEvent.type(price, "6000");
+      expect(
+        (await screen.findAllByText(/Preço 14% abaixo da lousa mais o acréscimo \(R\$\s70,00 por saca\)\./))[0],
+      ).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Definir comprador e preço" }));
+      expect(await screen.findByRole("button", { name: "Salvar mesmo assim" })).toBeInTheDocument();
+      expect(bodies).toEqual([]);
+    });
+
+    it("stays empty when the markup cannot be read, and never suggests the lousa alone", async () => {
+      const asked = vi.fn();
+      server.use(
+        http.get("/finance/settings", ({ response }) => {
+          asked();
+          return response(403).json(errorBody("forbidden", "Você não tem permissão para esta ação."));
+        }),
+      );
+      showTransfer();
+      const price = await priceField();
+      await waitFor(() => expect(asked).toHaveBeenCalled());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+      expect(price).toHaveValue("");
+      expect(screen.queryByText(/^Lousa de/)).not.toBeInTheDocument();
+    });
+  });
+
+  it("follows a newer lousa until the person changes the price, even to the same one", async () => {
+    serve([]);
+    let last = 12_000;
+    serveBoardPrices(() => [aBoardPrice({ price_per_sack: last })]);
+    const { queryClient } = renderPage(<SalePriceDialog open onOpenChange={vi.fn()} sale={opened} />);
+    const post = async (next: number, line: RegExp) => {
+      last = next;
+      await act(() => queryClient.invalidateQueries({ queryKey: boardPriceKeys.all }));
+      expect(await screen.findByText(line)).toBeInTheDocument();
+    };
+    const price = await priceField();
+    await waitFor(() => expect(price).toHaveValue("120,00"));
+
+    await post(12_500, /^Lousa de .*: R\$\s125,00 por saca\.$/);
+    await waitFor(() => expect(price).toHaveValue("125,00"));
+
+    await userEvent.type(price, "12500");
+    await post(13_000, /^Lousa de .*: R\$\s130,00 por saca\.$/);
+    expect(price).toHaveValue("125,00");
+
+    await userEvent.clear(price);
+    await post(13_500, /^Lousa de .*: R\$\s135,00 por saca\.$/);
+    expect(price).toHaveValue("");
   });
 
   it("names the buyer when the sale was priced for another one", async () => {

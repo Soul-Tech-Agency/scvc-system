@@ -377,7 +377,9 @@ export function GrainToBuyBadge({
 }: {
   withdrawal: Pick<Withdrawal, "status" | "quantity" | "uncovered_quantity">;
 }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  const label = isFarm ? WITHDRAWAL_WAIVER_TEXTS.beyondBalance : WITHDRAWAL_WAIVER_TEXTS.toBuy;
   return grainToBuy(withdrawal) === withdrawal.quantity ? (
-    <StatusBadge variant="outline" icon={Info} label={WITHDRAWAL_WAIVER_TEXTS.toBuy} />
+    <StatusBadge variant="outline" icon={Info} label={label} />
   ) : null;
 }

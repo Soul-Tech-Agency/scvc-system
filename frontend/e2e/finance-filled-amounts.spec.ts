@@ -253,7 +253,7 @@ const PRICES: PriceCase[] = [
   },
   ...([
     ["the price of a pending sale", 12_000, "120,00"],
-    ["the lousa of the day in a sale without a price", null, "121,50"],
+    ["the last lousa in a sale without a price", null, "121,50"],
   ] as const).map(
     ([title, price_per_sack, filled]): PriceCase => ({
       title,

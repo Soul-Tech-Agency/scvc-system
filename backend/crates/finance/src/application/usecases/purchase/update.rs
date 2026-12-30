@@ -88,6 +88,7 @@ pub struct UpdatePurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
     confirm_over_contract: bool,
+    over_contract_quantity: Option<i64>,
     typed_price: Option<i64>,
 }
 
@@ -97,6 +98,7 @@ impl UpdatePurchaseUseCase {
             repositories,
             ports,
             confirm_over_contract: false,
+            over_contract_quantity: None,
             typed_price: None,
         }
     }
@@ -111,6 +113,12 @@ impl UpdatePurchaseUseCase {
     /// The person confirmed the quantity above the purchase contract.
     pub fn confirming_over_contract(mut self, confirmed: bool) -> Self {
         self.confirm_over_contract = confirmed;
+        self
+    }
+
+    /// The grams above the contract the person saw, required for them to take another price.
+    pub fn seeing_over_contract(mut self, quantity: Option<i64>) -> Self {
+        self.over_contract_quantity = quantity;
         self
     }
 
@@ -230,6 +238,7 @@ impl UpdatePurchaseUseCase {
             contract.as_ref(),
             self.typed_price,
             self.confirm_over_contract,
+            self.over_contract_quantity,
         )
         .await?;
         if request.installments.is_some() && purchase.value().is_none() {
@@ -583,23 +592,30 @@ mod tests {
         );
         let usecase = || UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
 
-        let priced = usecase()
-            .typing_price(Some(7_000))
-            .confirming_over_contract(true)
-            .handle(
-                &kit.owner(),
-                UpdatePurchaseRequest {
-                    id: purchase.id(),
-                    contract: Some(ContractInput {
-                        contract_id: contract.id(),
-                        board_price_id: None,
-                    }),
-                    ..UpdatePurchaseRequest::default()
-                },
-            )
-            .await
-            .unwrap()
-            .data;
+        let price = async |seen: i64| {
+            usecase()
+                .typing_price(Some(7_000))
+                .confirming_over_contract(true)
+                .seeing_over_contract(Some(sacks(seen)))
+                .handle(
+                    &kit.owner(),
+                    UpdatePurchaseRequest {
+                        id: purchase.id(),
+                        contract: Some(ContractInput {
+                            contract_id: contract.id(),
+                            board_price_id: None,
+                        }),
+                        ..UpdatePurchaseRequest::default()
+                    },
+                )
+                .await
+        };
+        assert!(matches!(
+            price(30).await,
+            Err(UseCaseError::Detailed(refused)) if refused.code == "over_contract_changed"
+        ));
+        assert_eq!(kit.store.state().purchases[0], purchase);
+        let priced = price(40).await.unwrap().data;
         assert_eq!(priced.value(), Some(360_000 + 280_000));
         assert_eq!(kit.payable_of(purchase.id()).amount(), 640_000);
 

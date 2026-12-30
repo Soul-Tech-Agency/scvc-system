@@ -3845,6 +3845,7 @@ mod withholdings {
         let purchase = RegisterPurchaseUseCase::new(pg.repositories.clone(), pg.ports())
             .typing_price(Some(12_000))
             .confirming_over_contract(true)
+            .seeing_over_contract(Some(sacks(200)))
             .handle(
                 &pg.owner(),
                 RegisterPurchaseRequest {

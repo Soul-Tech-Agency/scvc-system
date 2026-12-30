@@ -1577,8 +1577,9 @@ impl Assistant {
     }
 
     /// The line of a purchase above its contract. The model's `confirm_over_contract` is always
-    /// dropped; it is set only with the line. A contract that can't be read gets neither, and the
-    /// API asks. Items of one batch on the same contract count in sequence.
+    /// dropped; it is set only with the line, and `over_contract_quantity` only with two prices, as
+    /// the line shows it. A contract that can't be read gets neither, and the API asks. Items of
+    /// one batch on the same contract count in sequence.
     async fn purchase_over_contract(
         &self,
         identity: &Identity,
@@ -1612,6 +1613,7 @@ impl Assistant {
             .zip(sent["price_per_sack"].as_i64())
             .filter(|(agreed, typed)| contract["pricing"] == "fixed" && agreed != typed)
             .map_or_else(String::new, |(agreed, typed)| {
+                sent["over_contract_quantity"] = json!(excess.min(quantity));
                 format!(" {}", two_prices_line(agreed, typed, quantity, excess))
             });
         Some(format!(

@@ -10,6 +10,7 @@ export const WITHDRAWAL_WAIVER_TEXTS = {
   fullBadge: "Isenta pelo contrato",
   partialBadge: "Isenção parcial",
   toBuy: "Grão a comprar",
+  beyondBalance: "Além do saldo",
   noTitleToBuy: "Não há: o grão a comprar não paga a taxa.",
 };
 

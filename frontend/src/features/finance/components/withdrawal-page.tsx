@@ -570,7 +570,10 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
             <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.waived} value={<WaivedValue withdrawal={withdrawal} />} />
           ) : null}
           {grainToBuy(withdrawal) > 0 ? (
-            <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.toBuy} value={<SackQuantity value={withdrawal.uncovered_quantity} abbr />} />
+            <LabeledValue
+              label={isFarm ? WITHDRAWAL_WAIVER_TEXTS.beyondBalance : WITHDRAWAL_WAIVER_TEXTS.toBuy}
+              value={<SackQuantity value={withdrawal.uncovered_quantity} abbr />}
+            />
           ) : null}
           {!isFarm && (isWaived(withdrawal) || grainToBuy(withdrawal) > 0) ? (
             <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.charged} value={<SackQuantity value={withdrawal.charged_quantity} abbr />} />
