@@ -1517,6 +1517,8 @@ pub struct StatementsApiDoc;
         not_charged::ReverseOffsetBody,
         not_charged::NotChargedPreviewTitleData,
         not_charged::NotChargedInstallmentData,
+        not_charged::NotChargedLiveCommissionData,
+        not_charged::NotChargedBrokerPayableData,
         not_charged::NotChargedCommissionData,
         not_charged::NotChargedPreviewData,
         not_charged::NotChargedPreviewBody,

@@ -151,7 +151,7 @@ impl RemoveFixationUseCase {
             {
                 let cause = asked_by(actor, ReversalReason::FixationReleased);
                 let part = Some((open, fixation.fixed_on()));
-                reverse_title(title, cause, sale.id(), part, &mut changes)?;
+                reverse_title(title, cause, Some(sale.id()), part, &mut changes)?;
             }
         } else if let Some(title) = title {
             crate::application::usecases::title::purge::audit_purged_links(

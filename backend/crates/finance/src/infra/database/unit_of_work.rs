@@ -2756,8 +2756,8 @@ async fn insert_commission_reversal(
     sqlx::query(
         "INSERT INTO finance.commission_reversals
            (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_by,
-            created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            created_at, offset_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(reversal.id())
     .bind(reversal.company_id())
@@ -2768,6 +2768,7 @@ async fn insert_commission_reversal(
     .bind(reversal.reversed_on())
     .bind(reversal.created_by())
     .bind(reversal.created_at())
+    .bind(reversal.offset_id())
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;

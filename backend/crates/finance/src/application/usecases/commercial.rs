@@ -335,14 +335,23 @@ fn fixation_due(contract: &Contract, fixed_on: NaiveDate, delivered_on: NaiveDat
     contract.due_date(fixed_on.max(delivered_on))
 }
 
-pub fn undo_title(title: Option<Title>, changes: &mut Changes) -> bool {
+/// Reverses the bill of an operation undone, and answers whether it is kept because it has money.
+/// A kept bill is written as it is: its version makes an undo and the reversal of its last payment
+/// at the same moment conflict, and the one that runs again sees the other (`retire_undone`).
+pub fn undo_title(
+    title: Option<Title>,
+    cause: ReversalCause,
+    changes: &mut Changes,
+) -> Result<bool, DomainError> {
     match title {
-        None => false,
-        Some(title) if title.has_settlements() => true,
-        Some(mut title) => {
-            title.remove();
+        None => Ok(false),
+        Some(title) if title.has_settlements() => {
             changes.titles.push(Stored::Changed(title));
-            false
+            Ok(true)
+        }
+        Some(title) => {
+            reverse_title(title, cause, None, None, changes)?;
+            Ok(false)
         }
     }
 }
@@ -394,7 +403,7 @@ pub fn release_fixation_items<'a>(
         reverse_title(
             title.clone(),
             cause,
-            sale_id,
+            Some(sale_id),
             Some((value, due_on)),
             &mut reversed,
         )
@@ -482,7 +491,7 @@ pub async fn undo_sale(
                 changes.titles.push(Stored::Changed(title));
             }
         } else {
-            reverse_title(title, cause, sale.id(), None, changes)?;
+            reverse_title(title, cause, Some(sale.id()), None, changes)?;
         }
     }
     let mut standing = Vec::new();
@@ -513,7 +522,7 @@ pub async fn undo_sale(
 }
 
 /// Adds the reversals of `from`: their offsets, settlements, titles, and months.
-fn add_reversals(mut from: Changes, changes: &mut Changes) {
+pub fn add_reversals(mut from: Changes, changes: &mut Changes) {
     changes.periods.append(&mut from.periods);
     changes.offsets.append(&mut from.offsets);
     changes.settlements.append(&mut from.settlements);
@@ -780,7 +789,7 @@ impl FixationPool {
                 let amount = off_the_title(&title, -net);
                 let due_on = fixation_due(&self.contract, slot.fixation.fixed_on(), sold_on);
                 let part = Some((amount, due_on));
-                reverse_title(title, cause, sale_id, part, &mut self.reversals)?;
+                reverse_title(title, cause, Some(sale_id), part, &mut self.reversals)?;
             }
         }
         Ok(())

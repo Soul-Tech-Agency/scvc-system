@@ -27,6 +27,8 @@ pub struct ForgivenPayables {
 pub struct NotChargedOfTitles {
     pub offset: Offset,
     pub settlements: Vec<Settlement>,
+    /// The broker's commission was taken back with it.
+    pub commission_reversed: bool,
 }
 
 /// What settled one installment without money: `amount`, the live "Não cobrar" share

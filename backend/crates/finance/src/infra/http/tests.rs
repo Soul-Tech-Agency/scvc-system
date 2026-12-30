@@ -1652,6 +1652,87 @@ async fn a_rejected_purchase_is_canceled_with_its_code(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_bill_of_an_undone_purchase_ends_reversed_at_once_or_with_its_last_payment(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        None,
+        20 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-10T08:00:00-03:00", "price_per_sack": 12_000 }),
+    )
+    .await;
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 0, "opening_on": "2026-01-01" }),
+        )
+        .await;
+
+    for paid in [false, true] {
+        let purchase = api
+            .created(
+                "/purchases",
+                json!({
+                    "producer_id": api.producer, "product_id": api.soybean,
+                    "quantity": 10 * SACK, "purchased_on": "2026-03-10", "spot_price": {}
+                }),
+            )
+            .await;
+        let bills = format!("/titles?origin=purchase&origin_id={}", id(&purchase));
+        let bill = api.ok(Method::GET, &bills, None).await["data"][0].clone();
+        let mut payment = None;
+        if paid {
+            payment = Some(
+                api.created(
+                    "/settlements",
+                    json!({
+                        "title_id": bill["id"], "installment_number": 1,
+                        "account_id": cash["id"], "amount": bill["amount"],
+                        "settled_on": "2026-03-12"
+                    }),
+                )
+                .await,
+            );
+        }
+
+        api.deliver(&PurchaseRejected {
+            purchase_id: Uuid::parse_str(&id(&purchase)).unwrap(),
+            company_id: api.company_id,
+            code: "insufficient_stock".to_string(),
+        })
+        .await;
+        if let Some(payment) = &payment {
+            let kept = api.ok(Method::GET, &bills, None).await["data"][0].clone();
+            assert_eq!(kept["status"], "settled");
+            api.ok(
+                Method::DELETE,
+                &format!("/settlements/{}", id(payment)),
+                reversal(),
+            )
+            .await;
+        }
+
+        let ended = api.ok(Method::GET, &bills, None).await["data"][0].clone();
+        assert_eq!(ended["id"], bill["id"]);
+        assert_eq!(ended["status"], "reversed");
+        assert_eq!(ended["open_amount"], 0);
+        assert_eq!(ended["reversed_amount"], bill["amount"]);
+        assert_eq!(ended["settled_amount"], 0);
+        let open = api
+            .ok(Method::GET, &format!("{bills}&status=open"), None)
+            .await;
+        assert_eq!(open["meta"]["total"], 0);
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_fixation_prices_the_delivered_sales_and_a_later_delivery_raises_its_receivable(
     pool: PgPool,
 ) {
@@ -1860,6 +1941,117 @@ async fn the_sale_summary_shows_a_reversed_priced_sale_as_canceled_though_fully_
     api.deliver(&api.reversal(&exit)).await;
 
     assert_eq!(api.summary(&sale).await, ("canceled".to_string(), true));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sale_not_charged_takes_the_commission_back_for_good(pool: PgPool) {
+    use crate::application::usecases::fixtures::{Kit, owner};
+    use crate::application::usecases::not_charged::NotChargedInput;
+    use crate::application::usecases::not_charged::preview::PreviewNotChargedUseCase;
+    use crate::application::usecases::not_charged::register::{
+        RegisterNotChargedRequest, RegisterNotChargedUseCase,
+    };
+    use crate::application::usecases::not_charged::reverse::{
+        ReverseOffsetRequest, ReverseOffsetUseCase,
+    };
+
+    let api = api(&pool).await;
+    let broker = Uuid::now_v7();
+    api.partners.set(api.company_id, broker, "Corretor Exemplo");
+    let contract = api
+        .contract(
+            "sale",
+            1_000,
+            json!({
+                "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery",
+                "brokerage": {
+                    "broker_id": broker, "rate": { "kind": "per_sack", "value": 10 },
+                    "due_on": "2026-06-30"
+                }
+            }),
+        )
+        .await;
+    api.deliver_exit(100, &contract).await;
+    let bill = api
+        .ok(Method::GET, "/titles?origin=sale_allocation", None)
+        .await["data"][0]
+        .clone();
+    let title_id = Uuid::parse_str(&id(&bill)).unwrap();
+    let repositories = crate::infra::database::repositories(&pool);
+    let ports = Kit::new().ports.clone();
+    let key = || NotChargedPreviewKey::new(&[7u8; 32]).unwrap();
+    let actor = owner(api.company_id);
+    let input = || NotChargedInput {
+        title_id,
+        amount: 1_200_000,
+        settled_on: crate::enterprise::value_objects::calendar::today(),
+        reason: "Combinado com o dono: não será cobrado.".to_string(),
+        version: bill["version"].as_i64().unwrap(),
+        reverse_commission: true,
+    };
+    let preview_token = PreviewNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
+        .handle(&actor, input())
+        .await
+        .unwrap()
+        .data
+        .preview_token
+        .unwrap();
+
+    let registered = RegisterNotChargedUseCase::new(repositories.clone(), ports.clone(), key())
+        .handle(
+            &actor,
+            RegisterNotChargedRequest {
+                input: input(),
+                preview_token,
+                retry: None,
+            },
+        )
+        .await
+        .unwrap()
+        .data
+        .title;
+
+    let written: Vec<(String, String, i64, Uuid)> = sqlx::query_as(
+        "SELECT r.reason_code, r.reason, r.amount, o.id
+         FROM finance.commission_reversals r
+         JOIN finance.commissions c ON c.id = r.commission_id AND c.status = 'reversed'
+         JOIN finance.offsets o ON o.id = r.offset_id AND o.purpose = 'not_charged'
+         WHERE r.company_id = $1",
+    )
+    .bind(api.company_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let [(code, reason, amount, offset_id)] = written.as_slice() else {
+        panic!("one reversal: {written:?}");
+    };
+    assert_eq!(
+        (code.as_str(), reason.as_str(), *amount),
+        ("not_charged", "Não cobrado", 1_000)
+    );
+    let payables = api.ok(Method::GET, "/titles?origin=brokerage", None).await;
+    assert_eq!(payables["meta"]["total"], 0);
+
+    ReverseOffsetUseCase::new(repositories, ports)
+        .handle(
+            &actor,
+            ReverseOffsetRequest {
+                id: *offset_id,
+                reason: "Lançado na conta errada.".to_string(),
+                version: registered.version(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let title = api
+        .ok(Method::GET, &format!("/titles/{title_id}"), None)
+        .await["data"]
+        .clone();
+    assert_eq!(title["open_amount"], 1_200_000);
+    assert_eq!(title["not_charged"][0]["commission_reversed"], true);
+    let totals = api.ok(Method::GET, "/commissions", None).await["meta"]["totals"].clone();
+    assert_eq!(totals["earned"], 0);
 }
 
 #[sqlx::test(migrations = false)]
@@ -2194,8 +2386,10 @@ async fn a_freight_paid_by_the_company_has_its_payable(pool: PgPool) {
 
     api.ok(Method::DELETE, &format!("/freights/{}", id(&freight)), None)
         .await;
-    let titles = api.ok(Method::GET, "/titles", None).await;
-    assert_eq!(titles["meta"]["total"], 0);
+    let open = api.ok(Method::GET, "/titles?status=open", None).await;
+    assert_eq!(open["meta"]["total"], 0);
+    let reversed = api.ok(Method::GET, "/titles?status=reversed", None).await;
+    assert_eq!(reversed["meta"]["total"], 1);
 }
 
 #[sqlx::test(migrations = false)]

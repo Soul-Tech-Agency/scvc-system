@@ -8,6 +8,7 @@ use super::{READ_PERMISSION, offset_summary, require_owner_on_screen, title_summ
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::paid_by_other::check_reversal;
 use crate::application::usecases::period_lock;
+use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::title::{TitleView, check_version, label_ids};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::entities::offset::reversal_is_final;
@@ -135,6 +136,7 @@ impl ReverseOffsetUseCase {
         changes
             .settlements
             .extend(settlements.into_iter().map(Stored::Changed));
+        retire_undone(&self.repositories, actor, &mut changes).await?;
         period_lock::commit(&self.repositories, changes).await?;
 
         let title = self

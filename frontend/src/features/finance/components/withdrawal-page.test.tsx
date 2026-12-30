@@ -169,7 +169,7 @@ describe("WithdrawalPage", () => {
     dialog = await screen.findByRole("alertdialog", { name: "Não cobrar esta retirada?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Não cobrar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Retirada não cobrada."));
-    expect(await screen.findByText("Esta retirada não é cobrada. A conta a receber foi removida.")).toBeInTheDocument();
+    expect(await screen.findByText("Esta retirada não é cobrada. A conta a receber foi desfeita.")).toBeInTheDocument();
     expect(screen.getByText("Removida.")).toBeInTheDocument();
     expect(screen.getByText("Nada a corrigir.")).toBeInTheDocument();
   });

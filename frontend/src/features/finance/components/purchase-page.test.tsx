@@ -319,7 +319,7 @@ describe("PurchasePage", () => {
     const third = renderPage(<PurchasePage id={PURCHASE_ID} />);
     expect(
       await screen.findByText(
-        "O estoque desfez o movimento desta compra. A conta a pagar foi removida e o grão voltou ao saldo do produtor.",
+        "O estoque desfez o movimento desta compra. A conta a pagar foi desfeita e o grão voltou ao saldo do produtor.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Nada a corrigir: esta compra não vale. Registre outra, se for o caso.")).toBeInTheDocument();

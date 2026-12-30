@@ -160,6 +160,21 @@ export const NOT_CHARGED_TEXTS = {
   closedAfter: (value: string) => `${value} (a conta fica fechada)`,
   installmentLine: (number: number, dueOn: string, closes: number) =>
     `Parcela ${number} · vence ${formatCalendarDate(dueOn)} · fecha ${formatMoney(closes)}`,
+  rowCommission: "Comissão do corretor",
+  commissionQuestion: "Estornar a comissão também?",
+  commissionNo: "Não",
+  commissionYes: "Sim",
+  commissionHelper:
+    "Com Não, o corretor recebe a comissão normalmente. Com Sim, a comissão inteira desta venda é estornada, mesmo que só parte da conta deixe de ser cobrada.",
+  commissionReversed: (value: number | null, broker: string | null) =>
+    [value === null ? "Comissão estornada" : `Comissão estornada: ${formatMoney(value)}`, broker]
+      .filter((part): part is string => Boolean(part))
+      .join(" · "),
+  brokerBill: (before: number, after: number) =>
+    `A conta a pagar do corretor passa de ${formatMoney(before)} para ${formatMoney(after)}.`,
+  brokerDebit: (amount: number) =>
+    `O corretor já recebeu ${formatMoney(amount)} desta comissão. O sistema só registra a proposta de débito: nada é cobrado dele sozinho.`,
+  commissionStays: "A comissão estornada junto com o Não cobrado continua estornada.",
   noBank: "Nenhuma conta do banco é mexida. Só um dono pode estornar, com um motivo.",
   gone: "Esta conta não existe mais.",
   conflict: "Esta conta mudou desde que você abriu. Atualize e tente de novo.",

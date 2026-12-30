@@ -242,7 +242,8 @@ fn claims(
         settled_on: input.settled_on,
         reason: checked.reason.as_str().to_string(),
         reverse_commission: false,
-        commission_present: false,
+        commissions: Vec::new(),
+        broker_payables: Vec::new(),
     }
 }
 

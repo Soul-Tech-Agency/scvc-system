@@ -18,6 +18,7 @@ pub struct CommissionReversal {
     reversed_on: NaiveDate,
     created_by: Option<Uuid>,
     created_at: DateTime<Utc>,
+    offset_id: Option<Uuid>,
 }
 
 impl CommissionReversal {
@@ -32,6 +33,7 @@ impl CommissionReversal {
             reversed_on: cause.settled_on,
             created_by: cause.created_by,
             created_at: Utc::now(),
+            offset_id: cause.offset_id,
         }
     }
 
@@ -65,6 +67,11 @@ impl CommissionReversal {
 
     pub fn created_by(&self) -> Option<Uuid> {
         self.created_by
+    }
+
+    /// The "Não cobrar" that took the commission back.
+    pub fn offset_id(&self) -> Option<Uuid> {
+        self.offset_id
     }
 
     pub fn created_at(&self) -> DateTime<Utc> {

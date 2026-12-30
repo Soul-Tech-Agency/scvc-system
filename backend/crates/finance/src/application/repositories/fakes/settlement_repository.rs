@@ -189,6 +189,10 @@ impl SettlementRepository for FakeFinance {
             })
             .map(|offset| NotChargedOfTitles {
                 offset: offset.clone(),
+                commission_reversed: state
+                    .commission_reversals
+                    .iter()
+                    .any(|reversal| reversal.offset_id() == Some(offset.id())),
                 settlements: state
                     .settlements
                     .iter()

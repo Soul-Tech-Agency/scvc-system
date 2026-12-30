@@ -12,6 +12,8 @@ pub struct ReversalCause {
     /// `settled_on` was moved out of a closed month.
     pub month_closed: bool,
     pub created_by: Option<Uuid>,
+    /// The "Não cobrar" that takes a commission back; only with [`ReversalReason::NotCharged`].
+    pub offset_id: Option<Uuid>,
 }
 
 impl ReversalCause {

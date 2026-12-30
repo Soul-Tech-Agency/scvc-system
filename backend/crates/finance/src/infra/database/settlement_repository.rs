@@ -342,10 +342,19 @@ impl SettlementRepository for PgSettlementRepository {
         .into_iter()
         .map(OffsetRow::into_offset)
         .collect::<Result<_, _>>()?;
+        let with_commission: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT offset_id FROM finance.commission_reversals
+             WHERE company_id = $1 AND offset_id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(&offset_ids)
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(offsets
             .into_iter()
             .map(|offset| NotChargedOfTitles {
+                commission_reversed: with_commission.contains(&offset.id()),
                 settlements: settlements
                     .iter()
                     .filter(|settlement| settlement.offset_id() == Some(offset.id()))

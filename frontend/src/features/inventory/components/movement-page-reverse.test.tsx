@@ -74,7 +74,7 @@ describe("MovementPage estorno", () => {
       "O estoque volta ao que era antes. O movimento original continua no histórico e um movimento de estorno é criado.",
     );
     expect(dialog).toHaveTextContent(
-      "O financeiro cancela a compra e remove a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
+      "O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
     );
     expect(within(dialog).queryByRole("textbox")).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toHaveFocus();

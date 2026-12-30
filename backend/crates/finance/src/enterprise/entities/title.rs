@@ -950,9 +950,19 @@ impl Title {
             });
         }
         let full = match (self.kind, self.origin.kind()) {
-            (TitleKind::Receivable, TitleOriginKind::Sale | TitleOriginKind::SaleAllocation) => {
-                true
-            }
+            (
+                TitleKind::Receivable,
+                TitleOriginKind::Sale
+                | TitleOriginKind::SaleAllocation
+                | TitleOriginKind::Withdrawal
+                | TitleOriginKind::ServiceStatement,
+            )
+            | (
+                TitleKind::Payable,
+                TitleOriginKind::Purchase
+                | TitleOriginKind::InputPurchase
+                | TitleOriginKind::Freight,
+            ) => true,
             (TitleKind::Receivable, TitleOriginKind::Fixation) => false,
             _ => {
                 return Err(DomainError::Invalid {
@@ -2051,10 +2061,51 @@ mod tests {
     }
 
     #[test]
+    fn the_bill_of_an_undone_purchase_or_withdrawal_is_reversed_in_full_and_retired() {
+        for (mut bill, reason) in [
+            (
+                title(
+                    TitleOrigin::Purchase(Uuid::now_v7()),
+                    vec![installment("2026-04-10", 200)],
+                ),
+                ReversalReason::PurchaseUndone,
+            ),
+            (
+                title(
+                    TitleOrigin::InputPurchase(Uuid::now_v7()),
+                    vec![installment("2026-04-10", 200)],
+                ),
+                ReversalReason::InputPurchaseUndone,
+            ),
+            (
+                receivable(TitleOrigin::Withdrawal(Uuid::now_v7()), &[200]),
+                ReversalReason::WithdrawalUndone,
+            ),
+            (
+                title(
+                    TitleOrigin::Freight(Uuid::now_v7()),
+                    vec![installment("2026-04-10", 200)],
+                ),
+                ReversalReason::FreightUndone,
+            ),
+            (
+                receivable(TitleOrigin::ServiceStatement(Uuid::now_v7()), &[200]),
+                ReversalReason::StatementReversed,
+            ),
+        ] {
+            let planned = bill.reverse(reversal(reason, None)).unwrap();
+
+            assert_eq!(planned.offset.amount(), 200);
+            assert!(bill.is_reversed());
+            assert_eq!(bill.open_amount(), 0);
+        }
+    }
+
+    #[test]
     fn rejects_reversing_any_other_title_or_a_partial_sale_reversal() {
         let mut manual = receivable(TitleOrigin::Manual, &[500]);
         let mut payable = title(
-            TitleOrigin::Purchase(Uuid::now_v7()),
+            TitleOrigin::Brokerage(Uuid::now_v7()),
             vec![installment("2026-04-10", 200)],
         );
         let mut sale = receivable(TitleOrigin::Sale(Uuid::now_v7()), &[500]);

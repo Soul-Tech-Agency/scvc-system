@@ -7,9 +7,11 @@ use super::withdrawal_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::title_of;
+use crate::application::usecases::reversal::{asked_by, reversals_json, reverse_title};
 use crate::application::usecases::shortfall_charge::return_waiver;
 use crate::enterprise::entities::title::title_has_settlements;
 use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::waiver_shortfall::LevelingCause;
 
@@ -64,7 +66,18 @@ impl CancelWithdrawalUseCase {
         let mut withdrawal = stored.clone();
         withdrawal.undo(false);
 
-        let mut changes = Changes::audited(
+        let title_id = title.as_ref().map(|title| title.id());
+        let mut changes = Changes::default();
+        if let Some(title) = title {
+            reverse_title(
+                title,
+                asked_by(actor, ReversalReason::WithdrawalCanceled),
+                None,
+                None,
+                &mut changes,
+            )?;
+        }
+        changes.actions.push(
             ActionPerformed::new(
                 actor,
                 "finance.withdrawal.cancel",
@@ -74,14 +87,11 @@ impl CancelWithdrawalUseCase {
             .before(withdrawal_json(&stored))
             .after(json!({
                 "withdrawal": withdrawal_json(&withdrawal),
-                "removed_title_id": title.as_ref().map(|title| title.id()),
+                "title_id": title_id,
+                "reversals": reversals_json(&changes),
             }))
             .subject_ids([withdrawal.producer_id()]),
         );
-        if let Some(mut title) = title {
-            title.remove();
-            changes.titles.push(Stored::Changed(title));
-        }
         return_waiver(
             &self.repositories,
             actor,
@@ -138,7 +148,8 @@ mod tests {
             .data;
 
         assert_eq!(canceled.status(), CommercialStatus::Canceled);
-        assert!(kit.store.live_titles().is_empty());
+        assert!(kit.store.active_titles().is_empty());
+        assert!(kit.store.live_titles()[0].is_reversed());
     }
 
     #[tokio::test]

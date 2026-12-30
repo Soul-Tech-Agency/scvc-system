@@ -73617,7 +73617,7 @@
             }
           },
           "201": {
-            "description": "One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. The title as `finance_title_get` answers it",
+            "description": "One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. With `reverse_commission`, in the same commit, the broker's commission is reversed whole, his bill shrinks down to what was paid, and the paid part is proposed as his debit. The title as `finance_title_get` answers it",
             "content": {
               "application/json": {
                 "schema": {
@@ -73740,7 +73740,7 @@
         },
         "responses": {
           "200": {
-            "description": "Writes nothing. The title, the amount not charged, what stays open, the installments it closes (oldest due date first), the reason as it will be stored, and the `preview_token` to send on the register (`null` on an assistant connection)",
+            "description": "Writes nothing. The title, the amount not charged, what stays open, the installments it closes (oldest due date first), the reason as it will be stored, the broker's commission of a sale's bill (with `reverse_commission`, also what its reversal does to the broker's bill and the debit it proposes), and the `preview_token` to send on the register (`null` on an assistant connection)",
             "content": {
               "application/json": {
                 "schema": {
@@ -73800,7 +73800,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`; `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a title with a live broker's commission); `settlement_exceeds_installment` (above what is open); `period_closed` (the month of its date is closed)",
+            "description": "`invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`, or on `reverse_commission` (the title has no live commission of a sale); `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a purchase's or a fixation's title with a live broker's commission); `settlement_exceeds_installment` (above what is open); `period_closed` (the month of its date is closed)",
             "content": {
               "application/json": {
                 "schema": {
@@ -97672,6 +97672,10 @@
             "maxLength": 200,
             "minLength": 10
           },
+          "reverse_commission": {
+            "type": "boolean",
+            "description": "\"Estornar a comissão também?\": `true` takes the broker's commission of a sale's bill back,\nwhole; `false` or absent leaves it as it is"
+          },
           "settled_on": {
             "type": "string",
             "format": "date",
@@ -97687,6 +97691,34 @@
         },
         "additionalProperties": false
       },
+      "NotChargedBrokerPayableData": {
+        "type": "object",
+        "description": "The bill owed to the broker, before and after the commission is taken back",
+        "required": [
+          "title_id",
+          "amount_before",
+          "amount_after",
+          "settled"
+        ],
+        "properties": {
+          "amount_after": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "amount_before": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "settled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "NotChargedCommissionData": {
         "type": "object",
         "required": [
@@ -97701,16 +97733,29 @@
               "integer",
               "null"
             ],
-            "format": "int64"
+            "format": "int64",
+            "description": "The part already paid, proposed as a debit of the broker; `null` when there is none or\n`reverse_commission` was not sent. Nothing is collected from the broker"
           },
           "commissions": {
             "type": "array",
-            "items": {}
+            "items": {
+              "$ref": "#/components/schemas/NotChargedLiveCommissionData"
+            }
           },
-          "payable": {},
+          "payable": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NotChargedBrokerPayableData",
+                "description": "`null` unless `reverse_commission` was sent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "present": {
             "type": "boolean",
-            "description": "Always false until slice N1d: a title with a live commission is refused"
+            "description": "Whether the title is the bill of a sale with a live broker's commission: the screen then\nasks \"Estornar a comissão também?\""
           }
         }
       },
@@ -97726,7 +97771,8 @@
           "reason",
           "created_by_name",
           "created_at",
-          "reversed"
+          "reversed",
+          "commission_reversed"
         ],
         "properties": {
           "amount": {
@@ -97734,6 +97780,10 @@
             "format": "int64",
             "description": "What it closed on this title",
             "example": 120000
+          },
+          "commission_reversed": {
+            "type": "boolean",
+            "description": "The broker's commission was reversed with it, and stays reversed when this is undone"
           },
           "created_at": {
             "type": "string",
@@ -97861,6 +97911,43 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "NotChargedLiveCommissionData": {
+        "type": "object",
+        "required": [
+          "commission_id",
+          "broker_name",
+          "value",
+          "paid"
+        ],
+        "properties": {
+          "broker_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Corretor Exemplo"
+          },
+          "commission_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paid": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the broker was already paid of it",
+            "example": 0
+          },
+          "value": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Cents; `null` while it has no value",
+            "example": 7000
           }
         }
       },
@@ -106853,6 +106940,10 @@
             "example": "Combinado com o dono: este serviço não será cobrado.",
             "maxLength": 200,
             "minLength": 10
+          },
+          "reverse_commission": {
+            "type": "boolean",
+            "description": "\"Estornar a comissão também?\": `true` takes the broker's commission of a sale's bill back,\nwhole; `false` or absent leaves it as it is"
           },
           "settled_on": {
             "type": "string",
@@ -118754,7 +118845,7 @@
                   "boolean",
                   "null"
                 ],
-                "description": "Only in `GET /titles/{id}`: whether the caller may \"Não cobrar\" this title now (an owner, an\nopen title of an allowed origin, no broker's commission); the screen hides the action\notherwise, the server still checks"
+                "description": "Only in `GET /titles/{id}`: whether the caller may \"Não cobrar\" this title now (an owner, an\nopen title of an allowed origin); the screen hides the action\notherwise, the server still checks"
               },
               "can_not_charge_pair": {
                 "type": [

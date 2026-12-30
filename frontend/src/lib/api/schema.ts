@@ -14532,6 +14532,11 @@ export interface components {
              */
             reason: string;
             /**
+             * @description "Estornar a comissão também?": `true` takes the broker's commission of a sale's bill back,
+             *     whole; `false` or absent leaves it as it is
+             */
+            reverse_commission?: boolean;
+            /**
              * Format: date
              * @description Today (Brasília) or earlier, not before the title's issue date
              * @example 2026-12-14
@@ -14544,12 +14549,31 @@ export interface components {
              */
             version: number;
         };
-        NotChargedCommissionData: {
+        /** @description The bill owed to the broker, before and after the commission is taken back */
+        NotChargedBrokerPayableData: {
             /** Format: int64 */
+            amount_after: number;
+            /** Format: int64 */
+            amount_before: number;
+            /** Format: int64 */
+            settled: number;
+            /** Format: uuid */
+            title_id: string;
+        };
+        NotChargedCommissionData: {
+            /**
+             * Format: int64
+             * @description The part already paid, proposed as a debit of the broker; `null` when there is none or
+             *     `reverse_commission` was not sent. Nothing is collected from the broker
+             */
             broker_debit_proposed: number | null;
-            commissions: unknown[];
-            payable: unknown;
-            /** @description Always false until slice N1d: a title with a live commission is refused */
+            commissions: components["schemas"]["NotChargedLiveCommissionData"][];
+            /** @description `null` unless `reverse_commission` was sent */
+            payable: components["schemas"]["NotChargedBrokerPayableData"] | null;
+            /**
+             * @description Whether the title is the bill of a sale with a live broker's commission: the screen then
+             *     asks "Estornar a comissão também?"
+             */
             present: boolean;
         };
         /**
@@ -14563,6 +14587,8 @@ export interface components {
              * @example 120000
              */
             amount: number;
+            /** @description The broker's commission was reversed with it, and stays reversed when this is undone */
+            commission_reversed: boolean;
             /** Format: date-time */
             created_at: string;
             /**
@@ -14610,6 +14636,24 @@ export interface components {
             /** Format: int64 */
             quantity_grams: number | null;
             reason: string;
+        };
+        NotChargedLiveCommissionData: {
+            /** @example Corretor Exemplo */
+            broker_name: string | null;
+            /** Format: uuid */
+            commission_id: string;
+            /**
+             * Format: int64
+             * @description What the broker was already paid of it
+             * @example 0
+             */
+            paid: number;
+            /**
+             * Format: int64
+             * @description Cents; `null` while it has no value
+             * @example 7000
+             */
+            value: number | null;
         };
         NotChargedPreviewBody: {
             data: components["schemas"]["NotChargedPreviewData"];
@@ -17727,6 +17771,11 @@ export interface components {
             preview_token: string;
             /** @example Combinado com o dono: este serviço não será cobrado. */
             reason: string;
+            /**
+             * @description "Estornar a comissão também?": `true` takes the broker's commission of a sale's bill back,
+             *     whole; `false` or absent leaves it as it is
+             */
+            reverse_commission?: boolean;
             /**
              * Format: date
              * @example 2026-12-14
@@ -21634,7 +21683,7 @@ export interface components {
         TitleDetailData: components["schemas"]["TitleData"] & {
             /**
              * @description Only in `GET /titles/{id}`: whether the caller may "Não cobrar" this title now (an owner, an
-             *     open title of an allowed origin, no broker's commission); the screen hides the action
+             *     open title of an allowed origin); the screen hides the action
              *     otherwise, the server still checks
              */
             can_not_charge?: boolean | null;
@@ -77245,7 +77294,7 @@ export interface operations {
                     "application/json": components["schemas"]["NotChargedTitleBody"];
                 };
             };
-            /** @description One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. The title as `finance_title_get` answers it */
+            /** @description One title, one request. One offset (`not_charged` on a receivable, `creditor_forgave` on a payable) and its settlements over the open installments, oldest due date first; no account and no transaction. With `reverse_commission`, in the same commit, the broker's commission is reversed whole, his bill shrinks down to what was paid, and the paid part is proposed as his debit. The title as `finance_title_get` answers it */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -77339,7 +77388,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Writes nothing. The title, the amount not charged, what stays open, the installments it closes (oldest due date first), the reason as it will be stored, and the `preview_token` to send on the register (`null` on an assistant connection) */
+            /** @description Writes nothing. The title, the amount not charged, what stays open, the installments it closes (oldest due date first), the reason as it will be stored, the broker's commission of a sale's bill (with `reverse_commission`, also what its reversal does to the broker's bill and the debit it proposes), and the `preview_token` to send on the register (`null` on an assistant connection) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -77393,7 +77442,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`; `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a title with a live broker's commission); `settlement_exceeds_installment` (above what is open); `period_closed` (the month of its date is closed) */
+            /** @description `invalid` on `reason`, `settled_on` (after today, or before the title's issue date) or `amount`, or on `reverse_commission` (the title has no live commission of a sale); `not_charged_origin_excluded` (an employee's pay, a month's withheld tax or a payroll title); `offset_title_intercompany`; `not_charged_commission_pending` (a purchase's or a fixation's title with a live broker's commission); `settlement_exceeds_installment` (above what is open); `period_closed` (the month of its date is closed) */
             422: {
                 headers: {
                     [name: string]: unknown;

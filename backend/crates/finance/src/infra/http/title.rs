@@ -371,6 +371,8 @@ pub struct NotChargedData {
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     reversed: Option<NotChargedReversalData>,
+    /// The broker's commission was reversed with it, and stays reversed when this is undone
+    commission_reversed: bool,
 }
 
 impl NotChargedData {
@@ -404,6 +406,7 @@ impl NotChargedData {
                         at,
                         reason: offset.reversal_reason().map(str::to_string),
                     }),
+                    commission_reversed: entry.commission_reversed,
                 }
             })
             .collect()
@@ -418,7 +421,7 @@ pub struct TitleDetailData {
     /// Every "Não cobrar" on the title, live and reversed, oldest first (#140)
     not_charged: Vec<NotChargedData>,
     /// Only in `GET /titles/{id}`: whether the caller may "Não cobrar" this title now (an owner, an
-    /// open title of an allowed origin, no broker's commission); the screen hides the action
+    /// open title of an allowed origin); the screen hides the action
     /// otherwise, the server still checks
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<bool>)]

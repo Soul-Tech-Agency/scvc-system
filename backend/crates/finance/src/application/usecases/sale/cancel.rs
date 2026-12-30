@@ -80,7 +80,7 @@ impl CancelSaleUseCase {
             if receivable.has_settlements() {
                 return Err(self.refusal(actor, receivable.id()).await);
             }
-            reverse_title(receivable, cause, stored.id(), None, &mut changes)?;
+            reverse_title(receivable, cause, Some(stored.id()), None, &mut changes)?;
         }
         let mut after = sale_json(&sale);
         if let Some(object) = after.as_object_mut() {

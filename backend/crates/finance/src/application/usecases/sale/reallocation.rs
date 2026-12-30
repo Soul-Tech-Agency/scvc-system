@@ -425,7 +425,7 @@ pub async fn reallocate(
             } else {
                 cause
             };
-            reverse_title(title, reason, stored.id(), None, &mut changes)?;
+            reverse_title(title, reason, Some(stored.id()), None, &mut changes)?;
         }
     }
 
