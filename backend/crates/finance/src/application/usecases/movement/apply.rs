@@ -970,6 +970,12 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, inbox, moment, sacks};
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+    use crate::application::usecases::settlement::register::{
+        RegisterSettlementRequest, RegisterSettlementUseCase,
+    };
+    use crate::application::usecases::settlement::remove::{
+        RemoveSettlementRequest, RemoveSettlementUseCase,
+    };
     use crate::application::usecases::undo_check::{UndoTargets, check_undo};
     use crate::enterprise::entities::input_purchase::{InputPurchaseDraft, InputPurchaseItem};
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
@@ -3650,6 +3656,53 @@ mod tests {
         ));
     }
 
+    async fn receive(kit: &Kit, title: &Title, amount: i64) -> Uuid {
+        let account = kit.account(&format!("Caixa {}", Uuid::now_v7()), 0);
+        RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterSettlementRequest {
+                    card_id: None,
+                    installments: None,
+                    retry: None,
+                    title_id: title.id(),
+                    version: None,
+                    installment_number: 1,
+                    account_id: account.id(),
+                    amount,
+                    interest: 0,
+                    discount: 0,
+                    settled_on: date("2026-04-10"),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+            .id()
+    }
+
+    async fn reverse_payment(kit: &Kit, id: Uuid) -> Result<(), UseCaseError> {
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .stating_correction(Some(false))
+            .handle(
+                &kit.owner(),
+                RemoveSettlementRequest {
+                    id,
+                    reason: "Venda desfeita.".to_string(),
+                },
+            )
+            .await
+            .map(|_| ())
+    }
+
+    fn bill_of(kit: &Kit, origin: TitleOrigin) -> Title {
+        kit.store
+            .live_titles()
+            .into_iter()
+            .find(|title| title.origin() == origin)
+            .unwrap()
+    }
+
     mod split_sale {
         use super::*;
         use crate::application::usecases::sale::reallocation::LineRequest;
@@ -3809,6 +3862,123 @@ mod tests {
             );
         }
 
+        fn broker_bill(kit: &Kit) -> Option<Title> {
+            kit.store
+                .live_titles()
+                .into_iter()
+                .find(|title| matches!(title.origin(), TitleOrigin::Brokerage(_)))
+        }
+
+        #[tokio::test]
+        async fn a_part_leaves_its_contract_with_its_unpaid_commission_when_its_payment_is_reversed()
+         {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            let bill = bill_of(&kit, TitleOrigin::SaleAllocation(split.brokered));
+            let payment = receive(&kit, &bill, 1_000).await;
+            let brokered = kit.store.state().sales[0].allocations().active()[1].target_id();
+            apply(&kit, reversal_of(&split.exit)).await.unwrap();
+            assert_eq!(delivered(&kit, brokered).await, sacks(40));
+            assert_eq!(kit.commissions()[0].status(), CommissionStatus::Earned);
+
+            reverse_payment(&kit, payment).await.unwrap();
+
+            let sale = kit.store.state().sales[0].clone();
+            assert_eq!(sale.status(), CommercialStatus::Reverted);
+            assert!(sale.allocations().active().is_empty());
+            assert_eq!(sale.unallocated_quantity(), 0);
+            assert_eq!(delivered(&kit, brokered).await, 0);
+            assert_eq!(kit.commissions()[0].status(), CommissionStatus::Reversed);
+            assert_eq!(broker_bill(&kit), None);
+            assert!(kit.store.state().broker_debit_proposals.is_empty());
+            assert!(kit.store.active_titles().is_empty());
+            let action = kit.store.actions().last().unwrap().clone();
+            assert_eq!(action.action, "finance.sale.allocations.set");
+            assert!(action.subject_ids.contains(&kit.broker));
+        }
+
+        #[tokio::test]
+        async fn a_paid_commission_of_that_part_becomes_a_proposal_and_never_a_charge() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            let bill = bill_of(&kit, TitleOrigin::SaleAllocation(split.brokered));
+            let payment = receive(&kit, &bill, 1_000).await;
+            receive(&kit, &broker_bill(&kit).unwrap(), 150).await;
+            apply(&kit, reversal_of(&split.exit)).await.unwrap();
+            let titles = kit.store.titles().len();
+            let transactions = kit.store.state().transactions.len();
+
+            reverse_payment(&kit, payment).await.unwrap();
+
+            let state = kit.store.state();
+            assert_eq!(state.commission_reversals.len(), 1);
+            assert_eq!(state.commission_reversals[0].amount(), 400);
+            assert_eq!(state.broker_debit_proposals.len(), 1);
+            assert_eq!(state.broker_debit_proposals[0].amount(), 150);
+            assert_eq!(state.broker_debit_proposals[0].broker_id(), kit.broker);
+            assert_eq!(state.transactions.len(), transactions);
+            drop(state);
+            assert_eq!(kit.store.titles().len(), titles);
+            let kept = broker_bill(&kit).unwrap();
+            assert_eq!((kept.amount(), kept.settled()), (150, 150));
+        }
+
+        #[tokio::test]
+        async fn a_broker_bill_due_in_a_closed_month_refuses_and_nothing_changes() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            let bill = bill_of(&kit, TitleOrigin::SaleAllocation(split.brokered));
+            let payment = receive(&kit, &bill, 1_000).await;
+            apply(&kit, reversal_of(&split.exit)).await.unwrap();
+            kit.store.close_month(kit.company_id, date("2026-06-01"));
+            let sales = kit.store.state().sales.clone();
+            let titles = kit.store.titles();
+            let commissions = kit.commissions();
+
+            let refused = reverse_payment(&kit, payment).await;
+
+            assert!(matches!(refused, Err(UseCaseError::PeriodClosed { .. })));
+            assert_eq!(kit.store.state().sales, sales);
+            assert_eq!(kit.store.titles(), titles);
+            assert_eq!(kit.commissions(), commissions);
+        }
+
+        /// The buyer is the broker too, and one offset closed both bills: undoing it changes the
+        /// broker's bill in the same commit.
+        #[tokio::test]
+        async fn a_broker_bill_the_same_commit_reopened_is_written_once_and_proposes_nothing() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            let part = TitleOrigin::SaleAllocation(split.brokered);
+            kit.pay(&bill_of(&kit, part), 400);
+            kit.pay(&broker_bill(&kit).unwrap(), 400);
+            apply(&kit, reversal_of(&split.exit)).await.unwrap();
+            let mut bill = bill_of(&kit, part);
+            let mut commission = broker_bill(&kit).unwrap();
+            bill.unsettle(1, 400).unwrap();
+            commission.unsettle(1, 400).unwrap();
+            let id = commission.id();
+            let mut changes = Changes {
+                titles: vec![Stored::Changed(bill), Stored::Changed(commission)],
+                ..Changes::default()
+            };
+
+            retire_undone(&kit.repositories, &kit.owner(), &mut changes)
+                .await
+                .unwrap();
+
+            let written: Vec<&Title> = changes
+                .titles
+                .iter()
+                .map(Stored::entity)
+                .filter(|title| title.id() == id)
+                .collect();
+            assert_eq!(written.len(), 1);
+            assert!(written[0].is_removed());
+            assert_eq!(changes.commission_reversals.len(), 1);
+            assert!(changes.broker_debit_proposals.is_empty());
+        }
+
         #[tokio::test]
         async fn the_reversal_of_a_split_ticket_delivered_twice_changes_nothing_the_second_time() {
             let kit = Kit::new();
@@ -3946,6 +4116,27 @@ mod tests {
                 kit.store.state().sales[1].status(),
                 CommercialStatus::Reverted
             );
+            assert_eq!(
+                statuses(&kit),
+                [CommissionStatus::Earned, CommissionStatus::Earned]
+            );
+            assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 10_000);
+        }
+
+        #[tokio::test]
+        async fn a_whole_load_keeps_its_commission_when_its_last_payment_is_reversed() {
+            let kit = Kit::new();
+            let (brokerage, exits) = brokered_sales(&kit).await;
+            let origin = crate::application::usecases::commercial::sale_title_origin(
+                &kit.store.state().sales[1],
+            );
+            let payment = receive(&kit, &bill_of(&kit, origin), 100_000).await;
+            apply(&kit, reversal_of(&exits[1])).await.unwrap();
+
+            reverse_payment(&kit, payment).await.unwrap();
+
+            assert!(bill_of(&kit, origin).is_reversed());
+            assert_eq!(kit.store.state().sales[1].allocations().active().len(), 1);
             assert_eq!(
                 statuses(&kit),
                 [CommissionStatus::Earned, CommissionStatus::Earned]

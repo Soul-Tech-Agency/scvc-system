@@ -437,7 +437,7 @@ async fn the_unallocated_filter_runs_in_sql_and_leaves_canceled_and_producer_sal
 }
 
 async fn pay(pg: &Pg, title: &Title, amounts: &[i64]) -> Vec<Settlement> {
-    let account = pg.kit.account(&format!("Caixa {}", amounts.len()), 0);
+    let account = pg.kit.account(&format!("Caixa {}", Uuid::now_v7()), 0);
     pg.save(account.id(), |changes| {
         changes.accounts.push(Stored::New(account.clone()))
     })
@@ -470,6 +470,10 @@ async fn pay(pg: &Pg, title: &Title, amounts: &[i64]) -> Vec<Settlement> {
 }
 
 async fn reverse_payment(pg: &Pg, payment: &Settlement) {
+    try_reverse_payment(pg, payment).await.unwrap();
+}
+
+async fn try_reverse_payment(pg: &Pg, payment: &Settlement) -> Result<(), UseCaseError> {
     RemoveSettlementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
         .stating_correction(Some(false))
         .handle(
@@ -480,7 +484,7 @@ async fn reverse_payment(pg: &Pg, payment: &Settlement) {
             },
         )
         .await
-        .unwrap();
+        .map(|_| ())
 }
 
 /// Whether each bill is "Estornada", and what it still has open.
@@ -532,6 +536,184 @@ async fn only_the_last_payment_of_an_undone_part_retires_its_bill_and_no_other(p
     );
     reverse_payment(&pg, &of_rest[0]).await;
     assert_eq!(bills(&pg, &[&part, &rest]).await, [(true, 0), (true, 0)]);
+}
+
+/// A sale split 60/40 between two contracts with a broker, 100 cents and 50 cents a sack.
+struct Brokered {
+    contracts: [Contract; 2],
+    sale: Sale,
+    parts: [Title; 2],
+    broker_bills: [Title; 2],
+}
+
+async fn brokered_split(pg: &Pg) -> Brokered {
+    let mut contracts = Vec::new();
+    let mut brokerages = Vec::new();
+    for per_sack in [100, 50] {
+        let contract = pg.contract(Pricing::Fixed(12_000)).await;
+        let brokerage = Brokerage::new(
+            pg.kit.company_id,
+            contract.id(),
+            BrokerageTerms {
+                broker_id: pg.kit.broker,
+                rate: CommissionRate::PerSack(per_sack),
+                due_on: Some(date("2026-06-30")),
+                on_net: false,
+            },
+        );
+        pg.save(brokerage.id(), |changes| {
+            changes.brokerages.push(Stored::New(brokerage.clone()))
+        })
+        .await;
+        contracts.push(contract);
+        brokerages.push(brokerage.id());
+    }
+    let sale = pg.sale(sacks(100)).await;
+    let saved = pg
+        .split(
+            &sale,
+            &[(&contracts[0], sacks(60)), (&contracts[1], sacks(40))],
+        )
+        .await;
+    let mut parts = Vec::new();
+    let mut broker_bills = Vec::new();
+    for (contract, brokerage) in contracts.iter().zip(brokerages) {
+        let share = saved.allocation_of(contract.id()).unwrap().id();
+        parts.push(
+            pg.receivable(TitleOrigin::SaleAllocation(share))
+                .await
+                .unwrap(),
+        );
+        broker_bills.push(
+            pg.receivable(TitleOrigin::Brokerage(brokerage))
+                .await
+                .unwrap(),
+        );
+    }
+    Brokered {
+        contracts: contracts.try_into().unwrap(),
+        sale: saved,
+        parts: parts.try_into().unwrap(),
+        broker_bills: broker_bills.try_into().unwrap(),
+    }
+}
+
+async fn commission_statuses(pool: &PgPool) -> Vec<(String, i64)> {
+    sqlx::query_as(
+        "SELECT status, value FROM finance.commissions
+         WHERE origin = 'sale_allocation' ORDER BY value DESC",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_part_whose_last_payment_is_reversed_leaves_only_its_contract_with_its_commission(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let split = brokered_split(&pg).await;
+    let first = pay(&pg, &split.parts[0], &[1_000, 2_000]).await;
+    pay(&pg, &split.parts[1], &[3_000]).await;
+    assert_eq!(
+        reverse_ticket(&pg, split.sale.clone()).await.status(),
+        CommercialStatus::Reverted
+    );
+
+    reverse_payment(&pg, &first[0]).await;
+    assert_eq!(pg.delivered(&split.contracts[0]).await, sacks(60));
+    reverse_payment(&pg, &first[1]).await;
+
+    assert_eq!(pg.delivered(&split.contracts[0]).await, 0);
+    assert_eq!(pg.delivered(&split.contracts[1]).await, sacks(40));
+    let sale = pg.find_sale(split.sale.id()).await;
+    assert_eq!(sale.status(), CommercialStatus::Reverted);
+    assert_eq!(sale.allocations().active().len(), 1);
+    assert_eq!(sale.unallocated_quantity(), 0);
+    assert_eq!(
+        commission_statuses(&pool).await,
+        [
+            ("reversed".to_string(), 6_000),
+            ("earned".to_string(), 2_000)
+        ]
+    );
+    assert!(rows(&pool, "broker_debit_proposals").await.is_empty());
+    let [gone, kept] = &split.broker_bills;
+    assert_eq!(pg.receivable(gone.origin()).await, None);
+    assert_eq!(
+        pg.receivable(kept.origin()).await.unwrap().amount(),
+        kept.amount()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_paid_commission_of_a_released_part_is_only_proposed_as_the_brokers_debit(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let split = brokered_split(&pg).await;
+    let received = pay(&pg, &split.parts[0], &[1_000]).await;
+    pay(&pg, &split.broker_bills[0], &[6_000]).await;
+    reverse_ticket(&pg, split.sale.clone()).await;
+    let titles = rows(&pool, "titles").await.len();
+
+    reverse_payment(&pg, &received[0]).await;
+
+    let proposed: Vec<(Uuid, i64)> =
+        sqlx::query_as("SELECT broker_id, amount FROM finance.broker_debit_proposals")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(proposed, [(pg.kit.broker, 6_000)]);
+    assert_eq!(rows(&pool, "titles").await.len(), titles);
+    let kept = pg.receivable(split.broker_bills[0].origin()).await.unwrap();
+    assert_eq!((kept.amount(), kept.settled()), (6_000, 6_000));
+    assert_eq!(pg.delivered(&split.contracts[0]).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_people_reversing_the_payments_of_two_parts_at_once_release_both(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let split = brokered_split(&pg).await;
+    let first = pay(&pg, &split.parts[0], &[1_000]).await;
+    let second = pay(&pg, &split.parts[1], &[2_000]).await;
+    reverse_ticket(&pg, split.sale.clone()).await;
+
+    let (one, other) = tokio::join!(
+        try_reverse_payment(&pg, &first[0]),
+        try_reverse_payment(&pg, &second[0])
+    );
+    assert!(one.is_ok() || other.is_ok(), "{one:?} {other:?}");
+    for (outcome, payment) in [(one, &first[0]), (other, &second[0])] {
+        if let Err(error) = outcome {
+            assert!(
+                matches!(
+                    error,
+                    UseCaseError::Repository(RepositoryError::Conflict(_))
+                ),
+                "{error:?}"
+            );
+            reverse_payment(&pg, payment).await;
+        }
+    }
+
+    for contract in &split.contracts {
+        assert_eq!(pg.delivered(contract).await, 0);
+    }
+    assert_eq!(
+        commission_statuses(&pool).await,
+        [
+            ("reversed".to_string(), 6_000),
+            ("reversed".to_string(), 2_000)
+        ]
+    );
+    assert_eq!(rows(&pool, "commission_reversals").await.len(), 2);
+    assert!(
+        pg.find_sale(split.sale.id())
+            .await
+            .allocations()
+            .active()
+            .is_empty()
+    );
 }
 
 #[sqlx::test(migrations = false)]

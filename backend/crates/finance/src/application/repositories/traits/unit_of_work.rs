@@ -34,7 +34,7 @@ use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_contract::PartnerContract;
 use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
-use crate::enterprise::entities::partner_credit::PartnerCredit;
+use crate::enterprise::entities::partner_credit::{PartnerCredit, PartnerCreditMove};
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
@@ -387,6 +387,9 @@ pub struct Changes {
     pub refund_proofs: Vec<HeldRefundProof>,
     /// Insert only, each after the reversal of the payment it came from.
     pub partner_credits: Vec<PartnerCredit>,
+    /// Written under their credit's lock, which refuses what passes of its balance and a proof
+    /// another return already used.
+    pub partner_credit_moves: Vec<Stored<PartnerCreditMove>>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,
     pub deleted_board_prices: Vec<BoardPrice>,

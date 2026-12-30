@@ -81,7 +81,7 @@ pub struct SystemRowData {
     /// Signed: in +, out -
     #[schema(example = -4700)]
     amount_cents: i64,
-    /// `manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill) or `card_refund` (a refund on a credit card)
+    /// `manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill), `card_refund` (a refund on a credit card) or `credit_return` (a customer's credit given back)
     #[schema(example = "settlement")]
     origin: &'static str,
     description: String,

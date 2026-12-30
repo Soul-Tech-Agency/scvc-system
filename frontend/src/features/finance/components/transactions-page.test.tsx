@@ -305,6 +305,17 @@ describe("TransactionsPage", () => {
     expect(remove).toHaveTextContent("É de uma fatura de cartão. Estorne pela fatura.");
   });
 
+  it("names a customer's credit given back and leaves it to the credit", async () => {
+    setup([aTransaction({ origin: "credit_return", origin_id: "x1", category_id: null, category_name: null })]);
+    renderPage(<TransactionsPage />);
+    expect((await screen.findAllByText("Devolução a cliente"))[0]).toBeInTheDocument();
+    const menu = await openMenu("Tarifa bancária");
+    expect(within(menu).queryByRole("menuitem", { name: "Editar" })).not.toBeInTheDocument();
+    const remove = within(menu).getByRole("menuitem", { name: /Remover/ });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    expect(remove).toHaveTextContent("Desfaça a devolução na conta a receber.");
+  });
+
   describe("on a credit card", () => {
     const charge = aTransaction({ account_id: CARD_ID, account_name: "Cartão Exemplo", description: "Anuidade" });
     const itemsOf = async (description: string) =>

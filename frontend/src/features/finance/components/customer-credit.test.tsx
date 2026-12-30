@@ -1,20 +1,61 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http as rawHttp } from "msw";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { aDocument, URL_OF } from "@/test/finance-documents/factories";
+import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
 import { errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
+import { restrictedTo } from "@/test/render";
 
-import { TITLE_ID, aSettlement, aTitle } from "../test/factories";
-import { giveReason, renderPage, serveTitle } from "../test/helpers";
+import type { CustomerCredit, CustomerCreditMove } from "../api/customer-credits";
+import { ACCOUNT_ID, TITLE_ID, aSettlement, aTitle, anAccount } from "../test/factories";
+import { giveReason, renderPage, serveAccounts, serveTitle } from "../test/helpers";
 import { ReverseSettlementDialog } from "./settlement-dialog";
 import { TitlePage } from "./title-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 8_000 });
+
+const CREDIT_ID = "01960000-0000-7000-8000-0000000c0001";
+const MOVE_ID = "01960000-0000-7000-8000-0000000c0003";
+
+function aCredit(overrides: Partial<CustomerCredit> = {}): CustomerCredit {
+  return {
+    id: CREDIT_ID,
+    amount: 97_000,
+    balance: 97_000,
+    settlement_id: "01960000-0000-7000-8000-0000000c0004",
+    title_id: "01960000-0000-7000-8000-0000000c0002",
+    title_description: "Venda de milho",
+    settled_on: "2026-11-13",
+    reason: "Venda desfeita.",
+    created_by_name: "Maria",
+    created_at: "2026-11-20T12:00:00Z",
+    can_use: false,
+    can_return: false,
+    moves: [],
+    ...overrides,
+  };
+}
+
+function aMove(overrides: Partial<CustomerCreditMove> = {}): CustomerCreditMove {
+  return {
+    id: MOVE_ID,
+    kind: "use",
+    amount: 30_000,
+    moved_on: "2026-12-01",
+    title_id: "01960000-0000-7000-8000-0000000c0005",
+    title_description: "Venda de soja",
+    created_by_name: "João",
+    undone: null,
+    ...overrides,
+  };
+}
 
 const paid = aSettlement({ amount: 100_000, interest: 2_000, discount: 5_000, net: 97_000, settled_on: "2026-11-13" });
 
@@ -102,18 +143,7 @@ describe("the customer's credit on the bill", () => {
   it("says how much, where it came from and that it isn't used by itself", async () => {
     const title = {
       ...aTitle({ kind: "receivable" }),
-      customer_credits: [
-        {
-          id: "01960000-0000-7000-8000-0000000c0001",
-          amount: 97_000,
-          title_id: "01960000-0000-7000-8000-0000000c0002",
-          title_description: "Venda de milho",
-          settled_on: "2026-11-13",
-          reason: "Venda desfeita.",
-          created_by_name: "Maria",
-          created_at: "2026-11-20T12:00:00Z",
-        },
-      ],
+      customer_credits: [aCredit()],
     };
     serveTitle(() => title);
     renderPage(<TitlePage kind="receivable" id={TITLE_ID} />);
@@ -125,16 +155,7 @@ describe("the customer's credit on the bill", () => {
   });
 
   it("leaves out why and by whom when the server doesn't say", async () => {
-    const credit = {
-      id: "01960000-0000-7000-8000-0000000c0001",
-      amount: 97_000,
-      title_id: "01960000-0000-7000-8000-0000000c0002",
-      title_description: "Venda de milho",
-      settled_on: "2026-11-13",
-      reason: null,
-      created_by_name: null,
-      created_at: "2026-11-20T12:00:00Z",
-    };
+    const credit = aCredit({ reason: null, created_by_name: null });
     const title = { ...aTitle({ kind: "receivable" }), customer_credits: [credit] };
     serveTitle(() => title);
     renderPage(<TitlePage kind="receivable" id={TITLE_ID} />);
@@ -147,5 +168,142 @@ describe("the customer's credit on the bill", () => {
     renderPage(<TitlePage kind="receivable" id={TITLE_ID} />);
     expect(await screen.findByRole("heading", { name: "A conta" })).toBeInTheDocument();
     expect(screen.queryByText(/tem crédito de/)).not.toBeInTheDocument();
+  });
+});
+
+describe("the customer's credit used, returned and undone", () => {
+  const moved = { data: { id: MOVE_ID, credit_id: CREDIT_ID, amount: 97_000, moved_on: "2026-12-01" } };
+
+  async function open(credit: CustomerCredit, options?: Parameters<typeof renderPage>[1]) {
+    const title = { ...aTitle({ kind: "receivable" }), customer_credits: [credit] };
+    serveTitle(() => title);
+    renderPage(<TitlePage kind="receivable" id={TITLE_ID} />, options);
+    await screen.findByRole("link", { name: "Venda de milho" });
+    return title;
+  }
+
+  it("offers nothing the server doesn't allow", async () => {
+    await open(aCredit());
+    expect(screen.queryByRole("button", { name: /^Usar nesta conta/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Devolver/ })).not.toBeInTheDocument();
+  });
+
+  it("pays this bill with what the person types, up to the credit, by keyboard", async () => {
+    server.use(
+      http.post("/partner-credits/{id}/use", async ({ params, request, response }) => {
+        sent.push([params.id, await request.json()]);
+        return response(201).json(moved);
+      }),
+    );
+    const title = await open(aCredit({ balance: 10_000, can_use: true }));
+    screen.getByRole("button", { name: /^Usar nesta conta o crédito de R\$\s100,00/ }).focus();
+    await userEvent.keyboard("{Enter}");
+    const dialog = await screen.findByRole("dialog", { name: "Usar o crédito do cliente nesta conta" });
+    expect(dialog).toHaveAccessibleDescription(/nenhum dinheiro entra na conta/);
+    const amount = within(dialog).getByRole("textbox", { name: /Valor/ });
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "100,01{Enter}");
+    expect(await within(dialog).findByText("O valor passa do que resta do crédito.")).toBeInTheDocument();
+    expect(sent).toEqual([]);
+
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "60,00{Enter}");
+    await waitFor(() =>
+      expect(sent).toEqual([[CREDIT_ID, { title_id: TITLE_ID, version: title.version, amount: 6_000 }]]),
+    );
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  it("gives the money back only with the proof, sent before the return", async () => {
+    vi.stubGlobal("XMLHttpRequest", XhrOverFetch);
+    serveAccounts([anAccount()]);
+    const uploads: string[] = [];
+    server.use(
+      rawHttp.get(URL_OF("/documents/duplicates"), () => HttpResponse.json({ duplicates: [], restricted_count: 0 })),
+      rawHttp.post(URL_OF("/documents"), async ({ request }) => {
+        uploads.push(await request.text());
+        return HttpResponse.json({ data: aDocument({ id: "new", type: "comprovante", refund: true }) }, { status: 201 });
+      }),
+      http.post("/partner-credits/{id}/return", async ({ request, response }) => {
+        sent.push(await request.json());
+        return response(201).json(moved);
+      }),
+    );
+    await open(aCredit({ can_return: true }));
+    await userEvent.click(screen.getByRole("button", { name: /^Devolver o crédito/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Devolver o crédito ao cliente" });
+    await userEvent.click(within(dialog).getByRole("combobox", { name: /Conta de onde/ }));
+    await userEvent.click(await screen.findByRole("option", { name: new RegExp(anAccount().name) }));
+    const submit = within(dialog).getByRole("button", { name: "Devolver dinheiro" });
+    await userEvent.click(submit);
+    expect(await within(dialog).findByText("A devolução não foi registrada.")).toBeInTheDocument();
+    expect(sent).toEqual([]);
+
+    await userEvent.upload(
+      within(dialog).getByLabelText("Comprovante da devolução"),
+      new File(["%PDF"], "devolucao.pdf", { type: "application/pdf" }),
+    );
+    await within(dialog).findByText("devolucao.pdf");
+    await userEvent.click(submit);
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ account_id: ACCOUNT_ID, amount: 97_000 });
+    expect(uploads[0]).toMatch(/name="refund"\r\n\r\ntrue/);
+  });
+
+  it("lists what was used, returned and undone, and undoes with a reason", async () => {
+    server.use(
+      http.delete("/partner-credits/{id}/moves/{move_id}", async ({ params, request, response }) => {
+        sent.push([params.id, params.move_id, await request.json()]);
+        return response(200).json(moved);
+      }),
+    );
+    await open(
+      aCredit({
+        balance: 67_000,
+        moves: [
+          aMove(),
+          aMove({
+            id: "01960000-0000-7000-8000-0000000c0006",
+            kind: "return",
+            title_id: null,
+            title_description: null,
+            undone: { at: "2026-12-03T12:00:00Z", by_name: "Maria", reason: "Conta errada." },
+          }),
+        ],
+      }),
+    );
+    const used = screen.getByRole("link", { name: "Venda de soja" }).closest("li");
+    expect(used).toHaveTextContent(/R\$\s300,00 usado em 01\/12\/2026 na conta a receber Venda de soja por João/);
+    expect(
+      screen.getByText(/R\$\s300,00 devolvido em 01\/12\/2026 por João\. Desfeito em 03\/12\/2026 por Maria\. Motivo: Conta errada\./),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Desfazer/ })).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole("button", { name: /^Desfazer R\$\s300,00 usado/ }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o uso do crédito?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Usado na conta errada.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer" }));
+    await waitFor(() => expect(sent).toEqual([[CREDIT_ID, MOVE_ID, { reason: "Usado na conta errada." }]]));
+  });
+
+  it("undoes only for who reverses payments, and says when nothing is left", async () => {
+    await open(aCredit({ balance: 0, moves: [aMove({ amount: 97_000 })] }), {
+      membership: restrictedTo("title:read", "settlement:create"),
+    });
+    expect(screen.getByText("O crédito deste cliente já foi todo usado ou devolvido.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Desfazer/ })).not.toBeInTheDocument();
+  });
+
+  it("names the payment made with a credit and doesn't reverse it here", async () => {
+    const title = {
+      ...aTitle({ kind: "receivable" }),
+      settlements: [aSettlement({ kind: "offset", account_id: null, account_name: null, offset_purpose: "credit_use" })],
+    };
+    serveTitle(() => title);
+    renderPage(<TitlePage kind="receivable" id={TITLE_ID} />);
+    expect((await screen.findAllByText("Crédito do cliente"))[0]).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Estornar a baixa/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Corrigir/ })).not.toBeInTheDocument();
   });
 });
