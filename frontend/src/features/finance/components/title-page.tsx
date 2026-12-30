@@ -86,7 +86,7 @@ import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
-import { REDO_TEXTS, canRedoSettlement, settlementActionName } from "../lib/settlement-redo";
+import { REDO_TEXTS, canRedoSettlement, closesWhenReversed, settlementActionName } from "../lib/settlement-redo";
 import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
 import { ReverseBothSidesDialog, SettleBothSidesDialog } from "../shared-accounts/components/both-sides-dialogs";
@@ -893,6 +893,7 @@ function useBaixaParam(title: TitleDetail, canRedo: boolean, onFound: (settlemen
   const open = useEffectEvent((id: string) => {
     const found = title.settlements.find((each) => each.id === id);
     if (!found) notify.info(REDO_TEXTS.notHere);
+    else if (canRedo && closesWhenReversed(title)) notify.info(REDO_TEXTS.undone);
     else if (canRedo && canRedoSettlement(found)) onFound(found);
     void setBaixa(null);
   });
@@ -1097,7 +1098,7 @@ function TitleView({
         title={{ ...title, settlements: listedSettlements }}
         kind={kind}
         canReverse={canReverse}
-        canRedo={canReverse && canSettle}
+        canRedo={canReverse && canSettle && !closesWhenReversed(title)}
         headingRef={settlementsHeading}
         onReverse={(settlement) => {
           if (settlement.card_label) {

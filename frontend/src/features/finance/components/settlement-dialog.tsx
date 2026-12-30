@@ -1115,7 +1115,7 @@ export function ReverseSettlementDialog({
         again ? REDO_TEXTS.confirm : offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm
       }
       pendingLabel={SETTLEMENT_TEXTS.reversePending}
-      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", PERIOD_CLOSED]}
+      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", "correction_of_undone_operation", PERIOD_CLOSED]}
       codeHints={{
         conflict: (
           <Button
@@ -1135,7 +1135,7 @@ export function ReverseSettlementDialog({
       onConfirm={async (reason) => {
         if (!settlement) return;
         try {
-          await remove.mutateAsync({ id: settlement.id, reason });
+          await remove.mutateAsync({ id: settlement.id, reason, to_correct: again });
         } catch (error) {
           if (!isNotFound(error)) throw error;
           notify.info(offset ? SETTLEMENT_TEXTS.offsetGone : SETTLEMENT_TEXTS.gone);

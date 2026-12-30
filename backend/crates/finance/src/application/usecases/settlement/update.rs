@@ -6,6 +6,8 @@ use uuid::Uuid;
 use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::settlement_paid_by_other;
+use crate::application::usecases::reversal::waits_only_for_its_payments;
+use crate::application::usecases::settlement::remove::CORRECTION_OF_UNDONE;
 use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::entities::offset::{Offset, reversal_is_final};
 use crate::enterprise::value_objects::card_kind::CardKind;
@@ -23,7 +25,8 @@ pub struct UpdateSettlementRequest {
     pub id: Uuid,
 }
 
-/// Always refuses: a payment is reversed with a reason and registered again. Kept for the
+/// Always refuses: a payment is reversed with a reason and registered again, except where the bill
+/// would close and take no other. Kept for the
 /// screens of the versions before, which get what to do instead.
 pub struct UpdateSettlementUseCase {
     repositories: Repositories,
@@ -89,6 +92,15 @@ impl UpdateSettlementUseCase {
         {
             return Err(rule("settlement_on_card", ON_CARD_NOT_EDITABLE));
         }
+        let title = self
+            .repositories
+            .titles
+            .find_any(actor.company_id(), settlement.title_id())
+            .await?
+            .ok_or(UseCaseError::NotFound("title"))?;
+        if waits_only_for_its_payments(&self.repositories, &title).await? {
+            return Err(rule("correction_of_undone_operation", CORRECTION_OF_UNDONE));
+        }
         Err(rule("settlement_edit_ended", EDIT_ENDED))
     }
 }
@@ -102,8 +114,10 @@ mod tests {
     use crate::application::usecases::settlement::register::{
         RegisterSettlementRequest, RegisterSettlementUseCase,
     };
-    use crate::enterprise::entities::settlement::Settlement;
+    use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
+    use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     struct Example {
         kit: Kit,
@@ -242,5 +256,56 @@ mod tests {
             example.kit.store.state().settlements,
             vec![example.settlement]
         );
+    }
+
+    #[tokio::test]
+    async fn an_undone_withdrawal_is_not_told_to_reverse_and_register_another() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let mut withdrawal = kit.withdrawal(100, "2026-03-10T15:00:00Z");
+        withdrawal.undo(true);
+        let title = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Receivable,
+            partner_id: Some(kit.producer),
+            description: "Retirada de Soja",
+            category_id: kit.income().id(),
+            origin: TitleOrigin::Withdrawal(withdrawal.id()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-03-10"),
+                amount: 1_000,
+            }],
+        })
+        .unwrap();
+        kit.store_title(&title);
+        kit.store.seed(|state| {
+            state
+                .withdrawals
+                .retain(|stored| stored.id() != withdrawal.id());
+            state.withdrawals.push(withdrawal);
+        });
+        let payment = Settlement::new(SettlementDraft {
+            company_id: kit.company_id,
+            title_id: title.id(),
+            installment_number: 1,
+            account_id: account.id(),
+            amount: 1_000,
+            interest: 0,
+            discount: 0,
+            settled_on: date("2026-04-10"),
+        })
+        .unwrap();
+        kit.store
+            .seed(|state| state.settlements.push(payment.clone()));
+
+        assert!(matches!(
+            UpdateSettlementUseCase::new(kit.repositories.clone())
+                .handle(&kit.owner(), UpdateSettlementRequest { id: payment.id() })
+                .await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "correction_of_undone_operation",
+                ..
+            }))
+        ));
     }
 }

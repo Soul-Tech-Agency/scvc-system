@@ -363,7 +363,7 @@ describe("ReverseSettlementDialog", () => {
     await waitFor(() => expect(reason).toHaveAccessibleDescription("O motivo tem caracteres inválidos."));
     expect(reason).toHaveFocus();
     expect(reason).toHaveValue("Data errada.");
-    expect(bodies).toEqual([{ reason: "Data errada." }]);
+    expect(bodies).toEqual([{ reason: "Data errada.", to_correct: false }]);
   });
 
   it("shows a network failure as a toast and keeps the dialog open", async () => {
