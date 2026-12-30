@@ -221,6 +221,7 @@ mod tests {
                 settled,
                 overpaid_after: 0,
                 delta: -48_900,
+                held_difference: 0,
             }],
         }
     }

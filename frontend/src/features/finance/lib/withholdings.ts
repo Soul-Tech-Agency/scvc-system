@@ -51,7 +51,7 @@ export const WITHHOLDING_TEXTS = {
   noPermission: "Você não tem permissão para ver os impostos.",
   noActive: "Nenhum imposto ativo.",
   revertedExplained:
-    "A compra foi desfeita depois de o imposto do mês ser pago com ela. O valor continua na conta do governo daquele mês, para o contador compensar.",
+    "A compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua na conta do governo daquele mês, para o contador compensar.",
   canceledTitle: "Saiu da conta do governo do mês.",
 };
 

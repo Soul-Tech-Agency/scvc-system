@@ -116,7 +116,7 @@ describe("WithholdingsPage", () => {
       "PISR$ 60,00R$ 0,00",
       "TotalR$ 906,95R$ 357,95",
     ]);
-    expect(screen.getByText(/^Revertido: a compra foi desfeita depois de o imposto do mês ser pago/)).toBeInTheDocument();
+    expect(screen.getByText(/^Revertido: a compra foi desfeita, ou deixou de reter o imposto/)).toBeInTheDocument();
     expect(
       screen.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês."),
     ).toBeInTheDocument();

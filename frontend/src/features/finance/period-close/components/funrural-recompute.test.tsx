@@ -40,7 +40,7 @@ function anItem(purchaseId: string, competence: string, resolved: string, amount
   };
 }
 
-function aGuide(month: string, before: number, after: number, settled = 0): Month {
+function aGuide(month: string, before: number, after: number, settled = 0, heldDifference = 0): Month {
   return {
     tax_id: TAX,
     tax_name: "Funrural",
@@ -52,6 +52,7 @@ function aGuide(month: string, before: number, after: number, settled = 0): Mont
     payable_after: after,
     settled,
     overpaid_after: 0,
+    held_difference: heldDifference,
   };
 }
 
@@ -79,18 +80,15 @@ function aPlan(digest: string, items: Item[], months: Month[]): RecomputePlan {
 type Body = { mode: string; purchase_ids?: string[]; plan_digest?: string; force?: boolean };
 
 const free = anItem(FREE, "2026-07-01", "2026-08-01", 10_000);
-const paid = anItem(PAID, "2026-07-01", "2026-06-01", 3_000);
+const paid = anItem(PAID, "2026-07-01", "2026-06-01", 3_000, "held_entering_settled");
 
 function planFor(ids: string[] | undefined): RecomputePlan {
   if (!ids) return aPlan("all", [free, paid, anItem(ELSEWHERE, "2026-03-01", "2026-04-01", 900)], []);
-  if (ids.includes(PAID)) {
-    return aPlan("both", [free, paid], [
-      aGuide("2026-06-01", 50_000, 53_000, 20_000),
-      aGuide("2026-07-01", 40_000, 27_000),
-      aGuide("2026-08-01", 5_000, 15_000),
-    ]);
-  }
-  return aPlan("free", [free], [aGuide("2026-07-01", 40_000, 30_000), aGuide("2026-08-01", 5_000, 15_000)]);
+  return aPlan("both", [free, paid], [
+    aGuide("2026-06-01", 50_000, 50_000, 20_000, 3_000),
+    aGuide("2026-07-01", 40_000, 30_000, 0, -3_000),
+    aGuide("2026-08-01", 5_000, 15_000),
+  ]);
 }
 
 function serveRecompute(plan: (ids: string[] | undefined) => RecomputePlan = planFor): Body[] {
@@ -142,23 +140,28 @@ describe("the Funrural recompute of a reopened month", () => {
     expect(bodies).toEqual([
       { mode: "dry_run" },
       { mode: "dry_run", purchase_ids: [FREE, PAID] },
-      { mode: "dry_run", purchase_ids: [FREE] },
     ]);
 
     await user.click(screen.getByRole("button", { name: "Aplicar recálculo" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Aplicar o recálculo do Funrural?" });
-    expect(bodies).toHaveLength(3);
+    expect((dialog.textContent ?? "").replace(/\u00a0/g, " ")).toContain(
+      "2 guias mudam de valor, como mostrado na página. De outros meses abertos, também mudam: Funrural de 08/2026, de R$ 50,00 para R$ 150,00. Guias já pagas, mesmo em parte, não são alteradas.",
+    );
+    expect(bodies).toHaveLength(2);
     await user.click(within(dialog).getByRole("button", { name: "Aplicar recálculo" }));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Funrural recalculado."));
-    expect(bodies[3]).toEqual({ mode: "apply", purchase_ids: [FREE], plan_digest: "free" });
+    expect(bodies[2]).toEqual({ mode: "apply", purchase_ids: [FREE, PAID], plan_digest: "both" });
     await waitFor(() => expect(screen.queryByRole("table", { name: "Guias que mudam" })).not.toBeInTheDocument());
   });
 
   it("offers nothing to apply when only a paid guide would change", async () => {
     serveMonth(() => aMonthDetail({ state: "reopened" }));
     const bodies = serveRecompute(() =>
-      aPlan("paid", [paid], [aGuide("2026-06-01", 50_000, 53_000, 20_000), aGuide("2026-07-01", 40_000, 37_000)]),
+      aPlan("paid", [paid], [
+        aGuide("2026-06-01", 50_000, 50_000, 20_000, 3_000),
+        aGuide("2026-07-01", 40_000, 40_000, 0, -3_000),
+      ]),
     );
     renderPage(<MonthPage month={MONTH} />);
     await userEvent.click(await screen.findByRole("button", { name: "Simular recálculo" }));

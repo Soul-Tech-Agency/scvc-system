@@ -1789,3 +1789,9 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - The owner is asked, per debt: only the owner, in person, offsets a grain debt with another harvest's balance, and only the owner reverses it. Other people see the debt and that the owner decides.
 - Replaces Q-31 (estoque) (a) of 2026-12-15 and the last sentence of AC-14a (`movement:create` was enough).
 - Canonical doc: `backend/crates/inventory/docs/stock-balances.md`.
+
+## 2026-12-28: a paid Funrural guide never changes by itself (user)
+
+- "A guide already paid, in full or in part, is never changed or reversed automatically": the payment stays, the difference is shown, no credit or offset is created. Existing guides are not rewritten.
+- Replaces the 2026-11-27 rule (Q-8, Q-6.1) that let purchases leave a partly paid guide while what was left covered the payment: now the recompute without force, a direct call included, and the live moves hold them; undoing a purchase or taking a tax off it leaves the guide as it is.
+- Canonical doc: `backend/crates/finance/docs/withholdings.md`.

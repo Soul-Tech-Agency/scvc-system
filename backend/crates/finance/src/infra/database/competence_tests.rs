@@ -953,6 +953,51 @@ async fn a_competence_move_never_leaves_a_paid_month_below_what_was_paid(pool: P
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_live_link_never_takes_a_purchase_off_a_guide_paid_in_part(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-10").await;
+    let moved = case.purchase("2026-09-28").await;
+    case.settle_month("2026-09-01", 1_000).await;
+
+    case.note(&moved, Some("2026-10-02"), 1, false).await;
+
+    let stored = case.stored(&moved).await;
+    assert_eq!(stored.competence().month(), month("2026-09-01"));
+    let pending = stored.competence().pending().unwrap();
+    assert_eq!(
+        (pending.month(), pending.reason().as_str()),
+        (month("2026-10-01"), "held_leaving_settled")
+    );
+    assert_eq!(case.amount("2026-09-01").await, 2 * FUNRURAL);
+    assert_eq!(case.amount("2026-10-01").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_undone_with_its_guide_paid_in_part_leaves_the_guide_as_it_is(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    case.purchase("2026-09-10").await;
+    let undone = case.purchase("2026-09-28").await;
+    case.settle_month("2026-09-01", 1_000).await;
+
+    RejectPurchaseUseCase::new(case.docs.repositories.clone())
+        .handle(
+            &Actor::system(None, case.docs.company_id()),
+            RejectPurchaseRequest {
+                purchase_id: undone.id(),
+                code: "insufficient_stock".to_string(),
+                inbox: inbox("finance.PurchaseRejected"),
+            },
+        )
+        .await
+        .unwrap();
+
+    let stored = case.stored(&undone).await;
+    assert_eq!(stored.withholdings()[0].status().as_str(), "reverted");
+    let guide = case.month("2026-09-01").await.unwrap();
+    assert_eq!((guide.amount(), guide.settled()), (2 * FUNRURAL, 1_000));
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_forced_apply_never_empties_a_paid_month_and_applies_the_rest(pool: PgPool) {
     let case = Case::new(&pool).await;
     let lone = case.purchase("2026-09-10").await;

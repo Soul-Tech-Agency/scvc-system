@@ -4330,6 +4330,103 @@ async fn a_tax_is_registered_withheld_on_purchases_and_listed_with_its_month_pay
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_direct_recompute_leaves_a_guide_paid_in_part_as_it_is_and_answers_the_difference(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        2_000 * SACK,
+    );
+    api.created(
+        "/board-prices",
+        json!({ "product_id": api.soybean, "effective_at": "2026-03-01T08:00:00-03:00", "price_per_sack": 6_000 }),
+    )
+    .await;
+    api.created(
+        "/withholding-taxes",
+        json!({
+            "name": "Funrural", "rate": "1.63", "withheld_by_default": true, "active": true,
+            "payee_id": api.supplier, "due_day": 20
+        }),
+    )
+    .await;
+    let purchase = json!({
+        "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+        "quantity": 500 * SACK, "purchased_on": "2026-03-10", "spot_price": {},
+        "producer_note": "with_note"
+    });
+    api.created("/purchases", purchase.clone()).await;
+    let moved = api.created("/purchases", purchase).await;
+    let guides = "/titles?origin=monthly_withholding";
+    let guide = api.ok(Method::GET, guides, None).await["data"][0].clone();
+    let cash = api
+        .created(
+            "/accounts",
+            json!({ "name": "Caixa", "kind": "cash", "opening_balance": 100_000, "opening_on": "2026-01-01" }),
+        )
+        .await;
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": guide["id"], "installment_number": 1,
+            "account_id": cash["id"], "amount": 1_000, "settled_on": "2026-04-12"
+        }),
+    )
+    .await;
+    sqlx::query("UPDATE finance.purchases SET purchased_on = '2026-04-10' WHERE id = $1")
+        .bind(Uuid::parse_str(&id(&moved)).unwrap())
+        .execute(&api.pool)
+        .await
+        .unwrap();
+    let uri = "/purchase-withholdings/recompute-competence";
+
+    let dry = api
+        .ok(Method::POST, uri, Some(json!({ "mode": "dry_run" })))
+        .await;
+    let applied = api
+        .ok(
+            Method::POST,
+            uri,
+            Some(json!({ "mode": "apply", "plan_digest": dry["data"]["plan_digest"] })),
+        )
+        .await;
+
+    for answer in [&dry["data"], &applied["data"]] {
+        assert_eq!(answer["items"].as_array().unwrap().len(), 1);
+        assert_eq!(answer["items"][0]["purchase_id"], moved["id"]);
+        assert_eq!(answer["items"][0]["outcome"], "held_leaving_settled");
+        let months: Vec<Value> = answer["months"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|month| {
+                json!([
+                    month["month"],
+                    month["payable_before"],
+                    month["payable_after"],
+                    month["settled"],
+                    month["held_difference"],
+                ])
+            })
+            .collect();
+        assert_eq!(
+            months,
+            [
+                json!(["2026-03-01", 97_800, 97_800, 1_000, -48_900]),
+                json!(["2026-04-01", 0, 0, 0, 48_900]),
+            ]
+        );
+    }
+    let after = api.ok(Method::GET, guides, None).await;
+    assert_eq!(after["meta"]["total"], 1);
+    assert_eq!(after["data"][0]["amount"], 97_800);
+}
+
+#[sqlx::test(migrations = false)]
 async fn an_inactive_tax_is_never_withheld_for_a_producer_and_the_withheld_list_is_newest_first(
     pool: PgPool,
 ) {
