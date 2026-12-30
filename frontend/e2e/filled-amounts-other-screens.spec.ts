@@ -167,6 +167,7 @@ const debt = {
   open_quantity: 18_000_000,
   status: "open",
   actions: { charge: true, offset: true, waive: true },
+  offset_sources: [],
 };
 
 const CASES: FieldCase[] = [
