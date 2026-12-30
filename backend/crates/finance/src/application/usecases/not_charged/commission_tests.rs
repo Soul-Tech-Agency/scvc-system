@@ -1,4 +1,4 @@
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
@@ -11,7 +11,7 @@ use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::brokerage::{
     BrokerageInput, BrokeragePatch, RateInput, RateValueInput, change_brokerage, undo, write_books,
 };
-use crate::application::usecases::fixtures::{Kit, sacks};
+use crate::application::usecases::fixtures::{Kit, date, sacks};
 use crate::application::usecases::reversal::asked_by;
 use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use crate::application::usecases::sale::reallocation::LineRequest;
@@ -19,7 +19,7 @@ use crate::application::usecases::sale::set_allocations::{
     SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
 };
 use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
-use crate::enterprise::entities::brokerage::Brokerage;
+use crate::enterprise::entities::brokerage::{Brokerage, BrokerageRecord};
 use crate::enterprise::entities::commission::{Commission, CommissionRecord};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
@@ -119,7 +119,8 @@ impl Sold {
             .store
             .live_titles()
             .into_iter()
-            .find(|title| title.kind() == TitleKind::Receivable)
+            .filter(|title| title.kind() == TitleKind::Receivable)
+            .max_by_key(Title::open_amount)
             .unwrap()
     }
 
@@ -179,20 +180,25 @@ impl Sold {
     }
 
     async fn change_rate(&self, kind: &str, cents: i64) {
+        self.change(
+            BrokerageInput {
+                rate: rate(kind, cents),
+                ..BrokerageInput::default()
+            },
+            None,
+        )
+        .await;
+    }
+
+    async fn change(&self, input: BrokerageInput, keeps: Option<i64>) {
         let contract = self.kit.store.state().contracts[0].clone();
         let books = change_brokerage(
             &self.kit.repositories,
             &self.kit.ports,
             &self.owner,
             &contract,
-            &BrokeragePatch::Set(BrokerageInput {
-                rate: Some(RateInput {
-                    kind: kind.to_string(),
-                    value: Some(RateValueInput::Cents(cents)),
-                }),
-                ..BrokerageInput::default()
-            }),
-            None,
+            &BrokeragePatch::Set(input),
+            keeps,
         )
         .await
         .unwrap();
@@ -205,6 +211,13 @@ impl Sold {
             .await
             .unwrap();
     }
+}
+
+fn rate(kind: &str, cents: i64) -> Option<RateInput> {
+    Some(RateInput {
+        kind: kind.to_string(),
+        value: Some(RateValueInput::Cents(cents)),
+    })
 }
 
 #[tokio::test]
@@ -570,4 +583,136 @@ async fn the_bill_and_the_commission_of_a_whole_load_may_be_under_different_orig
 
         assert_eq!(previewed.commission.commissions.len(), 1);
     }
+}
+
+/// The broker of `sold` moves to a fixed amount of 50,000, receives 20,000 of it and is replaced,
+/// keeping the whole amount, on 2026-04-01. Answers the new brokerage.
+async fn replaced_after_part_of_a_fixed_amount(sold: &Sold, kind: &str, cents: i64) -> Uuid {
+    sold.change_rate("fixed", 50_000).await;
+    sold.kit.pay(&sold.payable().unwrap(), 20_000);
+    let other = Uuid::now_v7();
+    sold.kit
+        .partners
+        .set(sold.kit.company_id, other, "Outro Corretor");
+    sold.change(
+        BrokerageInput {
+            broker_id: Some(other),
+            rate: rate(kind, cents),
+            ..BrokerageInput::default()
+        },
+        Some(50_000),
+    )
+    .await;
+    sold.kit.store.seed(|state| {
+        let old = state
+            .brokerages
+            .iter_mut()
+            .find(|brokerage| brokerage.id() == sold.brokerage.id())
+            .unwrap();
+        *old = Brokerage::restore(BrokerageRecord {
+            id: old.id(),
+            company_id: old.company_id(),
+            contract_id: old.contract_id(),
+            broker_id: old.broker_id(),
+            rate: old.rate(),
+            due_on: old.due_on(),
+            ended_at: Some("2026-04-01T15:00:00Z".parse().unwrap()),
+            created_at: old.created_at(),
+            on_net: old.on_net(),
+        });
+    });
+    sold.kit
+        .brokerages()
+        .into_iter()
+        .find(|brokerage| brokerage.broker_id() == other)
+        .unwrap()
+        .id()
+}
+
+async fn deliver(sold: &Sold, occurred_at: &str) {
+    let contract_id = sold.kit.store.state().contracts[0].id();
+    let sale = sold.kit.sale(sold.kit.buyer, 500, occurred_at);
+    UpdateSaleUseCase::new(sold.kit.repositories.clone(), sold.kit.ports.clone())
+        .handle(
+            &sold.owner,
+            UpdateSaleRequest {
+                id: sale.id(),
+                buyer_id: None,
+                price_per_sack: None,
+                contract_id: Some(contract_id),
+                version: None,
+                confirm_end_allocations: None,
+                confirm_over_contract: None,
+                due_on: None,
+            },
+        )
+        .await
+        .unwrap();
+}
+
+fn active_of(kit: &Kit, brokerage_id: Uuid) -> Vec<(NaiveDate, Option<i64>)> {
+    kit.commissions()
+        .into_iter()
+        .filter(|commission| {
+            commission.brokerage_id() == brokerage_id && commission.status().is_active()
+        })
+        .map(|commission| (commission.earned_on(), commission.value()))
+        .collect()
+}
+
+fn values_of(kit: &Kit, brokerage_id: Uuid) -> Vec<Option<i64>> {
+    active_of(kit, brokerage_id)
+        .into_iter()
+        .map(|(_, value)| value)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_new_rate_of_the_new_broker_pays_only_the_load_the_old_fixed_amount_did_not_cover() {
+    let sold = sold().await;
+    let next = replaced_after_part_of_a_fixed_amount(&sold, "fixed", 40_000).await;
+    deliver(&sold, "2026-05-10T15:00:00Z").await;
+
+    sold.change_rate("per_sack", 10).await;
+
+    assert_eq!(
+        active_of(&sold.kit, next),
+        [(date("2026-05-10"), Some(5_000))]
+    );
+    assert_eq!(values_of(&sold.kit, sold.brokerage.id()), [Some(50_000)]);
+}
+
+#[tokio::test]
+async fn a_commission_not_charged_before_or_after_the_replacement_returns_to_neither_broker() {
+    let sold = sold().await;
+    sold.not_charge(6_000_000, true).await;
+    let next = replaced_after_part_of_a_fixed_amount(&sold, "fixed", 40_000).await;
+    sold.change_rate("per_sack", 10).await;
+    deliver(&sold, "2026-05-10T15:00:00Z").await;
+    assert_eq!(
+        active_of(&sold.kit, next),
+        [(date("2026-05-10"), Some(5_000))]
+    );
+    sold.not_charge(6_000_000, true).await;
+
+    sold.change_rate("fixed", 30_000).await;
+    sold.change_rate("per_sack", 20).await;
+
+    assert!(active_of(&sold.kit, next).is_empty());
+    assert_eq!(values_of(&sold.kit, sold.brokerage.id()), [Some(50_000)]);
+    assert_eq!(sold.kit.store.state().commission_reversals.len(), 2);
+}
+
+#[tokio::test]
+async fn today_a_load_entered_after_the_replacement_with_an_earlier_date_pays_both_brokers() {
+    let sold = sold().await;
+    let next = replaced_after_part_of_a_fixed_amount(&sold, "per_sack", 10).await;
+
+    deliver(&sold, "2026-03-12T15:00:00Z").await;
+
+    assert_eq!(
+        active_of(&sold.kit, next),
+        [(date("2026-03-12"), Some(5_000))]
+    );
+    assert_eq!(values_of(&sold.kit, sold.brokerage.id()), [Some(50_000)]);
 }
