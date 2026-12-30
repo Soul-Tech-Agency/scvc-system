@@ -2085,36 +2085,16 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn the_owners_are_told_of_a_partners_new_payment_account_through_the_dispatcher(
-        pool: PgPool,
-    ) {
+    async fn the_owners_are_told_of_a_partners_new_payment_account_only_in_the_bell(pool: PgPool) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
         let company = api.company_of(&token).await;
 
         partner_with_pix(&api, &token, &company).await;
 
-        let sent = api.sent_with("payment_account_changed").await;
-        let mut channels: Vec<(String, String)> = sent
-            .iter()
-            .map(|message| {
-                (
-                    message.channel.as_str().to_string(),
-                    message.destination.clone(),
-                )
-            })
-            .collect();
-        channels.sort();
-        assert_eq!(
-            channels,
-            [
-                ("email".to_string(), "dora@example.com".to_string()),
-                ("whatsapp".to_string(), "+5514955555555".to_string()),
-            ]
-        );
         assert!(
-            sent.iter()
-                .all(|message| !message.body.contains("52998224725"))
+            api.sent_with("payment_account_changed").await.is_empty(),
+            "the bell tells it"
         );
         let (status, _, told) = api
             .call(

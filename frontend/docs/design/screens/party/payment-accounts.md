@@ -29,7 +29,7 @@ Desktop, a partner with two accounts:
 | Dados   Contas para pagamento   Impostos retidos                 |
 |         ---------------------                                    |
 | Cadastrar ou mudar uma conta para pagamento gera um aviso aos    |
-| donos da companhia, por e-mail e WhatsApp. O aviso não leva a    |
+| donos da companhia, no sininho do sistema. O aviso não leva a    |
 | chave nem os dados da conta.                                     |
 |                                                                  |
 | +--------------------------------------------------------------+ |

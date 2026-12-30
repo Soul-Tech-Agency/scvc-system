@@ -45,7 +45,7 @@ Every audit record of an account (`party.partner_payment_account.register`, `.up
 
 ## The owners are told
 
-Every `register`, and every `update` that changes anything (the primary included), publishes `PartnerPaymentAccountChanged`, so `notification` tells the company's owners by e-mail and by WhatsApp: changing where the money goes is a fraud risk. The message names the method, never the key or the account (see `notification`'s templates).
+Every `register`, and every `update` that changes anything (the primary included), is told to the company's owners in the bell: changing where the money goes is a fraud risk. It also publishes `PartnerPaymentAccountChanged`, which `notification` only records: since the bell shows it, nothing goes out by e-mail or WhatsApp (user, 2026-12-29).
 
 **In the bell (user, 2026-12-29).** `GET /payment-account-changes` answers an owner every account registered or changed in the last 7 days, by anyone, at most the 20 newest, and how many there are: the partner, the method, whether it is new, who did it, and when, never the key, the account, or the holder. The owner's own changes come too (`by_you`), so he notices one made with his access; they make no sound. An account that only stopped being the primary because another became it isn't told, nor is a removal. It is read from the audit, through `PaymentAccountChangeDirectory`, so there is no table of its own.
 
