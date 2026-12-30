@@ -1386,6 +1386,46 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn an_entry_of_soybean_without_discount_is_shown_filtered_and_approved(pool: PgPool) {
+        let api = api(&pool).await;
+        let waiting = "/tickets?single_discount_waiting=true";
+        let id = manual_ticket_id(&api).await;
+        let mut exit = manual_body(&api);
+        exit["direction"] = json!("outbound");
+        exit["tractor_plate"] = json!("XYZ9A87");
+        let (status, sent) = api.owner(Method::POST, "/manual-tickets", Some(exit)).await;
+        assert_eq!(status, StatusCode::CREATED, "{sent}");
+        assert!(sent["data"]["single_discount"].is_null());
+
+        let (_, before) = api.owner(Method::GET, waiting, None).await;
+        assert_eq!(before["meta"]["total"], 1, "{before}");
+        assert_eq!(before["data"][0]["id"], id);
+        assert_eq!(
+            before["data"][0]["single_discount"],
+            json!({ "approval": null })
+        );
+
+        let (status, approved) = api
+            .owner(
+                Method::POST,
+                &format!("/tickets/{id}/single-discount/approve"),
+                Some(json!({ "reason": "Grão seco e limpo" })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{approved}");
+        assert_eq!(
+            approved["data"]["single_discount"]["approval"]["reason"],
+            "Grão seco e limpo"
+        );
+        let (_, after) = api.owner(Method::GET, waiting, None).await;
+        assert_eq!(after["meta"]["total"], 0);
+        let (_, others) = api
+            .owner(Method::GET, "/tickets?single_discount_waiting=false", None)
+            .await;
+        assert_eq!(others["meta"]["total"], 2);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_heavy_ticket_enters_is_listed_and_leaves_the_list_when_a_person_checks_it(
         pool: PgPool,
     ) {

@@ -390,8 +390,11 @@ pub struct TicketFilter {
     /// the others.
     pub awaiting_month: Option<bool>,
     pub do_not_post: Option<bool>,
-    /// `Some(true)`: only the tickets with a single kind of discount nobody approved yet.
+    /// `Some(true)`: only the tickets with a single kind of discount, or none on
+    /// `discounted_product_ids`, nobody approved yet.
     pub single_discount_waiting: Option<bool>,
+    /// The products that usually have discounts; read only with `single_discount_waiting`.
+    pub discounted_product_ids: Vec<Uuid>,
     /// `Some(true)`: only the scale tickets of 60 t or more nobody checked yet.
     pub weight_check_waiting: Option<bool>,
     /// `false` hides the removed tickets; `true` shows only them.

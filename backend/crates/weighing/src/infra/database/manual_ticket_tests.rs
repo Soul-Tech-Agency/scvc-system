@@ -158,7 +158,8 @@ const SNAPSHOT: [&str; 10] = [
     "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
                            'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
+                           'weight_checked_by_user_id', 'weight_checked_kg',
+                           'warns_no_discount'])::text
      FROM weighing.tickets t ORDER BY id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_products r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_participants r ORDER BY ticket_id, partner_type",

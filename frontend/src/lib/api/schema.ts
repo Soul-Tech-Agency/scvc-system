@@ -22777,7 +22777,7 @@ export interface components {
             scale_responsible_user_id: string | null;
             /** Format: date-time */
             second_weighing_at: string;
-            /** @description Only on an inbound ticket with one kind of discount above 0 kg: without an `approval` it waits to be checked */
+            /** @description Only on an inbound ticket with one kind of discount above 0 kg, or with none when its product is corn or soybean: without an `approval` it waits to be checked */
             single_discount?: components["schemas"]["TicketSingleDiscountData"];
             /** Format: uuid */
             stock_movement_id: string | null;
@@ -78869,7 +78869,7 @@ export interface operations {
                 possible_duplicate?: boolean;
                 awaiting_month?: boolean;
                 do_not_post?: boolean;
-                /** @description `true`: only the tickets with a single kind of discount that nobody approved yet */
+                /** @description `true`: only the tickets with one kind of discount, or none, that nobody approved yet */
                 single_discount_waiting?: boolean;
                 /** @description `true`: only the scale tickets of 60.000 kg gross or more that nobody checked yet */
                 weight_check_waiting?: boolean;

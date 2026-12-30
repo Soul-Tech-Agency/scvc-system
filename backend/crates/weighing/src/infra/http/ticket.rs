@@ -1411,7 +1411,7 @@ pub struct TicketData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     removal: Option<TicketRemovalData>,
-    /// Only on an inbound ticket with one kind of discount above 0 kg: without an `approval` it waits to be checked
+    /// Only on an inbound ticket with one kind of discount above 0 kg, or with none when its product is corn or soybean: without an `approval` it waits to be checked
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     single_discount: Option<TicketSingleDiscountData>,
@@ -1599,7 +1599,7 @@ impl TicketData {
                     .map(str::to_string),
             }),
             single_discount: ticket
-                .has_single_discount()
+                .has_discount_to_check(labels.expects_discounts(ticket))
                 .then(|| TicketSingleDiscountData {
                     approval: ticket.single_discount_approval().map(|approval| {
                         TicketSingleDiscountApprovalData {
@@ -1725,7 +1725,7 @@ pub struct TicketListQuery {
     possible_duplicate: Option<bool>,
     awaiting_month: Option<bool>,
     do_not_post: Option<bool>,
-    /// `true`: only the tickets with a single kind of discount that nobody approved yet
+    /// `true`: only the tickets with one kind of discount, or none, that nobody approved yet
     single_discount_waiting: Option<bool>,
     /// `true`: only the scale tickets of 60.000 kg gross or more that nobody checked yet
     weight_check_waiting: Option<bool>,

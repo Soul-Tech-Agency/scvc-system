@@ -327,9 +327,13 @@ impl FakeStore {
             && filter
                 .do_not_post
                 .is_none_or(|wanted| ticket.stock().do_not_post() == wanted)
-            && filter
-                .single_discount_waiting
-                .is_none_or(|wanted| ticket.single_discount_waits() == wanted)
+            && filter.single_discount_waiting.is_none_or(|wanted| {
+                let expects_discounts = product_alias
+                    .as_ref()
+                    .and_then(ProductAlias::product_id)
+                    .is_some_and(|id| filter.discounted_product_ids.contains(&id));
+                ticket.discount_check_waits(expects_discounts) == wanted
+            })
             && filter
                 .weight_check_waiting
                 .is_none_or(|wanted| ticket.weight_check_waits() == wanted)

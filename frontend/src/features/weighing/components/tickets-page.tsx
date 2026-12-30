@@ -154,7 +154,7 @@ const CORRECTED_OPTIONS = [
 
 const REMOVED_OPTIONS = [{ value: "true", label: "Só removidos" }];
 const WEIGHT_OPTIONS = [{ value: "conferir", label: "Para conferir" }];
-const DISCOUNT_OPTIONS = [{ value: "conferir", label: "Um só, para conferir" }];
+const DISCOUNT_OPTIONS = [{ value: "conferir", label: "Um só ou nenhum, para conferir" }];
 
 type Bool = (typeof BOOLEAN_VALUES)[number];
 
@@ -669,7 +669,7 @@ function TicketsList() {
     filterChips.push(chipOf("corrigido", "Correção", text, { corrigido: null }));
   }
   if (filters.desconto) {
-    filterChips.push(chipOf("desconto", "Desconto", "Um só, para conferir", { desconto: null }));
+    filterChips.push(chipOf("desconto", "Desconto", "Um só ou nenhum, para conferir", { desconto: null }));
   }
   if (filters.peso) {
     filterChips.push(chipOf("peso", "Peso", "Para conferir", { peso: null }));

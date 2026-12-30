@@ -73317,7 +73317,7 @@
           {
             "name": "single_discount_waiting",
             "in": "query",
-            "description": "`true`: only the tickets with a single kind of discount that nobody approved yet",
+            "description": "`true`: only the tickets with one kind of discount, or none, that nobody approved yet",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -123988,7 +123988,7 @@
           },
           "single_discount": {
             "$ref": "#/components/schemas/TicketSingleDiscountData",
-            "description": "Only on an inbound ticket with one kind of discount above 0 kg: without an `approval` it waits to be checked"
+            "description": "Only on an inbound ticket with one kind of discount above 0 kg, or with none when its product is corn or soybean: without an `approval` it waits to be checked"
           },
           "stock_movement_id": {
             "type": [
