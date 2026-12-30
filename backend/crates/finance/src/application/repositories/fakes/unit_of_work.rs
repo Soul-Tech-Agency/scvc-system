@@ -1362,6 +1362,7 @@ impl UnitOfWork for FakeFinance {
             deleted_brokerages,
             commissions,
             deleted_commissions,
+            commission_marks,
             quality_standards,
             contract_qualities,
             harvest_closings,
@@ -1507,6 +1508,7 @@ impl UnitOfWork for FakeFinance {
             .retain(|mark| !purged_title_marks.contains(&mark.id()));
         apply_plain!(state.offsets, offsets);
         apply_plain!(state.settlements, settlements);
+        state.commission_marks.extend(commission_marks);
         state.board_prices.extend(board_prices);
         state.board_prices.retain(|stored| {
             !deleted_board_prices

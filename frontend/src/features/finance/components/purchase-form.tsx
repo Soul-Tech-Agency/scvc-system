@@ -103,6 +103,7 @@ import { BOARD_PRICE_SELECT_TEXTS } from "./board-price-select";
 import { CONTRACT_SELECT_TEXTS } from "./contract-select";
 import { InfoNotice } from "./detail-parts";
 import { InstallmentsField } from "./installments-field";
+import { isOverContract, useOverContractConfirm } from "./over-contract-confirm";
 import { PurchasePriceFields, announcementFor, useChosenContract } from "./purchase-price-fields";
 import { RadioField } from "@/components/shared/radio-field";
 import { WithholdingTaxesField } from "./withholding-taxes-field";
@@ -516,6 +517,8 @@ function PurchaseForm({
   const withoutNote = producerNote === "without";
   const withoutHarvest = harvest === WITHOUT_HARVEST;
   const { isSubmitting } = form.formState;
+  const overContract = useOverContractConfirm();
+  const overConfirmed = useRef<string | null>(null);
   const negativeBalance = useNegativeBalanceConfirm({
     onBack: () => {
       backToQuantity.current = true;
@@ -733,27 +736,39 @@ function PurchaseForm({
     if (blockers.length > 0) return;
     let id = "";
     let alreadySaved = false;
-    const save = async (body: PurchaseFormValues) => {
+    const save = async (body: PurchaseFormValues & { confirm_over_contract?: boolean }) => {
       const saved = await register.mutateAsync({ ...body, answerLost: answerLost.current });
       id = saved.purchase.id;
       alreadySaved = saved.alreadySaved;
     };
     const typed = JSON.stringify(valid);
+    const over = () => (overConfirmed.current === typed ? { confirm_over_contract: true } : {});
     const saveConfirmed = () => {
       confirmed.current = typed;
-      return save({ ...valid, confirm_negative_balance: true });
+      return save({ ...valid, ...over(), confirm_negative_balance: true });
     };
-    try {
+    const send = async () => {
       if (confirmed.current === typed) await saveConfirmed();
       else {
-        await save(valid).catch((refusal: unknown) => {
+        await save({ ...valid, ...over() }).catch((refusal: unknown) => {
           if (!isNegativeBalanceUnconfirmed(refusal) || outcome.hasLeft()) throw refusal;
           return negativeBalance.ask(refusal, saveConfirmed);
         });
       }
+    };
+    try {
+      await send().catch(async (refusal: unknown) => {
+        if (!isOverContract(refusal) || outcome.hasLeft()) throw refusal;
+        if (!(await overContract.ask(refusal.message))) throw refusal;
+        overConfirmed.current = typed;
+        await send();
+      });
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
-      if (!isLostAnswer(error)) confirmed.current = null;
+      if (!isLostAnswer(error)) {
+        confirmed.current = null;
+        overConfirmed.current = null;
+      }
       setHeld(
         isLostAnswer(error) && valid.purchased_at
           ? { purchased_on: valid.purchased_on, purchased_at: valid.purchased_at }
@@ -766,6 +781,7 @@ function PurchaseForm({
     }
     answerLost.current = false;
     confirmed.current = null;
+    overConfirmed.current = null;
     setHeld(null);
     const done = fixation ? PURCHASE_FORM_TEXTS.doneFixation : PURCHASE_FORM_TEXTS.done;
     outcome.saved(alreadySaved, done);
@@ -1149,6 +1165,7 @@ function PurchaseForm({
         />
       </Form>
       {negativeBalance.dialog}
+      {overContract.dialog}
     </div>
   );
 }

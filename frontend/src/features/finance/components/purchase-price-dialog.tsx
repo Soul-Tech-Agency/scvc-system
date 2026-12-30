@@ -39,6 +39,7 @@ import {
   type PurchasePriceValues,
 } from "../schemas/purchase-schema";
 import { RefreshAlert } from "./detail-parts";
+import { isOverContract, useOverContractConfirm } from "./over-contract-confirm";
 import { PurchasePriceFields, announcementFor, useChosenContract } from "./purchase-price-fields";
 
 export const PURCHASE_PRICE_DIALOG_TEXTS = {
@@ -120,6 +121,7 @@ function PriceForm({
       ],
     });
   const [blocking, setBlocking] = useState<Blocking | null>(null);
+  const overContract = useOverContractConfirm();
   const [announcement, setAnnouncement] = useState("");
   const chosen = useChosenContract(pricing === "contract" ? contract : null).data ?? null;
   const input: PurchasePriceInput = {
@@ -159,7 +161,10 @@ function PriceForm({
   const onSubmit = async (body: PurchasePriceValues) => {
     setBlocking(null);
     try {
-      await update.mutateAsync(body);
+      await update.mutateAsync(body).catch(async (refusal: unknown) => {
+        if (!isOverContract(refusal) || !(await overContract.ask(refusal.message))) throw refusal;
+        await update.mutateAsync({ ...body, confirm_over_contract: true });
+      });
     } catch (error) {
       if (isApiError(error)) {
         if (error.code === "purchase_not_pending") setBlocking({ message: error.message, closes: true });
@@ -178,41 +183,44 @@ function PriceForm({
   };
 
   return (
-    <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
-      {blocking ? <RefreshAlert message={blocking.message} onRefresh={refresh} /> : null}
-      <PurchasePriceFields
-        producerId={purchase.producer_id}
-        productId={purchase.product_id}
-        productName={purchase.product_name}
-        harvestId={purchase.harvest_id}
-        withoutHarvest={purchase.harvest_id === null}
-        date={purchase.purchased_on}
-        at={purchase.purchased_at ? Date.parse(purchase.purchased_at) : undefined}
-        time={purchase.purchased_at ? brasiliaParts(purchase.purchased_at).time : undefined}
-        quantity={purchase.quantity}
-        allowLater={false}
-        insideDialog
-        onPricingChange={(next) => setAnnouncement(announcementFor(next))}
-      />
-      <div className="flex flex-col gap-1 text-sm">
-        {summary ? <p className="font-medium tabular-nums">{summary}</p> : null}
-        {due ? <p>{`${due} ${PURCHASE_PRICE_DIALOG_TEXTS.splitLater}`}</p> : null}
-      </div>
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
-      <p role="status" className="sr-only">
-        {polite}
-      </p>
-      <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel}>
-          {CANCEL_LABEL}
-        </Button>
-        <SubmitButton pendingLabel={PURCHASE_PRICE_DIALOG_TEXTS.pending} disabled={blocking?.closes === true}>
-          {PURCHASE_PRICE_DIALOG_TEXTS.submit}
-        </SubmitButton>
-      </DialogFooter>
-    </Form>
+    <>
+      <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
+        {blocking ? <RefreshAlert message={blocking.message} onRefresh={refresh} /> : null}
+        <PurchasePriceFields
+          producerId={purchase.producer_id}
+          productId={purchase.product_id}
+          productName={purchase.product_name}
+          harvestId={purchase.harvest_id}
+          withoutHarvest={purchase.harvest_id === null}
+          date={purchase.purchased_on}
+          at={purchase.purchased_at ? Date.parse(purchase.purchased_at) : undefined}
+          time={purchase.purchased_at ? brasiliaParts(purchase.purchased_at).time : undefined}
+          quantity={purchase.quantity}
+          allowLater={false}
+          insideDialog
+          onPricingChange={(next) => setAnnouncement(announcementFor(next))}
+        />
+        <div className="flex flex-col gap-1 text-sm">
+          {summary ? <p className="font-medium tabular-nums">{summary}</p> : null}
+          {due ? <p>{`${due} ${PURCHASE_PRICE_DIALOG_TEXTS.splitLater}`}</p> : null}
+        </div>
+        <p role="status" className="sr-only">
+          {announcement}
+        </p>
+        <p role="status" className="sr-only">
+          {polite}
+        </p>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onCancel}>
+            {CANCEL_LABEL}
+          </Button>
+          <SubmitButton pendingLabel={PURCHASE_PRICE_DIALOG_TEXTS.pending} disabled={blocking?.closes === true}>
+            {PURCHASE_PRICE_DIALOG_TEXTS.submit}
+          </SubmitButton>
+        </DialogFooter>
+      </Form>
+      {overContract.dialog}
+    </>
   );
 }
 

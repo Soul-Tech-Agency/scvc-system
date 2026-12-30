@@ -101,6 +101,9 @@ pub struct RegisterPurchaseBody {
     /// Required (`true`) to register a purchase that leaves the producer's balance below zero.
     #[serde(default)]
     confirm_negative_balance: bool,
+    /// Required (`true`) to buy above what the purchase contract still has
+    #[serde(default)]
+    confirm_over_contract: bool,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -111,6 +114,9 @@ pub struct UpdatePurchaseBody {
     producer_note: Option<ProducerNoteData>,
     withholding_tax_ids: Option<Vec<Uuid>>,
     installments: Option<Vec<InstallmentBody>>,
+    /// Required (`true`) to price by a purchase contract with less left than the quantity
+    #[serde(default)]
+    confirm_over_contract: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -398,6 +404,7 @@ pub async fn register(
 ) -> Result<(StatusCode, Json<RegisteredPurchaseBody>), UseCaseError> {
     let response =
         RegisterPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .confirming_over_contract(body.confirm_over_contract)
             .handle(
                 &actor,
                 RegisterPurchaseRequest {
@@ -540,6 +547,7 @@ pub async fn update(
     ApiJson(body): ApiJson<UpdatePurchaseBody>,
 ) -> Result<Json<PurchaseBody>, UseCaseError> {
     let response = UpdatePurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .confirming_over_contract(body.confirm_over_contract)
         .handle(
             &actor,
             UpdatePurchaseRequest {

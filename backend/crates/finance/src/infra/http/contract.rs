@@ -75,6 +75,8 @@ pub struct BrokerageBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<NaiveDate>, example = "2026-06-30")]
     due_on: Option<Option<NaiveDate>>,
+    /// A percentage on the net value (less the taxes withheld); purchase contracts only
+    on_net: Option<bool>,
 }
 
 impl BrokerageBody {
@@ -83,6 +85,7 @@ impl BrokerageBody {
             broker_id: self.broker_id,
             rate: self.rate.map(RateBody::input),
             due_on: self.due_on,
+            on_net: self.on_net,
         }
     }
 }
@@ -285,6 +288,8 @@ pub struct ContractBrokerageData {
     #[schema(required = true, example = "Valdemar")]
     broker_name: Option<String>,
     rate: RateData,
+    /// A percentage taken on the net value instead of the gross
+    on_net: bool,
     #[schema(required = true, example = "2026-06-30")]
     due_on: Option<NaiveDate>,
     #[schema(required = true, example = 9_575)]
@@ -309,6 +314,7 @@ impl ContractBrokerageData {
             broker_id: brokerage.broker_id(),
             broker_name: labels.partner(brokerage.broker_id()).map(str::to_string),
             rate: RateData::of(brokerage.rate()),
+            on_net: brokerage.on_net(),
             due_on: brokerage.due_on(),
             commissions_total: owed.map(|owed| owed.commissions_total),
             title_id: payable.map(|title| title.id()),

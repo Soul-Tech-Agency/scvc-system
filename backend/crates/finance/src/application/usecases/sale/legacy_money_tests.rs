@@ -176,6 +176,7 @@ fn rate(kit: &Kit, kind: &str, cents: i64) -> BrokeragePatch {
             value: Some(RateValueInput::Cents(cents)),
         }),
         due_on: None,
+        on_net: None,
     })
 }
 

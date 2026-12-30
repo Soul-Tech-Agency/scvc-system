@@ -145,11 +145,11 @@ export function BrokerageSection({
           value={
             contract.agreed_value != null && brokerage.rate.kind === "fixed" ? (
               <>
-                {`${rateText(brokerage.rate, contract.kind)} · por saca: `}
+                {`${rateText(brokerage.rate, contract.kind, brokerage.on_net)} · por saca: `}
                 <EmptyValue hiddenText={NOT_BY_VALUE_TEXT} />
               </>
             ) : (
-              rateText(brokerage.rate, contract.kind)
+              rateText(brokerage.rate, contract.kind, brokerage.on_net)
             )
           }
         />

@@ -112,13 +112,14 @@ export type ContractFormInput = {
   ratePercent: PercentFieldValue;
   rateFixed: NumberFieldValue;
   brokerDueOn: string;
+  brokerBase: "gross" | "net";
   qualityItems: QualityRowInput[];
   qualityTouched: boolean;
   barter: string[];
   buyers: string[];
 };
 
-export type BrokerageValues = { broker_id: string; rate: RateTerms; due_on: string | null };
+export type BrokerageValues = { broker_id: string; rate: RateTerms; due_on: string | null; on_net?: boolean };
 
 export type ContractFormValues = {
   kind: ContractKind;
@@ -152,6 +153,7 @@ export function brokerageBody(values: BrokerageValues): BrokerageBody {
   return {
     broker_id: values.broker_id,
     rate: { kind: rate.kind, value },
+    ...(values.on_net ? { on_net: true } : {}),
     ...(values.due_on ? { due_on: values.due_on } : {}),
   };
 }
@@ -258,6 +260,7 @@ export function contractFormSchema({
       ratePercent: z.custom<PercentFieldValue>(),
       rateFixed: z.custom<NumberFieldValue>(),
       brokerDueOn: z.string(),
+      brokerBase: z.enum(["gross", "net"]),
       qualityItems: z.array(qualityRowSchema),
       qualityTouched: z.boolean(),
       barter: z.array(z.string()),
@@ -337,7 +340,15 @@ export function contractFormSchema({
         if (issue) add(issue.path, issue.message);
         if (brokerDueOn !== "" && !isCalendarDate(brokerDueOn)) add("brokerDueOn", DATE_MESSAGES.invalid);
         const rate = rateOf(values);
-        if (rate) brokerage = { broker_id: values.broker, rate, due_on: brokerDueOn === "" ? null : brokerDueOn };
+        const onNet = values.kind === "purchase" && values.rateKind === "percentage" && values.brokerBase === "net";
+        if (rate) {
+          brokerage = {
+            broker_id: values.broker,
+            rate,
+            due_on: brokerDueOn === "" ? null : brokerDueOn,
+            ...(onNet ? { on_net: true } : {}),
+          };
+        }
       }
       const sale = kind === "sale";
       if (sale) {

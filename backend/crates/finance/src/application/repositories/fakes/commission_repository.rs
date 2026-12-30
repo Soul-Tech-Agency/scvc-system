@@ -9,37 +9,39 @@ use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
 use crate::enterprise::entities::brokerage::Brokerage;
-use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::entities::commission::{Commission, CommissionMark, paid_shares};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 fn settled_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
-    let mut counted: Vec<&Commission> = state
-        .commissions
-        .iter()
-        .filter(|commission| commission.company_id() == company_id && commission.status().counts())
-        .collect();
-    counted.sort_by_key(|commission| {
-        (
-            commission.earned_on(),
-            commission.created_at(),
-            commission.id(),
-        )
-    });
     let mut paid: HashMap<Uuid, i64> = HashMap::new();
     for title in state.titles.iter().filter(|title| !title.is_removed()) {
         if let TitleOrigin::Brokerage(id) = title.origin() {
             paid.insert(id, title.settled());
         }
     }
-    let mut shares = HashMap::new();
-    for commission in counted {
-        let left = paid.entry(commission.brokerage_id()).or_insert(0);
-        let share = commission.counted().min((*left).max(0));
-        *left -= share;
-        shares.insert(commission.id(), share);
-    }
-    shares
+    paid_shares(
+        state
+            .commissions
+            .iter()
+            .filter(|commission| commission.company_id() == company_id),
+        &paid,
+        &live_marks(state, company_id),
+    )
+}
+
+fn live_marks(state: &State, company_id: Uuid) -> Vec<CommissionMark> {
+    state
+        .commission_marks
+        .iter()
+        .filter(|mark| {
+            mark.company_id == company_id
+                && state.settlements.iter().any(|settlement| {
+                    settlement.id() == mark.settlement_id && settlement.deleted_at().is_none()
+                })
+        })
+        .copied()
+        .collect()
 }
 
 fn totals(state: &State, company_id: Uuid, listed: &[Commission]) -> CommissionTotals {
@@ -168,5 +170,22 @@ impl CommissionRepository for FakeFinance {
             total: page.total,
             totals,
         })
+    }
+
+    async fn paid_marks(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<Vec<CommissionMark>, RepositoryError> {
+        let state = self.state();
+        Ok(live_marks(&state, company_id)
+            .into_iter()
+            .filter(|mark| {
+                state.commissions.iter().any(|commission| {
+                    commission.id() == mark.commission_id
+                        && brokerage_ids.contains(&commission.brokerage_id())
+                })
+            })
+            .collect())
     }
 }

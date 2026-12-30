@@ -463,6 +463,7 @@ mod tests {
                                 value: Some(RateValueInput::Cents(50_000)),
                             }),
                             due_on: Some(Some(date("2026-06-30"))),
+                            on_net: None,
                         }),
                         quality_items: None,
                         barter_purchase_ids: None,

@@ -111,6 +111,7 @@ pub struct State {
     pub categories: Vec<Category>,
     pub titles: Vec<Title>,
     pub settlements: Vec<Settlement>,
+    pub commission_marks: Vec<crate::enterprise::entities::commission::CommissionMark>,
     pub offsets: Vec<Offset>,
     pub board_prices: Vec<BoardPrice>,
     pub settings: Vec<Settings>,

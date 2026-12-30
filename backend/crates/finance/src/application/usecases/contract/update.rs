@@ -2274,6 +2274,7 @@ mod tests {
                             broker_id: Some(kit.broker),
                             rate: fixed(50_000),
                             due_on: Some(Some(date("2026-06-30"))),
+                            on_net: None,
                         }),
                         quality_items: None,
                         barter_purchase_ids: None,
@@ -2692,6 +2693,7 @@ mod tests {
                     broker_id: Some(kit.broker),
                     rate: per_sack(10),
                     due_on: Some(Some(date("2026-06-30"))),
+                    on_net: None,
                 }),
             )
             .await
@@ -2718,6 +2720,7 @@ mod tests {
                     broker_id: Some(kit.broker),
                     rate: per_sack(10),
                     due_on: Some(Some(date("2026-07-15"))),
+                    on_net: None,
                 }),
             )
             .await
@@ -2959,6 +2962,7 @@ mod tests {
                     broker_id: Some(kit.broker),
                     rate: per_sack(10),
                     due_on: Some(Some(date("2026-06-30"))),
+                    on_net: None,
                 }),
             )
             .await;
@@ -2983,6 +2987,7 @@ mod tests {
                     broker_id: Some(kit.broker),
                     rate: per_sack(10),
                     due_on: None,
+                    on_net: None,
                 }),
             )
             .await;

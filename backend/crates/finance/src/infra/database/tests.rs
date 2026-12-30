@@ -1979,6 +1979,7 @@ mod purge_and_defaults {
                     50_000,
                 ),
                 due_on: None,
+                on_net: false,
             },
         );
         changes.commissions.extend(
@@ -5315,6 +5316,7 @@ mod brokerages {
                         broker_id: Some(pg.kit.broker),
                         rate: fixed(50_000),
                         due_on: Some(Some(date("2026-06-30"))),
+                        on_net: None,
                     }),
                     quality_items: None,
                     barter_purchase_ids: None,
@@ -5395,6 +5397,7 @@ mod brokerages {
                 broker_id,
                 rate: CommissionRate::PerSack(10),
                 due_on: due_on.map(date),
+                on_net: false,
             },
         )
     }
@@ -5672,6 +5675,7 @@ mod brokerages {
                         broker_id: Some(pg.kit.broker),
                         rate: fixed(50_000),
                         due_on: Some(Some(date("2026-06-30"))),
+                        on_net: None,
                     }),
                     quality_items: None,
                     barter_purchase_ids: None,

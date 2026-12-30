@@ -60,6 +60,7 @@ pub struct Batch {
     items: usize,
     due: usize,
     purchased: HashMap<(Uuid, Uuid, Option<Uuid>), i64>,
+    pub(crate) contracted: HashMap<Uuid, i64>,
     /// The codes of the colheitas of the batch, in lower case.
     pub ticket_codes: Vec<String>,
     /// The kind, partner, total and first due date of the new bills of the batch.
@@ -341,6 +342,15 @@ impl Assistant {
             lines.push(due_line(&installment["due_on"]));
             batch.due += 1;
         }
+        let marked: Vec<String> = body["commissions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|mark| brl(cents(&mark["amount"])))
+            .collect();
+        if !marked.is_empty() {
+            lines.push(format!("Comissões marcadas: {}", marked.join(", ")));
+        }
         let reason = &body["adjustment_reason"];
         if reason.as_str().is_some_and(|text| !text.trim().is_empty()) {
             lines.push(format!("Motivo: {}", clean(reason)));
@@ -364,6 +374,7 @@ impl Assistant {
                 "interest": body["interest"],
                 "discount": body["discount"],
                 "adjustment_reason": body["adjustment_reason"],
+                "commissions": body["commissions"],
                 "net": net,
                 "settled_on": body["settled_on"],
                 "account": account,

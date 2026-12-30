@@ -656,6 +656,75 @@ pub struct ContractRequest {
     pub board_price_id: Option<Uuid>,
 }
 
+fn grouped(whole: i64) -> String {
+    let digits = whole.to_string();
+    let mut grouped = String::new();
+    for (position, digit) in digits.chars().enumerate() {
+        if position > 0 && (digits.len() - position) % 3 == 0 {
+            grouped.push('.');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+/// "8.160 kg (136,00 sc)"
+fn excess_text(grams: i64) -> String {
+    let fraction = format!("{:03}", grams % 1_000);
+    let fraction = fraction.trim_end_matches('0');
+    let comma = if fraction.is_empty() { "" } else { "," };
+    let hundredths = (grams * 100 + 30_000) / 60_000;
+    format!(
+        "{}{comma}{fraction} kg ({},{:02} sc)",
+        grouped(grams / 1_000),
+        grouped(hundredths / 100),
+        hundredths % 100
+    )
+}
+
+/// COR V7: a purchase above its contract is accepted at the contract's price once confirmed. The
+/// excess, in grams, or the question to confirm; a member without `contract:read` is not told by
+/// how much. A contract by value has no quantity and asks nothing.
+pub async fn check_over_purchase_contract(
+    repositories: &Repositories,
+    actor: &Actor,
+    contract: &Contract,
+    quantity: i64,
+    confirmed: bool,
+) -> Result<Option<i64>, UseCaseError> {
+    let Some(agreed) = contract.quantity() else {
+        return Ok(None);
+    };
+    let delivered = repositories
+        .contracts
+        .totals(actor.company_id(), &[contract.id()])
+        .await?
+        .get(&contract.id())
+        .map_or(0, |totals| totals.delivered);
+    let excess = delivered.saturating_add(quantity).saturating_sub(agreed);
+    if excess <= 0 {
+        return Ok(None);
+    }
+    if confirmed {
+        return Ok(Some(excess));
+    }
+    let number = contract
+        .number()
+        .map(|number| format!(" {}", number.as_str()))
+        .unwrap_or_default();
+    let by = if actor.has("contract:read") {
+        format!(" em {}", excess_text(excess))
+    } else {
+        String::new()
+    };
+    Err(rule(
+        "allocation_over_contract",
+        &format!(
+            "Esta compra passa a quantidade do contrato{number}{by}. Confirme para lançar assim."
+        ),
+    ))
+}
+
 pub async fn price_purchase(
     repositories: &Repositories,
     purchase: &mut Purchase,

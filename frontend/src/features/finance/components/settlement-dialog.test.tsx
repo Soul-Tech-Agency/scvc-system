@@ -11,8 +11,19 @@ import { server } from "@/test/msw/server";
 import { restrictedTo } from "@/test/render";
 
 import type { Title } from "../api/titles";
-import { ACCOUNT_ID, CARD_ID, TITLE_ID, aCard, aCashBox, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
-import { renderPage, serveAccounts } from "../test/helpers";
+import {
+  ACCOUNT_ID,
+  CARD_ID,
+  TITLE_ID,
+  aCard,
+  aCashBox,
+  aCommission,
+  aSettlement,
+  aTitle,
+  anAccount,
+  anInstallment,
+} from "../test/factories";
+import { renderPage, serveAccounts, serveCommissions } from "../test/helpers";
 import { SettlementDialog } from "./settlement-dialog";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -232,4 +243,35 @@ it("warns that the buyer has not paid before paying the broker, without blocking
 
   expect(await screen.findByText(/O comprador ainda não pagou: R\$\s1\.234,56/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /baixa/i })).toBeEnabled();
+});
+
+it("pays the marked commissions and makes the amount their sum", async () => {
+  const bill = aTitle({
+    kind: "payable",
+    origin: "brokerage",
+    origin_id: "brokerage-1",
+    installments: [anInstallment({ amount: 10_000, open: 10_000 })],
+  });
+  serveAccounts([anAccount()]);
+  serveCommissions(() => [aCommission({ id: "commission-1", value: 5_000, open_amount: 3_000 })]);
+  const sent: unknown[] = [];
+  server.use(
+    http.get("/titles/{id}", ({ response }) =>
+      response(200).json({ data: { ...bill, partner_payment_account: null, shareholder_mark: null } }),
+    ),
+    http.post("/settlements", async ({ request, response }) => {
+      sent.push(await request.json());
+      return response(201).json({ data: aSettlement() });
+    }),
+  );
+  renderPage(<SettlementDialog open onOpenChange={vi.fn()} title={bill} />);
+
+  await userEvent.click(await screen.findByRole("checkbox", { name: /falta R\$\s30,00/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Dar baixa" }));
+
+  await waitFor(() =>
+    expect(sent).toEqual([
+      expect.objectContaining({ amount: 3_000, commissions: [{ commission_id: "commission-1", amount: 3_000 }] }),
+    ]),
+  );
 });

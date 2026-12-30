@@ -78958,6 +78958,13 @@
       "BrokerageBody": {
         "type": "object",
         "properties": {
+          "on_net": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "A percentage on the net value (less the taxes withheld); purchase contracts only"
+          },
           "broker_id": {
             "type": [
               "string",
@@ -82216,6 +82223,26 @@
           }
         }
       },
+      "CommissionPaymentBody": {
+        "type": "object",
+        "required": [
+          "commission_id",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above zero and at most what is still open of the commission",
+            "example": 5000
+          },
+          "commission_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "CommissionData": {
         "type": "object",
         "required": [
@@ -82234,6 +82261,7 @@
           "origin_sale_id",
           "earned_on",
           "rate",
+          "open_amount",
           "value",
           "status",
           "due_on",
@@ -82303,6 +82331,15 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "open_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What is still to pay of it; `null` when it counts in no payable",
+            "example": 5000
           },
           "origin": {
             "type": "string",
@@ -83525,6 +83562,7 @@
       "ContractBrokerageData": {
         "type": "object",
         "required": [
+          "on_net",
           "id",
           "broker_id",
           "broker_name",
@@ -83537,6 +83575,10 @@
           "title_has_settlements"
         ],
         "properties": {
+          "on_net": {
+            "type": "boolean",
+            "description": "A percentage taken on the net value instead of the gross"
+          },
           "broker_id": {
             "type": "string",
             "format": "uuid"
@@ -106236,6 +106278,10 @@
           "purchased_on"
         ],
         "properties": {
+          "confirm_over_contract": {
+            "type": "boolean",
+            "description": "Required (`true`) to buy above what the purchase contract still has"
+          },
           "confirm_negative_balance": {
             "type": "boolean",
             "description": "Required (`true`) to register a purchase that leaves the producer's balance below zero."
@@ -106822,6 +106868,13 @@
             "type": "integer",
             "format": "int64",
             "example": 1098000
+          },
+          "commissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionPaymentBody"
+            },
+            "description": "On a broker's payable only: the commissions this payment settles. `amount` is their sum"
           },
           "card_id": {
             "type": [
@@ -120301,6 +120354,10 @@
       "UpdatePurchaseBody": {
         "type": "object",
         "properties": {
+          "confirm_over_contract": {
+            "type": "boolean",
+            "description": "Required (`true`) to price by a purchase contract with less left than the quantity"
+          },
           "contract": {
             "oneOf": [
               {

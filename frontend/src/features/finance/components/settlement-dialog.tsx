@@ -118,6 +118,7 @@ import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { REVERSE_TEXTS, expenseCardReverseDescription, expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
 import { AccountSelect } from "./account-select";
 import { CardPurchasePreview } from "./card-purchase-preview";
+import { CommissionPicker, markedPayments, type CommissionMarks } from "./commission-picker";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
 
 export const SETTLEMENT_TEXTS = {
@@ -186,7 +187,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
 
 export type SettlementTitle = Pick<
   Title,
-  "id" | "kind" | "origin" | "description" | "partner_id" | "partner_name" | "version" | "installments"
+  "id" | "kind" | "origin" | "origin_id" | "description" | "partner_id" | "partner_name" | "version" | "installments"
 >;
 
 export function kindOf(title: Pick<Title, "kind">): TitleKind {
@@ -335,6 +336,8 @@ function SettlementForm({
   const answerLost = useRef(false);
   const accountTouched = useRef(false);
   const [conflict, setConflict] = useState(false);
+  const canReadCommissions = useCan("commission:read");
+  const [marks, setMarks] = useState<CommissionMarks>({});
   const [extrasOpen, setExtrasOpen] = useState(false);
   const { rows: list, count: accountCount, only } = payableFrom(accounts.data);
   const onlyAccount = !cards.isPending && cardRows.length === 0 ? only : null;
@@ -373,6 +376,19 @@ function SettlementForm({
   useEffect(() => {
     if (staleAccount) form.setValue("account", null);
   }, [staleAccount, form]);
+
+  const brokerageId =
+    canReadCommissions && title.origin === "brokerage" && !offeredChoice ? title.origin_id : null;
+  const marked = brokerageId ? markedPayments(marks) : [];
+
+  const changeMarks = (next: CommissionMarks) => {
+    setMarks(next);
+    setTypedAmount(true);
+    const total = markedPayments(next).reduce((sum, mark) => sum + mark.amount, 0);
+    if (Object.keys(next).length > 0) {
+      form.setValue("amount", total || null, { shouldValidate: form.formState.isSubmitted });
+    }
+  };
 
   const changeInstallment = (next: string) => {
     form.setValue("installment", next, { shouldValidate: form.formState.isSubmitted });
@@ -486,6 +502,7 @@ function SettlementForm({
         installment_number: valid.installment,
         ...paid,
         ...(valid.reason ? { adjustment_reason: valid.reason } : {}),
+        ...(marked.length > 0 ? { commissions: marked } : {}),
         amount: valid.amount,
         interest: valid.interest,
         discount: valid.discount,
@@ -686,6 +703,7 @@ function SettlementForm({
               </p>
             </div>
           ) : null}
+          {brokerageId ? <CommissionPicker brokerageId={brokerageId} marks={marks} onChange={changeMarks} /> : null}
           <div className="grid grid-cols-1 gap-4 *:min-w-0 sm:grid-cols-2">
             <FormField
               control={form.control}
@@ -698,6 +716,7 @@ function SettlementForm({
                   ref={field.ref}
                   name={field.name}
                   value={field.value}
+                  readOnly={marked.length > 0}
                   onChange={(next) => {
                     setTypedAmount(true);
                     field.onChange(next);

@@ -8341,6 +8341,8 @@ export interface components {
             reason: string;
         };
         BrokerageBody: {
+            /** @description A percentage on the net value (less the taxes withheld); purchase contracts only */
+            on_net?: boolean | null;
             /** Format: uuid */
             broker_id?: string | null;
             /**
@@ -9604,6 +9606,16 @@ export interface components {
         CommissionBody: {
             data: components["schemas"]["CommissionData"];
         };
+        CommissionPaymentBody: {
+            /**
+             * Format: int64
+             * @description Cents, above zero and at most what is still open of the commission
+             * @example 5000
+             */
+            amount: number;
+            /** Format: uuid */
+            commission_id: string;
+        };
         CommissionData: {
             /** Format: uuid */
             broker_id: string;
@@ -9630,6 +9642,12 @@ export interface components {
             harvest_name: string | null;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: int64
+             * @description What is still to pay of it; `null` when it counts in no payable
+             * @example 5000
+             */
+            open_amount: number | null;
             /** @example sale */
             origin: string;
             /** Format: uuid */
@@ -10007,6 +10025,8 @@ export interface components {
             data: components["schemas"]["ContractData"];
         };
         ContractBrokerageData: {
+            /** @description A percentage taken on the net value instead of the gross */
+            on_net: boolean;
             /** Format: uuid */
             broker_id: string;
             /** @example Valdemar */
@@ -17704,6 +17724,8 @@ export interface components {
             name?: string;
         };
         RegisterPurchaseBody: {
+            /** @description Required (`true`) to buy above what the purchase contract still has */
+            confirm_over_contract?: boolean;
             /** @description Required (`true`) to register a purchase that leaves the producer's balance below zero. */
             confirm_negative_balance?: boolean;
             contract?: components["schemas"]["ContractPriceBody"] | null;
@@ -17908,6 +17930,8 @@ export interface components {
              * @example 1098000
              */
             amount: number;
+            /** @description On a broker's payable only: the commissions this payment settles. `amount` is their sum */
+            commissions?: components["schemas"]["CommissionPaymentBody"][];
             /**
              * Format: uuid
              * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
@@ -22268,6 +22292,8 @@ export interface components {
             name?: string | null;
         };
         UpdatePurchaseBody: {
+            /** @description Required (`true`) to price by a purchase contract with less left than the quantity */
+            confirm_over_contract?: boolean;
             contract?: components["schemas"]["ContractPriceBody"] | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
             producer_note?: components["schemas"]["ProducerNoteData"] | null;

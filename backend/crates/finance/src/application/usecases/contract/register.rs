@@ -1274,6 +1274,7 @@ mod tests {
                     broker_id: Some(kit.broker),
                     rate,
                     due_on: Some(due_on.map(date)),
+                    on_net: None,
                 }),
                 ..sale(kit, None)
             }

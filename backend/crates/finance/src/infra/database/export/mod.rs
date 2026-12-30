@@ -141,6 +141,7 @@ pub async fn export_company(
         commissions(&mut tx, company_id).await?,
         commission_reversals::reversals(&mut tx, company_id).await?,
         commission_reversals::broker_debits(&mut tx, company_id).await?,
+        commission_reversals::payments(&mut tx, company_id).await?,
         quality_items(&mut tx, company_id, QualityTable::Standards).await?,
         quality_items(&mut tx, company_id, QualityTable::Contracts).await?,
         employee_payments(&mut tx, company_id).await?,
@@ -2367,6 +2368,7 @@ struct BrokerageRow {
     due_on: Option<NaiveDate>,
     ended_at: Option<DateTime<Utc>>,
     created_at: DateTime<Utc>,
+    on_net: bool,
 }
 
 async fn brokerages(
@@ -2382,10 +2384,12 @@ async fn brokerages(
         "Data de pagamento",
         "Encerrada em",
         "Criada em",
+        "Percentual sobre",
     ]);
     each_row(
         conn,
-        "SELECT id, contract_id, broker_id, rate_kind, rate_value, due_on, ended_at, created_at
+        "SELECT id, contract_id, broker_id, rate_kind, rate_value, due_on, ended_at, created_at,
+                on_net
          FROM finance.brokerages
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -2404,6 +2408,11 @@ async fn brokerages(
                 row.due_on.map(CsvField::date).unwrap_or_default(),
                 row.ended_at.map(CsvField::date_time).unwrap_or_default(),
                 CsvField::date_time(row.created_at),
+                CsvField::text(match (row.rate_kind.as_str(), row.on_net) {
+                    ("percentage", true) => "Valor líquido",
+                    ("percentage", false) => "Valor bruto",
+                    _ => "",
+                }),
             ]);
             Ok(())
         },
