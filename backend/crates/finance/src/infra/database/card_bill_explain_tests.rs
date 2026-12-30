@@ -527,7 +527,7 @@ async fn the_reads_that_subtract_refunds_hold_on_a_large_company(pool: PgPool) {
         .unwrap();
     println!("paid by partner {:?}", start.elapsed());
     let start = Instant::now();
-    let planted = find_totals_of_plantings(&mut conn, company_id, &plantings)
+    let planted = find_totals_of_plantings(&mut conn, company_id, &plantings, true)
         .await
         .unwrap();
     println!("totals of plantings {:?}", start.elapsed());

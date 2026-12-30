@@ -428,8 +428,15 @@ impl dashboard::FinanceFigures for Snapshot {
         &mut self,
         call: SourceCall,
         planting_ids: &[Uuid],
+        with_payroll: bool,
     ) -> Result<HashMap<Uuid, i128>, UseCaseError> {
-        let read = source_call!(self, call, finance::find_totals_of_plantings, planting_ids)?;
+        let read = source_call!(
+            self,
+            call,
+            finance::find_totals_of_plantings,
+            planting_ids,
+            with_payroll
+        )?;
         Ok(read
             .into_iter()
             .map(|(id, amount)| (id, amount.into()))

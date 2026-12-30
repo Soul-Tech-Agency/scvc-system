@@ -34,6 +34,10 @@ const OPEN_AMOUNTS: &str = concat!(
        SELECT n.id FROM finance.input_purchases n
        WHERE n.company_id = $1 AND n.status IN ('canceled', 'reverted')
        UNION ALL
+       SELECT n.freight_id FROM finance.input_purchases n
+       WHERE n.company_id = $1 AND n.status IN ('canceled', 'reverted')
+         AND n.freight_id IS NOT NULL
+       UNION ALL
        SELECT m.id FROM finance.service_statements m
        WHERE m.company_id = $1 AND m.status = 'reversed'
        UNION ALL

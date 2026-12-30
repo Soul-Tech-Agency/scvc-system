@@ -151,7 +151,7 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         applications,
         harvests: ports.harvests,
         products: ports.products,
-        stock: ports.stock,
+        stock: ports.stock.clone(),
     };
 
     let usecases = UseCases {
@@ -173,7 +173,7 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         update_planting: UpdatePlantingUseCase::new(deps.clone()),
         remove_planting: RemovePlantingUseCase::new(deps.clone()),
         purge_planting: PurgePlantingUseCase::new(deps.clone()),
-        harvest_comparison: HarvestComparisonUseCase::new(deps),
+        harvest_comparison: HarvestComparisonUseCase::new(deps, ports.stock.clone()),
         planting_costs: PlantingCostsUseCase::new(
             application_deps.clone(),
             ports.finance,

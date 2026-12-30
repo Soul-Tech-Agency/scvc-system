@@ -112,6 +112,14 @@ impl farming::StockDirectory for InventoryStockDirectory {
     ) -> Result<i64, UseCaseError> {
         finance::StockDirectory::quantity(self, company_id, product_id, owner_id, harvest_id).await
     }
+
+    async fn used_outside_fields(
+        &self,
+        company_id: Uuid,
+        harvest_id: Uuid,
+    ) -> Result<i64, UseCaseError> {
+        Ok(inventory::find_used_outside_fields(&self.pool, company_id, harvest_id).await?)
+    }
 }
 
 #[cfg(test)]

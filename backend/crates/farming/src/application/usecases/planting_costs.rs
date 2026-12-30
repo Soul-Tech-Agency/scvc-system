@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -7,7 +8,7 @@ use crate::application::ports::finance_directory::{FinanceDirectory, PlantingExp
 use crate::application::repositories::traits::harvest_record_repository::HarvestRecordRepository;
 use crate::application::usecases::application::{ApplicationDeps, ApplicationDetails};
 use crate::application::usecases::figures::{Figures, checked};
-use crate::application::usecases::{Lookups, PlantingDetails, planting_details};
+use crate::application::usecases::{Lookups, PlantingDetails, planting_details, readable_expenses};
 
 pub struct PlantingCostsRequest {
     pub id: Uuid,
@@ -20,6 +21,7 @@ pub struct PlantingCosts {
     pub expenses: Vec<PlantingExpense>,
     pub applications_total: i64,
     pub expenses_total: i64,
+    pub payroll_hidden: bool,
     pub figures: Figures,
 }
 
@@ -68,10 +70,12 @@ impl PlantingCostsUseCase {
             .posted(company_id, &[planting.id()])
             .await?;
         let applications = self.deps.details(company_id, applications).await?;
-        let mut expenses = self
-            .finance
-            .planting_expenses(company_id, &[planting.id()])
-            .await?;
+        let mut expenses = readable_expenses(
+            actor,
+            self.finance
+                .planting_expenses(company_id, &[planting.id()])
+                .await?,
+        );
         expenses.sort_by_key(|expense| (expense.date, expense.id));
         let harvested = self
             .harvest_records
@@ -108,6 +112,7 @@ impl PlantingCostsUseCase {
                 expenses,
                 applications_total,
                 expenses_total,
+                payroll_hidden: !actor.has(PAYROLL_READ),
                 figures: Figures::new(planted_area_m2, total, harvested)?,
             },
         })
@@ -275,6 +280,36 @@ mod tests {
             }
         );
         assert_eq!(costs.figures.cost_per_sack, Some(4_500));
+    }
+
+    #[tokio::test]
+    async fn payroll_is_out_of_the_expenses_and_the_totals_of_who_cannot_read_it() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", ALQUEIRE);
+        let planting = world.planting(&field, &world.soybean());
+        world.finance.add(world.company_id, planting.id(), 1_000);
+        world
+            .finance
+            .add_payroll(world.company_id, planting.id(), 90_000);
+
+        for (permissions, total, listed, hidden) in [
+            (&["field_cost:read"][..], 1_000, 1, true),
+            (&["field_cost:read", "payroll:read"][..], 91_000, 2, false),
+        ] {
+            let costs = usecase(&world)
+                .handle(
+                    &world.member(permissions),
+                    PlantingCostsRequest { id: planting.id() },
+                )
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(costs.expenses.len(), listed);
+            assert_eq!(costs.expenses_total, total);
+            assert_eq!(costs.figures.total, total);
+            assert_eq!(costs.payroll_hidden, hidden);
+        }
     }
 
     #[tokio::test]

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::NaiveDate;
 use shared_kernel::Actor;
-use shared_kernel::value_objects::CompanyKind;
+use shared_kernel::value_objects::{CompanyKind, PAYROLL_READ};
 use uuid::Uuid;
 
 use super::card_value::{CardState, Unavailable};
@@ -362,7 +362,8 @@ pub async fn evaluate_chart(
                 .iter()
                 .map(|planting| planting.planting_id)
                 .collect();
-            let expenses = reader.planting_expenses(&ids).await?;
+            let sees_payroll = actor.has(PAYROLL_READ);
+            let expenses = reader.planting_expenses(&ids, sees_payroll).await?;
             let costs = plantings
                 .into_iter()
                 .map(|planting| {
@@ -380,6 +381,10 @@ pub async fn evaluate_chart(
                 .collect::<Result<_, CardState>>()?;
             Ok(Chart {
                 chosen,
+                notes: (!sees_payroll)
+                    .then_some(Note::PayrollHidden)
+                    .into_iter()
+                    .collect(),
                 ..field_chart(costs, MONEY_PER_HECTARE)?
             })
         }

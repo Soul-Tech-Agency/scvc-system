@@ -8,9 +8,9 @@ Reads this module needs from other modules (see Queries between modules in `back
 |---|---|---|
 | `ProductCatalog` | `find(company_id, ids)`: the `id`, `name`, `category`, `subcategory`, and `unit` of the products that exist and aren't removed | `inventory::find_products` |
 | `HarvestCatalog` | `find(company_id, ids)`: the `name`, `crop`, `season`, `starts_on`, and `ends_on` of the safras that exist and aren't removed | `inventory::find_harvests` |
-| `StockDirectory` | `quantity(company_id, product_id, owner_id, harvest_id)`: the balance's quantity, 0 if there is none | `inventory::find_balances` |
+| `StockDirectory` | `quantity(company_id, product_id, owner_id, harvest_id)`: the balance's quantity, 0 if there is none; `used_outside_fields(company_id, harvest_id)`: the cents of the products used in the harvest without an application | `inventory::find_balances`, `inventory::find_used_outside_fields` |
 | `PartnerDirectory` | `exists(company_id, partner_id)`, `names(company_id, ids)` | `party::find_partners` |
-| `FinanceDirectory` | `planting_expenses(company_id, planting_ids)`: for each plantio, its manual payables and manual outgoing lançamentos not removed (`kind`, `id`, `description`, `category_name`, `date`, `amount`) | `finance::find_planting_expenses` |
+| `FinanceDirectory` | `planting_expenses(company_id, planting_ids)`: for each plantio, its manual payables and manual outgoing lançamentos not removed (`kind`, `id`, `description`, `category_name`, `date`, `amount`, `payroll`); `general_expenses(company_id, from, to)`: the cents of the period that belong to no plantio, never payroll | `finance::find_planting_expenses`, `finance::find_general_expenses` |
 
 ## Public queries
 

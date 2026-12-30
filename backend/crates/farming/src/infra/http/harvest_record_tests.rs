@@ -188,6 +188,14 @@ async fn the_comparison_lists_every_plantio_with_its_figures_and_the_safras_tota
         without["id"].as_str().unwrap().parse().unwrap(),
         100_000,
     );
+    farm.api.stock.use_outside_fields(
+        farm.api.company_id,
+        farm.harvest_id.parse().unwrap(),
+        7_000,
+    );
+    farm.api
+        .finance
+        .add_general(farm.api.company_id, "2025-12-01", 23_000);
     for ticket in 4521..4531 {
         farm.api
             .created(
@@ -237,6 +245,10 @@ async fn the_comparison_lists_every_plantio_with_its_figures_and_the_safras_tota
     assert_eq!(totals["final_grams"], 871_200_000);
     assert_eq!(totals["sacks"], 1_452_000);
     assert_eq!(comparison["harvest_name"], "Soja 2025/26");
+    assert_eq!(comparison["applications_total"], 0);
+    assert_eq!(comparison["used_outside_fields"], 7_000);
+    assert_eq!(comparison["general_expenses"], 23_000);
+    assert_eq!(comparison["payroll_hidden"], false);
     assert_eq!(missing, StatusCode::BAD_REQUEST);
     assert_eq!(forbidden, StatusCode::FORBIDDEN);
 }

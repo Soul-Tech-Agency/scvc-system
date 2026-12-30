@@ -28106,7 +28106,7 @@
             }
           },
           "403": {
-            "description": "Missing `input_purchase:create` (`forbidden`)",
+            "description": "Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -91901,12 +91901,28 @@
           "crop",
           "season",
           "rows",
-          "totals"
+          "totals",
+          "applications_total",
+          "used_outside_fields",
+          "general_expenses",
+          "payroll_hidden"
         ],
         "properties": {
+          "applications_total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The products of the plantios' applications. With `used_outside_fields`, the harvest's costs.",
+            "example": 50000
+          },
           "crop": {
             "type": "string",
             "example": "soybean"
+          },
+          "general_expenses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The expenses dated in the safra that are of no plantio, never payroll. In no other figure.",
+            "example": 23000
           },
           "harvest_id": {
             "type": "string",
@@ -91915,6 +91931,10 @@
           "harvest_name": {
             "type": "string",
             "example": "Soja 2025/26"
+          },
+          "payroll_hidden": {
+            "type": "boolean",
+            "description": "The person can't read payroll: its expenses are in no figure, whether or not there are any."
           },
           "rows": {
             "type": "array",
@@ -91931,6 +91951,12 @@
           },
           "totals": {
             "$ref": "#/components/schemas/PlantingFiguresData"
+          },
+          "used_outside_fields": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The products used in the safra without an application. In no other figure.",
+            "example": 7000
           }
         }
       },
@@ -100268,7 +100294,8 @@
               "applications",
               "expenses",
               "applications_total",
-              "expenses_total"
+              "expenses_total",
+              "payroll_hidden"
             ],
             "properties": {
               "applications": {
@@ -100292,6 +100319,10 @@
                 "type": "integer",
                 "format": "int64",
                 "example": 1200000
+              },
+              "payroll_hidden": {
+                "type": "boolean",
+                "description": "The person can't read payroll: its expenses are in no figure, whether or not there are any."
               },
               "planting": {
                 "$ref": "#/components/schemas/PlantingData"

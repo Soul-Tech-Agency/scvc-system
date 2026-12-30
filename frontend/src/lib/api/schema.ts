@@ -12747,16 +12747,36 @@ export interface components {
             data: components["schemas"]["HarvestComparisonData"];
         };
         HarvestComparisonData: {
+            /**
+             * Format: int64
+             * @description The products of the plantios' applications. With `used_outside_fields`, the harvest's costs.
+             * @example 50000
+             */
+            applications_total: number;
             /** @example soybean */
             crop: string;
+            /**
+             * Format: int64
+             * @description The expenses dated in the safra that are of no plantio, never payroll. In no other figure.
+             * @example 23000
+             */
+            general_expenses: number;
             /** Format: uuid */
             harvest_id: string;
             /** @example Soja 2025/26 */
             harvest_name: string;
+            /** @description The person can't read payroll: its expenses are in no figure, whether or not there are any. */
+            payroll_hidden: boolean;
             rows: components["schemas"]["HarvestComparisonRowData"][];
             /** @example second */
             season: string | null;
             totals: components["schemas"]["PlantingFiguresData"];
+            /**
+             * Format: int64
+             * @description The products used in the safra without an application. In no other figure.
+             * @example 7000
+             */
+            used_outside_fields: number;
         };
         HarvestComparisonRowData: components["schemas"]["PlantingFiguresData"] & {
             /** Format: uuid */
@@ -15535,6 +15555,8 @@ export interface components {
              * @example 1200000
              */
             expenses_total: number;
+            /** @description The person can't read payroll: its expenses are in no figure, whether or not there are any. */
+            payroll_hidden: boolean;
             planting: components["schemas"]["PlantingData"];
         };
         PlantingData: {
@@ -43744,7 +43766,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `input_purchase:create` (`forbidden`) */
+            /** @description Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

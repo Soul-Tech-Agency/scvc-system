@@ -59,6 +59,28 @@ describe("HarvestComparisonPage", () => {
     expect(screen.getByText(/O custo é o que o talhão gastou na safra/)).toBeInTheDocument();
   });
 
+  it("shows what is of no talhão apart from the costs, and says when payroll is hidden", async () => {
+    let payrollHidden = false;
+    serveComparison(() => aComparison({ payroll_hidden: payrollHidden }));
+    const { unmount } = renderPage(<HarvestComparisonPage />);
+
+    const outside = await screen.findByRole("region", { name: "Fora dos talhões" });
+    for (const [label, value] of [
+      ["Produtos aplicados nos talhões", "R$ 500,00"],
+      ["Usado na safra, fora dos talhões", "R$ 70,00"],
+      ["Despesas gerais do período", "R$ 230,00"],
+    ]) {
+      expect(within(outside).getByText(label).closest("div")).toHaveTextContent(value);
+    }
+    expect(within(outside).getByText(/não entram no custo por área nem no custo por saca/)).toBeInTheDocument();
+    expect(screen.queryByText(/Sem os gastos com pessoal/)).not.toBeInTheDocument();
+    unmount();
+
+    payrollHidden = true;
+    renderPage(<HarvestComparisonPage />);
+    expect(await screen.findByText(/Sem os gastos com pessoal/)).toBeInTheDocument();
+  });
+
   it("falls back to the safra in progress when ?safra is unknown, without asking for the unknown one", async () => {
     const report = serveComparison(() => aComparison());
     renderPage(<HarvestComparisonPage />, { searchParams: "?safra=01960000-0000-7000-8000-00000000dead" });

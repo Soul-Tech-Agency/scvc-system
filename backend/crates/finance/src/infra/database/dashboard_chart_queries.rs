@@ -331,20 +331,28 @@ pub(super) const TOTALS_OF_PLANTINGS: &str = concat!(
     expense_refunds!(),
     " SELECT expense.planting_id, SUM(expense.amount)::bigint
      FROM (
-       SELECT t.planting_id, i.amount
+       SELECT t.planting_id, i.amount, ",
+    is_payroll_title!(),
+    " AS payroll
        FROM finance.titles t
        JOIN finance.installments i ON i.title_id = t.id
+       LEFT JOIN finance.categories c ON c.id = t.category_id
        WHERE t.company_id = $1 AND t.planting_id = ANY($2) AND t.deleted_at IS NULL
        UNION ALL
-       SELECT x.planting_id, x.amount
+       SELECT x.planting_id, x.amount, c.is_payroll
        FROM finance.transactions x
+       LEFT JOIN finance.categories c ON c.id = x.category_id
        WHERE x.company_id = $1 AND x.planting_id = ANY($2) AND x.deleted_at IS NULL
          AND x.origin = 'manual'
        UNION ALL
-       SELECT r.planting_id, -r.amount
+       SELECT r.planting_id, -r.amount, ",
+    is_payroll_refund!(),
+    "
        FROM refunds r
+       LEFT JOIN finance.categories c ON c.id = r.category_id
        WHERE r.planting_id = ANY($2) AND r.reversed_at IS NULL
      ) expense
+     WHERE $3 OR expense.payroll IS NOT TRUE
      GROUP BY 1"
 );
 
@@ -657,16 +665,19 @@ pub async fn find_input_purchases_by_month(
         .await?)
 }
 
-/// The cents of the expenses `find_planting_expenses` lists, of each plantio with one.
+/// The cents of the expenses `find_planting_expenses` lists, of each plantio with one; the payroll
+/// ones only `with_payroll`.
 pub async fn find_totals_of_plantings(
     conn: &mut PgConnection,
     company_id: Uuid,
     planting_ids: &[Uuid],
+    with_payroll: bool,
 ) -> Result<Vec<(Uuid, i64)>, RepositoryError> {
     Ok(sqlx::query_as(TOTALS_OF_PLANTINGS)
         .persistent(false)
         .bind(company_id)
         .bind(planting_ids)
+        .bind(with_payroll)
         .fetch_all(conn)
         .await?)
 }

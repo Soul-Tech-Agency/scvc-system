@@ -1574,6 +1574,53 @@ mod tests {
         );
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn what_no_application_used_and_the_applications_add_up_to_the_harvests_cost(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let diesel = diesel(Uuid::now_v7());
+        stored(&pool, &[&diesel]).await;
+        let repository = PgMovementRepository::new(pool.clone());
+        let harvest = soybean_harvest(diesel.company_id());
+        stored_harvest(&pool, &harvest).await;
+        let (company_id, harvest_id) = (diesel.company_id(), harvest.id());
+        settled(&repository, &entry_of(&diesel, None, 4_000_000, 2_440_000)).await;
+        let used = |origin, quantity: i64| {
+            Movement::new(MovementDraft {
+                used_in_harvest_id: Some(harvest_id),
+                company_id,
+                kind: MovementKind::Exit,
+                origin,
+                transfer_purpose: None,
+                reason: None,
+                counterparty_id: None,
+                occurred_at: shared_kernel::now(),
+                lines: vec![line(&diesel, None, -quantity, LineCost::Average)],
+            })
+            .unwrap()
+        };
+        let application = || MovementOrigin::FieldApplication(Uuid::now_v7());
+        settled(&repository, &used(MovementOrigin::Manual, 1_200_000)).await;
+        settled(&repository, &used(application(), 1_000_000)).await;
+        for origin in [MovementOrigin::Manual, application()] {
+            let undone = settled(&repository, &used(origin, 100_000)).await;
+            let reversal = Movement::reversal(&undone, shared_kernel::now()).unwrap();
+            settled(&repository, &reversal).await;
+        }
+
+        let outside = crate::find_used_outside_fields(&pool, company_id, harvest_id)
+            .await
+            .unwrap();
+        let elsewhere = crate::find_used_outside_fields(&pool, Uuid::now_v7(), harvest_id)
+            .await
+            .unwrap();
+        let items = repository.used_in(company_id, harvest_id).await.unwrap();
+
+        assert_eq!((outside, elsewhere), (732_000, 0));
+        assert_eq!(items[0].cost, outside + 610_000);
+    }
+
     async fn exits_at_once(
         repository: &std::sync::Arc<PgMovementRepository>,
         exits: Vec<Movement>,

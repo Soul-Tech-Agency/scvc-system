@@ -10,4 +10,5 @@ pub struct PlantingExpense {
     pub category_name: Option<String>,
     pub date: NaiveDate,
     pub amount: i64,
+    pub payroll: bool,
 }

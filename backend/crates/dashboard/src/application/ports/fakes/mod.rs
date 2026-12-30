@@ -73,6 +73,7 @@ pub struct Figures {
     pub reversed_movements: HashSet<Uuid>,
     pub movements_asked: Vec<Vec<Uuid>>,
     pub planting_expenses: HashMap<Uuid, i128>,
+    pub planting_payroll: HashMap<Uuid, i128>,
     pub grain_asked: Vec<(Uuid, Option<Uuid>)>,
     pub owners_left_out: Vec<Uuid>,
     pub ends: Vec<DateTime<Utc>>,
@@ -440,14 +441,17 @@ impl FinanceFigures for FakeSources {
         &mut self,
         call: SourceCall,
         planting_ids: &[Uuid],
+        with_payroll: bool,
     ) -> Result<HashMap<Uuid, i128>, UseCaseError> {
         self.answer("planting_expenses", call, |figures| {
-            figures
-                .planting_expenses
-                .iter()
-                .filter(|(id, _)| planting_ids.contains(id))
-                .map(|(id, amount)| (*id, *amount))
-                .collect()
+            let payroll = figures.planting_payroll.iter().filter(|_| with_payroll);
+            let mut totals: HashMap<Uuid, i128> = HashMap::new();
+            for (id, amount) in figures.planting_expenses.iter().chain(payroll) {
+                if planting_ids.contains(id) {
+                    *totals.entry(*id).or_default() += *amount;
+                }
+            }
+            totals
         })
         .await
     }

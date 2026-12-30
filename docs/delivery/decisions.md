@@ -1699,6 +1699,12 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Without `input_purchase:read`, only whether there is one** (security review, 2026-12-29): no count, so nobody learns supplier by supplier what the company buys.
 - Canonical doc: `backend/crates/finance/docs/planting-expenses.md`.
 
+## 2026-12-29: general expenses and what was used outside the talhões (FAZ-P3)
+
+- **On lines of their own.** The comparison of the safra shows the products used outside the talhões and the general expenses of the period, and they enter neither the cost per area nor the cost per saca.
+- **Payroll never shows to who cannot read it**, not by subtraction either: without `payroll:read` it is out of the plantio's costs, of the comparison and of the dashboard's cost per hectare before any sum, with a notice. The general expenses never have it.
+- Canonical docs: `backend/crates/farming/docs/costs-and-yield.md`, `backend/crates/finance/docs/planting-expenses.md`.
+
 ## 2026-12-29: the freight of an input purchase is part of its cost (FAZ-27, FAZ-P4)
 
 - **Shared by value.** The freight of a purchase, in the same nota or of a carrier, is divided among its products by value and enters the stock's cost; the last cents go to the largest item.
