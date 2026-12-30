@@ -20,8 +20,8 @@ export const movementKeys = {
     [...movementKeys.details(), id, scopeKey(scope)] as const,
 };
 
-export async function reverseMovement(id: string): Promise<Movement> {
-  return dataOf(await api.POST("/movements/{id}/reverse", { params: { path: { id } } })).data;
+export async function reverseMovement(id: string, confirmNegativeBalance = false): Promise<Movement> {
+  return (await reverseManualMovement(id, { reason: null, confirmNegativeBalance })).data;
 }
 
 export type NegativeBalance = components["schemas"]["NegativeBalanceData"];

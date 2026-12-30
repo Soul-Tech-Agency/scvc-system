@@ -1,9 +1,13 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import {
+  NEGATIVE_BALANCE_UNCONFIRMED,
+  isNegativeBalanceUnconfirmed,
+} from "@/components/shared/negative-balance-confirm";
 import { RefusedTitleLink, TITLE_HAS_SETTLEMENTS } from "@/components/shared/settled-title-notice";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
@@ -16,6 +20,9 @@ import {
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 
 export const REVERSE_LABEL = "Estornar";
+export const REVERSE_NEGATIVE_LABEL = "Estornar assim";
+export const REVERSE_NEGATIVE_QUESTION =
+  "Estornar assim? Depois, registre a entrada ou a transferência que falta.";
 export const REVERSE_PENDING_LABEL = "Estornando…";
 export const REVERSE_STOCK_SENTENCE =
   "O estoque volta ao que era antes. O movimento original continua no histórico e um movimento de estorno é criado.";
@@ -77,8 +84,10 @@ export function ReverseMovementDialog({
   onCloseAutoFocus,
 }: ReverseMovementDialogProps) {
   const queryClient = useQueryClient();
+  const [goesNegative, setGoesNegative] = useState(false);
+  if (!open && goesNegative) setGoesNegative(false);
   const reverse = useMutation({
-    mutationFn: () => reverseMovement(movementId),
+    mutationFn: () => reverseMovement(movementId, goesNegative),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: movementKeys.all }),
@@ -98,20 +107,27 @@ export function ReverseMovementDialog({
           {extra ? <span className="mt-2 block">{extra}</span> : null}
         </>
       }
-      confirmLabel={REVERSE_LABEL}
+      confirmLabel={goesNegative ? REVERSE_NEGATIVE_LABEL : REVERSE_LABEL}
       pendingLabel={REVERSE_PENDING_LABEL}
       onConfirm={async () => {
         const movement = await reverse.mutateAsync();
         notify.success(SUCCESS_MESSAGE[record]);
         onReversed?.(movement);
       }}
-      codes={["insufficient_stock", "movement_not_reversible", TITLE_HAS_SETTLEMENTS]}
+      codes={[
+        "insufficient_stock",
+        "movement_not_reversible",
+        TITLE_HAS_SETTLEMENTS,
+        NEGATIVE_BALANCE_UNCONFIRMED,
+      ]}
       codeHints={{
         insufficient_stock: INSUFFICIENT_STOCK_HINTS[record],
+        [NEGATIVE_BALANCE_UNCONFIRMED]: REVERSE_NEGATIVE_QUESTION,
         [TITLE_HAS_SETTLEMENTS]: (error) => RefusedTitleLink({ error }),
       }}
       notice={notice}
       onError={(error) => {
+        if (isNegativeBalanceUnconfirmed(error)) setGoesNegative(true);
         if (isApiError(error) && REREAD_CODES.includes(error.code)) {
           void queryClient.invalidateQueries({ queryKey: movementKeys.all });
         }

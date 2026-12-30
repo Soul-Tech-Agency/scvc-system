@@ -1865,7 +1865,59 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_loss_never_goes_negative_even_confirmed() {
+    async fn an_own_loss_or_sale_past_the_stock_is_refused_until_the_next_release_asks_a_person() {
+        let world = world();
+        let requests = |confirm| {
+            [
+                RegisterMovementRequest {
+                    reason: Some("Quebra".to_string()),
+                    confirm_negative_balance: confirm,
+                    ..request(MovementKind::Loss, vec![line(&world.soybean, 10)])
+                },
+                RegisterMovementRequest {
+                    confirm_negative_balance: confirm,
+                    ..transfer(
+                        &world,
+                        Some(TransferPurpose::Sale),
+                        (None, None),
+                        (Some(world.joao), None),
+                        10,
+                    )
+                },
+            ]
+        };
+        for request in requests(true) {
+            let (code, _) = rule_of(register(&world, request).await);
+            assert_eq!(code, "insufficient_stock");
+        }
+
+        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
+        for request in requests(false) {
+            let (code, _) = rule_of(register(&world, request).await);
+            assert_eq!(code, "negative_balance_unconfirmed");
+        }
+        for actor in [
+            integration(world.company_id, &["movement:create"]),
+            owner(world.company_id).with_assistant_connection(Uuid::now_v7()),
+        ] {
+            for request in requests(true) {
+                let answer = world.usecase.handle(&actor, request).await;
+                let (code, _) = rule_of(answer.map(|response| response.data));
+                assert_eq!(code, "insufficient_stock");
+            }
+        }
+        assert!(world.movements.actions().is_empty());
+
+        for (request, left) in requests(true).into_iter().zip([-10, -20]) {
+            let response = world.usecase.handle(&world.actor, request).await.unwrap();
+            assert_eq!(response.negative_balances[0].owner_id, None);
+            assert_eq!(response.negative_balances[0].quantity, left);
+        }
+        assert_eq!(world.movements.balance(joao_soybean(&world)), (10, 0));
+    }
+
+    #[tokio::test]
+    async fn a_partners_loss_never_goes_negative_even_confirmed() {
         let world = world();
         stock_joao(&world, 1_000).await;
         let loss = RegisterMovementRequest {

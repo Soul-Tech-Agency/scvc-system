@@ -30,8 +30,9 @@ pub struct ReverseMovementRequest {
     pub id: Uuid,
     /// ADR 0032 D2: stored on the reversal, under the movement reason rule.
     pub reason: Option<String>,
-    /// ADR 0032 D4: lets a manual reversal take a partner's balance below
-    /// zero; not honoured for an integration key or an assistant (D6).
+    /// ADR 0032 D4: lets a manual reversal, or a purchase's on the company's
+    /// own grain (EST-10), take a balance below zero; not honoured for an
+    /// integration key or an assistant (D6).
     pub confirm_negative_balance: bool,
 }
 
@@ -151,14 +152,19 @@ impl ReverseMovementUseCase {
                 .collect(),
             _ => vec![movement.clone()],
         };
-        let confirm = manual && request.confirm_negative_balance && honours_confirmation(actor);
+        let confirm = (manual || matches!(movement.origin(), MovementOrigin::Purchase(_)))
+            && request.confirm_negative_balance
+            && honours_confirmation(actor);
         let reversals = originals
             .iter()
             .map(|original| {
                 Movement::reversal(original, original.occurred_at())?
                     .with_reason(request.reason.as_deref())
                     .map(|reversal| {
-                        let own_stock = reversal.first_line().owner_id().is_none();
+                        let own_stock = reversal
+                            .lines()
+                            .iter()
+                            .any(|line| line.owner_id().is_none() && line.quantity() < 0);
                         reversal
                             .confirming_negative_balance(confirm)
                             .keeping_within_balance(own_stock && !honours_confirmation(actor))
@@ -214,7 +220,10 @@ impl ReverseMovementUseCase {
                 .await?
         };
         let (saved, negative_balances) = match registration {
-            Registration::NegativeUnconfirmed(_) | Registration::InsufficientStock(_) if manual => {
+            Registration::NegativeUnconfirmed(_) => {
+                return Err(refusal(actor, &products, registration, false));
+            }
+            Registration::InsufficientStock(_) if manual => {
                 return Err(refusal(actor, &products, registration, false));
             }
             other => registered(other)?,
@@ -1143,6 +1152,93 @@ mod tests {
         let person = member(company_id, &["movement:create"]);
         assert!(usecase.handle(&person, request()).await.is_ok());
         assert_eq!(movements.balance(own), (-6_000, 0));
+    }
+
+    #[tokio::test]
+    async fn undoing_a_purchase_whose_grain_left_is_refused_until_the_next_release_asks_a_person() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let joao = Some(Uuid::now_v7());
+        let line = |owner_id, quantity| {
+            MovementLine::new(
+                company_id,
+                product.id(),
+                owner_id,
+                None,
+                quantity,
+                LineCost::Known(0),
+            )
+        };
+        let purchase = Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::Purchase(Uuid::now_v7()),
+            transfer_purpose: Some(TransferPurpose::Purchase),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![line(joao, -100), line(None, 100)],
+        })
+        .unwrap();
+        let own = (company_id, product.id(), None, None);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(std::slice::from_ref(&product))
+                .with_movement(purchase.clone())
+                .with_balance(own, 20, 0),
+        );
+        let usecase = usecase(movements.clone(), vec![product.clone()]);
+        let request = |confirm_negative_balance| ReverseMovementRequest {
+            id: purchase.id(),
+            reason: None,
+            confirm_negative_balance,
+        };
+        let person = member(company_id, &["movement:create"]);
+
+        assert!(matches!(
+            usecase.handle(&person, request(true)).await.err(),
+            Some(UseCaseError::Domain(DomainError::Rule { code, .. })) if code == "insufficient_stock"
+        ));
+
+        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
+        for refused in [
+            integration(company_id, &["movement:create"]),
+            member(company_id, &["movement:create"]).with_assistant_connection(Uuid::now_v7()),
+        ] {
+            assert!(matches!(
+                usecase.handle(&refused, request(true)).await.err(),
+                Some(UseCaseError::Domain(DomainError::Rule { code, .. })) if code == "insufficient_stock"
+            ));
+        }
+        let elsewhere = member(Uuid::now_v7(), &["movement:create"]);
+        assert!(matches!(
+            usecase.handle(&elsewhere, request(true)).await.err(),
+            Some(UseCaseError::NotFound("movement"))
+        ));
+        match usecase.handle(&person, request(false)).await.err() {
+            Some(UseCaseError::StockShortfall {
+                code, shortfall, ..
+            }) => {
+                assert_eq!(code, "negative_balance_unconfirmed");
+                assert_eq!(shortfall.owner_id, None);
+                assert_eq!((shortfall.current, shortfall.resulting), (20, -80));
+            }
+            other => panic!("expected the unconfirmed balance, got {other:?}"),
+        }
+        assert_eq!(movements.balance(own), (20, 0));
+        assert!(movements.actions().is_empty());
+
+        let undone = usecase.handle(&person, request(true)).await.unwrap();
+
+        assert_eq!(movements.balance(own), (-80, 0));
+        assert_eq!(
+            movements.balance((company_id, product.id(), joao, None)),
+            (100, 0)
+        );
+        assert_eq!(undone.negative_balances.len(), 1);
+        let after = movements.actions()[0].after.clone().unwrap();
+        assert_eq!(after["negative_balance_confirmed"], true);
     }
 
     #[tokio::test]
