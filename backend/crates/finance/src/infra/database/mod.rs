@@ -310,7 +310,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 44] = [
+    const LATEST: [(&str, &str, &str); 48] = [
         (
             "20261202100000",
             include_str!(
@@ -632,6 +632,26 @@ pub(crate) mod testing {
             include_str!(
                 "../../../migrations/20270207100000_add_offsets_contract_reopened_reason.down.sql"
             ),
+        ),
+        (
+            "20270214100000",
+            include_str!("../../../migrations/20270214100000_widen_long_texts.up.sql"),
+            include_str!("../../../migrations/20270214100000_widen_long_texts.down.sql"),
+        ),
+        (
+            "20270214100100",
+            include_str!("../../../migrations/20270214100100_validate_long_texts.up.sql"),
+            include_str!("../../../migrations/20270214100100_validate_long_texts.down.sql"),
+        ),
+        (
+            "20270215100000",
+            include_str!("../../../migrations/20270215100000_add_documents_refund.up.sql"),
+            include_str!("../../../migrations/20270215100000_add_documents_refund.down.sql"),
+        ),
+        (
+            "20270215100100",
+            include_str!("../../../migrations/20270215100100_validate_documents_refund.up.sql"),
+            include_str!("../../../migrations/20270215100100_validate_documents_refund.down.sql"),
         ),
     ];
 
