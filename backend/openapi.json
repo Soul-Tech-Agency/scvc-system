@@ -7185,7 +7185,7 @@
         "tags": [
           "finance"
         ],
-        "description": "Names a card that isn't the company's, only for what the company will not pay back. What it will pay back needs no label: the installment stays open, owed to that person.",
+        "description": "Names a card that isn't the company's, only for what the company will not pay back. The rest needs no label: the installment stays open, owed to that person.",
         "operationId": "finance_card_label_register",
         "parameters": [
           {
@@ -7996,7 +7996,7 @@
         "tags": [
           "finance"
         ],
-        "description": "Changes a card. Partial body: only the fields that change; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills.",
+        "description": "Changes a card: only the fields sent; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills.",
         "operationId": "finance_card_update",
         "parameters": [
           {
@@ -26652,7 +26652,7 @@
         },
         "responses": {
           "201": {
-            "description": "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras",
+            "description": "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). Soybean's loads stay refused while `missing_quantity` is above 0. `status` `closed`; `total_result` adds the gross results and the sobras",
             "content": {
               "application/json": {
                 "schema": {
@@ -26767,7 +26767,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents",
+            "description": "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. Soybean has no sobra: `missing_quantity` is what lacks an entry. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents",
             "content": {
               "application/json": {
                 "schema": {
@@ -39492,7 +39492,7 @@
             }
           },
           "403": {
-            "description": "Missing `settlement:create`, or an integration key; or, for who isn't an owner, a sócio's accounts, or a payable of his own, of an integration or of unknown author created at or after the receivable (`forbidden`)",
+            "description": "Missing `settlement:create`, or an integration key; or, for who isn't an owner, a sócio's accounts, or a payable of his own, of an integration or of unknown author created at or after the receivable, or a bill someone else paid (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -39522,7 +39522,7 @@
             }
           },
           "422": {
-            "description": "`invalid` (amount, date, reason); `encontro_title_kinds`, `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch`, `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement`, `settlement_exceeds_installment`, `period_closed`; `idempotency_key_reused`",
+            "description": "`invalid` (amount, date, reason); `encontro_title_kinds`, `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch`, `encontro_partner_purged`, `encontro_shareholder_mark`, `settlement_exceeds_installment`, `period_closed`; `idempotency_key_reused`",
             "content": {
               "application/json": {
                 "schema": {
@@ -44644,7 +44644,7 @@
           {
             "name": "receipt",
             "in": "query",
-            "description": "`with`: every active payment has a receipt; `without`: some active payment has none\n(a title without payments is in neither)",
+            "description": "`with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)",
             "required": false,
             "schema": {
               "type": "string"
@@ -44673,7 +44673,7 @@
           {
             "name": "payroll",
             "in": "query",
-            "description": "`false` leaves payroll accounts out (the documents' target picker without Folha)",
+            "description": "`false` leaves payroll accounts out",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -66484,7 +66484,7 @@
         },
         "responses": {
           "200": {
-            "description": "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it",
+            "description": "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it; with `keep_as_credit`, the transaction stays",
             "content": {
               "application/json": {
                 "schema": {
@@ -66514,7 +66514,7 @@
             }
           },
           "403": {
-            "description": "Missing `settlement:delete` (`forbidden`)",
+            "description": "Missing `settlement:delete`, or `keep_as_credit` without a person on screen (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -66544,7 +66544,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `invalid` on `account_id` (the account was removed: restore it before undoing)",
+            "description": "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing)",
             "content": {
               "application/json": {
                 "schema": {
@@ -66649,7 +66649,7 @@
             }
           },
           "422": {
-            "description": "Always (`settlement_edit_ended`), or why this one could not be corrected: a barter offset (`settlement_is_offset`), paid with a credit card (`settlement_on_card`) or with another company's account (`settlement_intercompany`)",
+            "description": "Always (`settlement_edit_ended`), or why this one could not be corrected: a barter offset (`settlement_is_offset`), paid with a credit card (`settlement_on_card`), with another company's account (`settlement_intercompany`) or on the bill of an undone operation (`correction_of_undone_operation`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -73324,6 +73324,15 @@
             }
           },
           {
+            "name": "weight_check_waiting",
+            "in": "query",
+            "description": "`true`: only the scale tickets of 60.000 kg gross or more that nobody checked yet",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "removed",
             "in": "query",
             "description": "`true`: only the removed tickets; otherwise they are left out",
@@ -73541,6 +73550,100 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/tickets/without-harvest": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_without_harvest",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "description": "Up to 100 tickets. `without_harvest`: `true` leaves them \"Sem safra\", `false` lets the stock pick again",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithoutHarvestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One result per ticket, in the order sent. A ticket with `ok` false was not changed: `ticket_in_stock`, `ticket_removed_at_scale`, `manual_ticket_harvest_closed`, `conflict` or `not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketChoicesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No ticket or more than 100 (`invalid`), or not available yet (`without_harvest_unavailable`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -73785,7 +73888,7 @@
           }
         ],
         "requestBody": {
-          "description": "A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400",
+          "description": "A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), and at most 5 trailer plates. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -73857,7 +73960,7 @@
             }
           },
           "422": {
-            "description": "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket that waits for its closed month and may redo one deleted at the scale and still in review (`old_ticket_in_review`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)",
+            "description": "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); the gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket that waits for its closed month and may redo one deleted at the scale and still in review (`old_ticket_in_review`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -75406,6 +75509,130 @@
         ]
       }
     },
+    "/tickets/{id}/weight-check": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_weight_check",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`gross_weight_kg`: the gross weight the person saw and says is right",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckTicketWeightBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The ticket with its gross weight checked; the stock does not change. A new gross weight of 60.000 kg or more waits again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The gross weight is another now (`weight_changed`), or nothing to check (`weight_check_not_waiting`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/time-punches": {
       "get": {
         "tags": [
@@ -76324,7 +76551,7 @@
           {
             "name": "receipt",
             "in": "query",
-            "description": "`with`: every active payment has a receipt; `without`: some active payment has none\n(a title without payments is in neither)",
+            "description": "`with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)",
             "required": false,
             "schema": {
               "type": "string"
@@ -76353,7 +76580,7 @@
           {
             "name": "payroll",
             "in": "query",
-            "description": "`false` leaves payroll accounts out (the documents' target picker without Folha)",
+            "description": "`false` leaves payroll accounts out",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -77043,6 +77270,18 @@
             }
           },
           {
+            "name": "installment_number",
+            "in": "query",
+            "description": "The title's installment to offset: a bill someone else paid is owed to that person. Without it, the first one still open",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -77108,7 +77347,7 @@
             }
           },
           "404": {
-            "description": "No such title in the company, it was removed, or it is a payroll title the caller can't see (`not_found`)",
+            "description": "No such title or installment in the company, it was removed, or it is a payroll title the caller can't see (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -77118,7 +77357,7 @@
             }
           },
           "422": {
-            "description": "The title can't be offset, or invalid page (`invalid`): `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch` (no partner), `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement`",
+            "description": "The title can't be offset, or invalid page (`invalid`): `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch` (no partner), `encontro_partner_purged`, `encontro_shareholder_mark`",
             "content": {
               "application/json": {
                 "schema": {
@@ -79634,7 +79873,7 @@
           {
             "name": "partner_contract_id",
             "in": "query",
-            "description": "Only the loads linked to this partner contract; for the owner or `partner_contract:read`\n(403 otherwise)",
+            "description": "Only the loads linked to this partner contract; for the owner or `partner_contract:read`",
             "required": false,
             "schema": {
               "type": "string",
@@ -79653,7 +79892,7 @@
           {
             "name": "shareholder_with_fee",
             "in": "query",
-            "description": "\"Sócios com taxa\": with `true`, only the withdrawals neither canceled nor reverted whose\nproducer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no filter",
+            "description": "\"Sócios com taxa\": `true`: only the withdrawals neither canceled nor reverted, with a fee above 0, whose producer is a sócio in Settings now",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -83583,7 +83822,7 @@
               "null"
             ],
             "format": "date",
-            "description": "When the broker or rate is replaced and the current brokerage has earned commissions but\nno payment date: the date he is paid them. Refused without it (`brokerage_previous_due_on`)",
+            "description": "When the broker or rate is replaced and his earned commissions have no payment date: that date. Refused without it (`brokerage_previous_due_on`)",
             "example": "2026-06-30"
           },
           "rate": {
@@ -86287,6 +86526,20 @@
         },
         "additionalProperties": false
       },
+      "CheckTicketWeightBody": {
+        "type": "object",
+        "required": [
+          "gross_weight_kg"
+        ],
+        "properties": {
+          "gross_weight_kg": {
+            "type": "integer",
+            "format": "int32",
+            "example": 62000
+          }
+        },
+        "additionalProperties": false
+      },
       "ChoiceData": {
         "type": "object",
         "required": [
@@ -86664,6 +86917,7 @@
           "surplus_status",
           "surplus_movement_id",
           "surplus_rejection_code",
+          "missing_quantity",
           "owners",
           "house_total",
           "third_party_total",
@@ -86731,6 +86985,15 @@
               "null"
             ],
             "format": "int64"
+          },
+          "missing_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Grams short of an entry; `null` for a grain with sobra técnica.",
+            "example": 5799000
           },
           "owing_total": {
             "type": [
@@ -86854,7 +87117,8 @@
           "quantity",
           "second_weighing_at",
           "customer_id",
-          "customer_name"
+          "customer_name",
+          "refused"
         ],
         "properties": {
           "customer_id": {
@@ -86879,6 +87143,14 @@
             "type": "integer",
             "format": "int64",
             "example": 15000000
+          },
+          "refused": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`lacks_entry` or `left_out` (unticked); `null` when posted",
+            "example": "lacks_entry"
           },
           "second_weighing_at": {
             "type": "string",
@@ -94587,7 +94859,7 @@
               "string",
               "null"
             ],
-            "description": "`own`, `unknown` or `integration` when only an owner may record the pair"
+            "description": "`own`, `unknown`, `integration` or `paid_by_other` when only an owner may record the pair"
           },
           "title_id": {
             "type": "string",
@@ -98725,7 +98997,7 @@
               "null"
             ],
             "format": "date",
-            "description": "Of the carrier's payable: required with `carrier_id`, refused without it",
+            "description": "The carrier's payable: required with `carrier_id`, else refused",
             "example": "2026-04-10"
           },
           "value": {
@@ -102697,7 +102969,7 @@
       },
       "NotChargedBody": {
         "type": "object",
-        "description": "One title, one request: no list, no batch, no channel (`deny_unknown_fields`).",
+        "description": "One title, one request: no list, no batch, no channel",
         "required": [
           "amount",
           "settled_on",
@@ -102721,7 +102993,7 @@
           },
           "reverse_commission": {
             "type": "boolean",
-            "description": "\"Estornar a comissão também?\": `true` takes the broker's commission of a sale's bill back,\nwhole; `false` or absent leaves it as it is"
+            "description": "\"Estornar a comissão também?\": `true` takes back the whole broker's commission of a sale's bill"
           },
           "settled_on": {
             "type": "string",
@@ -104508,7 +104780,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account"
+            "description": "Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own"
           },
           "installments": {
             "type": [
@@ -104516,7 +104788,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "On a credit card only: in how many bills it falls, one when absent",
+            "description": "Credit card only: in how many bills it falls, one when absent",
             "example": 3,
             "maximum": 99,
             "minimum": 1
@@ -107698,7 +107970,7 @@
       },
       "ProducerNoteData": {
         "type": "string",
-        "description": "Whether the purchase has the producer's note: already here, still to come, or none, which withholds nothing",
+        "description": "The producer's note: already here, still to come, or none, which withholds nothing",
         "enum": [
           "with_note",
           "note_to_come",
@@ -111135,7 +111407,7 @@
       },
       "RegisterCardBody": {
         "type": "object",
-        "description": "A card never has a field for its full number, its CVV or its expiry date (ADR 0053 D2)",
+        "description": "A card never has a field for its full number, its CVV or its expiry date",
         "required": [
           "kind",
           "name",
@@ -112063,7 +112335,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The version of that purchase request the caller saw; when sent, another one refuses the register"
+            "description": "That purchase request's version the caller saw; refused if it is another now"
           },
           "purchased_on": {
             "type": "string",
@@ -112528,7 +112800,7 @@
           },
           "reverse_commission": {
             "type": "boolean",
-            "description": "\"Estornar a comissão também?\": `true` takes the broker's commission of a sale's bill back,\nwhole; `false` or absent leaves it as it is"
+            "description": "\"Estornar a comissão também?\": `true` takes back the whole broker's commission of a sale's bill"
           },
           "settled_on": {
             "type": "string",
@@ -113021,7 +113293,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "The moment it was agreed, with an offset: of `purchased_on` in Brasília and not in the future; up to 5 minutes ahead of the server it is saved as the server's now, whose day `purchased_on` must be. Without it, the time is unknown.",
+            "description": "When it was agreed, with an offset: on `purchased_on` in Brasília, not in the future; up to 5 minutes ahead is saved as the server's now, whose day `purchased_on` must be. Absent: time unknown",
             "example": "2026-03-10T11:00:00-03:00"
           },
           "purchased_on": {
@@ -113049,7 +113321,7 @@
               "string",
               "null"
             ],
-            "description": "Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.",
+            "description": "Why, at least 10 characters. Required when `withholding_tax_ids` leaves out a tax the purchase would withhold, except with `without_note`",
             "example": "Produtor isento por liminar"
           },
           "withholding_tax_ids": {
@@ -113568,7 +113840,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account"
+            "description": "Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own"
           },
           "commissions": {
             "type": "array",
@@ -113593,7 +113865,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "On a credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit",
+            "description": "Credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit",
             "example": 3,
             "maximum": 99,
             "minimum": 1
@@ -114030,7 +114302,7 @@
           },
           "confirm_duplicate": {
             "type": "boolean",
-            "description": "`true`: the person saw the titles of `possible_duplicate_title` and wants to save anyway"
+            "description": "`true`: the person saw the titles of `possible_duplicate_title` and saves anyway"
           },
           "description": {
             "type": "string",
@@ -114074,7 +114346,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The version of that purchase request the caller saw; when sent, another one refuses the register"
+            "description": "That purchase request's version the caller saw; refused if it is another now"
           }
         }
       },
@@ -114104,7 +114376,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account"
+            "description": "Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own"
           },
           "category_id": {
             "type": "string",
@@ -114124,7 +114396,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "On a credit card only: in how many bills it falls, one when absent",
+            "description": "Credit card only: in how many bills it falls, one when absent",
             "example": 3,
             "maximum": 99,
             "minimum": 1
@@ -114202,7 +114474,7 @@
               "string",
               "null"
             ],
-            "description": "`previous_business_day` (the default) or `none`: what happens when the due day is not a\nbusiness day (banking calendar, Monday to Friday)",
+            "description": "When the due day is not a business day (banking calendar, Monday to Friday): `previous_business_day` (the default) or `none`",
             "example": "previous_business_day"
           },
           "name": {
@@ -114435,7 +114707,7 @@
         "properties": {
           "confirm_refund_amount": {
             "type": "boolean",
-            "description": "`true`: reverses in spite of `refund_proof_amount_differs`"
+            "description": "`true`: reverses despite `refund_proof_amount_differs`"
           },
           "reason": {
             "type": "string",
@@ -114453,12 +114725,23 @@
         "properties": {
           "confirm_refund_amount": {
             "type": "boolean",
-            "description": "`true`: reverses in spite of `refund_proof_amount_differs`"
+            "description": "`true`: reverses despite `refund_proof_amount_differs`"
+          },
+          "keep_as_credit": {
+            "type": "boolean",
+            "description": "`true`: a sale's money stays in the account as the customer's credit"
           },
           "reason": {
             "type": "string",
-            "description": "Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit",
+            "description": "Why, with line breaks if any. Kept with the reversal and in the audit",
             "example": "Lançada em duplicidade."
+          },
+          "to_correct": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true`: another payment comes next; `false`: none. Required once the operation was undone"
           }
         },
         "additionalProperties": false
@@ -123265,6 +123548,58 @@
           }
         }
       },
+      "TicketChoiceData": {
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "scale_code",
+          "ok",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ticket_in_stock"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "scale_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ticket_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TicketChoicesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketChoiceData"
+            }
+          }
+        }
+      },
       "TicketCorrectionData": {
         "type": "object",
         "required": [
@@ -123658,6 +123993,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "weight_check": {
+            "$ref": "#/components/schemas/TicketWeightCheckData",
+            "description": "Only on a scale ticket of 60.000 kg gross or more: without `checked` it waits for a check"
+          },
+          "without_harvest": {
+            "type": "boolean",
+            "description": "`true` when a person left the ticket \"Sem safra\"; absent otherwise. With `harvest_id` null and this absent, the stock picks the harvest"
           }
         }
       },
@@ -124395,6 +124738,49 @@
           }
         }
       },
+      "TicketWeightCheckData": {
+        "type": "object",
+        "required": [
+          "checked"
+        ],
+        "properties": {
+          "checked": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketWeightCheckedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TicketWeightCheckedData": {
+        "type": "object",
+        "required": [
+          "checked_at",
+          "user_id",
+          "user_name"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          }
+        }
+      },
       "TimePunchBody": {
         "type": "object",
         "required": [
@@ -124972,6 +125358,60 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/TitleDetailData"
+          }
+        }
+      },
+      "TitleCustomerCreditData": {
+        "type": "object",
+        "description": "Money of a reversed payment the customer left as a credit",
+        "required": [
+          "id",
+          "amount",
+          "title_id",
+          "title_description",
+          "settled_on",
+          "reason",
+          "created_by_name",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` without `change_record:read`, as `created_by_name`"
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day the money came in"
+          },
+          "title_description": {
+            "type": "string"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The bill it had paid"
           }
         }
       },
@@ -125743,6 +126183,13 @@
           {
             "type": "object",
             "properties": {
+              "can_keep_as_credit": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Only in `GET /titles/{id}`, and only `true`: the caller may reverse this payment with `keep_as_credit`"
+              },
               "documents_count": {
                 "type": [
                   "integer",
@@ -126011,6 +126458,13 @@
                 ],
                 "format": "int64",
                 "description": "Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of\nthe contract's sales still owe, in cents"
+              },
+              "customer_credits": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TitleCustomerCreditData"
+                },
+                "description": "On a receivable, the customer's credits, from any bill; absent without one"
               },
               "encontros": {
                 "type": "array",
@@ -126492,6 +126946,13 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "customer_credit": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only `true`: money of a reversed payment, kept as the customer's credit"
           },
           "deleted_at": {
             "type": [
@@ -126994,7 +127455,7 @@
               "boolean",
               "null"
             ],
-            "description": "\"Categoria de folha\": its accounts' documents follow the Folha permission; only the\nowner changes it, only on an expense category"
+            "description": "\"Categoria de folha\": its accounts' documents follow the Folha permission; only the owner, only on an expense category"
           },
           "name": {
             "type": [
@@ -128402,7 +128863,7 @@
               "string",
               "null"
             ],
-            "description": "Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.",
+            "description": "Why, at least 10 characters. Required when `withholding_tax_ids` leaves out a tax the purchase would withhold, except with `without_note`",
             "example": "Produtor isento por liminar"
           },
           "withholding_tax_ids": {
@@ -129684,7 +130145,7 @@
               "string",
               "null"
             ],
-            "description": "Why the tax stops being withheld, at least 10 characters. Required when it is turned off\nor `withheld_by_default` goes from `true` to `false`.",
+            "description": "Why the tax stops being withheld, at least 10 characters. Required to turn it off or `withheld_by_default` from `true` to `false`",
             "example": "Lei nova dispensou a retenção"
           }
         },
@@ -131224,6 +131685,28 @@
             "minimum": 0
           }
         }
+      },
+      "WithoutHarvestBody": {
+        "type": "object",
+        "required": [
+          "ticket_ids",
+          "without_harvest"
+        ],
+        "properties": {
+          "ticket_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 100,
+            "minItems": 1
+          },
+          "without_harvest": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "XmlPreviewBody": {
         "type": "object",

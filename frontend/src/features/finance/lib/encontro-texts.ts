@@ -66,6 +66,8 @@ export const ENCONTRO_OWNER_REASONS: Readonly<Record<string, string>> = {
     "Não se sabe quem lançou esta conta a pagar (ela é anterior a este controle). Este encontro de contas precisa ser feito por um dono da companhia.",
   integration:
     "Esta conta a pagar foi lançada por uma integração depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia.",
+  paid_by_other:
+    "Outra pessoa pagou esta conta e tem o valor a receber da companhia. Este encontro de contas precisa ser feito por um dono da companhia.",
 };
 
 export const ENCONTRO_MESSAGES = {

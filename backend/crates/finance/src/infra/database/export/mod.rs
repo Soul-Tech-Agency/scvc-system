@@ -70,6 +70,8 @@ const CATEGORIES: &str = "financeiro/categorias.csv";
 const TITLES: &str = "financeiro/titulos.csv";
 const INSTALLMENTS: &str = "financeiro/parcelas.csv";
 const SETTLEMENTS: &str = "financeiro/baixas.csv";
+/// The "Tipo" of a reversed payment whose money the customer keeps as a credit.
+const KEPT_AS_CREDIT: &str = "Pagamento que ficou como crédito do cliente";
 const CONTRACTS: &str = "financeiro/contratos.csv";
 const FIXATIONS: &str = "financeiro/fixacoes.csv";
 const LINKS: &str = "financeiro/ligacoes_entre_contratos.csv";
@@ -809,6 +811,7 @@ struct SettlementRow {
     other_account: Option<String>,
     reversal_reason: Option<String>,
     adjustment_reason: Option<String>,
+    credited: bool,
 }
 
 async fn settlements(
@@ -845,7 +848,9 @@ async fn settlements(
                  WHERE x.company_id = s.company_id AND x.origin = 'settlement'
                    AND x.origin_id = s.id) AS card_id,
                 p.account_name || ' (' || p.account_company_name || ')' AS other_account,
-                s.reversal_reason, s.adjustment_reason
+                s.reversal_reason, s.adjustment_reason,
+                EXISTS (SELECT 1 FROM finance.partner_credits c
+                        WHERE c.settlement_id = s.id AND c.company_id = s.company_id) AS credited
          FROM finance.settlements s
          JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
          LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
@@ -869,11 +874,11 @@ async fn settlements(
                 CsvField::date(row.settled_on),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
-                CsvField::text(settlement_type(
-                    &row.kind,
-                    row.purpose.as_deref(),
-                    &row.title_kind,
-                )?),
+                CsvField::text(if row.credited {
+                    KEPT_AS_CREDIT
+                } else {
+                    settlement_type(&row.kind, row.purpose.as_deref(), &row.title_kind)?
+                }),
                 row.offset_id.map(CsvField::uuid).unwrap_or_default(),
                 row.card_id.map(CsvField::uuid).unwrap_or_default(),
                 row.other_account.map(CsvField::text).unwrap_or_default(),
@@ -2001,6 +2006,7 @@ struct HarvestClosingRow {
     reopened_at: Option<DateTime<Utc>>,
     reopened_by: Option<Uuid>,
     reopen_reason: Option<String>,
+    missing_quantity: Option<i64>,
 }
 
 async fn harvest_closings(
@@ -2037,6 +2043,7 @@ async fn harvest_closings(
         "Reaberto em",
         "Reaberto por",
         "Motivo da reabertura",
+        "Falta entrada (kg)",
     ]);
     each_row(
         conn,
@@ -2046,7 +2053,7 @@ async fn harvest_closings(
                 p.uncovered, p.carried_surplus_quantity, p.carried_surplus_value,
                 p.surplus_quantity, p.surplus_price_per_sack, p.surplus_value, p.surplus_status,
                 p.surplus_movement_id, p.surplus_rejection_code, c.partial, c.closed_at,
-                c.closed_by, c.reopened_at, c.reopened_by, c.reopen_reason
+                c.closed_by, c.reopened_at, c.reopened_by, c.reopen_reason, p.missing_quantity
          FROM finance.harvest_closing_products p
          JOIN finance.harvest_closings c ON c.id = p.closing_id
          WHERE c.company_id = $1 AND (p.closing_id, p.product_id) > ($2, $3)
@@ -2107,6 +2114,7 @@ async fn harvest_closings(
                 row.reopened_at.map(CsvField::date_time).unwrap_or_default(),
                 row.reopened_by.map(CsvField::uuid).unwrap_or_default(),
                 row.reopen_reason.map(CsvField::text).unwrap_or_default(),
+                row.missing_quantity.map(kilograms).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -2167,6 +2175,7 @@ struct HarvestClosingTicketRow {
     quantity: i64,
     second_weighing_at: DateTime<Utc>,
     customer_id: Option<Uuid>,
+    left_out: Option<bool>,
 }
 
 async fn harvest_closing_tickets(
@@ -2180,12 +2189,19 @@ async fn harvest_closing_tickets(
         "Quantidade (kg)",
         "Data da 2ª pesagem",
         "Id do comprador",
+        "Continua recusada",
     ]);
     each_row(
         conn,
         "SELECT t.closing_id, t.ticket_id, t.product_id, t.quantity, t.second_weighing_at,
-                t.customer_id
-         FROM finance.harvest_closing_tickets t
+                t.customer_id, t.left_out
+         FROM (SELECT closing_id, ticket_id, product_id, quantity, second_weighing_at,
+                      customer_id, NULL::boolean AS left_out
+               FROM finance.harvest_closing_tickets
+               UNION ALL
+               SELECT closing_id, ticket_id, product_id, quantity, second_weighing_at,
+                      customer_id, left_out
+               FROM finance.harvest_closing_refused_tickets) t
          JOIN finance.harvest_closings c ON c.id = t.closing_id
          WHERE c.company_id = $1 AND (t.closing_id, t.ticket_id) > ($2, $3)
          ORDER BY t.closing_id, t.ticket_id
@@ -2201,6 +2217,11 @@ async fn harvest_closing_tickets(
                 kilograms(row.quantity),
                 CsvField::date_time(row.second_weighing_at),
                 row.customer_id.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::text(match row.left_out {
+                    None => "Não",
+                    Some(false) => "Falta entrada",
+                    Some(true) => "Deixada de fora",
+                }),
             ]);
             Ok(())
         },

@@ -95,6 +95,9 @@ pub struct ClosingProduct {
     pub carried_surplus_quantity: i64,
     pub carried_surplus_value: i64,
     pub surplus: ClosingSurplus,
+    /// Grams of the included refused loads beyond the company's stock, only for a grain without
+    /// sobra.
+    pub missing_quantity: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,6 +108,23 @@ pub struct ClosingOwner {
     pub group: OwnerGroup,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusedLoad {
+    /// Beyond the stock: its entry is not recorded yet.
+    LacksEntry,
+    /// Unticked by the owner.
+    LeftOut,
+}
+
+impl RefusedLoad {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::LacksEntry => "lacks_entry",
+            Self::LeftOut => "left_out",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClosingTicket {
     pub ticket_id: Uuid,
@@ -112,6 +132,8 @@ pub struct ClosingTicket {
     pub quantity: i64,
     pub second_weighing_at: DateTime<Utc>,
     pub customer_id: Option<Uuid>,
+    /// Why the load stayed refused, only for a grain without sobra; `None` when posted again.
+    pub refused: Option<RefusedLoad>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -372,6 +394,7 @@ pub(crate) mod tests {
             carried_surplus_quantity: 0,
             carried_surplus_value: 0,
             surplus,
+            missing_quantity: None,
         }
     }
 

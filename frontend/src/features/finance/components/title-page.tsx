@@ -23,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan } from "@/lib/account/active-company-context";
 import { useActiveCompanyId, useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
-import { formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -42,6 +42,7 @@ import {
 } from "../lib/paid-by-other";
 import {
   PAID_BY_OTHER_TEXTS,
+  attachProofName,
   paidToStoreText,
   paidWithLabelText,
   toReimburseText,
@@ -78,7 +79,10 @@ import {
   titleHref,
   titleListPath,
 } from "../lib/paths";
+import { useTitleDocuments } from "../documents/api/hooks";
 import { documentInfoOf } from "../documents/lib/info";
+import { MAX_DOCUMENTS } from "../documents/lib/labels";
+import { AttachDocumentDialog } from "../documents/components/attach-document-dialog";
 import { DocumentsSection } from "../documents/components/documents-section";
 import { RECEIPT_COLUMN, SettlementReceiptCell } from "../documents/components/settlement-receipt-cell";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
@@ -88,7 +92,7 @@ import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
-import { REDO_TEXTS, canRedoSettlement, settlementActionName } from "../lib/settlement-redo";
+import { REDO_TEXTS, canRedoSettlement, closesWhenReversed, settlementActionName } from "../lib/settlement-redo";
 import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
 import { ReverseBothSidesDialog, SettleBothSidesDialog } from "../shared-accounts/components/both-sides-dialogs";
@@ -270,6 +274,28 @@ function OriginNotices({ title }: { title: TitleDetail }) {
   );
 }
 
+function CustomerCreditNotice({ credits }: { credits: NonNullable<TitleWithPaymentAccount["customer_credits"]> }) {
+  if (credits.length === 0) return null;
+  const total = credits.reduce((sum, credit) => sum + credit.amount, 0);
+  return (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-1">
+        <p>{`Este cliente tem crédito de ${formatMoney(total)}. O valor não é descontado sozinho de nenhuma conta.`}</p>
+        <ul className="flex flex-col gap-1">
+          {credits.map((credit) => (
+            <li key={credit.id} className="wrap-anywhere whitespace-pre-line">
+              {`${formatMoney(credit.amount)}, recebido em ${formatCalendarDate(credit.settled_on)}, da conta a receber `}
+              <TextLink href={titleHref(credit.title_id, "receivable")}>{credit.title_description}</TextLink>
+              {`. ${credit.created_by_name ? `Deixado como crédito por ${credit.created_by_name}. ` : ""}${credit.reason ? `Motivo: ${credit.reason}` : ""}`}
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function PaymentAccountSection({ title }: { title: TitleWithPaymentAccount }) {
   const canReadAccounts = useCan("partner_payment_account:read");
   const canCreateAccounts = useCan("partner_payment_account:create");
@@ -358,10 +384,12 @@ function InstallmentReimbursement({
   installment,
   store,
   onUndo,
+  onAttachProof,
 }: {
   installment: Installment;
   store: string | null;
   onUndo: ((number: number) => void) | null;
+  onAttachProof: (() => void) | null;
 }) {
   const reimbursement = pendingReimbursementOf(installment);
   if (!reimbursement) return null;
@@ -369,6 +397,18 @@ function InstallmentReimbursement({
     <span className="flex flex-col items-start gap-1 text-sm whitespace-normal wrap-anywhere">
       <span className="font-medium">{toReimburseText(reimbursement.partner_name)}</span>
       <span className="text-muted-foreground">{paidToStoreText(store, reimbursement.paid_on)}</span>
+      {onAttachProof ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label={attachProofName(installment.number)}
+          className="h-auto min-h-8 whitespace-normal max-md:min-h-11"
+          onClick={onAttachProof}
+        >
+          {PAID_BY_OTHER_TEXTS.attachProof}
+        </Button>
+      ) : null}
       {onUndo ? (
         <Button
           type="button"
@@ -393,6 +433,7 @@ function InstallmentsSection({
   headingRef,
   onSettle,
   onUndoReimbursement,
+  onAttachProof,
 }: {
   title: TitleDetail;
   kind: TitleKind;
@@ -401,6 +442,7 @@ function InstallmentsSection({
   headingRef: RefObject<HTMLHeadingElement | null>;
   onSettle: (number: number) => void;
   onUndoReimbursement: ((number: number) => void) | null;
+  onAttachProof: (() => void) | null;
 }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const showNotCharged = notChargedAmount > 0;
@@ -486,6 +528,7 @@ function InstallmentsSection({
                         installment={installment}
                         store={title.partner_name}
                         onUndo={onUndoReimbursement}
+                        onAttachProof={onAttachProof}
                       />
                     </span>
                   </TableCell>
@@ -530,6 +573,7 @@ function InstallmentsSection({
                 installment={installment}
                 store={title.partner_name}
                 onUndo={onUndoReimbursement}
+                onAttachProof={onAttachProof}
               />
               {settleButton(installment, true)}
             </li>
@@ -917,6 +961,7 @@ function useBaixaParam(title: TitleDetail, canRedo: boolean, onFound: (settlemen
   const open = useEffectEvent((id: string) => {
     const found = title.settlements.find((each) => each.id === id);
     if (!found) notify.info(REDO_TEXTS.notHere);
+    else if (canRedo && closesWhenReversed(title)) notify.info(REDO_TEXTS.undone);
     else if (canRedo && canRedoSettlement(found)) onFound(found);
     void setBaixa(null);
   });
@@ -975,7 +1020,10 @@ function TitleView({
   const [markingOther, setMarkingOther] = useState(false);
   const [undoing, setUndoing] = useState<UndoTarget | null>(null);
   const [confirmingUndo, setConfirmingUndo] = useState(false);
+  const [attachingProof, setAttachingProof] = useState(false);
   const reimbursed = peopleToReimburse(title);
+  const documentsRestricted = documentInfoOf(title).documents_restricted;
+  const ownDocuments = useTitleDocuments(title.id, { enabled: !documentsRestricted }).data?.own.length ?? 0;
   const focusInstallments = (event: Event) => {
     if (!settled.current) return;
     settled.current = false;
@@ -1070,6 +1118,7 @@ function TitleView({
         }
       />
       <OriginNotices title={title} />
+      <CustomerCreditNotice credits={title.customer_credits ?? []} />
       <section aria-labelledby="a-conta" className="flex flex-col gap-3">
         <SectionHeading id="a-conta">{TITLE_PAGE_TEXTS.about}</SectionHeading>
         <LabeledValueList>
@@ -1129,12 +1178,15 @@ function TitleView({
         headingRef={installmentsHeading}
         onSettle={(number) => setSettling({ number })}
         onUndoReimbursement={canReverse ? (number) => askUndo({ number, payment: null }) : null}
+        onAttachProof={
+          (canSettle || canUpdate) && !documentsRestricted && ownDocuments < MAX_DOCUMENTS ? () => setAttachingProof(true) : null
+        }
       />
       <SettlementsSection
         title={{ ...title, settlements: listedSettlements }}
         kind={kind}
         canReverse={canReverse}
-        canRedo={canReverse && canSettle}
+        canRedo={canReverse && canSettle && !closesWhenReversed(title)}
         headingRef={settlementsHeading}
         onReverse={(settlement) => {
           if (settlement.card_label) {
@@ -1191,6 +1243,16 @@ function TitleView({
         }}
         onCloseAutoFocus={focusInstallments}
       />
+      {attachingProof ? (
+        <AttachDocumentDialog
+          open
+          onOpenChange={setAttachingProof}
+          target={{ kind: "title", id: title.id, label: title.description }}
+          description={PAID_BY_OTHER_TEXTS.proofHelp}
+          existingCount={ownDocuments}
+          preset={{ type: "outro", description: PAID_BY_OTHER_TEXTS.proofDescription }}
+        />
+      ) : null}
       <UndoPaidByOtherDialog
         target={undoing}
         titleId={title.id}

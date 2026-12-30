@@ -596,13 +596,25 @@ impl Title {
             .ok_or_else(installment_not_found)
     }
 
-    /// Who is owed the installment by a mark made after a settlement of `settled_at`: reversing
-    /// that settlement would make the company owe them more than they paid.
-    pub fn owed_after(&self, number: i16, settled_at: DateTime<Utc>) -> Option<Uuid> {
+    pub fn reimbursement_of(&self, number: i16) -> Option<&Reimbursement> {
         self.installments
             .iter()
             .find(|installment| installment.number == number)
             .and_then(Installment::reimbursement)
+    }
+
+    /// Who the installment is between the company and: whoever paid it for the company, or the
+    /// title's partner.
+    pub fn creditor_of(&self, number: i16) -> Option<Uuid> {
+        self.reimbursement_of(number)
+            .map(|owed| owed.partner_id)
+            .or(self.partner_id)
+    }
+
+    /// Who is owed the installment by a mark made after a settlement of `settled_at`: reversing
+    /// that settlement would make the company owe them more than they paid.
+    pub fn owed_after(&self, number: i16, settled_at: DateTime<Utc>) -> Option<Uuid> {
+        self.reimbursement_of(number)
             .filter(|owed| settled_at <= owed.created_at)
             .map(|owed| owed.partner_id)
     }

@@ -123,7 +123,7 @@ COR K6 (user, 2026-12-29). On a broker's payable, with `commission:read` and not
 +--------------------------------------------------------------+
 ```
 
-- The body names the account and the parcela ("…o lançamento dela sai da conta Sicredi Principal. A parcela 1 volta a ficar em aberto…"; an account removed since reads "…o lançamento dela sai de uma conta removida.") and, when the conta came from an operation that was undone (Desfeita), adds: "Depois do estorno, a conta fica em aberto." (nothing more is promised, Q38).
+- The body names the account and the parcela ("…o lançamento dela sai da conta Sicredi Principal. A parcela 1 volta a ficar em aberto…"; an account removed since reads "…o lançamento dela sai de uma conta removida.") and, when the conta came from an operation that was undone (Desfeita), replaces the sentence of the parcela with: "A operação desta conta foi desfeita: quando não houver mais baixa, a conta fica estornada, sem nada em aberto."
 - The confirm is `destructive`: "Estornar baixa"; pending "Estornando…", both buttons disabled. The dialog does not close until the API answers.
 - **Success:** toast "Baixa estornada."; the conta page reloads; the parcela shows its new situation. Focus goes to the "Baixas" heading.
 - **Error:** a 404 (someone estornou first) closes the dialog with the toast "Essa baixa não existe mais." and reloads the conta; a 409 `conflict` (the conta changed at the same time) is an `Alert` inside the dialog with the API's message and "Atualizar"; any other error is a toast with the API's message, and the dialog stays open (section 9). A baixa that came from a conta can be estornada only from the conta: the lançamento it made cannot be removed on its own (`transaction_from_settlement`, `transactions.md`).
@@ -137,6 +137,7 @@ COR K6 (user, 2026-12-29). On a broker's payable, with `commission:read` and not
   - When the server no longer finds a file already sent, the next confirm sends it again.
   - "Estornar e lançar de novo" never offers this proof to the new baixa.
   - The same field in "Estornar e lançar de novo" and in the estorno of a baixa paid with another company's account (`intercompany-payment.md`). From the side of the account's company there is no field: the API's message names the company where the proof goes.
+- **O que fazer com o dinheiro** (user, 2026-12-29), only when the baixa says `can_keep_as_credit` and never in "Corrigir": two radios above the proof, "Devolver o dinheiro" (chosen) and "Deixar como crédito do cliente". The second hides the proof, sends `keep_as_credit: true`, and the description, announced when it changes, says the amount that becomes the credit and that the money stays in its account. The page of every receivable of that customer then shows a notice "Este cliente tem crédito de {total}. O valor não é descontado sozinho de nenhuma conta.", with one line per credit: amount, day, link to the bill it had paid and, only when the API sends them, who left it and the reason.
 
 **Corrigir uma baixa** is reversing it and opening this dialog filled: `settlement-edit-dialog.md`.
 

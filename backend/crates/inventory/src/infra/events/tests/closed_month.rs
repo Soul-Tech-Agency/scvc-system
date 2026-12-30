@@ -83,6 +83,24 @@ async fn a_ticket_of_a_closed_month_is_refused_and_one_of_the_next_minute_is_pos
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_sem_safra_ticket_of_a_closed_month_is_refused_like_any_other(pool: PgPool) {
+    let world = world(pool).await;
+    world.closed_months.close(world.company_id, november());
+
+    world
+        .deliver(&TicketStockRequested {
+            without_harvest: true,
+            ..dated(&world, TicketStockKind::Entry, last_minute())
+        })
+        .await;
+
+    let rejected = world.published::<TicketStockRejected>().await;
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0].code, "period_closed");
+    assert_eq!(world.movements().await.total, 0);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_farms_own_fertilizer_leaving_in_a_closed_month_waits_for_the_month_first(pool: PgPool) {
     let mut world = world(pool).await;
     let urea = urea(world.company_id);

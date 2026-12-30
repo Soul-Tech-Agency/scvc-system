@@ -874,8 +874,10 @@ impl BankStatementRepository for PgBankStatementRepository {
              LEFT JOIN finance.settlements s
                ON t.origin = 'settlement' AND s.id = t.origin_id AND s.company_id = t.company_id
              LEFT JOIN finance.titles ti ON ti.id = s.title_id AND ti.company_id = t.company_id
+             LEFT JOIN finance.partner_credits pc ON pc.settlement_id = s.id
              LEFT JOIN finance.categories c
                ON c.id = COALESCE(t.category_id, ti.category_id) AND c.company_id = t.company_id
+              AND pc.id IS NULL
              LEFT JOIN finance.transactions other
                ON t.origin IN ('transfer', 'card_bill') AND other.origin = t.origin
               AND other.origin_id = t.origin_id AND other.id <> t.id

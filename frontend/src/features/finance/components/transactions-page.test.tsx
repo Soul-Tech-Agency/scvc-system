@@ -274,6 +274,13 @@ describe("TransactionsPage", () => {
     expect(within(menu).getByRole("menuitem", { name: /Editar/ })).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("says which lançamento is money kept as the customer's credit", async () => {
+    setup([{ ...settlement, direction: "in", customer_credit: true }]);
+    renderPage(<TransactionsPage />);
+    const [link] = await screen.findAllByRole("link", { name: "Baixa de conta a receber" });
+    expect(link?.parentElement).toHaveTextContent("Baixa de conta a receber · ficou como crédito do cliente");
+  });
+
   it("offers Corrigir a baixa only to who reverses and pays", async () => {
     setup([settlement]);
     renderPage(<TransactionsPage />, {

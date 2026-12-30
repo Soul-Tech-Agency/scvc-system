@@ -23,8 +23,22 @@ export function includedQuantity(product: Pick<PreviewProduct, "tickets">, inclu
   return product.tickets.reduce((sum, ticket) => (included.includes(ticket.ticket_id) ? sum + ticket.quantity : sum), 0);
 }
 
-export function surplusOf(product: Pick<PreviewProduct, "tickets" | "company_stock">, included: readonly string[]): number {
+type ProposedLoads = Pick<PreviewProduct, "tickets" | "company_stock" | "missing_quantity">;
+
+export function hasTechnicalSurplus(product: Pick<PreviewProduct, "missing_quantity">): boolean {
+  return typeof product.missing_quantity !== "number";
+}
+
+function beyondStock(product: ProposedLoads, included: readonly string[]): number {
   return Math.max(0, includedQuantity(product, included) - product.company_stock);
+}
+
+export function surplusOf(product: ProposedLoads, included: readonly string[]): number {
+  return hasTechnicalSurplus(product) ? beyondStock(product, included) : 0;
+}
+
+export function missingOf(product: ProposedLoads, included: readonly string[]): number {
+  return hasTechnicalSurplus(product) ? 0 : beyondStock(product, included);
 }
 
 function isPriceValue(value: unknown): value is NumberFieldValue {

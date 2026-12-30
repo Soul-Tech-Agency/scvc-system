@@ -60,7 +60,7 @@ impl UndoPaidByOtherUseCase {
             {
                 return Err(rule(
                     "reimbursement_has_payment",
-                    "Esta parcela já teve pagamento depois do reembolso marcado. Estorne o pagamento antes.",
+                    "Esta parcela já teve pagamento ou encontro de contas depois do reembolso marcado. Estorne antes.",
                 ));
             }
             title.undo_reimbursement(number)?;

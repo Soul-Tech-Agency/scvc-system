@@ -48,6 +48,7 @@ use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::DiscountWeight;
 use crate::enterprise::value_objects::do_not_post::{CoveringExitKind, DoNotPost};
+use crate::enterprise::value_objects::manual_ticket::MANUAL_GROSS_CONFIRM_FROM_KG;
 use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, TicketOrigin};
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::plate::Plate;
@@ -57,6 +58,7 @@ use crate::enterprise::value_objects::scale_review::{
 };
 use crate::enterprise::value_objects::single_discount::SingleDiscountApproval;
 use crate::enterprise::value_objects::stock_status::StockStatus;
+use crate::enterprise::value_objects::weight_check::WeightCheck;
 use crate::enterprise::value_objects::weights::moment;
 
 const MANUAL_TICKET: &str = "manual_ticket";
@@ -107,9 +109,11 @@ macro_rules! select_tickets {
                 k.negative_balance_harvest_id, k.repost_due, k.posted_harvest_id,
                 k.posted_harvest_known, k.not_posted_at, k.not_posted_by_user_id,
                 k.not_posted_reason, k.covered_by, k.covered_by_id,
-                k.covered_quantity_grams, k.posted_anyway_for, k.ever_posted,
+                k.covered_quantity_grams, k.posted_anyway_for, k.ever_posted, k.without_harvest,
                 t.warns_single_discount, t.single_discount_approved_at,
-                t.single_discount_approved_by_user_id, t.single_discount_reason
+                t.single_discount_approved_by_user_id, t.single_discount_reason,
+                t.warns_heavy_weight, t.weight_checked_at, t.weight_checked_by_user_id,
+                t.weight_checked_kg
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
     };
@@ -219,7 +223,12 @@ macro_rules! filter_tickets {
                   AND t.direction = 'inbound'
                   AND t.single_discount_approved_at IS NULL
                   AND (SELECT count(*) FROM weighing.ticket_discounts d
-                       WHERE d.ticket_id = t.id AND d.weight_grams > 0) = 1) = $33)"
+                       WHERE d.ticket_id = t.id AND d.weight_grams > 0) = 1) = $33)
+            AND ($34::boolean IS NULL OR (t.warns_heavy_weight
+                  AND t.gross_weight_kg >= $35
+                  AND t.weight_checked_kg IS DISTINCT FROM t.gross_weight_kg
+                  AND EXISTS (SELECT 1 FROM weighing.scales s
+                              WHERE s.id = t.scale_id AND s.kind = 'scale')) = $34)"
         )
     };
 }
@@ -296,10 +305,15 @@ struct TicketRow {
     covered_quantity_grams: Option<i64>,
     posted_anyway_for: Option<String>,
     ever_posted: Option<bool>,
+    without_harvest: bool,
     warns_single_discount: bool,
     single_discount_approved_at: Option<DateTime<Utc>>,
     single_discount_approved_by_user_id: Option<Uuid>,
     single_discount_reason: Option<String>,
+    warns_heavy_weight: bool,
+    weight_checked_at: Option<DateTime<Utc>>,
+    weight_checked_by_user_id: Option<Uuid>,
+    weight_checked_kg: Option<i32>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -772,7 +786,8 @@ impl TicketRow {
             .with_do_not_post(mark)
             .with_posted_anyway_for(self.posted_anyway_for)
             .with_ever_posted(self.ever_posted)
-            .with_rejection_title(self.stock_rejection_title_id),
+            .with_rejection_title(self.stock_rejection_title_id)
+            .with_without_harvest(self.without_harvest),
             scale_removals: children.scale_removals.remove(&self.id).unwrap_or_default(),
             scale_changes: children.scale_changes.remove(&self.id).unwrap_or_default(),
             last_presence_observed_at: self.last_presence_observed_at,
@@ -790,6 +805,19 @@ impl TicketRow {
                     at,
                     user_id,
                     reason,
+                }),
+                _ => None,
+            },
+            warns_heavy_weight: self.warns_heavy_weight,
+            weight_check: match (
+                self.weight_checked_at,
+                self.weight_checked_by_user_id,
+                self.weight_checked_kg,
+            ) {
+                (Some(at), Some(user_id), Some(gross_weight_kg)) => Some(WeightCheck {
+                    at,
+                    user_id,
+                    gross_weight_kg,
                 }),
                 _ => None,
             },
@@ -1518,9 +1546,9 @@ async fn insert_ticket(
            (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
             gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
             tractor_plate, trailer_plates, third_party, sent_fingerprint, version, created_at,
-            deleted_at, warns_single_discount)
+            deleted_at, warns_single_discount, warns_heavy_weight)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                 $19)",
+                 $19, $20)",
     )
     .bind(ticket.id())
     .bind(ticket.company_id())
@@ -1541,6 +1569,7 @@ async fn insert_ticket(
     .bind(ticket.created_at())
     .bind(ticket.deleted_at())
     .bind(ticket.warns_single_discount())
+    .bind(ticket.warns_heavy_weight())
     .execute(&mut *conn)
     .await?;
     let stock = ticket.stock();
@@ -1609,6 +1638,7 @@ async fn update_ticket(
         hold_load(conn, ticket).await?;
     }
     let approval = ticket.single_discount_approval();
+    let weight_check = ticket.saved_weight_check();
     let updated = sqlx::query(
         "UPDATE weighing.tickets
          SET scale_code = $3, direction = $4, tare_weight_kg = $5, gross_weight_kg = $6,
@@ -1616,7 +1646,8 @@ async fn update_ticket(
              tractor_plate = $10, trailer_plates = $11, third_party = $12, deleted_at = $13,
              last_sent_fingerprint = $15, removal_reason = $16, removed_by_user_id = $17,
              single_discount_approved_at = $18, single_discount_approved_by_user_id = $19,
-             single_discount_reason = $20,
+             single_discount_reason = $20, warns_heavy_weight = $21, weight_checked_at = $22,
+             weight_checked_by_user_id = $23, weight_checked_kg = $24,
              version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $14",
     )
@@ -1640,6 +1671,10 @@ async fn update_ticket(
     .bind(approval.map(|approval| approval.at))
     .bind(approval.map(|approval| approval.user_id))
     .bind(approval.map(|approval| approval.reason.as_str()))
+    .bind(ticket.warns_heavy_weight())
+    .bind(weight_check.map(|check| check.at))
+    .bind(weight_check.map(|check| check.user_id))
+    .bind(weight_check.map(|check| check.gross_weight_kg))
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {
@@ -1671,7 +1706,7 @@ async fn update_ticket(
              posted_harvest_known = $12, posted_anyway_for = $13, not_posted_at = $14,
              not_posted_by_user_id = $15, not_posted_reason = $16, covered_by = $17,
              covered_by_id = $18, covered_quantity_grams = $19, ever_posted = $20,
-             stock_rejection_title_id = $21
+             stock_rejection_title_id = $21, without_harvest = $22
          WHERE ticket_id = $1",
     )
     .bind(ticket.id())
@@ -1699,6 +1734,7 @@ async fn update_ticket(
     .bind(mark.and_then(|mark| mark.covered_quantity_grams))
     .bind(stock.ever_posted())
     .bind(stock.rejection_title_id())
+    .bind(stock.without_harvest())
     .execute(&mut *conn)
     .await?;
     manual_tickets::update_manual(conn, ticket).await?;
@@ -2163,6 +2199,8 @@ impl TicketRepository for PgTicketRepository {
             .bind(filter.do_not_post)
             .bind(filter.awaiting_month)
             .bind(filter.single_discount_waiting)
+            .bind(filter.weight_check_waiting)
+            .bind(MANUAL_GROSS_CONFIRM_FROM_KG)
             .fetch_all(&mut *conn)
             .await?;
         let total: i64 = sqlx::query_scalar(count_sql)
@@ -2199,6 +2237,8 @@ impl TicketRepository for PgTicketRepository {
             .bind(filter.do_not_post)
             .bind(filter.awaiting_month)
             .bind(filter.single_discount_waiting)
+            .bind(filter.weight_check_waiting)
+            .bind(MANUAL_GROSS_CONFIRM_FROM_KG)
             .fetch_one(&mut *conn)
             .await?;
         let items = hydrate(&mut conn, company_id, rows).await?;
@@ -3577,6 +3617,27 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(elsewhere, ScaleReviewSummary::default());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn sem_safra_is_kept_and_undone(pool: PgPool) {
+        let pg = PgWorld::new(pool).await;
+        let ticket = pg.import(pg.request()).await;
+        assert!(!ticket.stock().without_harvest());
+
+        for without_harvest in [true, false] {
+            let mut ticket = pg.stored(ticket.id()).await;
+            assert!(ticket.choose_without_harvest(without_harvest).unwrap());
+            let action = ActionPerformed::new(
+                &owner(pg.company_id()),
+                "weighing.ticket.without_harvest",
+                "ticket",
+                ticket.id(),
+            );
+            pg.tickets().save(&ticket, &action, &[]).await.unwrap();
+            let stored = pg.stored(ticket.id()).await;
+            assert_eq!(stored.stock().without_harvest(), without_harvest);
+        }
     }
 
     #[sqlx::test(migrations = false)]

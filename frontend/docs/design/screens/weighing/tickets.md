@@ -87,6 +87,14 @@ The same count is also a notice of the bell, on every page (`app-shell.md` 3.3; 
 
 The tickets waiting for a link and the ones refused by the stock left this strip (user, 2026-12-27): they are two notices of the bell, on every page (`scale-review-banner.md`), which open this list on that situation with every period.
 
+## Leaving tickets sem safra (BAL-24, switched off)
+
+Shown only with `WITHOUT_HARVEST_ACTIVE` (`features/weighing/lib/without-harvest.ts`, off together with the backend) and `ticket:update`. Every row gets a `Checkbox` "Marcar o ticket {código}" (first column; beside the code on phones), and the header one "Marcar todos os tickets desta página"; a removed ticket has none. Above the table, the region "Tickets marcados" has the count ("Marque os tickets que ficam sem safra." with none), "Deixar sem safra" and, when a marked ticket has the choice, "Desfazer «Sem safra»".
+
+Both open a `ConfirmDialog`: "Deixar {n} tickets sem safra?", with "Quando for lançado, o grão entra ou sai do estoque sem safra. O ticket recusado ou desfeito só volta ao estoque quando você relançar." The marked tickets already in the stock are not sent, and the dialog names them: "Ficam como estão, porque já foram para o estoque: {códigos}. Para mudar, desfaça o lançamento antes." With none left to change, "Nenhum dos tickets marcados pode mudar agora." and the button is disabled. After it, the toast "{n} tickets sem safra."; each refused ticket stays marked and is listed with its reason under "{n} tickets não mudaram:". The focus goes to the region.
+
+The ticket carries the badge "Sem safra" (`outline`). The relaunch starts on "Sem safra" and keeps it unless another choice is picked.
+
 ## Filters
 
 The default view is the last 7 days, newest second weighing first (the API's order), 20 per page. "Últimos 7 dias" is the default and not "Hoje" on purpose: the newest tickets are on top anyway, and an empty "Hoje" at seven in the morning, before the first truck, looks like a broken screen.
@@ -104,6 +112,7 @@ The default view is the last 7 days, newest second weighing first (the API's ord
 | Pesagem avulsa | "Pesagem avulsa: Todas" | Todas; Só avulsas (`true`); Sem as avulsas (`false`) | `avulsa` | `third_party` |
 | Correção | "Correção: Todos" | Todos; Só corrigidos (`true`); Sem correção (`false`) | `corrigido` | `corrected` |
 | Desconto | "Desconto: Todos" | Todos; Um só, para conferir (`conferir`) | `desconto` | `single_discount_waiting` |
+| Peso | "Peso: Todos" | Todos; Para conferir (`conferir`): the scale tickets of 60.000 kg gross or more nobody checked | `peso` | `weight_check_waiting` |
 | Removidos | "Removidos: Não mostrar" | Não mostrar; Só removidos (`true`). Under the situation, each row says "Removido por {nome} em {data}. Motivo: {motivo}" or, for the ones removed before the reason was asked, "Removido em {data}. Sem motivo registrado."; the code is not a link and the menu has only "Ver histórico" | `removidos` | `removed` |
 | (chip) Um código de produto | "Só este produto da balança: {nome}" with an `X` | none; appears only when opened from the product codes list | `produto_balanca` (the id) | `product_alias_id` |
 | (chip) Um participante | "Só este participante: {nome}" with an `X` | none; appears only when opened from the participants list | `participante` (the id) | `participant_alias_id` |

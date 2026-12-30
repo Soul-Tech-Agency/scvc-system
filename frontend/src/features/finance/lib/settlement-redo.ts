@@ -2,12 +2,14 @@ import { formatCalendarDate } from "@/lib/formatters";
 
 import { REFUND_SETTLEMENT } from "../shared-accounts/intercompany";
 import type { Settlement } from "../api/settlements";
+import type { TitleDetail } from "../api/titles";
 
 export const REDO_TEXTS = {
   row: "Corrigir",
   action: "Corrigir a baixa",
   confirm: "Estornar e lançar de novo",
   next: "Em seguida abre a nova baixa, já preenchida. Enquanto ela não for registrada, a conta fica em aberto.",
+  undone: "A operação desta conta foi desfeita: a baixa não pode ser corrigida, só estornada.",
   notHere: "Essa baixa não está nesta conta.",
   proofsFailed: "A baixa foi registrada, mas o comprovante anterior não foi anexado a ela. Anexe na conta.",
 };
@@ -34,6 +36,12 @@ export function settlementActionName(
   const base = `${verb} de ${formatCalendarDate(settlement.settled_on)}`;
   const sameDate = all.some((other) => other.id !== settlement.id && other.settled_on === settlement.settled_on);
   return sameDate ? `${base}, parcela ${settlement.installment_number}` : base;
+}
+
+const CLOSED_BY_THE_LAST_REVERSAL: readonly string[] = ["purchase", "input_purchase", "withdrawal", "sale", "sale_allocation"];
+
+export function closesWhenReversed(title: Pick<TitleDetail, "origin" | "origin_status">): boolean {
+  return title.origin_status === "reverted" && CLOSED_BY_THE_LAST_REVERSAL.includes(title.origin);
 }
 
 export function canRedoSettlement(

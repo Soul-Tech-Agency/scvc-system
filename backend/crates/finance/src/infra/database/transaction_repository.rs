@@ -32,10 +32,13 @@ macro_rules! entries {
              AND ($2::uuid IS NULL OR t.account_id = $2)
          ), entries AS (
            SELECT l.*, s.title_id,
-                  COALESCE(l.category_id, ti.category_id) AS effective_category_id,
+                  CASE WHEN pc.id IS NULL THEN COALESCE(l.category_id, ti.category_id) END
+                    AS effective_category_id,
+                  pc.id IS NOT NULL AS customer_credit,
                   other.account_id AS counterpart_account_id
            FROM ledger l
            LEFT JOIN finance.settlements s ON l.origin = 'settlement' AND s.id = l.origin_id
+           LEFT JOIN finance.partner_credits pc ON pc.settlement_id = s.id
            LEFT JOIN finance.titles ti ON ti.id = s.title_id
            LEFT JOIN finance.transactions other
              ON l.origin IN ('transfer', 'card_bill') AND other.origin IN ('transfer', 'card_bill')
@@ -103,6 +106,7 @@ struct EntryRow {
     title_id: Option<Uuid>,
     effective_category_id: Option<Uuid>,
     counterpart_account_id: Option<Uuid>,
+    customer_credit: bool,
 }
 
 impl EntryRow {
@@ -113,6 +117,7 @@ impl EntryRow {
             category_id: self.effective_category_id,
             title_id: self.title_id,
             counterpart_account_id: self.counterpart_account_id,
+            customer_credit: self.customer_credit,
         })
     }
 }

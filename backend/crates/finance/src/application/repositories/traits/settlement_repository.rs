@@ -4,6 +4,7 @@ use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::offset::Offset;
+use crate::enterprise::entities::partner_credit::PartnerCredit;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::value_objects::period::DatePeriod;
 
@@ -114,6 +115,16 @@ pub struct EncontroLine {
     pub reversed_at: Option<DateTime<Utc>>,
     pub reversed_by: Option<Uuid>,
     pub reversal_reason: Option<String>,
+}
+
+/// A customer's credit and the reversed payment it came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerCreditLine {
+    pub credit: PartnerCredit,
+    pub title_id: Uuid,
+    pub title_description: String,
+    pub settled_on: NaiveDate,
+    pub reason: Option<String>,
 }
 
 #[async_trait]
@@ -232,6 +243,13 @@ pub trait SettlementRepository: Send + Sync {
         company_id: Uuid,
         filter: &EncontroFilter,
     ) -> Result<i64, RepositoryError>;
+
+    /// The credits kept from the partner's reversed payments, oldest first.
+    async fn partner_credits(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+    ) -> Result<Vec<PartnerCreditLine>, RepositoryError>;
 
     /// The members who recorded an encontro or entered its payable.
     async fn encontro_authors(

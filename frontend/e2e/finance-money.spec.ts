@@ -568,7 +568,7 @@ test.describe("Uma conta: baixa and estorno", () => {
       `/comercial/compras/${PURCHASE_ID}`,
     );
     await page.getByRole("button", { name: "Estornar a baixa de 13/11/2026" }).click();
-    await expect(page.getByRole("alertdialog")).toContainText("Depois do estorno, a conta fica em aberto.");
+    await expect(page.getByRole("alertdialog")).toContainText("A operação desta conta foi desfeita: quando não houver mais baixa, a conta fica estornada, sem nada em aberto.");
     expect(await wcagViolations(page)).toEqual([]);
     await page.keyboard.press("Escape");
     await expectAccessible(page);

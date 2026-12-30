@@ -34,6 +34,7 @@ use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::partner_contract::PartnerContract;
 use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
+use crate::enterprise::entities::partner_credit::PartnerCredit;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
@@ -384,6 +385,8 @@ pub struct Changes {
     pub purged_title_marks: Vec<Uuid>,
     pub settlements: Vec<Stored<Settlement>>,
     pub refund_proofs: Vec<HeldRefundProof>,
+    /// Insert only, each after the reversal of the payment it came from.
+    pub partner_credits: Vec<PartnerCredit>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,
     pub deleted_board_prices: Vec<BoardPrice>,
@@ -435,7 +438,8 @@ pub struct Changes {
     pub service: ServiceChanges,
     /// ADR 0042 D8.2: the sócio's reference prices (insert only) and bill marks.
     pub shareholder: ShareholderChanges,
-    /// ADR 0048 D9.1: `(company, partner)` whose encontro reasons are replaced; text only, so no
+    /// ADR 0048 D9.1: `(company, partner)` whose reasons of encontros, and of payments reversed
+    /// into a credit, are replaced; text only, so no
     /// month is touched.
     pub forgotten_encontros: Option<(Uuid, Uuid)>,
     pub actions: Vec<ActionPerformed>,

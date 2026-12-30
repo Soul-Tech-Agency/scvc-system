@@ -17,7 +17,7 @@
 - **`before`**: due from today until the day before `from`; already in every line's `balance`.
 - **`lowest_balance`** and **`lowest_on`**: the lowest end of day from today to `to`, today's balance included, whatever the `group`.
 - **`overdue`**: due before today, in no balance. The screen adds it with two switches: what is to pay starts on, what is to receive starts off (FIN-Q2's recommendation, the user still has to confirm).
-- **`undone`** ("Conta de operação desfeita"): the open part, of any due date, of titles whose origin is canceled or reversed (purchase, sale or its allocation, withdrawal, input purchase and its carrier's freight, service statement, waiver shortfall charge). In no other figure. It leaves when FIN-S1 and FIN-S2 correct those titles.
+- **`undone`** ("Conta de operação desfeita"): the open part, of any due date, of titles whose origin is canceled or reversed (purchase, sale or its allocation, withdrawal, input purchase and its carrier's freight, service statement, waiver shortfall charge). In no other figure. It leaves when those titles are corrected (FIN-S1; for a sale, returning the payment or keeping it as the customer's credit reverses its bill).
 - **`pending`** ("Ainda sem valor ou data"): how many, never a value: purchases and sales without a price, and open contracts still with a quantity or a value to deliver (sale) or to receive (purchase). A contract whose missing part was accepted by "Tolerar diferença" is out of the count while no more than that is missing; its tolerated percentage alone doesn't take it out, and its open bills count as any other (user, 2026-12-29). Each is `null` without `purchase:read`, `sale:read` or `contract:read`.
 - Reversed ("Estornada") and "Não cobrado" amounts are settled, so they are never open. A scheduled salary counts when it has its title.
 
@@ -27,5 +27,5 @@ Who has no `payroll:read` gets no payroll amount in any figure (`sees_payroll`, 
 
 ## Left out
 
-- Customer credits not decided: they don't exist before FIN-S2, which adds them to `pending`.
+- Customer credits (`finance.partner_credits`): not foreseen, since no one knows if a credit will be returned or used. They join `pending` when `CUSTOMER_CREDIT_ACTIVE` is turned on (FIN-S3).
 - To foresee an expense, the person registers a normal title with a future due date; there is no other record of a forecast.

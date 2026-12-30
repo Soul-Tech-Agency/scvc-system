@@ -30,12 +30,17 @@ use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RemoveSettlementBody {
-    /// Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit
+    /// Why, with line breaks if any. Kept with the reversal and in the audit
     #[schema(example = "Lançada em duplicidade.")]
     reason: String,
-    /// `true`: reverses in spite of `refund_proof_amount_differs`
+    /// `true`: reverses despite `refund_proof_amount_differs`
     #[serde(default)]
     confirm_refund_amount: bool,
+    /// `true`: a sale's money stays in the account as the customer's credit
+    #[serde(default)]
+    keep_as_credit: bool,
+    /// `true`: another payment comes next; `false`: none. Required once the operation was undone
+    to_correct: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -46,9 +51,9 @@ pub struct RegisterSettlementBody {
     #[schema(example = 1)]
     installment_number: i16,
     account_id: Uuid,
-    /// Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
+    /// Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own
     card_id: Option<Uuid>,
-    /// On a credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit
+    /// Credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit
     #[schema(minimum = 1, maximum = 99, example = 3)]
     installments: Option<i16>,
     #[schema(example = 1_098_000)]
@@ -444,13 +449,13 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The settlement's id")),
     request_body = RemoveSettlementBody,
     responses(
-        (status = 200, description = "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it", body = SettlementBody),
+        (status = 200, description = "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it; with `keep_as_credit`, the transaction stays", body = SettlementBody),
         (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:delete`, or `keep_as_credit` without a person on screen (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -460,12 +465,21 @@ pub async fn remove(
     ApiPath(id): ApiPath<Uuid>,
     body: Option<ApiJson<RemoveSettlementBody>>,
 ) -> Result<Json<SettlementBody>, UseCaseError> {
-    let (reason, confirmed) = body
-        .map(|ApiJson(body)| (body.reason, body.confirm_refund_amount))
+    let (reason, confirmed, keep, to_correct) = body
+        .map(|ApiJson(body)| {
+            (
+                body.reason,
+                body.confirm_refund_amount,
+                body.keep_as_credit,
+                body.to_correct,
+            )
+        })
         .unwrap_or_default();
     let response =
         RemoveSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .confirming_refund_amount(confirmed)
+            .keeping_as_credit(keep)
+            .to_correct(to_correct)
             .handle(&actor, RemoveSettlementRequest { id, reason })
             .await?;
     Ok(Json(SettlementBody {
@@ -487,7 +501,7 @@ pub async fn remove(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was reversed (`not_found`)", body = ErrorBody),
-        (status = 422, description = "Always (`settlement_edit_ended`), or why this one could not be corrected: a barter offset (`settlement_is_offset`), paid with a credit card (`settlement_on_card`) or with another company's account (`settlement_intercompany`)", body = ErrorBody),
+        (status = 422, description = "Always (`settlement_edit_ended`), or why this one could not be corrected: a barter offset (`settlement_is_offset`), paid with a credit card (`settlement_on_card`), with another company's account (`settlement_intercompany`) or on the bill of an undone operation (`correction_of_undone_operation`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

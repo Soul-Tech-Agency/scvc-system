@@ -94,6 +94,7 @@ fn undone_reason(origin: TitleOrigin) -> Option<ReversalReason> {
         TitleOrigin::InputPurchase(_) => Some(ReversalReason::InputPurchaseUndone),
         TitleOrigin::Withdrawal(_) => Some(ReversalReason::WithdrawalUndone),
         TitleOrigin::Freight(_) => Some(ReversalReason::FreightUndone),
+        TitleOrigin::Sale(_) | TitleOrigin::SaleAllocation(_) => Some(ReversalReason::SaleCanceled),
         _ => None,
     }
 }
@@ -115,6 +116,16 @@ async fn is_undone(
         .await?
         .into_values()
         .any(|status| status == CommercialStatus::Reverted.as_str()))
+}
+
+/// Whether the bill is only waiting for its payments to be reversed, because its operation was
+/// undone: reversing the last one retires it, and it never takes another payment.
+pub async fn waits_only_for_its_payments(
+    repositories: &Repositories,
+    title: &Title,
+) -> Result<bool, UseCaseError> {
+    Ok(undone_reason(title.origin()).is_some()
+        && is_undone(repositories, title.company_id(), title.origin()).await?)
 }
 
 /// The bill of an operation undone while paid stays until its last payment is reversed: the act

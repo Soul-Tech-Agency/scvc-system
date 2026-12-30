@@ -9,7 +9,7 @@ use axum::response::Json;
 use axum::routing::get;
 use serde_json::{Value, json};
 
-use super::writes::{SALARY_TITLE, SALE_TITLE, Shared, write_api};
+use super::writes::{SALARY_TITLE, SALE_TITLE, Shared, UNDONE_TITLE, write_api};
 use super::{FULL, server_with};
 
 const MANUAL_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
@@ -20,13 +20,15 @@ const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
 const DUE: &str = "Atenção: a data do pagamento é igual ao vencimento da parcela (10/11/2026). Confira no extrato do banco se o dinheiro entrou ou saiu nesse dia.";
 
 /// Two settlements per title, of R$ 3,00 and R$ 2,00, on its installment 1.
-const SETTLEMENTS: [(&str, &str, i64); 6] = [
+const SETTLEMENTS: [(&str, &str, i64); 8] = [
     ("0190a8a8-7b1c-7c3e-8f00-0000000000d1", MANUAL_TITLE, 300),
     ("0190a8a8-7b1c-7c3e-8f00-0000000000d2", MANUAL_TITLE, 200),
     ("0190a8a8-7b1c-7c3e-8f00-0000000000d3", SALE_TITLE, 300),
     ("0190a8a8-7b1c-7c3e-8f00-0000000000d4", SALE_TITLE, 200),
     ("0190a8a8-7b1c-7c3e-8f00-0000000000d5", SALARY_TITLE, 300),
     ("0190a8a8-7b1c-7c3e-8f00-0000000000d6", SALARY_TITLE, 200),
+    ("0190a8a8-7b1c-7c3e-8f00-0000000000d7", UNDONE_TITLE, 300),
+    ("0190a8a8-7b1c-7c3e-8f00-0000000000d8", UNDONE_TITLE, 200),
 ];
 
 fn settlements_of(title: &str) -> (&'static str, &'static str) {
@@ -62,6 +64,14 @@ async fn server() -> (super::Server, Shared) {
                         "amount": amount, "interest": 0, "discount": 0, "net": amount,
                         "settled_on": "2026-10-20", "deleted_at": null,
                     } }))
+                })
+                .delete(|| async {
+                    (
+                        axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                        Json(json!({ "error": {
+                            "code": "invalid", "message": "Recarregue a página.", "field": "to_correct",
+                        } })),
+                    )
                 }),
             )
     })
@@ -244,4 +254,70 @@ async fn an_estorno_of_a_salary_settlement_always_states_the_replacement() {
             "{title}: {answer}"
         );
     }
+}
+
+#[tokio::test]
+async fn the_estorno_of_an_undone_purchases_payment_says_that_no_other_comes_next() {
+    let (server, ledger) = server().await;
+    let (settlement, _) = settlements_of(UNDONE_TITLE);
+    let stated = |to_correct: bool| {
+        let mut item = remove(settlement);
+        item["body"]["to_correct"] = json!(to_correct);
+        item
+    };
+
+    for item in [remove(settlement), stated(true)] {
+        let (error, text) = server
+            .call_as(FULL, "preview_write", json!({ "items": [item] }))
+            .await;
+        assert!(error, "{text}");
+        assert!(text.contains("to_correct: false"), "{text}");
+    }
+    assert!(ledger.lock().unwrap().previews.is_empty());
+
+    let answer = preview(&server, json!([stated(false)])).await;
+    assert!(
+        lines(&answer["items"][0])[0].starts_with("Estorna a baixa de R$ 3,00"),
+        "{answer}"
+    );
+}
+
+#[test]
+fn the_bill_of_an_undone_sale_closes_too_and_a_live_one_never_does() {
+    for origin in [
+        "purchase",
+        "input_purchase",
+        "withdrawal",
+        "sale",
+        "sale_allocation",
+    ] {
+        for (status, closes) in [(json!("reverted"), true), (Value::Null, false)] {
+            let title = json!({ "origin": origin, "origin_status": status });
+            assert_eq!(
+                crate::enrichers::closes_when_reversed(&title),
+                closes,
+                "{title}"
+            );
+        }
+    }
+}
+
+/// A freight's bill never says that its purchase was undone: only the API knows, on saving.
+#[tokio::test]
+async fn a_refusal_over_to_correct_names_the_field_to_the_assistant() {
+    let (server, _) = server().await;
+    let (settlement, _) = settlements_of(MANUAL_TITLE);
+    let shown = preview(&server, json!([remove(settlement)])).await;
+
+    let (error, text) = server
+        .call_as(FULL, "apply_confirmed", shown["apply"].clone())
+        .await;
+
+    assert!(!error, "{text}");
+    let answer: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(answer["items"][0]["code"], "invalid", "{answer}");
+    assert_eq!(
+        answer["items"][0]["hint"],
+        crate::enrichers::REVERSAL_MUST_SAY
+    );
 }

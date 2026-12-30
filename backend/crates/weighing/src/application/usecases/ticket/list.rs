@@ -45,6 +45,7 @@ pub struct ListTicketsRequest {
     pub awaiting_month: Option<bool>,
     pub do_not_post: Option<bool>,
     pub single_discount_waiting: Option<bool>,
+    pub weight_check_waiting: Option<bool>,
     pub removed: Option<bool>,
 }
 
@@ -117,6 +118,7 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
         awaiting_month: request.awaiting_month,
         do_not_post: request.do_not_post,
         single_discount_waiting: request.single_discount_waiting,
+        weight_check_waiting: request.weight_check_waiting,
         removed: request.removed.unwrap_or(false),
     })
 }

@@ -29,15 +29,19 @@ pub struct CloseHarvestUseCase {
 }
 
 fn surplus_event(closing: &HarvestClosing) -> Option<HarvestClosed> {
-    if closing.tickets().is_empty() {
-        return None;
-    }
     let mut ticket_ids: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-    for ticket in closing.tickets() {
+    for ticket in closing
+        .tickets()
+        .iter()
+        .filter(|each| each.refused.is_none())
+    {
         ticket_ids
             .entry(ticket.product_id)
             .or_default()
             .push(ticket.ticket_id);
+    }
+    if ticket_ids.is_empty() {
+        return None;
     }
     Some(HarvestClosed {
         closing_id: closing.id(),
@@ -105,6 +109,7 @@ impl CloseHarvestUseCase {
         let months: BTreeSet<_> = closing
             .tickets()
             .iter()
+            .filter(|ticket| ticket.refused.is_none())
             .filter_map(|ticket| {
                 PeriodTouch::stock(actor.company_id(), date_of(ticket.second_weighing_at))
             })

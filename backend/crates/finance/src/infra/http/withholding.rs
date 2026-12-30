@@ -61,8 +61,7 @@ pub struct RegisterWithholdingTaxBody {
     payee_id: Uuid,
     #[schema(minimum = 1, maximum = 31, example = 20)]
     due_day: i16,
-    /// `previous_business_day` (the default) or `none`: what happens when the due day is not a
-    /// business day (banking calendar, Monday to Friday)
+    /// When the due day is not a business day (banking calendar, Monday to Friday): `previous_business_day` (the default) or `none`
     #[schema(example = "previous_business_day")]
     due_day_adjustment: Option<String>,
 }
@@ -77,8 +76,7 @@ pub struct UpdateWithholdingTaxBody {
     #[schema(example = "Nova lei do Funrural")]
     rate_reason: Option<String>,
     withheld_by_default: Option<bool>,
-    /// Why the tax stops being withheld, at least 10 characters. Required when it is turned off
-    /// or `withheld_by_default` goes from `true` to `false`.
+    /// Why the tax stops being withheld, at least 10 characters. Required to turn it off or `withheld_by_default` from `true` to `false`
     #[schema(example = "Lei nova dispensou a retenção")]
     withholding_reason: Option<String>,
     active: Option<bool>,

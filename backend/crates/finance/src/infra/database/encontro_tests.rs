@@ -24,6 +24,12 @@ use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasons
 use crate::application::usecases::not_charged::reverse::{
     ReverseOffsetRequest, ReverseOffsetUseCase,
 };
+use crate::application::usecases::paid_by_other::register::{
+    RegisterPaidByOtherRequest, RegisterPaidByOtherUseCase,
+};
+use crate::application::usecases::paid_by_other::undo::{
+    UndoPaidByOtherRequest, UndoPaidByOtherUseCase,
+};
 use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
 };
@@ -137,6 +143,187 @@ async fn two_encontros_of_the_last_open_amount_at_once_write_one_and_move_no_mon
     .await
     .unwrap();
     assert_eq!((encontros, settlements, transactions), (1, 2, 0));
+}
+
+/// The producer pays the company's bill of another partner: it is owed to him.
+async fn mark_as_paid_by_the_producer(
+    repositories: &Repositories,
+    kit: &Kit,
+    receivable: &Title,
+    expense_id: Uuid,
+) -> Title {
+    let bill = Title::new(TitleDraft {
+        company_id: receivable.company_id(),
+        kind: TitleKind::Payable,
+        partner_id: Some(kit.supplier),
+        description: "Peças da balança",
+        category_id: expense_id,
+        origin: TitleOrigin::Manual,
+        installments: vec![InstallmentDraft {
+            due_on: today() + Duration::days(30),
+            amount: 10_000,
+        }],
+    })
+    .unwrap();
+    let mut changes = audited();
+    changes.titles.push(Stored::New(bill.clone()));
+    assert!(repositories.unit_of_work.commit(changes).await.unwrap());
+    RegisterPaidByOtherUseCase::new(repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            RegisterPaidByOtherRequest {
+                title_id: bill.id(),
+                version: None,
+                installment_number: 1,
+                paid_on: today(),
+                reimburse: true,
+                label_id: None,
+                partner_id: Some(kit.producer),
+                retry: None,
+            },
+        )
+        .await
+        .unwrap();
+    repositories
+        .titles
+        .find(kit.company_id, bill.id())
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_bill_he_paid_is_offered_and_listed_as_his_and_offset_once_by_two_people(pool: PgPool) {
+    let kit = Kit::new();
+    let (repositories, payable, receivable) = seeded(&pool, &kit).await;
+    let bill =
+        mark_as_paid_by_the_producer(&repositories, &kit, &receivable, payable.category_id()).await;
+    let offered = EncontroCandidatesUseCase::new(repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            bill.id(),
+            Some(1),
+            PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(offered.total, 1);
+    assert_eq!(offered.candidates[0].title_id, receivable.id());
+
+    let (first, second) = tokio::join!(
+        register(&repositories, &kit, &bill, &receivable),
+        register(&repositories, &kit, &bill, &receivable),
+    );
+
+    assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+    let settled: i64 = sqlx::query_scalar(
+        "SELECT SUM(settled)::bigint FROM finance.installments WHERE title_id = ANY($1)",
+    )
+    .bind(vec![bill.id(), receivable.id()])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(settled, 20_000);
+    let of = async |partner_id| {
+        ListEncontrosUseCase::new(repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                EncontroFilter {
+                    partner_id: Some(partner_id),
+                    ..EncontroFilter::default()
+                },
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap()
+            .total
+    };
+    assert_eq!((of(kit.producer).await, of(kit.supplier).await), (1, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_net_position_of_who_paid_the_bill_is_the_same_before_and_after(pool: PgPool) {
+    let kit = Kit::new();
+    let (repositories, payable, receivable) = seeded(&pool, &kit).await;
+    let bill =
+        mark_as_paid_by_the_producer(&repositories, &kit, &receivable, payable.category_id()).await;
+    sqlx::query(
+        "INSERT INTO finance.settings_shareholders (company_id, partner_id) VALUES ($1, $2)",
+    )
+    .bind(kit.company_id)
+    .bind(kit.producer)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let totals = async || {
+        let lines = repositories
+            .shareholders
+            .position(kit.company_id, Some(kit.producer), 10)
+            .await
+            .unwrap()
+            .lines_of(kit.producer);
+        (lines.open_payables.total, lines.open_receivables.total)
+    };
+
+    let before = totals().await;
+    let saved = register(&repositories, &kit, &bill, &receivable)
+        .await
+        .unwrap();
+    let after = totals().await;
+    let version = repositories
+        .titles
+        .find(kit.company_id, bill.id())
+        .await
+        .unwrap()
+        .unwrap()
+        .version();
+    ReverseOffsetUseCase::new(repositories.clone(), kit.ports.clone())
+        .for_title(Some(bill.id()))
+        .handle(
+            &kit.owner(),
+            ReverseOffsetRequest {
+                id: saved.offset.id(),
+                reason: "Acordo desfeito pelo parceiro".to_string(),
+                version,
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(before, (40_000, 10_000));
+    assert_eq!(after, (30_000, 0));
+    assert_eq!(before.0 - before.1, after.0 - after.1);
+    assert_eq!(totals().await, before);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_mark_undone_and_the_bill_offset_at_once_never_leave_both(pool: PgPool) {
+    let kit = Kit::new();
+    let (repositories, payable, receivable) = seeded(&pool, &kit).await;
+    let bill =
+        mark_as_paid_by_the_producer(&repositories, &kit, &receivable, payable.category_id()).await;
+    let owner = kit.owner();
+    let undo = UndoPaidByOtherUseCase::new(repositories.clone());
+
+    let (undone, offset) = tokio::join!(
+        undo.handle(
+            &owner,
+            UndoPaidByOtherRequest {
+                title_id: bill.id(),
+                installment_number: 1,
+            },
+        ),
+        register(&repositories, &kit, &bill, &receivable),
+    );
+
+    assert_eq!(usize::from(undone.is_ok()) + usize::from(offset.is_ok()), 1);
+    let stored = repositories
+        .titles
+        .find(kit.company_id, bill.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.settled() > 0, stored.is_reimbursed());
 }
 
 #[sqlx::test(migrations = false)]
@@ -356,7 +543,12 @@ async fn both_accounts_are_still_read_after_the_reversal(pool: PgPool) {
     let (repositories, payable, receivable) = seeded(&pool, &kit).await;
     let owner = kit.owner();
     let candidates = EncontroCandidatesUseCase::new(repositories.clone(), kit.ports.clone())
-        .handle(&owner, payable.id(), PageRequest::new(None, None).unwrap())
+        .handle(
+            &owner,
+            payable.id(),
+            None,
+            PageRequest::new(None, None).unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!((candidates.total, candidates.candidates.len()), (1, 1));
@@ -439,7 +631,7 @@ async fn candidates_leave_each_refused_kind_out_and_go_on_to_a_second_page(pool:
     sqlx::query(
         "INSERT INTO finance.title_reimbursements
              (id, company_id, title_id, installment_number, partner_id, paid_on, created_at)
-         SELECT gen_random_uuid(), company_id, id, 1, partner_id, CURRENT_DATE, now()
+         SELECT gen_random_uuid(), company_id, id, 1, gen_random_uuid(), CURRENT_DATE, now()
          FROM finance.titles WHERE id = $1",
     )
     .bind(reimbursed)
@@ -452,7 +644,7 @@ async fn candidates_leave_each_refused_kind_out_and_go_on_to_a_second_page(pool:
     for page in [1, 2] {
         let request = PageRequest::new(Some(page), Some(1)).unwrap();
         let read = candidates
-            .handle(&owner, payable.id(), request)
+            .handle(&owner, payable.id(), None, request)
             .await
             .unwrap();
         assert_eq!(read.total, 2);

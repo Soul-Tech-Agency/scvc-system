@@ -175,7 +175,7 @@ test.describe("Estornar e lançar de novo", () => {
       await expect(date).toHaveValue("25/09/2026");
       await date.press("Enter");
       await expect(page.getByText("Baixa registrada.")).toBeVisible();
-      expect(reason).toEqual({ reason: "Conta errada" });
+      expect(reason).toEqual({ reason: "Conta errada", to_correct: true });
       expect(body).toMatchObject({ account_id: ACCOUNT_ID, amount: 5_000_000, settled_on: "2026-09-25", version: 5 });
       await expect(page.getByRole("heading", { level: 2, name: "Parcelas" })).toBeFocused();
     });

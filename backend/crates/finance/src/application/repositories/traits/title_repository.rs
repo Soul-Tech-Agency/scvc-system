@@ -93,7 +93,9 @@ pub struct TitleFilter {
     /// Only the titles with a live "Não cobrar" (#140 A2.6).
     pub not_charged: bool,
     /// Only the titles an encontro accepts (ADR 0048 D2.2): no payroll, withheld tax,
-    /// inter-company, monthly withholding, reimbursement or "Pago em nome do sócio" mark.
+    /// inter-company, monthly withholding or "Pago em nome do sócio" mark. Used with
+    /// `partner_id`: something open is between the company and that partner, by
+    /// `Title::creditor_of`.
     pub offsettable: bool,
 }
 

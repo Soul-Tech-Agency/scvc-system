@@ -12,6 +12,8 @@ import {
   CLOSING_ID,
   MOVEMENT_ID,
   TICKET_1201,
+  TICKET_1202,
+  TWO_TICKETS,
   aClosing,
   aClosingProduct,
   serveClosing,
@@ -63,6 +65,71 @@ describe("HarvestClosingPage", () => {
     expect(screen.getByText(/ou, se for o dono, reabra a safra e feche de novo/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Fechamentos desta safra" })).not.toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("shows what lacked an entry for soybean, which has no sobra", async () => {
+    serveClosing(() =>
+      aClosing({
+        products: [
+          aClosingProduct({
+            missing_quantity: 20_799_000,
+            surplus_quantity: 0,
+            surplus_price_per_sack: null,
+            surplus_value: 0,
+            surplus_status: null,
+            surplus_movement_id: null,
+            tickets: TWO_TICKETS.map((ticket) => ({ ...ticket, refused: "lacks_entry" })),
+          }),
+        ],
+      }),
+    );
+    serveClosings(() => [aClosing()]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    expect(await screen.findByRole("heading", { name: "Cargas recusadas de Soja" })).toBeInTheDocument();
+    expect(text(screen.getByText(/^Falta entrada:/))).toBe("Falta entrada: 346,65 sc (20.799 kg)");
+    expect(screen.getByText(/^Quando a safra foi fechada, estas cargas estavam recusadas/)).toBeInTheDocument();
+    expect(screen.getByText(/um dono precisa reabrir a safra antes/)).toBeInTheDocument();
+    const lacking = screen.getByRole("table", { name: "Cargas que ficaram sem entrada, de Soja" });
+    expect(within(lacking).getByRole("link", { name: "Ver o ticket 1202" })).toHaveAttribute(
+      "href",
+      expect.stringContaining(TICKET_1202),
+    );
+    expect(screen.queryByRole("table", { name: "Cargas lançadas de novo, de Soja" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Sobra técnica de Soja" })).not.toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("names a soybean load left out apart, and never asks for its entry", async () => {
+    const [posted, left] = TWO_TICKETS;
+    serveClosing(() =>
+      aClosing({
+        products: [
+          aClosingProduct({
+            company_stock: 15_000_000,
+            missing_quantity: 0,
+            surplus_quantity: 0,
+            surplus_price_per_sack: null,
+            surplus_value: 0,
+            surplus_status: null,
+            surplus_movement_id: null,
+            tickets: [posted, { ...left, refused: "left_out" }],
+          }),
+        ],
+      }),
+    );
+    serveClosings(() => [aClosing()]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    const leftOut = await screen.findByRole("table", { name: "Cargas deixadas de fora, de Soja" });
+    const reposted = screen.getByRole("table", { name: "Cargas lançadas de novo, de Soja" });
+    expect(within(leftOut).getByRole("link", { name: "Ver o ticket 1202" })).toBeInTheDocument();
+    expect(within(leftOut).queryByText("1201")).not.toBeInTheDocument();
+    expect(within(reposted).queryByText("1202")).not.toBeInTheDocument();
+    expect(screen.getByText("Deixadas de fora: continuam recusadas e sem venda.")).toBeInTheDocument();
+    expect(screen.queryByText(/^Falta entrada/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/registre a entrada/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma carga ficou sem entrada.")).not.toBeInTheDocument();
   });
 
   it("follows a sobra waiting for the stock until it is recorded", async () => {

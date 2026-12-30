@@ -1773,6 +1773,7 @@ mod purge_and_defaults {
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
     };
     use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+    use crate::enterprise::entities::partner_credit::PartnerCredit;
     use crate::enterprise::entities::producer_withholding::ProducerWithholding;
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft, SpotPrice};
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
@@ -1793,7 +1794,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 36] = [
+    const TABLES: [&str; 37] = [
         "withholding_notices",
         "brokerages",
         "commissions",
@@ -1807,6 +1808,7 @@ mod purge_and_defaults {
         "transactions",
         "titles",
         "installments",
+        "partner_credits",
         "settlements",
         "board_prices",
         "settings",
@@ -1934,6 +1936,15 @@ mod purge_and_defaults {
         })
         .unwrap();
         changes.titles.push(Stored::New(payable));
+        changes.partner_credits.push(PartnerCredit {
+            id: Uuid::now_v7(),
+            company_id,
+            partner_id: supplier,
+            settlement_id: Some(settlement.id()),
+            amount: settlement.net(),
+            created_by: Uuid::now_v7(),
+            created_at: shared_kernel::now(),
+        });
         changes.settlements.push(Stored::New(settlement));
         changes
             .transactions
@@ -2418,6 +2429,9 @@ mod purge_and_defaults {
                 "INSERT INTO finance.harvest_closing_tickets
                    (closing_id, ticket_id, product_id, quantity, second_weighing_at)
                  VALUES ($2, gen_random_uuid(), $3, 60000, now())",
+                "INSERT INTO finance.harvest_closing_refused_tickets
+                   (closing_id, ticket_id, product_id, quantity, second_weighing_at, left_out)
+                 VALUES ($2, gen_random_uuid(), $3, 60000, now(), true)",
             ] {
                 sqlx::query(statement)
                     .bind(company_id)
@@ -2449,6 +2463,7 @@ mod purge_and_defaults {
             "harvest_closing_products",
             "harvest_closing_owners",
             "harvest_closing_tickets",
+            "harvest_closing_refused_tickets",
         ] {
             assert_eq!(rows(&pool, table).await, 1, "{table}");
         }
@@ -6552,7 +6567,7 @@ mod harvest_closings {
     use crate::application::repositories::traits::harvest_closing_repository::HarvestClosingFilter;
     use crate::enterprise::entities::harvest_closing::{
         ClosingFigures, ClosingOwner, ClosingProduct, ClosingSurplus, ClosingTicket,
-        HarvestClosing, HarvestClosingDraft, SurplusAnswer,
+        HarvestClosing, HarvestClosingDraft, RefusedLoad, SurplusAnswer,
     };
     use crate::enterprise::value_objects::closing_status::ClosingStatus;
     use crate::enterprise::value_objects::owner_group::OwnerGroup;
@@ -6581,6 +6596,7 @@ mod harvest_closings {
                 carried_surplus_quantity: 1,
                 carried_surplus_value: 2,
                 surplus: ClosingSurplus::new(20_799_000, Some(12_000)).unwrap(),
+                missing_quantity: Some(5_799_000),
             }],
             owners: vec![
                 ClosingOwner {
@@ -6596,13 +6612,32 @@ mod harvest_closings {
                     group: OwnerGroup::ThirdParty,
                 },
             ],
-            tickets: vec![ClosingTicket {
-                ticket_id: Uuid::now_v7(),
-                product_id,
-                quantity: 15_000_000,
-                second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
-                customer_id: Some(pg.kit.buyer),
-            }],
+            tickets: vec![
+                ClosingTicket {
+                    ticket_id: Uuid::now_v7(),
+                    product_id,
+                    quantity: 15_000_000,
+                    second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
+                    customer_id: Some(pg.kit.buyer),
+                    refused: None,
+                },
+                ClosingTicket {
+                    ticket_id: Uuid::now_v7(),
+                    product_id,
+                    quantity: 5_799_000,
+                    second_weighing_at: "2026-04-23T10:00:00Z".parse().unwrap(),
+                    customer_id: None,
+                    refused: Some(RefusedLoad::LacksEntry),
+                },
+                ClosingTicket {
+                    ticket_id: Uuid::now_v7(),
+                    product_id,
+                    quantity: 1_000_000,
+                    second_weighing_at: "2026-04-24T10:00:00Z".parse().unwrap(),
+                    customer_id: Some(pg.kit.buyer),
+                    refused: Some(RefusedLoad::LeftOut),
+                },
+            ],
         })
     }
 
@@ -6643,6 +6678,32 @@ mod harvest_closings {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    /// The version before the refused loads doesn't know their table.
+    #[sqlx::test(migrations = false)]
+    async fn the_refused_loads_stay_out_of_the_old_table_and_go_with_their_closing(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let kept = closing(&pg, pg.kit.harvest.id, 0);
+        store(&pg, &kept).await.unwrap();
+
+        let posted: Vec<Uuid> =
+            sqlx::query_scalar("SELECT ticket_id FROM finance.harvest_closing_tickets")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        sqlx::query("DELETE FROM finance.harvest_closings")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let left: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM finance.harvest_closing_refused_tickets")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        assert_eq!(posted, [kept.tickets()[0].ticket_id]);
+        assert_eq!(left, 0);
     }
 
     #[sqlx::test(migrations = false)]

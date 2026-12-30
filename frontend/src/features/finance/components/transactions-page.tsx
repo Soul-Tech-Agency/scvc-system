@@ -87,6 +87,7 @@ export const TRANSACTIONS_TEXTS = {
   editFromSettlement: "Vem de uma baixa: corrija a baixa na conta.",
   payableSettlement: "Baixa de conta a pagar",
   receivableSettlement: "Baixa de conta a receber",
+  customerCredit: " · ficou como crédito do cliente",
   removedAccountInText: "uma conta removida",
 };
 
@@ -176,7 +177,7 @@ function OriginLine({
       directionOf(transaction) === "out"
         ? TRANSACTIONS_TEXTS.payableSettlement
         : TRANSACTIONS_TEXTS.receivableSettlement;
-    const card = transaction.card ? ` · ${withCard(transaction.card.name)}` : "";
+    const card = `${transaction.card ? ` · ${withCard(transaction.card.name)}` : ""}${transaction.customer_credit ? TRANSACTIONS_TEXTS.customerCredit : ""}`;
     if (canSeeTitles && transaction.title_id) {
       return (
         <>

@@ -3289,6 +3289,7 @@ impl PgUnitOfWork {
             .bind(crate::enterprise::entities::offset::FORGOTTEN_REASON)
             .execute(&mut *tx)
             .await?;
+            super::partner_credits::forget_reasons(&mut tx, company_id, partner_id).await?;
         }
         write_uses(&mut tx, &changes.paid_by_other.used).await?;
         write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;
@@ -3306,6 +3307,7 @@ impl PgUnitOfWork {
                 write_settlement(&mut tx, change).await?;
             }
         }
+        super::partner_credits::insert(&mut tx, &changes.partner_credits).await?;
         for mark in &changes.commission_marks {
             sqlx::query(
                 "INSERT INTO finance.settlement_commissions

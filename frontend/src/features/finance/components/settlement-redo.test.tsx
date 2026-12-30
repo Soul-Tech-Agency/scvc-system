@@ -116,7 +116,7 @@ describe("Estornar e lançar de novo", () => {
     const calls = serve();
     show();
     const dialog = await reverseAndOpen();
-    expect(calls).toEqual({ reversed: [[SETTLEMENT_ID, { reason: "Data errada" }]], registered: [] });
+    expect(calls).toEqual({ reversed: [[SETTLEMENT_ID, { reason: "Data errada", to_correct: true }]], registered: [] });
     expect(
       within(dialog).getByText(
         "A baixa de 25/09/2026 já foi estornada. Enquanto você não registrar a nova, a conta fica em aberto.",
@@ -147,6 +147,33 @@ describe("Estornar e lançar de novo", () => {
         version: 5,
       },
     ]);
+  });
+
+  it("is not offered on the bill of an undone operation, nor by its address", async () => {
+    const calls = serve(bill({ origin: "purchase", origin_status: "reverted" }));
+    const info = vi.spyOn(notify, "info");
+    show({ searchParams: `?baixa=${SETTLEMENT_ID}` });
+    await waitFor(() =>
+      expect(info).toHaveBeenCalledWith("A operação desta conta foi desfeita: a baixa não pode ser corrigida, só estornada."),
+    );
+    expect(screen.getByRole("button", { name: "Estornar a baixa de 25/09/2026" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Corrigir a baixa de 25/09/2026" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(calls).toEqual({ reversed: [], registered: [] });
+  });
+
+  it("opens no new payment when the operation was undone since the page was read", async () => {
+    const message = "A operação desta conta foi desfeita, então a baixa não pode ser corrigida.";
+    serve();
+    server.use(
+      http.delete("/settlements/{id}", ({ response }) =>
+        response(422).json(errorBody("correction_of_undone_operation", message)),
+      ),
+    );
+    show();
+    await reverse();
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("leaves the conta em aberto when the new payment is given up", async () => {

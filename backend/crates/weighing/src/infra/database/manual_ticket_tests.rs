@@ -155,14 +155,15 @@ const SNAPSHOT: [&str; 10] = [
     "SELECT (to_jsonb(s) - 'kind' - 'open_tickets_reported_at')::text FROM weighing.scales s ORDER BY id",
     "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
-                           'single_discount_reason'])::text
+                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
+                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
      FROM weighing.tickets t ORDER BY id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_products r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_participants r ORDER BY ticket_id, partner_type",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_discounts r ORDER BY ticket_id, alias_id",
     "SELECT (to_jsonb(r) - 'not_posted_at' - 'not_posted_by_user_id' - 'not_posted_reason'
              - 'covered_by' - 'covered_by_id' - 'covered_quantity_grams'
-             - 'posted_anyway_for' - 'ever_posted' - 'stock_rejection_title_id')::text
+             - 'posted_anyway_for' - 'ever_posted' - 'stock_rejection_title_id' - 'without_harvest')::text
      FROM weighing.ticket_stock r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_corrections r ORDER BY ticket_id",
     "SELECT to_jsonb(a)::text FROM weighing.participant_aliases a ORDER BY id",
@@ -1245,13 +1246,13 @@ async fn the_export_carries_the_origin_and_keeps_the_manual_scale_out_of_the_sca
         .unwrap();
     assert!(manual_line.contains(&format!("{};;", ticket.id())));
     assert!(manual_line.ends_with(&format!(
-        "Manual;M-1;Outro: Balança da filial parada;NF 000.123/A;{};;;;;;;;;;;;",
+        "Manual;M-1;Outro: Balança da filial parada;NF 000.123/A;{};;;;;;;;;;;;;Não;;",
         ticket.manual().unwrap().created_by_user_id
     )));
     assert!(
         lines
             .iter()
-            .any(|line| line.ends_with("Balança;;;;;;;;;;;;;;;;"))
+            .any(|line| line.ends_with("Balança;;;;;;;;;;;;;;;;;Não;;"))
     );
     let codes = file(&files, "balanca/codigos_da_balanca.csv");
     assert!(codes.contains(";Ticket manual;"));

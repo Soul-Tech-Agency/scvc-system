@@ -41,7 +41,7 @@ import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/inp
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
@@ -55,7 +55,13 @@ import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 
 import { discountAliasKeys, participantAliasKeys, productAliasKeys } from "../api/keys";
 import { isManualTicket, manualOf, type ManualInfo } from "../lib/manual-ticket";
-import { MANUAL_EXCLUDED_PARTNER_TYPES, MANUAL_GROSS_CONFIRM_FROM_KG, MANUAL_MAX_TRAILER_PLATES } from "../lib/manual-limits";
+import {
+  MANUAL_EXCLUDED_PARTNER_TYPES,
+  MANUAL_GROSS_CONFIRM_FROM_KG,
+  MANUAL_GROSS_MAX_KG,
+  MANUAL_LIMIT_MESSAGES,
+  MANUAL_MAX_TRAILER_PLATES,
+} from "../lib/manual-limits";
 import {
   ticketQueryOptions,
   useRepostTicket,
@@ -854,7 +860,10 @@ function CorrectionForm({
   const isManual = isManualTicket(ticket);
   const scaleId = ticket.scale_id;
   const manual = manualOf(ticket);
-  const weight = useWeightConfirm<Ticket>({ confirmLabel: "Confirmar e salvar", pendingLabel: "Salvando…" });
+  const weight = useWeightConfirm<Ticket>({
+    confirmLabel: "Confirmar e salvar",
+    pendingLabel: "Salvando…",
+  });
   const form = useForm<CorrectionInput, unknown, CorrectionValues>({
     resolver: zodResolver(correctionSchema),
     mode: "onTouched",
@@ -918,16 +927,24 @@ function CorrectionForm({
     }
     const body = { ...diff.body, reason: values.reason.trim() };
     const gross = diff.body.gross_weight_kg ?? undefined;
+    if (gross !== undefined && gross > MANUAL_GROSS_MAX_KG) {
+      throw new ApiError({
+        status: 422,
+        code: "invalid",
+        message: MANUAL_LIMIT_MESSAGES.grossAboveMax,
+        field: "gross_weight_kg",
+      });
+    }
     const send = (confirmed: boolean) =>
       update.mutateAsync({ id: ticket.id, body: confirmed ? { ...body, weight_confirmed: true } : body });
     try {
-      let ask = isManual && gross !== undefined && gross >= MANUAL_GROSS_CONFIRM_FROM_KG;
+      let ask = gross !== undefined && gross >= MANUAL_GROSS_CONFIRM_FROM_KG;
       for (;;) {
         try {
           await (ask && gross !== undefined ? weight.ask(gross, () => send(true)) : send(false));
           break;
         } catch (error) {
-          if (isManual && gross !== undefined && isWeightConfirmationRequired(error)) {
+          if (gross !== undefined && isWeightConfirmationRequired(error)) {
             ask = true;
             continue;
           }

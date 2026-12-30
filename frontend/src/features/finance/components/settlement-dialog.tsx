@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCan } from "@/lib/account/active-company-context";
 import { ApiError, isApiError } from "@/lib/api/api-error";
@@ -125,6 +126,13 @@ import { CardPurchasePreview } from "./card-purchase-preview";
 import { CommissionPicker, markedPayments, type CommissionMarks } from "./commission-picker";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
 
+export const CREDIT_TEXTS = {
+  legend: "O que fazer com o dinheiro",
+  giveBack: "Devolver o dinheiro",
+  keep: "Deixar como crédito do cliente",
+  kept: "Baixa estornada. O valor ficou como crédito do cliente.",
+} as const;
+
 export const SETTLEMENT_TEXTS = {
   submit: "Dar baixa",
   pending: "Dando baixa…",
@@ -141,7 +149,8 @@ export const SETTLEMENT_TEXTS = {
   reversed: "Baixa estornada.",
   gone: "Essa baixa não existe mais.",
   seeTitle: { payable: "Ver a conta a pagar", receivable: "Ver a conta a receber" },
-  afterReverseOfUndone: "Depois do estorno, a conta fica em aberto.",
+  afterReverseOfUndone:
+    "A operação desta conta foi desfeita: quando não houver mais baixa, a conta fica estornada, sem nada em aberto.",
   reverseOffsetConfirm: "Estornar compensação",
   offsetReversed: "Compensação estornada.",
   offsetGone: "Essa compensação não existe mais.",
@@ -1021,6 +1030,10 @@ export function reverseOffsetDescription(settlement: Pick<Settlement, "amount">)
   return `A compensação é desfeita dos dois lados: a conta a receber da venda e a conta a pagar dos insumos voltam a ficar em aberto em ${formatMoney(settlement.amount)}. Nenhuma conta bancária muda. A compensação continua no registro de alterações.`;
 }
 
+function reopens(settlement: Pick<Settlement, "installment_number">): string {
+  return `A parcela ${settlement.installment_number} volta a ficar em aberto.`;
+}
+
 export function reverseSettlementDescription(
   settlement: Pick<Settlement, "account_name" | "installment_number" | "card">,
   undone: boolean,
@@ -1029,8 +1042,12 @@ export function reverseSettlementDescription(
   const account = settlement.account_name ? `da conta ${settlement.account_name}` : "de uma conta removida";
   const sentence = settlement.card?.kind === "credit"
     ? (receivable ? reverseCreditText : reversePurchaseText)(settlement.card.name, settlement.installment_number)
-    : `A baixa é desfeita e o lançamento dela sai ${account}. A parcela ${settlement.installment_number} volta a ficar em aberto. A baixa continua no registro de alterações.`;
-  return undone ? `${sentence} ${SETTLEMENT_TEXTS.afterReverseOfUndone}` : sentence;
+    : `A baixa é desfeita e o lançamento dela sai ${account}. ${reopens(settlement)} A baixa continua no registro de alterações.`;
+  return undone ? sentence.replace(reopens(settlement), SETTLEMENT_TEXTS.afterReverseOfUndone) : sentence;
+}
+
+export function keepAsCreditDescription(settlement: Settlement, undone: boolean): string {
+  return `A baixa é desfeita, e o valor de ${formatMoney(settlement.net)} fica como crédito do cliente. O dinheiro continua na conta em que entrou. ${undone ? SETTLEMENT_TEXTS.afterReverseOfUndone : reopens(settlement)}`;
 }
 
 export function ReverseSettlementDialog({
@@ -1045,7 +1062,7 @@ export function ReverseSettlementDialog({
   onRefresh,
   onCloseAutoFocus,
 }: {
-  settlement: (Settlement & { refund_proof_required?: boolean | null }) | null;
+  settlement: (Settlement & { refund_proof_required?: boolean | null; can_keep_as_credit?: boolean | null }) | null;
   receivable?: boolean;
   again?: boolean;
   companyId?: string;
@@ -1059,8 +1076,14 @@ export function ReverseSettlementDialog({
   const remove = useRemoveSettlement(companyId);
   const proof = useRefundProof(settlement?.refund_proof_required ? settlement.id : null, companyId);
   const confirmation = useRefundConfirmation(proof);
+  const [keep, setKeep] = useState(false);
+  const offersCredit = settlement?.can_keep_as_credit === true && settlement.card?.kind !== "credit" && !again;
+  const keeps = offersCredit && keep;
   const onOpenChange = (next: boolean) => {
-    if (!next) confirmation.reset();
+    if (!next) {
+      confirmation.reset();
+      setKeep(false);
+    }
     changeOpen(next);
   };
   const offset = settlement?.offset != null;
@@ -1113,19 +1136,43 @@ export function ReverseSettlementDialog({
       onOpenChange={onOpenChange}
       title={settlement ? (again ? redoTitle : reverseSettlementTitle)(settlement) : ""}
       description={
-        settlement
-          ? offset
-            ? reverseOffsetDescription(settlement)
-            : `${reverseSettlementDescription(settlement, undone && !again, receivable)}${again ? ` ${REDO_TEXTS.next}` : ""}`
-          : ""
+        !settlement
+          ? ""
+          : offersCredit
+            ? <span aria-live="polite">{keeps ? keepAsCreditDescription(settlement, undone) : reverseSettlementDescription(settlement, undone, receivable)}</span>
+            : offset
+              ? reverseOffsetDescription(settlement)
+              : `${reverseSettlementDescription(settlement, undone && !again, receivable)}${again ? ` ${REDO_TEXTS.next}` : ""}`
       }
       confirmLabel={
         again ? REDO_TEXTS.confirm : offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm
       }
       pendingLabel={SETTLEMENT_TEXTS.reversePending}
-      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", PERIOD_CLOSED, ...REFUND_PROOF_CODES]}
-      notice={proof.field}
-      confirmDisabled={proof.preparing}
+      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", "customer_credit_not_allowed", "customer_credit_unavailable", "correction_of_undone_operation", PERIOD_CLOSED, ...REFUND_PROOF_CODES]}
+      notice={
+        offersCredit ? (
+          <div className="flex flex-col gap-3">
+            <RadioGroup
+              aria-label={CREDIT_TEXTS.legend}
+              value={keep ? "keep" : "give_back"}
+              onValueChange={(value) => setKeep(value === "keep")}
+            >
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <RadioGroupItem value="give_back" />
+                {CREDIT_TEXTS.giveBack}
+              </label>
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <RadioGroupItem value="keep" />
+                {CREDIT_TEXTS.keep}
+              </label>
+            </RadioGroup>
+            {keep ? null : proof.field}
+          </div>
+        ) : (
+          proof.field
+        )
+      }
+      confirmDisabled={!keeps && proof.preparing}
       codeHints={{
         conflict: (
           <Button
@@ -1145,14 +1192,15 @@ export function ReverseSettlementDialog({
       onConfirm={async (reason) => {
         if (!settlement) return;
         try {
-          await confirmation.reverse((flag) => remove.mutateAsync({ id: settlement.id, reason, ...flag }));
+          if (keeps) await remove.mutateAsync({ id: settlement.id, reason, to_correct: false, keep_as_credit: true });
+          else await confirmation.reverse((flag) => remove.mutateAsync({ id: settlement.id, reason, to_correct: again, ...flag }));
         } catch (error) {
           if (!isNotFound(error)) throw error;
           notify.info(offset ? SETTLEMENT_TEXTS.offsetGone : SETTLEMENT_TEXTS.gone);
           onRefresh();
           return;
         }
-        notify.success(offset ? SETTLEMENT_TEXTS.offsetReversed : SETTLEMENT_TEXTS.reversed);
+        notify.success(keeps ? CREDIT_TEXTS.kept : offset ? SETTLEMENT_TEXTS.offsetReversed : SETTLEMENT_TEXTS.reversed);
         onReversed();
       }}
       onCloseAutoFocus={onCloseAutoFocus}

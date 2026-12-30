@@ -25,7 +25,8 @@ export type ReverseEncontroBody = Schemas["ReverseOffsetBody"];
 
 export const REGISTER_ENCONTRO_PATH = "/offsets";
 
-const candidatesKey = (titleId: string) => [...titleKeys.all, "encontro-candidates", titleId] as const;
+const candidatesKey = (titleId: string, installmentNumber: number) =>
+  [...titleKeys.all, "encontro-candidates", titleId, installmentNumber] as const;
 
 function refreshAfterEncontro(queryClient: QueryClient) {
   return Promise.all([
@@ -35,19 +36,18 @@ function refreshAfterEncontro(queryClient: QueryClient) {
   ]);
 }
 
-export function useEncontroCandidates(titleId: string, enabled: boolean) {
+export function useEncontroCandidates(titleId: string, installmentNumber: number) {
   return useInfiniteQuery({
-    queryKey: candidatesKey(titleId),
+    queryKey: candidatesKey(titleId, installmentNumber),
     queryFn: async ({ signal, pageParam }) =>
       dataOf(
         await api.GET("/titles/{id}/encontro-candidates", {
-          params: { path: { id: titleId }, query: { page: pageParam } },
+          params: { path: { id: titleId }, query: { page: pageParam, installment_number: installmentNumber } },
           signal,
         }),
       ),
     initialPageParam: 1,
     getNextPageParam: ({ meta }) => (meta.page * meta.per_page < meta.total ? meta.page + 1 : undefined),
-    enabled,
     staleTime: 0,
     retry: false,
   });

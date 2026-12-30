@@ -1393,6 +1393,7 @@ impl UnitOfWork for FakeFinance {
             purged_title_marks,
             settlements,
             refund_proofs: _,
+            partner_credits,
             offsets,
             board_prices,
             deleted_board_prices,
@@ -1587,6 +1588,7 @@ impl UnitOfWork for FakeFinance {
             .retain(|mark| !purged_title_marks.contains(&mark.id()));
         apply_plain!(state.offsets, offsets);
         apply_plain!(state.settlements, settlements);
+        state.partner_credits.extend(partner_credits);
         state.commission_marks.extend(commission_marks);
         state.board_prices.extend(board_prices);
         state.board_prices.retain(|stored| {
@@ -1773,6 +1775,17 @@ impl UnitOfWork for FakeFinance {
             None => Vec::new(),
         };
         if let Some((company_id, partner_id)) = forgotten_encontros {
+            let credited: Vec<Option<Uuid>> = state
+                .partner_credits
+                .iter()
+                .filter(|credit| credit.company_id == company_id && credit.partner_id == partner_id)
+                .map(|credit| credit.settlement_id)
+                .collect();
+            for settlement in &mut state.settlements {
+                if credited.contains(&Some(settlement.id())) {
+                    settlement.forget_reversal_reason();
+                }
+            }
             let theirs: Vec<Uuid> = state
                 .settlements
                 .iter()

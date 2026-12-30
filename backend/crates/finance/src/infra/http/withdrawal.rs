@@ -310,12 +310,10 @@ pub struct WithdrawalListQuery {
     ticket_id: Option<Uuid>,
     movement_id: Option<Uuid>,
     /// Only the loads linked to this partner contract; for the owner or `partner_contract:read`
-    /// (403 otherwise)
     partner_contract_id: Option<Uuid>,
     /// Only the withdrawals created fee-free as a sócio's; any other value answers 400
     fee_exemption: Option<FeeExemptionData>,
-    /// "Sócios com taxa": with `true`, only the withdrawals neither canceled nor reverted whose
-    /// producer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no filter
+    /// "Sócios com taxa": `true`: only the withdrawals neither canceled nor reverted, with a fee above 0, whose producer is a sócio in Settings now
     shareholder_with_fee: Option<bool>,
 }
 

@@ -226,6 +226,9 @@ describe("the proof that the money came back", () => {
     await confirm(dialog);
     await waitFor(() => expect(onReversed).toHaveBeenCalledOnce());
     expect(calls).toEqual(["upload"]);
-    expect(sent).toEqual([{ reason: "Venda desfeita." }, { reason: "Venda desfeita.", confirm_refund_amount: true }]);
+    expect(sent).toEqual([
+      { reason: "Venda desfeita.", to_correct: false },
+      { reason: "Venda desfeita.", to_correct: false, confirm_refund_amount: true },
+    ]);
   });
 });

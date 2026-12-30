@@ -52,7 +52,8 @@ import {
   ENCONTRO_MESSAGES,
   ENCONTRO_OWNER_REASONS,
 } from "../lib/encontro-texts";
-import type { TitleKind } from "../lib/labels";
+import { REMOVED_PARTNER_LABEL, type TitleKind } from "../lib/labels";
+import { sameCreditorAs } from "../lib/paid-by-other";
 import {
   encontroSchema,
   type EncontroFormInput,
@@ -80,7 +81,11 @@ const keyOf = (candidate: EncontroCandidate) => `${candidate.title_id}:${candida
 function EncontroForm({
   title,
   kind,
+  installmentNumber,
+  onInstallment,
   candidates,
+  loading,
+  emptyText,
   more,
   register,
   onRefresh,
@@ -89,7 +94,12 @@ function EncontroForm({
 }: {
   title: TitleDetail;
   kind: TitleKind;
+  installmentNumber: number;
+  onInstallment: (number: number) => void;
   candidates: readonly EncontroCandidate[];
+  loading: boolean;
+  /** Who is owed the chosen installment has no account to offset; other installments may. */
+  emptyText: string;
   more: { available: boolean; pending: boolean; load: () => void };
   register: ReturnType<typeof useRegisterEncontro>;
   onRefresh: () => Promise<unknown>;
@@ -106,7 +116,7 @@ function EncontroForm({
   const locked = (candidate: EncontroCandidate) => candidate.owner_reason !== null && !isOwner;
   const selectable = candidates.filter((candidate) => !locked(candidate));
   const onlyOne = !more.available && selectable.length === 1 ? selectable[0] : null;
-  const first = installments[0];
+  const first = installments.find((each) => each.number === installmentNumber) ?? installments[0];
   const installmentOf = (number: string) => installments.find((each) => String(each.number) === number) ?? first;
   const candidateOf = (key: string) => candidates.find((each) => keyOf(each) === key) ?? null;
   const limitsOf = ({ installment, candidate }: Pick<EncontroFormInput, "installment" | "candidate">): EncontroLimits => {
@@ -299,7 +309,13 @@ function EncontroForm({
                   value={field.value}
                   onValueChange={(value) => {
                     field.onChange(value);
-                    suggestAmount(value, candidateValue);
+                    onInstallment(Number(value));
+                    if (sameCreditorAs(title, Number(value)) === sameCreditorAs(title, Number(installmentValue))) {
+                      suggestAmount(value, candidateValue);
+                      return;
+                    }
+                    form.setValue("candidate", "");
+                    form.setValue("amount", null);
                   }}
                 >
                   <SelectTrigger {...controlProps} ref={field.ref} className="w-full max-md:h-11">
@@ -353,6 +369,9 @@ function EncontroForm({
                     </label>
                   ))}
                 </RadioGroup>
+                <p role="status" className="text-sm text-muted-foreground empty:sr-only">
+                  {loading ? TEXTS.loading : candidates.length === 0 ? emptyText : null}
+                </p>
                 {more.available ? (
                   <PendingButton
                     type="button"
@@ -465,6 +484,87 @@ function EncontroForm({
   );
 }
 
+function EncontroContent({
+  title,
+  kind,
+  register,
+  onClose,
+  onDone,
+}: {
+  title: TitleDetail;
+  kind: TitleKind;
+  register: ReturnType<typeof useRegisterEncontro>;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [number, setNumber] = useState(
+    () => (title.installments.find((installment) => installment.open > 0) ?? title.installments[0])?.number ?? 1,
+  );
+  const [filled, setFilled] = useState(false);
+  const candidates = useEncontroCandidates(title.id, sameCreditorAs(title, number));
+  const list = candidates.data?.pages.flatMap((page) => page.data);
+  const failed = candidates.isError && !list;
+  const chosen = title.installments.find((installment) => installment.number === number);
+  const reimbursement = chosen?.reimbursement;
+  const partner = reimbursement
+    ? (reimbursement.partner_name ?? REMOVED_PARTNER_LABEL)
+    : (title.partner_name ?? "");
+  const severalCreditors = title.installments.some(
+    (installment) => installment.open > 0 && sameCreditorAs(title, installment.number) !== sameCreditorAs(title, number),
+  );
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="wrap-anywhere">{partner ? TEXTS.title(partner) : ENCONTRO_LABEL}</DialogTitle>
+        <DialogDescription className="wrap-anywhere">
+          {chosen && chosen.open > 0 ? TEXTS.thisTitle(title.description, chosen.number, chosen.open) : title.description}
+        </DialogDescription>
+      </DialogHeader>
+      {failed ? <ErrorAlert message={errorMessage(candidates.error)} onRetry={() => void candidates.refetch()} /> : null}
+      {failed && !filled ? null : !list && !filled ? (
+        <div className="flex flex-col gap-2" aria-busy="true">
+          <span className="sr-only">{TEXTS.loading}</span>
+          <Skeleton className="h-16" />
+          <Skeleton className="h-16" />
+        </div>
+      ) : list?.length === 0 && !severalCreditors && register.isIdle ? (
+        <>
+          <p className="font-medium">{TEXTS.emptyTitle}</p>
+          <p className="text-sm text-muted-foreground">{TEXTS.emptyText[kind](partner)}</p>
+          <DialogFooter>
+            <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full" onClick={onClose}>
+              {TEXTS.close}
+            </Button>
+          </DialogFooter>
+        </>
+      ) : (
+        <EncontroForm
+          title={title}
+          kind={kind}
+          installmentNumber={number}
+          onInstallment={(next) => {
+            setFilled(true);
+            setNumber(next);
+          }}
+          candidates={list ?? []}
+          loading={!list && !failed}
+          emptyText={failed ? "" : TEXTS.emptyText[kind](partner)}
+          more={{
+            available: candidates.hasNextPage,
+            pending: candidates.isFetchingNextPage,
+            load: () => void candidates.fetchNextPage(),
+          }}
+          register={register}
+          onRefresh={() => refreshTitleQueries(queryClient)}
+          onClose={onClose}
+          onDone={onDone}
+        />
+      )}
+    </>
+  );
+}
+
 export function EncontroDialog({
   title,
   kind,
@@ -480,24 +580,18 @@ export function EncontroDialog({
   onDone: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
-  const candidates = useEncontroCandidates(title.id, open);
   const register = useRegisterEncontro(title.id);
-  const queryClient = useQueryClient();
   const returnFocus = useReturnFocus(onCloseAutoFocus);
-  const busy = register.isPending;
   const close = () => {
     register.reset();
     onOpenChange(false);
   };
-  const list = candidates.data?.pages.flatMap((page) => page.data);
-  const partner = title.partner_name ?? "";
-  const first = title.installments.find((installment) => installment.open > 0);
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         if (next) onOpenChange(true);
-        else if (!busy) close();
+        else if (!register.isPending) close();
       }}
     >
       <DialogContent
@@ -505,46 +599,7 @@ export function EncontroDialog({
         onOpenAutoFocus={returnFocus.onOpenAutoFocus}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
       >
-        <DialogHeader>
-          <DialogTitle className="wrap-anywhere">{partner ? TEXTS.title(partner) : ENCONTRO_LABEL}</DialogTitle>
-          <DialogDescription className="wrap-anywhere">
-            {first ? TEXTS.thisTitle(title.description, first.number, first.open) : title.description}
-          </DialogDescription>
-        </DialogHeader>
-        {candidates.isError && !list ? (
-          <ErrorAlert message={errorMessage(candidates.error)} onRetry={() => void candidates.refetch()} />
-        ) : !list ? (
-          <div className="flex flex-col gap-2" aria-busy="true">
-            <span className="sr-only">{TEXTS.loading}</span>
-            <Skeleton className="h-16" />
-            <Skeleton className="h-16" />
-          </div>
-        ) : list.length === 0 && register.isIdle ? (
-          <>
-            <p className="font-medium">{TEXTS.emptyTitle}</p>
-            <p className="text-sm text-muted-foreground">{TEXTS.emptyText[kind](partner)}</p>
-            <DialogFooter>
-              <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full" onClick={close}>
-                {TEXTS.close}
-              </Button>
-            </DialogFooter>
-          </>
-        ) : (
-          <EncontroForm
-            title={title}
-            kind={kind}
-            candidates={list}
-            more={{
-              available: candidates.hasNextPage,
-              pending: candidates.isFetchingNextPage,
-              load: () => void candidates.fetchNextPage(),
-            }}
-            register={register}
-            onRefresh={() => refreshTitleQueries(queryClient)}
-            onClose={close}
-            onDone={onDone}
-          />
-        )}
+        <EncontroContent title={title} kind={kind} register={register} onClose={close} onDone={onDone} />
       </DialogContent>
     </Dialog>
   );

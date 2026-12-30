@@ -310,8 +310,12 @@ const OFFSETTABLE: &str = "
              AND NOT EXISTS (SELECT 1 FROM finance.categories c
                              WHERE c.id = t.category_id AND c.company_id = t.company_id
                                AND (c.is_payroll OR c.system_key = 'withheld_tax'))
-             AND NOT EXISTS (SELECT 1 FROM finance.title_reimbursements m
-                             WHERE m.title_id = t.id AND m.undone_at IS NULL)
+             AND EXISTS (SELECT 1 FROM finance.installments oi
+                         LEFT JOIN finance.title_reimbursements m
+                           ON m.title_id = oi.title_id AND m.installment_number = oi.number
+                             AND m.undone_at IS NULL
+                         WHERE oi.title_id = t.id AND oi.settled < oi.amount
+                           AND COALESCE(m.partner_id, t.partner_id) = $3)
              AND NOT EXISTS (SELECT 1 FROM finance.shareholder_bill_marks k
                              WHERE k.title_id = t.id AND k.company_id = t.company_id
                                AND k.unmarked_at IS NULL)";

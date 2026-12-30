@@ -12,6 +12,7 @@ use crate::tools::Assistant;
 
 use crate::corrections::{self, Batch, SETTLEMENT_REGISTER};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
+pub const REVERSAL_MUST_SAY: &str = "A operação desta conta foi desfeita: ao estornar a última baixa, a conta fecha e não aceita outra. Informe to_correct: false para só estornar; true (lançar outra em seguida) é recusado.";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
 const NAMED_WITHOUT_CARD_NUMBER: [&str; 6] = [
     "finance_account_register",
@@ -1019,6 +1020,21 @@ fn register_note_line(body: &Value) -> Option<&'static str> {
     }
 }
 
+/// Whether reversing the last payment closes the bill, its operation undone. A freight's never says
+/// its operation was undone: there the API alone refuses.
+pub fn closes_when_reversed(title: &Value) -> bool {
+    title["origin_status"] == "reverted"
+        && [
+            "purchase",
+            "input_purchase",
+            "withdrawal",
+            "sale",
+            "sale_allocation",
+        ]
+        .iter()
+        .any(|origin| title["origin"] == *origin)
+}
+
 /// The reversal's reason as the member confirms it: quoted, on one line per `REASON_LINE_CHARS`,
 /// its breaks as " / " and without invisible or direction characters, so none of it can pass for a
 /// line of the system.
@@ -1276,6 +1292,7 @@ impl Assistant {
             crate::harvest_record::REGISTER | crate::harvest_record::UPDATE => Ok(self
                 .harvest_record(identity, employees, path_args, body, before, batch)
                 .await),
+            crate::ticket_weight::UPDATE => Ok(crate::ticket_weight::corrected(before, body)),
             crate::do_not_post::MARK => {
                 self.mark_do_not_post(identity, employees, path_args, body, before)
                     .await
@@ -1896,6 +1913,9 @@ impl Assistant {
                 &record_path("titles", &settlement["title_id"])?,
             )
             .await?;
+        if closes_when_reversed(&title) && body["to_correct"].as_bool() != Some(false) {
+            return Err(ToolFailure::new(REVERSAL_MUST_SAY));
+        }
         let amount = cents(&settlement["amount"]);
         let number = settlement["installment_number"]
             .as_i64()

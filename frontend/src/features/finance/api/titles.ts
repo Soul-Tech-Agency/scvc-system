@@ -37,6 +37,7 @@ export type TitleWithPaymentAccount = TitleDetail & {
   author?: components["schemas"]["TitleAuthor"] | null;
   can_encontro?: boolean;
   encontros?: components["schemas"]["TitleEncontroData"][];
+  customer_credits?: components["schemas"]["TitleCustomerCreditData"][];
 };
 export type TitlePage = components["schemas"]["TitleListBody"];
 export type TitleRow = components["schemas"]["PayableData"];

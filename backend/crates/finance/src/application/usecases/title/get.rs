@@ -13,9 +13,13 @@ use crate::application::usecases::document::summary::{
 };
 use crate::application::usecases::encontro::{self, TitleEncontro};
 use crate::application::usecases::paid_by_other::is_payroll;
+use crate::application::usecases::partner_credit::{
+    CUSTOMER_CREDIT_ACTIVE, NamedPartnerCredit, credits_of_title, require_person,
+};
 use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::shareholder;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::enterprise::entities::partner_credit::PartnerCredit;
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -34,6 +38,10 @@ pub struct GetTitleResponse {
     pub settlement_documents: HashMap<Uuid, Option<SettlementBlock>>,
     /// The settlements whose reversal still asks for the proof that the money came back.
     pub refund_proofs_missing: Vec<Uuid>,
+    /// The settlements the caller may reverse keeping the money as the customer's credit.
+    pub can_keep_as_credit: Vec<Uuid>,
+    /// The credits of the customer of a receivable, whatever bill they came from.
+    pub customer_credits: Vec<NamedPartnerCredit>,
     pub shareholder_mark: Option<TitleShareholderMark>,
     /// `None` on a payroll title for who lacks `payroll:read`.
     pub author: Option<NamedAuthor>,
@@ -63,6 +71,7 @@ pub struct GetTitleUseCase {
     repositories: Repositories,
     ports: Ports,
     refund_proof: bool,
+    credit_active: bool,
 }
 
 impl GetTitleUseCase {
@@ -71,14 +80,8 @@ impl GetTitleUseCase {
             repositories,
             ports,
             refund_proof: REFUND_PROOF_ACTIVE,
+            credit_active: CUSTOMER_CREDIT_ACTIVE,
         }
-    }
-
-    /// Lets the tests ask for the proof while a release has it off.
-    #[cfg(test)]
-    pub fn asking_refund_proof(mut self) -> Self {
-        self.refund_proof = true;
-        self
     }
 
     pub async fn handle(
@@ -155,6 +158,18 @@ impl GetTitleUseCase {
             }
         }
 
+        let can_keep_as_credit = if self.credit_active && require_person(actor).is_ok() {
+            settlements
+                .iter()
+                .filter(|settlement| PartnerCredit::can_keep(&title, settlement))
+                .map(|settlement| settlement.id())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let customer_credits =
+            credits_of_title(&self.repositories, &self.ports, actor, &title).await?;
+
         let shareholder_mark = if actor.has(shareholder::READ) {
             match self
                 .repositories
@@ -214,6 +229,8 @@ impl GetTitleUseCase {
             documents,
             settlement_documents,
             refund_proofs_missing,
+            can_keep_as_credit,
+            customer_credits,
             shareholder_mark,
             author,
         })
@@ -319,6 +336,21 @@ impl GetTitleUseCase {
             .by_origins(company_id, &origins)
             .await?;
         Ok(Some(titles.iter().map(Title::open_amount).sum()))
+    }
+}
+
+#[cfg(test)]
+impl GetTitleUseCase {
+    /// Lets the tests ask for the proof while a release has it off.
+    pub fn asking_refund_proof(mut self) -> Self {
+        self.refund_proof = true;
+        self
+    }
+
+    /// Lets the tests offer the credit while a release has it off.
+    pub fn allowing_credit(mut self) -> Self {
+        self.credit_active = true;
+        self
     }
 }
 

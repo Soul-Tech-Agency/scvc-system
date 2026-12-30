@@ -36,6 +36,9 @@ pub mod monthly_withholding_repository;
 pub mod paid_by_other_repository;
 pub mod partner_contract_attachment_repository;
 pub mod partner_contract_repository;
+#[cfg(test)]
+mod partner_credit_tests;
+mod partner_credits;
 pub mod payroll_queries;
 pub mod period_close_repository;
 pub mod purchase_repository;
@@ -316,7 +319,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 48] = [
+    const LATEST: [(&str, &str, &str); 51] = [
         (
             "20261202100000",
             include_str!(
@@ -658,6 +661,29 @@ pub(crate) mod testing {
             "20270215100100",
             include_str!("../../../migrations/20270215100100_validate_documents_refund.up.sql"),
             include_str!("../../../migrations/20270215100100_validate_documents_refund.down.sql"),
+        ),
+        (
+            "20270216100000",
+            include_str!("../../../migrations/20270216100000_create_partner_credits.up.sql"),
+            include_str!("../../../migrations/20270216100000_create_partner_credits.down.sql"),
+        ),
+        (
+            "20270218100000",
+            include_str!(
+                "../../../migrations/20270218100000_add_harvest_closing_products_missing.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270218100000_add_harvest_closing_products_missing.down.sql"
+            ),
+        ),
+        (
+            "20270218110000",
+            include_str!(
+                "../../../migrations/20270218110000_create_harvest_closing_refused_tickets.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270218110000_create_harvest_closing_refused_tickets.down.sql"
+            ),
         ),
     ];
 

@@ -6,7 +6,8 @@ use super::shareholder_repository::is_payroll;
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::settlement_repository::{
     EncontroFilter, EncontroLine, EncontroLineSide, EncontroStatus, ForgivenPayables,
-    NotChargedOfTitles, NotChargedShare, PayableAuthor, SettlementFilter, SettlementRepository,
+    NotChargedOfTitles, NotChargedShare, PartnerCreditLine, PayableAuthor, SettlementFilter,
+    SettlementRepository,
 };
 use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::enterprise::entities::offset::Offset;
@@ -53,7 +54,7 @@ fn encontro_lines(state: &State, company_id: Uuid, filter: &EncontroFilter) -> V
                 settled_on: offset.settled_on(),
                 amount: offset.amount(),
                 reason: offset.reason().map(str::to_string),
-                partner_id: payable.partner_id(),
+                partner_id: receivable.partner_id(),
                 payable: EncontroLineSide {
                     title_id: payable.id(),
                     description: payable.description().to_string(),
@@ -144,6 +145,36 @@ impl SettlementRepository for FakeFinance {
         ids.sort_unstable();
         ids.dedup();
         Ok(ids)
+    }
+
+    async fn partner_credits(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+    ) -> Result<Vec<PartnerCreditLine>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .partner_credits
+            .iter()
+            .filter(|credit| credit.company_id == company_id && credit.partner_id == partner_id)
+            .filter_map(|credit| {
+                let settlement = state
+                    .settlements
+                    .iter()
+                    .find(|settlement| Some(settlement.id()) == credit.settlement_id)?;
+                let title = state
+                    .titles
+                    .iter()
+                    .find(|title| title.id() == settlement.title_id())?;
+                Some(PartnerCreditLine {
+                    credit: credit.clone(),
+                    title_id: title.id(),
+                    title_description: title.description().to_string(),
+                    settled_on: settlement.settled_on(),
+                    reason: settlement.reversal_reason().map(str::to_string),
+                })
+            })
+            .collect())
     }
 
     async fn find(

@@ -32,9 +32,9 @@ use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterTransactionBody {
     account_id: Uuid,
-    /// Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
+    /// Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own
     card_id: Option<Uuid>,
-    /// On a credit card only: in how many bills it falls, one when absent
+    /// Credit card only: in how many bills it falls, one when absent
     #[schema(minimum = 1, maximum = 99, example = 3)]
     installments: Option<i16>,
     #[schema(example = "out")]
@@ -140,6 +140,9 @@ pub struct TransactionData {
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
+    /// Only `true`: money of a reversed payment, kept as the customer's credit
+    #[serde(skip_serializing_if = "Option::is_none")]
+    customer_credit: Option<bool>,
 }
 
 impl TransactionData {
@@ -167,6 +170,7 @@ impl TransactionData {
             version: transaction.version(),
             created_at: transaction.created_at(),
             deleted_at: transaction.deleted_at(),
+            customer_credit: None,
         }
     }
 
@@ -202,6 +206,7 @@ impl TransactionData {
                 .and_then(|id| labels.account(id))
                 .map(str::to_string),
             balance_after: Some(entry.balance_after),
+            customer_credit: entry.customer_credit.then_some(true),
             planting_name: entry
                 .transaction
                 .planting_id()

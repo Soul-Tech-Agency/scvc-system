@@ -810,6 +810,14 @@ impl Assistant {
                         "hint": enrichers::REVERSE_ON_SCREEN,
                     }));
                 }
+                (_, Some(code))
+                    if response.error_field("field").as_deref() == Some("to_correct") =>
+                {
+                    results.push(json!({
+                        "index": index, "status": "failed", "code": code, "message": message,
+                        "hint": enrichers::REVERSAL_MUST_SAY,
+                    }));
+                }
                 (_, code) => {
                     results.push(json!({ "index": index, "status": "failed", "code": code, "message": message }));
                 }
