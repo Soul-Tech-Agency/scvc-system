@@ -43,6 +43,7 @@ import {
 } from "@/lib/api/register-key";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
+import { isInvalidNumber } from "@/lib/form-schemas";
 import { formatPercent } from "@/lib/percent";
 import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
@@ -546,7 +547,8 @@ function PurchaseForm({
     boardPricePrice: values.boardPricePrice ?? null,
     boardPriceSince: values.boardPriceSince ?? null,
     premium: typeof values.premium === "number" || values.premium === null ? values.premium : null,
-    price: values.price,
+    price:
+      typeof values.price === "number" || values.price === null || isInvalidNumber(values.price) ? values.price : undefined,
     contract: values.contract ?? null,
     contractPricing: values.contractPricing ?? null,
     contractPrice: values.contractPrice ?? null,
