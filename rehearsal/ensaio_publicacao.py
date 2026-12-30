@@ -322,12 +322,16 @@ class Ensaio:
         self.escreve()
 
     def extrai(self):
-        for arvore in self.arvores:
+        # O Docker compara tamanho e data, e nao o conteudo: cada versao tem a sua data, ou ele reusa o arquivo da outra.
+        for ordem, arvore in enumerate(self.arvores, 1):
             pacote = self.pasta / "tmp" / "fonte.tar"
             self.git("archive", "--format=tar", "-o", str(pacote), arvore, "backend", "frontend", "deploy")
             self.fonte(arvore).mkdir()
             self.roda(["tar", "-xf", pacote, "-C", self.fonte(arvore)])
             pacote.unlink()
+            data = int(time.time()) - 3600 * ordem
+            for arquivo in self.fonte(arvore).rglob("*"):
+                os.utime(arquivo, (data, data), follow_symlinks=False)
 
     def inventa_ambiente(self):
         def b64(n):
