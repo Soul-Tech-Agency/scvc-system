@@ -44,6 +44,7 @@ export type ApplicationFormInput = {
   appliedArea: NumberFieldValue;
   areaTyped: boolean;
   operation: FieldOperation | "none";
+  machine: string;
   areaPerPump: NumberFieldValue;
   notes: string;
   doseAreaUnit: AreaUnit;
@@ -57,6 +58,7 @@ export type ApplicationFormValues = {
   applied_area_m2: number;
   area_per_pump_m2?: number;
   operation?: FieldOperation;
+  machine_id?: string;
   notes?: string;
   items: { product_id: string; dose_per_area: number; dose_area_unit: AreaUnit; quantity: number }[];
 };
@@ -116,6 +118,7 @@ export function applicationFormSchema(today: string) {
       appliedArea: z.custom<NumberFieldValue>(),
       areaTyped: z.boolean(),
       operation: z.enum([...OPERATIONS, "none"]),
+      machine: z.string(),
       areaPerPump: z.custom<NumberFieldValue>(),
       notes: z.string(),
       doseAreaUnit: z.enum(["hectare", "alqueire_paulista", "alqueire_mineiro"]),
@@ -176,6 +179,7 @@ export function applicationFormSchema(today: string) {
         applied_area_m2: typeof values.appliedArea === "number" ? values.appliedArea : 0,
         ...(typeof values.areaPerPump === "number" ? { area_per_pump_m2: values.areaPerPump } : {}),
         ...(values.operation !== "none" ? { operation: values.operation } : {}),
+        ...(values.machine !== "none" ? { machine_id: values.machine } : {}),
         ...(notes ? { notes } : {}),
         items,
       };

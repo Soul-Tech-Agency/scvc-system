@@ -7,6 +7,10 @@ const UP: &str =
     include_str!("../../../migrations/20270107140000_add_intercompany_settlements.up.sql");
 const DOWN: &str =
     include_str!("../../../migrations/20270107140000_add_intercompany_settlements.down.sql");
+const BEFORE_PAYMENTS: &str = "20270202000000";
+const PAYMENTS_DOWN: &str = include_str!(
+    "../../../migrations/20270203100000_add_intercompany_settlement_payments.down.sql"
+);
 const PAIR: &str = "INSERT INTO finance.intercompany_settlements
    (id, kind, initiator_company_id, initiator_record_id, counterpart_company_id,
     counterpart_record_id, amount, settled_on, reason, initiator_company_name,
@@ -174,6 +178,31 @@ async fn an_unknown_purpose_list_stops_the_migration(pool: PgPool) {
     let refused = run(&mut tx, UP).await.unwrap_err();
 
     assert!(refused.contains("not in a known shape"), "{refused}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payment_on_both_sides_is_a_kind_and_does_not_go_back_once_saved(pool: PgPool) {
+    migrate(&pool).await;
+    revert_after(&pool, BEFORE_PAYMENTS).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let payment = PAIR.replace("'not_charged'", "'payment'");
+    let refused = run(&mut conn, &payment).await.unwrap_err();
+    assert!(
+        refused.contains("intercompany_settlements_kind_check"),
+        "{refused}"
+    );
+    run(&mut conn, PAIR).await.unwrap();
+    drop(conn);
+
+    reapply_after(&pool, BEFORE_PAYMENTS).await;
+
+    let mut tx = pool.begin().await.unwrap();
+    run(&mut tx, "DELETE FROM finance.intercompany_settlements")
+        .await
+        .unwrap();
+    run(&mut tx, &payment).await.unwrap();
+    let refused = run(&mut tx, PAYMENTS_DOWN).await.unwrap_err();
+    assert!(refused.contains("does not go back"), "{refused}");
 }
 
 #[sqlx::test(migrations = false)]

@@ -18,13 +18,14 @@ use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchRecor
 use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects, decide};
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary_history::SalaryHistory;
+use crate::enterprise::value_objects::salary_stops::{SalaryStop, SalaryStops};
 
 macro_rules! select_launches {
     () => {
         "SELECT id, company_id, employee_id, due_month, reference_month, amount, due_on,
                 category_id, status, rejection_code, employee_payment_id, title_id, attempts,
                 last_requested_at, withdrawal_requested_at, pending_amount, amount_change_id,
-                worked_days, pending_worked_days, scheduled_amount, version, created_at
+                worked_days, pending_worked_days, scheduled_amount, stopped, version, created_at
          FROM staff.salary_launches"
     };
 }
@@ -51,6 +52,7 @@ struct LaunchRow {
     worked_days: Option<i16>,
     pending_worked_days: Option<i16>,
     scheduled_amount: Option<i64>,
+    stopped: bool,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -78,6 +80,7 @@ impl LaunchRow {
             worked_days: self.worked_days,
             pending_worked_days: self.pending_worked_days,
             scheduled_amount: self.scheduled_amount,
+            stopped: self.stopped,
             version: self.version,
             created_at: self.created_at,
         })
@@ -195,7 +198,7 @@ async fn update_launch(
              employee_payment_id = $8, title_id = $9, attempts = $10, last_requested_at = $11,
              withdrawal_requested_at = $12, pending_amount = $14, amount_change_id = $15,
              worked_days = $16, scheduled_amount = $17, pending_worked_days = $18,
-             version = version + 1
+             stopped = $19, version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $13",
     )
     .bind(launch.id())
@@ -216,6 +219,7 @@ async fn update_launch(
     .bind(launch.worked_days())
     .bind(launch.scheduled_amount())
     .bind(launch.pending_worked_days())
+    .bind(launch.stopped())
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {
@@ -276,6 +280,61 @@ async fn write_history(
     Ok(())
 }
 
+/// The months the employee's launches are stopped for (FOL F7).
+async fn load_stops(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> Result<SalaryStops, RepositoryError> {
+    let rows: Vec<(NaiveDate, Option<NaiveDate>, String)> = sqlx::query_as(
+        "SELECT first_month, last_month, reason FROM staff.salary_stops
+         WHERE company_id = $1 AND employee_id = $2 ORDER BY first_month",
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let rows = rows
+        .into_iter()
+        .map(|(first, last, reason)| {
+            Ok(SalaryStop {
+                first: Month::restore(first).map_err(corrupt)?,
+                last: last.map(Month::restore).transpose().map_err(corrupt)?,
+                reason,
+            })
+        })
+        .collect::<Result<Vec<_>, RepositoryError>>()?;
+    Ok(SalaryStops::new(rows))
+}
+
+/// Replaces the employee's stops by the ones a stop or a resume left, under his row's lock.
+async fn write_stops(
+    conn: &mut PgConnection,
+    employee: &Employee,
+    stops: &SalaryStops,
+) -> Result<(), RepositoryError> {
+    sqlx::query("DELETE FROM staff.salary_stops WHERE company_id = $1 AND employee_id = $2")
+        .bind(employee.company_id())
+        .bind(employee.id())
+        .execute(&mut *conn)
+        .await?;
+    for stop in stops.rows() {
+        sqlx::query(
+            "INSERT INTO staff.salary_stops
+               (employee_id, company_id, first_month, last_month, reason)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(employee.id())
+        .bind(employee.company_id())
+        .bind(stop.first.first_day())
+        .bind(stop.last.map(Month::first_day))
+        .bind(&stop.reason)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
 /// Locks the rows, decides, writes the rows, the audit and the events.
 pub(super) async fn run(
     conn: &mut PgConnection,
@@ -287,7 +346,11 @@ pub(super) async fn run(
 ) -> Result<LedgerEffects, UseCaseError> {
     let rows = lock_rows(conn, employee.company_id(), employee.id()).await?;
     let history = load_history(conn, employee.company_id(), employee.id()).await?;
-    let effects = decide(employee, &rows, &history, command, origin, now)?;
+    let stops = load_stops(conn, employee.company_id(), employee.id()).await?;
+    let effects = decide(employee, &rows, &history, &stops, command, origin, now)?;
+    if let Some(changed) = &effects.stops {
+        write_stops(conn, employee, changed).await?;
+    }
     if let Some(changed) = &effects.history {
         write_history(conn, employee, changed, now).await?;
     }
@@ -507,6 +570,15 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
             items: launches(rows)?,
             total,
         })
+    }
+
+    async fn stops(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<SalaryStops, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        load_stops(&mut conn, company_id, employee_id).await
     }
 
     async fn held_months(

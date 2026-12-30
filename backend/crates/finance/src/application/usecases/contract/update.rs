@@ -441,7 +441,8 @@ impl UpdateContractUseCase {
 #[cfg(test)]
 mod tests {
     use crate::application::usecases::brokerage::{
-        LEFTOVER_NEEDS_BILLS, LEFTOVER_ON_SCREEN, LEFTOVER_REQUIRED,
+        AppliesTo, BROKER_CHOICE_REQUIRED, LEFTOVER_NEEDS_BILLS, LEFTOVER_ON_SCREEN,
+        LEFTOVER_REQUIRED, ONLY_NEW_LOADS, PREVIOUS_DUE_ON_REQUIRED,
     };
     use shared_kernel::Actor;
     use shared_kernel::DomainError;
@@ -1871,6 +1872,32 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn replacing_a_broker_leaves_earlier_commissions_and_correcting_moves_them() {
+            for (applies_to, brokerages) in [(AppliesTo::NewLoads, 2), (AppliesTo::Unpaid, 1)] {
+                let kit = Kit::new();
+                let contract = fixed_contract(&kit).await;
+                let other = Uuid::now_v7();
+                kit.partners.set(kit.company_id, other, "Outro Corretor");
+
+                change(
+                    &kit,
+                    &contract,
+                    set(BrokerageInput {
+                        broker_id: Some(other),
+                        rate: fixed(50_000),
+                        applies_to: Some(applies_to),
+                        ..BrokerageInput::default()
+                    }),
+                )
+                .await
+                .unwrap();
+
+                assert_eq!(kit.store.state().brokerages.len(), brokerages);
+                assert_eq!(current(&kit).unwrap().broker_id(), other);
+            }
+        }
+
+        #[tokio::test]
         async fn what_is_left_of_a_partly_paid_commission_is_paid_dropped_or_passed_on() {
             for (keeps, new_amount) in [(50_000, 10_000), (30_000, 10_000), (30_000, 20_000)] {
                 let kit = Kit::new();
@@ -1977,8 +2004,8 @@ mod tests {
                     ..BrokerageInput::default()
                 });
 
-                let kept =
-                    change_keeping(&kit, &kit.owner(), &contract, patch.clone(), Some(1_000));
+                let owner = kit.owner();
+                let kept = change_keeping(&kit, &owner, &contract, patch.clone(), Some(1_000));
                 assert!(kept.await.is_err());
                 change(&kit, &contract, patch).await.unwrap();
 
@@ -2031,6 +2058,31 @@ mod tests {
                 .unwrap();
         }
 
+        #[tokio::test]
+        async fn a_new_commission_is_not_earned_on_an_undone_load() {
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            deliver(&kit, &contract, "2026-03-10T15:00:00Z").await;
+            kit.store.seed(|state| state.sales[0].undo(true));
+
+            change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: per_sack(10),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await
+            .unwrap();
+
+            assert!(
+                kit.commissions()
+                    .iter()
+                    .all(|commission| !commission.status().is_active())
+            );
+        }
+
         async fn brokered(kit: &Kit, due_on: Option<&str>) -> (Contract, Brokerage) {
             let contract = kit.contract(
                 ContractKind::Sale,
@@ -2043,6 +2095,276 @@ mod tests {
             let brokerage = kit.brokerage(&contract, CommissionRate::PerSack(10), due_on);
             deliver(kit, &contract, "2026-03-10T15:00:00Z").await;
             (contract, brokerage)
+        }
+
+        fn replacement(broker: Uuid, applies_to: AppliesTo) -> BrokerageInput {
+            BrokerageInput {
+                broker_id: Some(broker),
+                applies_to: Some(applies_to),
+                ..BrokerageInput::default()
+            }
+        }
+
+        fn another_broker(kit: &Kit) -> Uuid {
+            let other = Uuid::now_v7();
+            kit.partners.set(kit.company_id, other, "Outro Corretor");
+            other
+        }
+
+        fn refused(result: Result<UpdateContractResponse, UseCaseError>) -> (&'static str, String) {
+            match result {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                    (field, message.to_string())
+                }
+                other => panic!("expected a refusal, got {:?}", other.err()),
+            }
+        }
+
+        fn brokerage_of(kit: &Kit, id: Uuid) -> Brokerage {
+            kit.brokerages()
+                .into_iter()
+                .find(|stored| stored.id() == id)
+                .unwrap()
+        }
+
+        #[tokio::test]
+        async fn replacing_a_broker_without_a_date_asks_for_it_and_bills_the_old_one() {
+            let kit = Kit::new();
+            let (contract, brokerage) = brokered(&kit, None).await;
+            let other = another_broker(&kit);
+            let input = replacement(other, AppliesTo::NewLoads);
+
+            let (field, message) = refused(change(&kit, &contract, set(input.clone())).await);
+            assert_eq!(field, "brokerage_previous_due_on");
+            assert_eq!(message, PREVIOUS_DUE_ON_REQUIRED);
+            assert_eq!(kit.brokerages().len(), 1);
+
+            change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    previous_due_on: Some(date("2026-07-15")),
+                    ..input
+                }),
+            )
+            .await
+            .unwrap();
+            deliver(&kit, &contract, "2026-03-12T15:00:00Z").await;
+
+            let old = brokerage_of(&kit, brokerage.id());
+            assert!(old.ended_at().is_some());
+            assert_eq!(old.due_on(), Some(date("2026-07-15")));
+            let next = current(&kit).unwrap();
+            assert_eq!(next.due_on(), None);
+            let commissions = kit.commissions();
+            assert_eq!(commissions[0].brokerage_id(), brokerage.id());
+            assert_eq!(commissions[1].brokerage_id(), next.id());
+            let bill = kit.broker_payable(brokerage.id()).unwrap();
+            assert_eq!(bill.partner_id(), Some(kit.broker));
+            assert_eq!(bill.amount(), 5_000);
+            assert!(kit.broker_payable(next.id()).is_none());
+        }
+
+        #[tokio::test]
+        async fn a_percentage_not_priced_yet_stays_with_the_old_broker_and_needs_his_date() {
+            let kit = Kit::new();
+            let contract = kit.contract(
+                ContractKind::Sale,
+                2_000,
+                Pricing::ToBeFixed,
+                PaymentModality::OnFixation,
+                None,
+                None,
+            );
+            let percentage = RateInput {
+                kind: "percentage".to_string(),
+                value: Some(RateValueInput::Text("0.50".to_string())),
+            };
+            let brokerage = kit.brokerage(&contract, percentage.rate().unwrap(), None);
+            deliver(&kit, &contract, "2026-03-10T15:00:00Z").await;
+            let other = another_broker(&kit);
+            let input = replacement(other, AppliesTo::NewLoads);
+
+            let (field, _) = refused(change(&kit, &contract, set(input.clone())).await);
+            assert_eq!(field, "brokerage_previous_due_on");
+
+            change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    previous_due_on: Some(date("2026-07-15")),
+                    ..input
+                }),
+            )
+            .await
+            .unwrap();
+
+            let commissions = kit.commissions();
+            assert_eq!(commissions.len(), 1);
+            assert_eq!(commissions[0].brokerage_id(), brokerage.id());
+            assert_eq!(commissions[0].value(), None);
+            assert_eq!(
+                brokerage_of(&kit, brokerage.id()).due_on(),
+                Some(date("2026-07-15"))
+            );
+        }
+
+        #[tokio::test]
+        async fn the_assistant_and_a_key_must_say_whether_it_replaces_or_corrects() {
+            let kit = Kit::new();
+            let (contract, _) = brokered(&kit, Some("2026-06-30")).await;
+            let other = another_broker(&kit);
+            let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
+            let key = Actor::integration(
+                None,
+                Uuid::now_v7(),
+                kit.company_id,
+                std::iter::once("contract:update".to_string()).collect(),
+            );
+            let patch = set(BrokerageInput {
+                broker_id: Some(other),
+                ..BrokerageInput::default()
+            });
+
+            for actor in [assistant, key] {
+                let result = change_keeping(&kit, &actor, &contract, patch.clone(), None).await;
+
+                let (field, message) = refused(result);
+                assert_eq!(field, "brokerage_applies_to");
+                assert_eq!(message, BROKER_CHOICE_REQUIRED);
+            }
+            assert_eq!(kit.brokerages().len(), 1);
+            assert_eq!(current(&kit).unwrap().broker_id(), kit.broker);
+        }
+
+        #[tokio::test]
+        async fn after_a_payment_it_is_no_longer_possible_to_move_the_unpaid_ones() {
+            let kit = Kit::new();
+            let (contract, brokerage) = brokered(&kit, Some("2026-06-30")).await;
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 1_000);
+            let other = another_broker(&kit);
+
+            let result = change(&kit, &contract, set(replacement(other, AppliesTo::Unpaid))).await;
+
+            let (field, message) = refused(result);
+            assert_eq!(field, "brokerage_applies_to");
+            assert_eq!(message, ONLY_NEW_LOADS);
+            assert_eq!(kit.brokerages().len(), 1);
+        }
+
+        #[tokio::test]
+        async fn correcting_moves_the_commission_and_its_bill_and_replacing_does_not() {
+            for applies_to in [AppliesTo::NewLoads, AppliesTo::Unpaid] {
+                let kit = Kit::new();
+                let (contract, brokerage) = brokered(&kit, Some("2026-06-30")).await;
+                let other = another_broker(&kit);
+
+                change(&kit, &contract, set(replacement(other, applies_to)))
+                    .await
+                    .unwrap();
+
+                let owner_of_first = if applies_to == AppliesTo::NewLoads {
+                    kit.broker
+                } else {
+                    other
+                };
+                let commissions = kit.commissions();
+                assert_eq!(commissions.len(), 1);
+                assert_eq!(commissions[0].brokerage_id(), brokerage.id());
+                assert_eq!(
+                    brokerage_of(&kit, brokerage.id()).broker_id(),
+                    owner_of_first
+                );
+                let bill = kit.broker_payable(brokerage.id()).unwrap();
+                assert_eq!(bill.partner_id(), Some(owner_of_first));
+                assert_eq!(bill.amount(), 5_000);
+            }
+        }
+
+        #[tokio::test]
+        async fn a_replaced_fixed_amount_covers_the_earlier_loads_of_a_later_rate() {
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            deliver(&kit, &contract, "2026-03-10T15:00:00Z").await;
+            let other = another_broker(&kit);
+            change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: fixed(40_000),
+                    ..replacement(other, AppliesTo::NewLoads)
+                }),
+            )
+            .await
+            .unwrap();
+            let next = current(&kit).unwrap();
+
+            change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: per_sack(10),
+                    applies_to: Some(AppliesTo::Unpaid),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await
+            .unwrap();
+
+            assert!(
+                kit.commissions()
+                    .iter()
+                    .filter(|commission| commission.brokerage_id() == next.id())
+                    .all(|commission| !commission.status().is_active())
+            );
+        }
+
+        #[tokio::test]
+        async fn a_new_commission_is_not_earned_on_an_undone_purchase() {
+            let kit = Kit::new();
+            let contract = kit.contract(
+                ContractKind::Purchase,
+                2_000,
+                Pricing::Fixed(6_000),
+                PaymentModality::OnDelivery,
+                None,
+                None,
+            );
+            kit.brokerage(&contract, CommissionRate::Fixed(50_000), Some("2026-06-30"));
+            let mut purchase = crate::enterprise::entities::purchase::Purchase::new(
+                crate::enterprise::entities::purchase::PurchaseDraft {
+                    company_id: kit.company_id,
+                    producer_id: kit.producer,
+                    product_id: kit.soybean.id,
+                    quantity: sacks(200),
+                    purchased_on: date("2026-03-10"),
+                    purchased_at: None,
+                    harvest_id: Some(kit.harvest.id),
+                },
+            )
+            .unwrap();
+            purchase
+                .price_by_contract(contract.id(), 6_000, None)
+                .unwrap();
+            purchase.undo(true, None);
+            kit.store.seed(|state| state.purchases.push(purchase));
+
+            change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: per_sack(10),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await
+            .unwrap();
+
+            assert!(
+                kit.commissions()
+                    .iter()
+                    .all(|commission| !commission.status().is_active())
+            );
         }
 
         fn current(kit: &Kit) -> Option<Brokerage> {
@@ -2293,6 +2615,8 @@ mod tests {
                             rate: fixed(50_000),
                             due_on: Some(Some(date("2026-06-30"))),
                             on_net: None,
+                            applies_to: None,
+                            previous_due_on: None,
                         }),
                         quality_items: None,
                         barter_purchase_ids: None,
@@ -2712,6 +3036,8 @@ mod tests {
                     rate: per_sack(10),
                     due_on: Some(Some(date("2026-06-30"))),
                     on_net: None,
+                    applies_to: None,
+                    previous_due_on: None,
                 }),
             )
             .await
@@ -2739,6 +3065,8 @@ mod tests {
                     rate: per_sack(10),
                     due_on: Some(Some(date("2026-07-15"))),
                     on_net: None,
+                    applies_to: None,
+                    previous_due_on: None,
                 }),
             )
             .await
@@ -2987,6 +3315,8 @@ mod tests {
                     rate: per_sack(10),
                     due_on: Some(Some(date("2026-06-30"))),
                     on_net: None,
+                    applies_to: None,
+                    previous_due_on: None,
                 }),
             )
             .await;
@@ -3012,6 +3342,8 @@ mod tests {
                     rate: per_sack(10),
                     due_on: None,
                     on_net: None,
+                    applies_to: None,
+                    previous_due_on: None,
                 }),
             )
             .await;

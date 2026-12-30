@@ -54,6 +54,26 @@ describe("HarvestRecordsPage", () => {
     expect(within(table).getAllByText("—").length).toBeGreaterThan(0);
   });
 
+  it("marks only the load whose ticket the cerealista corrected", async () => {
+    const ticket = {
+      grain_merchant_id: "01960000-0000-7000-8000-0000000000c1",
+      grain_merchant_name: "Cerealista Boa Safra",
+      id: "01960000-0000-7000-8000-0000000000c2",
+      code: "48213",
+      weighed_on: "2026-04-02",
+      net_grams: 18_000_000,
+      final_grams: 17_460_000,
+    };
+    serveHarvestRecords(() => [
+      aHarvestRecord({ ticket: { ...ticket, state: "changed" } }),
+      aHarvestRecord({ id: "x2", ticket: { ...ticket, state: "same" } }),
+      aHarvestRecord({ id: "x3", ticket: { ...ticket, state: null } }),
+    ]);
+    renderPage(<HarvestRecordsPage />);
+    const table = await screen.findByRole("table", { name: "Lista de colheitas" });
+    expect(await within(table).findAllByText("Ticket corrigido pela cerealista")).toHaveLength(1);
+  });
+
   it("searches by the whole ticket code on Enter and sends the talhão from the URL", async () => {
     const records = serveHarvestRecords(() => [aHarvestRecord()]);
     renderPage(<HarvestRecordsPage />, { searchParams: `?safra=${HARVEST_ID}&talhao=f1&destino=${BOA_SAFRA_ID}` });

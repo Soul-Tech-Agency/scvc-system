@@ -167,17 +167,17 @@ function purchaseSentence(terms: ContractTerms): string | null {
   if (modality === "on_fixation") {
     return days === null
       ? null
-      : `Cada fixação é uma compra, ao preço da lousa do momento mais ${premium} por saca, paga ${daysText(days)}.`;
+      : `Cada fixação é uma compra, ao preço da última lousa lançada mais ${premium} por saca, paga ${daysText(days)}.`;
   }
   if (modality === "on_delivery") {
-    return `Cada compra é feita ao preço da lousa do momento mais ${premium} por saca e paga no dia dela.`;
+    return `Cada compra é feita ao preço da última lousa lançada mais ${premium} por saca e paga no dia dela.`;
   }
   if (dueOn) {
-    return `Cada compra é feita ao preço da lousa do momento mais ${premium} por saca e paga em ${formatCalendarDate(dueOn)}.`;
+    return `Cada compra é feita ao preço da última lousa lançada mais ${premium} por saca e paga em ${formatCalendarDate(dueOn)}.`;
   }
   return days === null
     ? null
-    : `Cada compra é feita ao preço da lousa do momento mais ${premium} por saca e paga ${daysText(days)}.`;
+    : `Cada compra é feita ao preço da última lousa lançada mais ${premium} por saca e paga ${daysText(days)}.`;
 }
 
 function saleSentence(terms: ContractTerms): string | null {

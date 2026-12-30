@@ -520,3 +520,68 @@ async fn totals_that_do_not_fit_answer_422_planting_cost_overflow_on_both_report
         assert_eq!(body["error"]["code"], "planting_cost_overflow");
     }
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_of_the_linked_cerealista_is_offered_chosen_and_cleared(pool: PgPool) {
+    let farm = Farm::new(&pool).await;
+    let tickets = &farm.api.tickets;
+    let merchant = tickets.link(farm.api.company_id, "Cerealista Boa Safra", true);
+    let id = tickets.ticket(&merchant, "4521", "2026-03-10T12:00:00Z", 30_000_000);
+    let period = "weighed_from=2026-03-01&weighed_to=2026-03-31";
+    let list = format!("/harvest-records/grain-merchant-tickets?{period}");
+
+    let offered = farm.get(&list).await;
+    let mut load = farm.load("4521", 30_000_000, 29_000_000);
+    load["ticket"] = json!({ "grain_merchant_id": merchant.company_id, "id": id });
+    let saved = farm.api.created("/harvest-records", load).await;
+    let used = farm.get(&list).await;
+    let uri = format!("/harvest-records/{}", saved["id"].as_str().unwrap());
+    let (status, cleared) = farm
+        .api
+        .owner(Method::PATCH, &uri, Some(json!({ "ticket": null })))
+        .await;
+    let (reader, _) = farm
+        .api
+        .call(
+            As::Member(&["field_harvest:read"]),
+            Method::GET,
+            &list,
+            None,
+        )
+        .await;
+
+    assert_eq!(
+        offered,
+        json!([{
+            "grain_merchant_id": merchant.company_id,
+            "grain_merchant_name": "Cerealista Boa Safra",
+            "access": "ok",
+            "tickets": [{
+                "id": id,
+                "code": "4521",
+                "product_name": "Soja",
+                "weighed_on": "2026-03-10",
+                "net_grams": 30_000_000,
+                "final_grams": 29_000_000,
+                "used": false,
+                "uses": [],
+            }],
+            "more": false,
+        }])
+    );
+    assert_eq!(saved["ticket"]["id"], json!(id));
+    assert_eq!(
+        saved["ticket"]["grain_merchant_name"],
+        "Cerealista Boa Safra"
+    );
+    assert_eq!(saved["ticket"]["state"], "same");
+    assert_eq!(used[0]["tickets"][0]["used"], true);
+    let uses = &used[0]["tickets"][0]["uses"];
+    assert_eq!(uses[0]["harvest_record_id"], saved["id"]);
+    assert_eq!(uses[0]["net_grams"], 30_000_000);
+    assert_eq!(uses[0]["field_name"], saved["field_name"]);
+    assert_eq!(status, StatusCode::OK, "{cleared}");
+    assert_eq!(cleared["data"]["ticket"], Value::Null);
+    assert_eq!(cleared["data"]["ticket_code"], "4521");
+    assert_eq!(reader, StatusCode::FORBIDDEN);
+}

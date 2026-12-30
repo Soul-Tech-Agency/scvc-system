@@ -320,6 +320,36 @@ pub async fn search_service_tickets(
     Ok(rows.into_iter().map(ServiceTicketSummary::from).collect())
 }
 
+/// The owner's inbound tickets in the stock, weighed from `from` to `until` in Brasília, newest
+/// first. It checks no permission.
+pub async fn find_owner_tickets(
+    pool: &PgPool,
+    company_id: Uuid,
+    owner_id: Uuid,
+    from: NaiveDate,
+    until: NaiveDate,
+    limit: u8,
+) -> Result<Vec<ServiceTicketSummary>, RepositoryError> {
+    let rows: Vec<ServiceTicketRow> = sqlx::query_as(concat!(
+        service_ticket_select!(),
+        "WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.direction = 'inbound'
+           AND NOT t.third_party AND k.stock_status = 'posted' AND pra.partner_id = $2
+           AND t.second_weighing_at >= ($3::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
+           AND t.second_weighing_at < (($4::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
+         ORDER BY t.second_weighing_at DESC, t.id DESC
+         LIMIT $5"
+    ))
+    .bind(company_id)
+    .bind(owner_id)
+    .bind(from)
+    .bind(until)
+    .bind(i64::from(limit))
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows.into_iter().map(ServiceTicketSummary::from).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use sqlx::PgPool;
@@ -1607,6 +1637,56 @@ mod service_ticket_tests {
         let middle = s.c.ticket(s.posted("2026-03-01T12:00:00-03:00")).await;
 
         assert_eq!(s.ids(None, 200).await, [first, middle, last]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_owner_s_tickets_are_the_posted_inbound_ones_of_any_product_newest_first(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let s = Search::new(&pool).await;
+        let corn = s.c.product(Some(Uuid::now_v7())).await;
+        let stranger = s.c.producer(Some(Uuid::now_v7()), false).await;
+        let at = "2026-03-01T12:00:00-03:00";
+        let last = s.c.ticket(s.posted("2026-04-30T23:59:59-03:00")).await;
+        let first = s.c.ticket(s.posted("2026-02-01T00:00:00-03:00")).await;
+        let of_corn = s.c.ticket(posted(at, s.producer, corn)).await;
+        for left_out in [
+            s.posted("2026-01-31T23:59:59-03:00"),
+            s.posted("2026-05-01T00:00:00-03:00"),
+            posted(at, stranger, s.product),
+            Weighing {
+                direction: "outbound",
+                ..s.posted(at)
+            },
+            Weighing {
+                removed: true,
+                ..s.posted(at)
+            },
+            Weighing {
+                stock_status: "reverted",
+                ..s.posted(at)
+            },
+            Weighing {
+                third_party: true,
+                ..s.posted(at)
+            },
+        ] {
+            s.c.ticket(left_out).await;
+        }
+        let (from, until) = ("2026-02-01".parse().unwrap(), "2026-04-30".parse().unwrap());
+        let ids = async |company_id: Uuid, limit: u8| {
+            find_owner_tickets(&pool, company_id, s.partner, from, until, limit)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|ticket| ticket.id)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(ids(s.c.id, 200).await, [last, of_corn, first]);
+        assert_eq!(ids(s.c.id, 1).await, [last]);
+        assert!(ids(Uuid::now_v7(), 200).await.is_empty());
     }
 
     #[sqlx::test(migrations = false)]

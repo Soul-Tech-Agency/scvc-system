@@ -229,7 +229,7 @@ function ContractPriceValue({ contract }: { contract: Contract }) {
     <span className="flex flex-wrap items-center gap-2">
       <ToBeFixedBadge />
       {kindOfContract(contract.kind) === "purchase" ? (
-        <span>{`Lousa do momento mais ${formatMoney(contract.premium ?? 0)} / sc`}</span>
+        <span>{`Última lousa lançada mais ${formatMoney(contract.premium ?? 0)} / sc`}</span>
       ) : null}
     </span>
   );

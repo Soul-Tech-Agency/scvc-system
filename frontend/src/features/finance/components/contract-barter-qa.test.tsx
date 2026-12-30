@@ -101,7 +101,6 @@ describe("QA: troca no contrato de compra", () => {
     await reachExtras("Compra");
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
     expect(await screen.findByText("A troca só vale para contrato de venda.")).toBeVisible();
-    // The purchase contract never draws the section nor sends a barter.
     expect(screen.queryByRole("heading", { level: 2, name: STEP_NAMES.barter })).not.toBeInTheDocument();
   });
 });
@@ -117,7 +116,6 @@ describe("QA: contrato com entregas, troca travada", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     expect(list).toHaveTextContent("10/09/2025");
     expect(list).toHaveTextContent("NF 1234");
-    // the floor is the largest of delivered (600) and the troca (1.000)
     expect((screen.getByText(/^Pelo menos/).textContent ?? "").replace(/\u00a0/g, " ")).toBe("Pelo menos 1.000,00 sc.");
 
     await userEvent.type(screen.getByRole("textbox", { name: /Observações/ }), "x");

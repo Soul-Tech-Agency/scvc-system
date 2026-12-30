@@ -32,9 +32,6 @@ use crate::application::usecases::settlement::register::{
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
 };
-use crate::application::usecases::settlement::update::{
-    UpdateSettlementRequest, UpdateSettlementUseCase,
-};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::settlement::Settlement;
@@ -412,48 +409,6 @@ async fn every_re_settlement_after_a_reversal_publishes_again_and_a_partial_reve
         ids.push(event.launch_id);
     }
     assert!(ids.iter().all(|id| *id == payable.launch_id));
-}
-
-/// CR L2 / ADR test 3 through a real reload: a correction that changes only the date of the
-/// settlement of an already settled payable completes nothing, so nothing is published again.
-#[sqlx::test(migrations = false)]
-async fn a_date_only_correction_of_an_already_settled_payable_publishes_nothing(pool: PgPool) {
-    let pg = Pg::new(&pool).await;
-    let payable = pg.launch("José", 250_000).await;
-    let settlement = pg
-        .settle(payable.title_id, 250_000, "2026-11-07")
-        .await
-        .unwrap();
-    assert_eq!(pg.events().await.len(), 1);
-
-    UpdateSettlementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
-        .handle(
-            &pg.kit.owner(),
-            UpdateSettlementRequest {
-                card_id: None,
-                id: settlement.id(),
-                version: None,
-                account_id: None,
-                amount: None,
-                interest: None,
-                discount: None,
-                settled_on: Some(date("2026-11-09")),
-            },
-        )
-        .await
-        .unwrap();
-
-    let moved: chrono::NaiveDate = sqlx::query_scalar(
-        "SELECT settled_on FROM finance.settlements WHERE id = $1 AND deleted_at IS NULL",
-    )
-    .bind(settlement.id())
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(moved, date("2026-11-09"), "the correction itself applied");
-    let events = pg.events().await;
-    assert_eq!(events.len(), 1, "no second completion: {events:?}");
-    assert_eq!(events[0].settled_on, date("2026-11-07"));
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -256,7 +256,7 @@ for (const dataset of DATASETS) {
       await continueTo(page, "Pagamento");
       await page.getByRole("radio", { name: "Sobre rodas" }).check();
       await expect(
-        page.getByText("Cada compra é feita ao preço da lousa do momento mais R$ 0,00 por saca e paga no dia dela.").first(),
+        page.getByText("Cada compra é feita ao preço da última lousa lançada mais R$ 0,00 por saca e paga no dia dela.").first(),
       ).toBeVisible();
       await continueTo(page, "Entrega");
       await page.getByRole("textbox", { name: "Até" }).fill("30/04/2027");

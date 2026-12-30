@@ -3,7 +3,10 @@ use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, key_reused, once,
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{HarvestRecordDeps, HarvestRecordDetails, record_action, require_weight_confirmation};
+use super::{
+    HarvestRecordDeps, HarvestRecordDetails, TicketChoice, record_action,
+    require_weight_confirmation,
+};
 use crate::application::usecases::application::brasilia_today;
 use crate::enterprise::entities::harvest_record::{HarvestRecord, NewHarvestRecord};
 
@@ -14,6 +17,7 @@ pub struct RegisterHarvestRecordRequest {
     pub final_grams: i64,
     pub destination_id: Option<Uuid>,
     pub ticket_code: Option<String>,
+    pub ticket: Option<TicketChoice>,
     pub notes: Option<String>,
     pub weight_confirmed: bool,
     pub ticket_code_confirmed: bool,
@@ -67,7 +71,7 @@ impl RegisterHarvestRecordUseCase {
                     return Err(key_reused());
                 }
                 Ok(RegisterHarvestRecordResponse {
-                    data: self.deps.one(actor.company_id(), record).await?,
+                    data: self.deps.one(actor, record).await?,
                     replayed: true,
                 })
             }
@@ -95,7 +99,7 @@ impl RegisterHarvestRecordUseCase {
             .find(company_id, planting.field_id())
             .await?
             .ok_or(UseCaseError::NotFound("field"))?;
-        let record = HarvestRecord::new(NewHarvestRecord {
+        let mut record = HarvestRecord::new(NewHarvestRecord {
             planting: &planting,
             field: &field,
             today: brasilia_today(),
@@ -109,6 +113,9 @@ impl RegisterHarvestRecordUseCase {
         self.deps
             .require_destination(company_id, record.destination_id())
             .await?;
+        if let Some(choice) = request.ticket {
+            record.link_ticket(Some(self.deps.chosen_ticket(actor, choice).await?));
+        }
         require_weight_confirmation(&record, request.weight_confirmed)?;
         if !request.ticket_code_confirmed {
             self.deps.require_new_ticket_code(actor, &record).await?;
@@ -121,7 +128,7 @@ impl RegisterHarvestRecordUseCase {
             .await?;
 
         Ok(RegisterHarvestRecordResponse {
-            data: self.deps.one(company_id, record).await?,
+            data: self.deps.one(actor, record).await?,
             replayed: false,
         })
     }
@@ -132,7 +139,9 @@ mod tests {
     use shared_kernel::DomainError;
     use shared_kernel::events::ActionPerformed;
 
+    use super::super::TicketState;
     use super::*;
+    use crate::application::ports::grain_merchant_tickets::LinkedMerchant;
     use crate::application::repositories::traits::field_repository::FieldRepository;
     use crate::application::repositories::traits::harvest_record_repository::HarvestRecordRepository;
     use crate::application::repositories::traits::planting_repository::PlantingRepository;
@@ -151,6 +160,7 @@ mod tests {
             final_grams: 28_500_000,
             destination_id: None,
             ticket_code: None,
+            ticket: None,
             notes: None,
             weight_confirmed: false,
             ticket_code_confirmed: false,
@@ -491,6 +501,104 @@ mod tests {
                 .await
                 .unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn a_chosen_ticket_is_kept_as_it_was_and_asks_again_in_another_colheita() {
+        let world = World::new();
+        let first = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let second = world.planting(&world.field(None, "Talhão B", 10_000), &world.soybean());
+        let merchant = world.tickets.link(world.company_id, "Cerealista A", true);
+        let id = world
+            .tickets
+            .ticket(&merchant, "4521", "2026-03-11T02:00:00Z", 30_000_000);
+        let choosing = |planting_id, ticket_code_confirmed| RegisterHarvestRecordRequest {
+            net_grams: 15_000_000,
+            final_grams: 14_500_000,
+            ticket: Some(TicketChoice {
+                grain_merchant_id: merchant.company_id,
+                id,
+            }),
+            ticket_code_confirmed,
+            ..request(planting_id)
+        };
+        let usecase = usecase(&world);
+
+        let saved = usecase
+            .handle(&world.owner(), choosing(first.id(), false))
+            .await
+            .unwrap()
+            .data;
+        let asked = usecase
+            .handle(&world.owner(), choosing(second.id(), false))
+            .await;
+        let split = usecase
+            .handle(&world.owner(), choosing(second.id(), true))
+            .await;
+
+        let ticket = saved.record.ticket().unwrap();
+        assert_eq!((ticket.id, ticket.code.as_str()), (id, "4521"));
+        assert_eq!(ticket.weighed_on, "2026-03-10".parse().unwrap());
+        assert_eq!(ticket.net_grams, 30_000_000);
+        assert_eq!(saved.record.net_grams(), 15_000_000);
+        let details = saved.ticket.unwrap();
+        assert_eq!(details.grain_merchant_name.as_deref(), Some("Cerealista A"));
+        assert_eq!(details.state, Some(TicketState::Same));
+        assert_eq!(unconfirmed(asked).0, "ticket_code_confirmation_required");
+        assert!(split.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_ticket_is_chosen_only_by_a_person_who_reads_it_in_the_linked_grain_merchant() {
+        let world = World::new();
+        let planting = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let open = world.tickets.link(world.company_id, "Cerealista A", true);
+        let closed = world.tickets.link(world.company_id, "Cerealista B", false);
+        let elsewhere = world.tickets.link(Uuid::now_v7(), "Cerealista C", true);
+        let ticket = |merchant: &LinkedMerchant| {
+            let at = "2026-03-10T12:00:00Z";
+            let id = world.tickets.ticket(merchant, "4521", at, 30_000_000);
+            (merchant.company_id, id)
+        };
+        let (own, hidden, foreign) = (ticket(&open), ticket(&closed), ticket(&elsewhere));
+        let usecase = usecase(&world);
+        let choose = async |actor: Actor, (grain_merchant_id, id): (Uuid, Uuid)| {
+            usecase
+                .handle(
+                    &actor,
+                    RegisterHarvestRecordRequest {
+                        ticket: Some(TicketChoice {
+                            grain_merchant_id,
+                            id,
+                        }),
+                        ..request(planting.id())
+                    },
+                )
+                .await
+                .err()
+        };
+        let assistant = world.owner().with_assistant_connection(Uuid::now_v7());
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            world.company_id,
+            ["field_harvest:create".to_string()].into(),
+        );
+
+        for (actor, choice) in [(world.owner(), hidden), (assistant, own), (key, own)] {
+            assert!(matches!(
+                choose(actor, choice).await,
+                Some(UseCaseError::Forbidden("ticket:read"))
+            ));
+        }
+        for choice in [foreign, (own.0, hidden.1)] {
+            assert!(matches!(
+                choose(world.owner(), choice).await,
+                Some(UseCaseError::NotFound("ticket"))
+            ));
+        }
+        assert!(world.store.actions().is_empty());
+        assert!(choose(world.owner(), own).await.is_none());
     }
 
     #[tokio::test]

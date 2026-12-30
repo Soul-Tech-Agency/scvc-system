@@ -43,7 +43,6 @@ describe("ChargesPage", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(3);
 
     const withholdings = screen.getByRole("table", { name: "Retenções dos funcionários em 10/2026" });
-    // N1: the table scrolls in its own named, focusable region (axe scrollable-region-focusable).
     expect(withholdings.parentElement).toBe(screen.getByRole("region", { name: "Retenções dos funcionários em 10/2026" }));
     expect(withholdings.parentElement).toHaveAttribute("tabindex", "0");
     expect(within(withholdings).getByRole("row", { name: /INSS descontado/ })).toHaveTextContent("R$ 1.612,49");

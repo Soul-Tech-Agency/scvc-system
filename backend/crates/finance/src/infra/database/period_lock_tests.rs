@@ -791,6 +791,77 @@ async fn the_guard_migrations_revert_and_apply_again(pool: PgPool) {
     assert_eq!(sqlstate(refused).as_deref(), Some(PERIOD_CLOSED));
 }
 
+const WIDEN_REASONS_UP: &str =
+    include_str!("../../../migrations/20270209100000_widen_reopen_reasons.up.sql");
+const WIDEN_REASONS_DOWN: &str =
+    include_str!("../../../migrations/20270209100000_widen_reopen_reasons.down.sql");
+const VALIDATE_REASONS_UP: &str =
+    include_str!("../../../migrations/20270209100100_validate_reopen_reasons.up.sql");
+const VALIDATE_REASONS_DOWN: &str =
+    include_str!("../../../migrations/20270209100100_validate_reopen_reasons.down.sql");
+const CHECK_VIOLATION: &str = "23514";
+
+async fn run_script(pool: &PgPool, sql: &'static str) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::raw_sql(sql).execute(&mut *tx).await?;
+    tx.commit().await
+}
+
+async fn valid_reason_checks(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM pg_constraint
+         WHERE conname IN ('account_period_closes_reopen_reason_check',
+                           'month_closes_reopen_reason_check')
+           AND convalidated",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// The answer of the database to a reopen with a reason of `length` characters.
+async fn reopened_with(pg: &Pg, table: &str, cause: &str, length: usize) -> Option<String> {
+    let sql = format!(
+        "UPDATE finance.{table}
+         SET reopened_by = gen_random_uuid(), reopened_at = now(), reopen_cause = '{cause}',
+             reopen_reason = repeat('é', {length})
+         WHERE company_id = $1"
+    );
+    sqlstate(pg.raw(&sql, pg.company_id).await)
+}
+
+async fn a_long_reopen_reason_is_kept(pool: PgPool, table: &str, cause: &str) {
+    let pg = Pg::new(&pool).await;
+    pg.close("2026-10-01").await;
+    pg.close_month(pg.company_id, "2026-10-01").await;
+    let refused = Some(CHECK_VIOLATION.to_string());
+    assert_eq!(valid_reason_checks(&pool).await, 2);
+    assert_eq!(reopened_with(&pg, table, cause, 9).await, refused);
+    assert_eq!(reopened_with(&pg, table, cause, 5_001).await, refused);
+
+    run_script(&pool, VALIDATE_REASONS_DOWN).await.unwrap();
+    run_script(&pool, WIDEN_REASONS_DOWN).await.unwrap();
+    assert_eq!(reopened_with(&pg, table, cause, 201).await, refused);
+
+    run_script(&pool, WIDEN_REASONS_UP).await.unwrap();
+    assert_eq!(valid_reason_checks(&pool).await, 0);
+    run_script(&pool, VALIDATE_REASONS_UP).await.unwrap();
+    assert_eq!(valid_reason_checks(&pool).await, 2);
+
+    assert_eq!(reopened_with(&pg, table, cause, 5_000).await, None);
+    assert!(run_script(&pool, WIDEN_REASONS_DOWN).await.is_err());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_database_keeps_a_long_reason_of_an_account_reopen(pool: PgPool) {
+    a_long_reopen_reason_is_kept(pool, "account_period_closes", "account").await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_database_keeps_a_long_reason_of_a_month_reopen(pool: PgPool) {
+    a_long_reopen_reason_is_kept(pool, "month_closes", "month_reopen").await;
+}
+
 #[test]
 fn no_migration_after_the_closes_writes_transactions_or_accounts() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");

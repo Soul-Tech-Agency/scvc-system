@@ -12,6 +12,7 @@ pub fn job() -> Job {
                 procurement::sweep_write_idempotency(&pool).await,
                 tasks::sweep_write_idempotency(&pool).await,
                 fiscal::sweep_write_idempotency(&pool).await,
+                weighing::sweep_open_tickets(&pool).await,
             ]
             .into_iter()
             .sum::<Result<u64, _>>()?;

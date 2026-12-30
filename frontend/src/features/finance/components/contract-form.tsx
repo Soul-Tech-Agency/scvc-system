@@ -113,6 +113,7 @@ import {
   type ContractFormValues,
 } from "../schemas/contract-schema";
 import { qualityItemErrorPath, rowsOf, sameQualityItems } from "../schemas/quality-items-schema";
+import { BrokerChoiceDialog, brokerChoice, type AppliesTo, type BrokerChoice } from "./broker-choice-dialog";
 import { BrokerLeftoverDialog, type Leftover } from "./broker-leftover-dialog";
 import { BROKER_TEXTS, ContractBrokerFields, fixedDateLocked } from "./contract-broker-fields";
 import { BUYERS_TEXTS } from "./contract-buyers-editor";
@@ -124,6 +125,8 @@ import { ContractPrice, sacks } from "./contract-parts";
 import { QualityItemsList } from "./quality-items-list";
 import { SuggestedNumberInput } from "./suggested-number-input";
 import { RadioField } from "@/components/shared/radio-field";
+
+type BrokerAnswer = { appliesTo: AppliesTo; previousDueOn?: string } | null;
 
 export const CONTRACT_FORM_TEXTS = {
   noNewBroker: "O contrato já começou: para incluir um corretor, use outro contrato.",
@@ -157,7 +160,7 @@ export const CONTRACT_FORM_TEXTS = {
   quantity: "Quantidade",
   pricePerSack: "Preço por saca",
   premium: "Adicional sobre a lousa",
-  premiumHelp: "Somado à lousa do momento de cada fixação. Pode ser R$ 0,00.",
+  premiumHelp: "Somado à última lousa lançada em cada fixação. Pode ser R$ 0,00.",
   per: "por saca",
   modality: "Modalidade de pagamento",
   onlyToBeFixed: "Só vale para preço a fixar.",
@@ -1462,6 +1465,7 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
     form.reset(defaultsOf({ kind: "edit", contract: fresh }, today));
   };
 
+  const [asking, setAsking] = useState<{ choice: BrokerChoice; resolve: (answer: BrokerAnswer) => void } | null>(null);
   const confirmRemoval = () => new Promise<boolean>((resolve) => setRemoval({ resolve }));
 
   const onSubmit = async (valid: ContractFormValues) => {
@@ -1473,6 +1477,14 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
     const body = contractChanges(current, valid, locks, { dateLocked });
     const paid = current.brokerage?.title_has_settlements && current.brokerage.title_id && canReadTitles;
     const replacing = Boolean(body.brokerage?.broker_id && body.brokerage.broker_id !== current.brokerage?.broker_id);
+    const choice = body.brokerage && current.brokerage ? brokerChoice(current.brokerage, body.brokerage) : null;
+    if (body.brokerage && choice) {
+      const answer = await new Promise<BrokerAnswer>((resolve) => setAsking({ choice, resolve }));
+      setAsking(null);
+      if (answer === null) throw new ApiError({ status: 0, code: REMOVAL_KEPT, message: "" });
+      body.brokerage.applies_to = answer.appliesTo;
+      if (answer.previousDueOn) body.brokerage.previous_due_on = answer.previousDueOn;
+    }
     if (paid && (body.brokerage === null || replacing)) {
       const answer = await new Promise<Leftover>((resolve) => setLeftover({ replacing, resolve }));
       setLeftover(null);
@@ -1524,6 +1536,14 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
         onCancel={() => router.push(contractPath(current.id))}
         onSubmit={onSubmit}
       />
+      {asking && current.brokerage ? (
+        <BrokerChoiceDialog
+          brokerage={current.brokerage}
+          name={brokerName}
+          choice={asking.choice}
+          onAnswer={(appliesTo, previousDueOn) => asking.resolve(appliesTo && { appliesTo, previousDueOn })}
+        />
+      ) : null}
       {leftover && current.brokerage ? (
         <BrokerLeftoverDialog
           brokerage={current.brokerage}

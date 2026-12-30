@@ -11,7 +11,7 @@ use super::{label_ids, sale_json};
 use crate::application::repositories::traits::unit_of_work::{Stored, UnsettledTitles};
 use crate::application::usecases::brokerage::{books_json, brokers, write_books};
 use crate::application::usecases::commercial::{
-    allocation_title_origins, fixation_titles, reversed_amounts,
+    NEGOTIATION_ENFORCED, allocation_title_origins, fixation_titles, reversed_amounts,
 };
 use crate::application::usecases::not_charged::origin_guard::NOT_CHARGED_LIVE;
 use crate::application::usecases::reversal::reversals_json;
@@ -73,6 +73,9 @@ impl UpdateSaleUseCase {
         request: UpdateSaleRequest,
     ) -> Result<UpdateSaleResponse, UseCaseError> {
         actor.require("sale:update")?;
+        if NEGOTIATION_ENFORCED && request.price_per_sack.is_some() {
+            actor.require("price:negotiate")?;
+        }
         request
             .price_per_sack
             .map(|price| capped_money("price_per_sack", price))

@@ -17,6 +17,7 @@ use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::application::usecases::Labels;
 use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
+use crate::application::usecases::intercompany::both_sides::can_settle_both_sides;
 use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase, NamedAuthor};
 use crate::application::usecases::title::list::{
@@ -432,6 +433,12 @@ pub struct TitleDetailData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<bool>)]
     can_not_charge_pair: Option<bool>,
+    /// Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both
+    /// companies at once (`settlement:create` and `account:read` in both, an open title); the
+    /// server still checks
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<bool>)]
+    can_settle_both_sides: Option<bool>,
 }
 
 impl TitleDetailData {
@@ -445,11 +452,17 @@ impl TitleDetailData {
         self
     }
 
+    fn with_can_settle_both_sides(mut self, can: bool) -> Self {
+        self.can_settle_both_sides = Some(can);
+        self
+    }
+
     pub(super) fn new(view: &TitleView, labels: &Labels) -> Self {
         Self {
             not_charged: NotChargedData::of(view.title.id(), labels),
             can_not_charge: None,
             can_not_charge_pair: None,
+            can_settle_both_sides: None,
             title: TitleData::new(&view.title, labels),
             settlements: view
                 .settlements
@@ -872,24 +885,23 @@ pub async fn get(
     let response = GetTitleUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, GetTitleRequest { id })
         .await?;
-    let can_not_charge_pair = match owners {
+    let (can_not_charge_pair, can_settle_both_sides) = match owners {
         Some(Extension(OwnerDirectoryHandle(owners))) => {
-            can_not_charge_pair(
-                &finance.repositories,
-                owners.as_ref(),
-                &actor,
-                &response.data.title,
+            let (repositories, title) = (&finance.repositories, &response.data.title);
+            (
+                can_not_charge_pair(repositories, owners.as_ref(), &actor, title).await?,
+                can_settle_both_sides(repositories, owners.as_ref(), &actor, title).await?,
             )
-            .await?
         }
-        None => false,
+        None => (false, false),
     };
     Ok(Json(TitleWithPaymentAccountBody {
         data: TitleWithPaymentAccountData {
             title: TitleDetailData::new(&response.data, &response.labels)
                 .with_documents(response.documents.as_ref(), &response.settlement_documents)
                 .with_can_not_charge(response.can_not_charge)
-                .with_can_not_charge_pair(can_not_charge_pair),
+                .with_can_not_charge_pair(can_not_charge_pair)
+                .with_can_settle_both_sides(can_settle_both_sides),
             contract_sales_open_amount: response.contract_sales_open_amount,
             partner_payment_account: response
                 .partner_payment_account

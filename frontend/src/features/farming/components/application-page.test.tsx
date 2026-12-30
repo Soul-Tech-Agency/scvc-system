@@ -38,12 +38,13 @@ const rejected = withStatus(
 
 describe("ApplicationPage", () => {
   it("shows a posted application: the status, the details, the products and how to fix it", async () => {
-    serveApplication(() => posted);
+    serveApplication(() => ({ ...posted, machine_name: "Trator azul" }));
     renderPage(<ApplicationPage id={APPLICATION_ID} />);
 
     expect(
       await screen.findByRole("heading", { level: 1, name: "Aplicação de 10/11/2025 no Talhão A" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Trator azul")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Situação: Lançada no estoque" })).toBeInTheDocument();
     expect(
       screen.getByText(

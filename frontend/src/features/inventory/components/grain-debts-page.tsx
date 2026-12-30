@@ -34,6 +34,7 @@ import {
 import {
   GRAIN_DEBTS_TITLE,
   GRAIN_DEBT_TEXTS,
+  OFFSET_TEXTS,
   chargedStatusText,
   debtKey,
   debtName,
@@ -49,6 +50,7 @@ import { isForbidden } from "../lib/page-errors";
 import { balanceQuery } from "../lib/stock-params";
 import { GrainDebtChargeDialog } from "./grain-debt-charge-dialog";
 import { GrainDebtHistory } from "./grain-debt-history";
+import { GrainDebtOffsetDialog } from "./grain-debt-offset-dialog";
 import { OwnerName, PartnerFilter } from "./grain-debt-parts";
 import { GrainDebtSummary } from "./grain-debt-summary";
 import { HarvestFilter, ProductFilter } from "./stock-filters";
@@ -161,6 +163,38 @@ function InlineAction({
   );
 }
 
+function OffsetAction({
+  debt,
+  full,
+  onOffset,
+}: {
+  debt: GrainDebt;
+  full: boolean;
+  onOffset: (debt: GrainDebt) => void;
+}) {
+  if (!debt.actions.offset || debt.offset_sources.length === 0) return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      aria-label={`${OFFSET_TEXTS.action}: ${debtName(debt)}`}
+      className={full ? "flex-1" : undefined}
+      onClick={() => onOffset(debt)}
+    >
+      {OFFSET_TEXTS.action}
+    </Button>
+  );
+}
+
+function OtherBalance({ debt }: { debt: GrainDebt }) {
+  if (debt.offset_sources.length === 0) return null;
+  return (
+    <span className="text-sm text-muted-foreground">
+      {debt.actions.offset ? OFFSET_TEXTS.hasBalance : OFFSET_TEXTS.ownerDecides}
+    </span>
+  );
+}
+
 function useMenuEntries() {
   const canSeeBalances = useCan("stock_balance:read");
   const canSeeMovements = useCan("movement:read");
@@ -210,6 +244,7 @@ function OpenDebts({
   const [charging, setCharging] = useState<{ debt: GrainDebt; index: number } | null>(null);
   const [open, setOpen] = useState(false);
   const [charged, setCharged] = useState(false);
+  const [offsetting, setOffsetting] = useState<GrainDebt | null>(null);
 
   if (isForbidden(debtsError)) return <ForbiddenState />;
 
@@ -241,6 +276,7 @@ function OpenDebts({
   const actionsCell = (debt: GrainDebt, full: boolean) => (
     <div data-debt-actions="" className={full ? "flex items-center gap-2" : "flex items-center justify-end gap-2"}>
       <InlineAction debt={debt} canCharge={isOwner} full={full} onCharge={startCharge} />
+      <OffsetAction debt={debt} full={full} onOffset={setOffsetting} />
       <ActionsMenu label={menuLabel(debt)} entries={menuFor(debt)} className={full ? "size-11" : undefined} />
     </div>
   );
@@ -266,7 +302,12 @@ function OpenDebts({
       id: "product",
       header: "Produto · Safra",
       meta: { className: "whitespace-normal max-lg:hidden" },
-      cell: (info) => productHarvestText(info.row.original),
+      cell: (info) => (
+        <span className="flex flex-col gap-1">
+          <span>{productHarvestText(info.row.original)}</span>
+          <OtherBalance debt={info.row.original} />
+        </span>
+      ),
     }),
     helper.display({
       id: "owes",
@@ -354,6 +395,7 @@ function OpenDebts({
               <OpenBadge />
             </div>
             <span className="text-sm text-muted-foreground">{productHarvestText(debt)}</span>
+            <OtherBalance debt={debt} />
             <span className="flex items-baseline gap-1">
               <span aria-hidden="true">Deve</span>
               <OwesQuantity debt={debt} layout="inline" />
@@ -362,6 +404,7 @@ function OpenDebts({
           </div>
         )}
       />
+      {offsetting ? <GrainDebtOffsetDialog debt={offsetting} onClose={() => setOffsetting(null)} /> : null}
       <GrainDebtChargeDialog
         open={open}
         onOpenChange={setOpen}

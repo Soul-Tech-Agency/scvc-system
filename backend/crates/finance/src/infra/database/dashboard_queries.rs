@@ -9,7 +9,7 @@ use super::corrupt;
 use super::credit_card_repository::company_bills;
 use super::figure_rules::{
     account_balance, counted_accounts, counted_purchases, counted_sales, is_card_with_bills,
-    is_open, is_own_category, is_past_due, left_value, open_amount,
+    is_open, is_own_category, is_past_due, is_payroll_title, left_value, open_amount,
 };
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::money::{GRAMS_PER_SACK, cents, round_div};
@@ -162,6 +162,26 @@ const TITLE_TOTALS: &str = concat!(
       SELECT 'payable', COALESCE(SUM(open_amount), 0)::bigint,
              COALESCE(SUM(open_amount) FILTER (WHERE due_on < $3), 0)::bigint
       FROM bills WHERE $2::date IS NULL OR due_on <= $2"
+);
+
+const INTEREST_AND_DISCOUNTS: &str = concat!(
+    "SELECT COALESCE(SUM(s.interest) FILTER (WHERE t.kind = 'payable'), 0)::bigint
+              AS interest_paid,
+            COALESCE(SUM(s.interest) FILTER (WHERE t.kind = 'receivable'), 0)::bigint
+              AS interest_received,
+            COALESCE(SUM(s.discount) FILTER (WHERE t.kind = 'payable'), 0)::bigint
+              AS discount_obtained,
+            COALESCE(SUM(s.discount) FILTER (WHERE t.kind = 'receivable'), 0)::bigint
+              AS discount_given
+     FROM finance.settlements s
+     JOIN finance.titles t ON t.id = s.title_id
+     JOIN finance.categories c ON c.id = t.category_id AND c.company_id = t.company_id
+     WHERE s.company_id = $1 AND s.deleted_at IS NULL
+       AND t.company_id = $1 AND t.deleted_at IS NULL
+       AND s.settled_on >= $2 AND s.settled_on < $3
+       AND ($4 OR NOT ",
+    is_payroll_title!(),
+    ")"
 );
 
 const UNSIGNED_CONTRACTS: &str = "SELECT count(*) FROM finance.contracts c
@@ -398,31 +418,21 @@ pub async fn find_cards_owed_total(
 
 /// The interest and the discounts of the payments not undone, settled from `from` up to `until`,
 /// not included. The bill keeps them in its own category: the reports already have them there.
+/// Those of payroll titles only `with_payroll`.
 pub async fn find_interest_and_discounts(
     conn: &mut PgConnection,
     company_id: Uuid,
     from: NaiveDate,
     until: NaiveDate,
+    with_payroll: bool,
 ) -> Result<InterestAndDiscountTotals, RepositoryError> {
-    Ok(sqlx::query_as(
-        "SELECT COALESCE(SUM(s.interest) FILTER (WHERE t.kind = 'payable'), 0)::bigint
-                  AS interest_paid,
-                COALESCE(SUM(s.interest) FILTER (WHERE t.kind = 'receivable'), 0)::bigint
-                  AS interest_received,
-                COALESCE(SUM(s.discount) FILTER (WHERE t.kind = 'payable'), 0)::bigint
-                  AS discount_obtained,
-                COALESCE(SUM(s.discount) FILTER (WHERE t.kind = 'receivable'), 0)::bigint
-                  AS discount_given
-         FROM finance.settlements s JOIN finance.titles t ON t.id = s.title_id
-         WHERE s.company_id = $1 AND s.deleted_at IS NULL
-           AND t.company_id = $1 AND t.deleted_at IS NULL
-           AND s.settled_on >= $2 AND s.settled_on < $3",
-    )
-    .bind(company_id)
-    .bind(from)
-    .bind(until)
-    .fetch_one(conn)
-    .await?)
+    Ok(sqlx::query_as(INTEREST_AND_DISCOUNTS)
+        .bind(company_id)
+        .bind(from)
+        .bind(until)
+        .bind(with_payroll)
+        .fetch_one(conn)
+        .await?)
 }
 
 /// Whether the company has a credit card that was not removed.

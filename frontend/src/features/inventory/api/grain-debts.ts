@@ -59,6 +59,8 @@ export type GrainDebtHistoryParams = NonNullable<
 
 export type ChargeGrainDebtBody = Schemas["ChargeGrainDebtBody"];
 
+export type OffsetGrainDebtBody = Schemas["OffsetGrainDebtBody"];
+
 export const grainDebtKeys = {
   all: ["grain-debts"] as const,
   lists: () => [...grainDebtKeys.all, "list"] as const,
@@ -205,4 +207,24 @@ export function useRefreshGrainDebts() {
       queryClient.invalidateQueries({ queryKey: grainDebtKeys.lists() }),
       queryClient.invalidateQueries({ queryKey: grainDebtKeys.summary() }),
     ]);
+}
+
+export function useOffsetGrainDebt() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: OffsetGrainDebtBody) =>
+      dataOf(await api.POST("/grain-debts/offset", { body })).data as GrainDebtAction,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSuccess: () => refreshAfterCharge(queryClient),
+  });
+}
+
+export function useReverseGrainDebtOffset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (movementId: string) =>
+      dataOf(await api.POST("/movements/{id}/reverse", { params: { path: { id: movementId } } })),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSuccess: () => refreshAfterCharge(queryClient),
+  });
 }

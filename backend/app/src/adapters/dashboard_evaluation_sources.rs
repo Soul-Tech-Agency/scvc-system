@@ -132,13 +132,15 @@ impl dashboard::FinanceFigures for Snapshot {
         &mut self,
         call: SourceCall,
         window: MonthWindow,
+        with_payroll: bool,
     ) -> Result<InterestAndDiscounts, UseCaseError> {
         let totals = source_call!(
             self,
             call,
             finance::find_interest_and_discounts,
             window.from,
-            window.until
+            window.until,
+            with_payroll
         )?;
         Ok(InterestAndDiscounts {
             interest_paid: totals.interest_paid.into(),

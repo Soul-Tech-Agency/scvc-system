@@ -27,6 +27,7 @@ use super::paid_by_other_repository::{
 use super::partner_contract_attachment_repository as partner_attachments;
 use super::partner_contract_repository::write_partner_contract;
 use super::quality_standard_repository::{write_contract_quality, write_standard};
+use super::salary_lines;
 use super::service_contract_repository::{WAIVER_REMAINING, write_service};
 use super::shareholder_repository::write_shareholder;
 use super::sharing_repository::{
@@ -1608,6 +1609,23 @@ async fn write_purchase_parts(
     conn: &mut PgConnection,
     purchase: &Purchase,
 ) -> Result<(), RepositoryError> {
+    sqlx::query("DELETE FROM finance.purchase_lousa_references WHERE purchase_id = $1")
+        .bind(purchase.id())
+        .execute(&mut *conn)
+        .await?;
+    if let Some(lousa) = purchase.lousa_reference() {
+        sqlx::query(
+            "INSERT INTO finance.purchase_lousa_references
+               (purchase_id, board_price_id, board_price)
+             VALUES ($1, $2, $3)",
+        )
+        .bind(purchase.id())
+        .bind(lousa.board_price_id)
+        .bind(lousa.board_price)
+        .execute(&mut *conn)
+        .await
+        .map_err(write_error)?;
+    }
     sqlx::query("DELETE FROM finance.purchase_spot_prices WHERE purchase_id = $1")
         .bind(purchase.id())
         .execute(&mut *conn)
@@ -2482,8 +2500,10 @@ async fn write_employee_payment(
             sqlx::query(
                 "INSERT INTO finance.employee_payments
                    (id, company_id, employee_id, kind, reference_month, amount, half_days, due_on,
-                    category_id, notes, status, version, created_at, origin, origin_id)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+                    category_id, notes, status, version, created_at, origin, origin_id,
+                    gross_amount, deducted_from, deducted_amount, salary_lines)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                         $16, $17, $18, $19)",
             )
             .bind(payment.id())
             .bind(payment.company_id())
@@ -2500,12 +2520,18 @@ async fn write_employee_payment(
             .bind(payment.created_at())
             .bind(payment.origin().kind().as_str())
             .bind(payment.origin().id())
+            .bind(payment.gross_amount())
+            .bind(payment.deduction().map(|deduction| deduction.salary_id))
+            .bind(payment.deduction().map(|deduction| deduction.amount))
+            .bind(salary_lines::to_json(payment.lines()))
             .execute(&mut *conn)
             .await?;
         }
         Stored::Changed(payment) => {
             let updated = sqlx::query(
-                "UPDATE finance.employee_payments SET status = $4, amount = $5, version = version + 1
+                "UPDATE finance.employee_payments
+                 SET status = $4, amount = $5, gross_amount = $6, deducted_from = $7,
+                     deducted_amount = $8, salary_lines = $9, version = version + 1
                  WHERE id = $1 AND company_id = $2 AND version = $3",
             )
             .bind(payment.id())
@@ -2513,6 +2539,10 @@ async fn write_employee_payment(
             .bind(payment.version())
             .bind(payment.status().as_str())
             .bind(payment.amount())
+            .bind(payment.gross_amount())
+            .bind(payment.deduction().map(|deduction| deduction.salary_id))
+            .bind(payment.deduction().map(|deduction| deduction.amount))
+            .bind(salary_lines::to_json(payment.lines()))
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "employee_payments")?;
@@ -3388,6 +3418,18 @@ async fn lock_salary_month(
     .bind(guard.reference_month)
     .fetch_all(&mut *conn)
     .await?;
+    let advances: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT id, version FROM finance.employee_payments
+         WHERE company_id = $1 AND employee_id = $2 AND reference_month = $3
+           AND kind = 'advance' AND status = 'registered'
+         ORDER BY id
+         FOR UPDATE",
+    )
+    .bind(guard.company_id)
+    .bind(guard.employee_id)
+    .bind(guard.reference_month)
+    .fetch_all(&mut *conn)
+    .await?;
     let manual_registered: bool = sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM finance.employee_payments
@@ -3400,7 +3442,10 @@ async fn lock_salary_month(
     .bind(guard.reference_month)
     .fetch_one(&mut *conn)
     .await?;
-    if scheduled != guard.scheduled || manual_registered != guard.manual_registered {
+    if scheduled != guard.scheduled
+        || advances != guard.advances
+        || manual_registered != guard.manual_registered
+    {
         return Err(RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string()));
     }
     let ids: Vec<Uuid> = scheduled.iter().map(|(id, _)| *id).collect();

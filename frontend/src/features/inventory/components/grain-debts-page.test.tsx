@@ -19,6 +19,7 @@ import {
   aSummaryRow,
   apiError,
   serveGrainDebts,
+  serveOffset,
   serveHistory,
   serveSummary,
 } from "../test/grain-debts";
@@ -402,5 +403,44 @@ describe("GrainDebtsPage: history", () => {
     expect(
       screen.getByText("Quando uma dívida for cobrada, não cobrada ou abatida, ela aparece aqui."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("GrainDebtsPage: Abater com o saldo", () => {
+  beforeEach(() => resetNavigation());
+
+  it("takes at most the debt from the other harvest, only after a confirmation", async () => {
+    serveDefaults([
+      aGrainDebt({
+        open_quantity: 6_000_000,
+        offset_sources: [{ harvest_id: null, harvest_name: null, quantity: 9_000_000 }],
+      }),
+    ]);
+    const bodies = serveOffset();
+    renderPage(<GrainDebtsPage />);
+    const table = await openTable();
+    expect(table).toHaveTextContent("Tem saldo em outra safra");
+
+    await userEvent.click(within(table).getByRole("button", { name: "Abater com o saldo: P1, Milho, Milho 2025/26" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Abater com o saldo" });
+    expect(dialog).toHaveTextContent("No máximo 100,00 sc.");
+    expect(bodies).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Abater" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ from_harvest_id: null, quantity: 6_000_000, expected_open_quantity: 6_000_000 });
+  });
+
+  it("tells someone who is not the owner that the owner decides, with no button", async () => {
+    serveDefaults([
+      aGrainDebt({
+        actions: { charge: false, offset: false, waive: false },
+        offset_sources: [{ harvest_id: null, harvest_name: null, quantity: 9_000_000 }],
+      }),
+    ]);
+    renderPage(<GrainDebtsPage />, { membership: CLERK });
+    const table = await openTable();
+    expect(table).toHaveTextContent("Tem saldo em outra safra. O dono decide se abate.");
+    expect(within(table).queryByRole("button", { name: /^Abater/ })).toBeNull();
   });
 });

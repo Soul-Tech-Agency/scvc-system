@@ -30,9 +30,15 @@ use crate::application::usecases::fixtures::{World, at, date, owner};
 use crate::application::usecases::salary::edit_amount::{
     EditSalaryLaunchAmountRequest, EditSalaryLaunchAmountUseCase,
 };
+use crate::application::usecases::salary::resume::{
+    ResumeSalaryLaunchesRequest, ResumeSalaryLaunchesUseCase,
+};
 use crate::application::usecases::salary::run::{LaunchSalariesRequest, LaunchSalariesUseCase};
 use crate::application::usecases::salary::settled::{
     LaunchOnSettlementRequest, LaunchOnSettlementUseCase,
+};
+use crate::application::usecases::salary::stop::{
+    StopSalaryLaunchesRequest, StopSalaryLaunchesUseCase,
 };
 use crate::enterprise::entities::salary_launch::SalaryLaunchStatus;
 use crate::infra::database::employee_repository::PgEmployeeRepository;
@@ -330,6 +336,7 @@ async fn terminate_racing_scheduled_salary_registered_still_withdraws(pool: PgPo
             today: date("2026-11-10"),
             retry_rejected: false,
             paid: Default::default(),
+            with_payment: Default::default(),
             raise: None,
         },
         &actor,
@@ -951,6 +958,61 @@ mod qa {
         assert_eq!(stored.scheduled_amount(), Some(launch.amount()));
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn a_stop_is_stored_and_a_resume_closes_it(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let carlos = pg.carlos().await;
+        let launch = pg.launch(&carlos, "2026-12").await;
+        pg.deliver(&pg.registered(&launch)).await;
+        let actor = owner(pg.world.company_id);
+
+        StopSalaryLaunchesUseCase::new(pg.employees(), pg.ports("2026-11-10"))
+            .handle(
+                &actor,
+                StopSalaryLaunchesRequest {
+                    employee_id: carlos.id(),
+                    month: Some("2026-11".to_string()),
+                    only_this_month: false,
+                    reason: Some("Afastado".to_string()),
+                },
+            )
+            .await
+            .unwrap();
+
+        let stopped = pg.launch(&carlos, "2026-12").await;
+        assert_eq!(stopped.status(), SalaryLaunchStatus::Withdrawing);
+        assert_eq!(stopped.cancel_reason(), Some("stopped"));
+
+        let resumed = ResumeSalaryLaunchesUseCase::new(pg.employees(), pg.ports("2026-12-10"))
+            .handle(
+                &actor,
+                ResumeSalaryLaunchesRequest {
+                    employee_id: carlos.id(),
+                    month: Some("2026-12".to_string()),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(resumed.launched_months.len(), 1);
+        let stored = pg
+            .ledger()
+            .stops(pg.world.company_id, carlos.id())
+            .await
+            .unwrap();
+        assert_eq!(stored, resumed.data);
+        assert_eq!(
+            stored.rows()[0].last.map(|month| month.label()).as_deref(),
+            Some("2026-11")
+        );
+        let elsewhere = pg
+            .ledger()
+            .stops(Uuid::now_v7(), carlos.id())
+            .await
+            .unwrap();
+        assert!(elsewhere.rows().is_empty());
+    }
+
     /// A month launched before the days were kept (NULL) keeps its full amount.
     #[sqlx::test(migrations = false)]
     async fn a_month_launched_before_the_proportional_rule_keeps_its_amount(pool: PgPool) {
@@ -1389,6 +1451,7 @@ mod qa {
                 today: date("2026-11-30"),
                 retry_rejected: false,
                 paid: Default::default(),
+                with_payment: Default::default(),
                 raise: None,
             },
             &actor,
@@ -2059,6 +2122,40 @@ async fn a_paid_by_hand_refusal_withdraws_the_requested_month(pool: PgPool) {
 
 mod qa_s1b;
 
+const STOPS_DOWN: &str =
+    include_str!("../../../../migrations/20270123110000_add_salary_stops.down.sql");
+
+async fn run_stops_down(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::raw_sql(STOPS_DOWN).execute(&mut *tx).await?;
+    tx.commit().await
+}
+
+/// The down of the stops refuses while one exists, and passes when nothing would be lost.
+#[sqlx::test(migrations = false)]
+async fn the_stops_down_refuses_with_a_stop(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    sqlx::query(
+        "INSERT INTO staff.salary_stops (employee_id, company_id, first_month, reason)
+         VALUES ($1, $2, '2026-11-01', 'Afastado')",
+    )
+    .bind(carlos.id())
+    .bind(pg.world.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let refused = run_stops_down(&pool).await.unwrap_err();
+    sqlx::query("DELETE FROM staff.salary_stops")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert!(refused.to_string().contains("salary_stops has rows"));
+    run_stops_down(&pool).await.unwrap();
+}
+
 const RAISE_DOWN: &str =
     include_str!("../../../../migrations/20261114140000_add_salary_raise.down.sql");
 
@@ -2233,6 +2330,7 @@ async fn a_raise_stores_the_history_and_asks_finance_for_each_launched_month(poo
                 today: date("2026-11-08"),
                 retry_rejected: true,
                 paid: Default::default(),
+                with_payment: Default::default(),
                 raise: Some(crate::enterprise::services::salary_ledger::SalaryRaise {
                     start: crate::enterprise::value_objects::month::Month::parse("2026-11")
                         .unwrap(),

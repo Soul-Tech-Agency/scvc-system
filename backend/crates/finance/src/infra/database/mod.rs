@@ -43,6 +43,7 @@ pub mod purchase_withholding_repository;
 mod qa_payroll_queries_tests;
 pub mod quality_standard_repository;
 pub mod queries;
+mod salary_lines;
 pub mod sale_repository;
 pub mod service_contract_attachment_repository;
 pub mod service_contract_repository;
@@ -215,8 +216,6 @@ mod contract_shortfall_tests;
 #[cfg(test)]
 mod contract_without_quantity_tests;
 #[cfg(test)]
-mod correction_tests;
-#[cfg(test)]
 mod dashboard_chart_queries_tests;
 #[cfg(test)]
 mod dashboard_queries_tests;
@@ -309,7 +308,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 39] = [
+    const LATEST: [(&str, &str, &str); 44] = [
         (
             "20261202100000",
             include_str!(
@@ -612,6 +611,15 @@ pub(crate) mod testing {
             ),
             include_str!(
                 "../../../migrations/20270130100100_validate_commission_reversals_offset.down.sql"
+            ),
+        ),
+        (
+            "20270203100000",
+            include_str!(
+                "../../../migrations/20270203100000_add_intercompany_settlement_payments.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270203100000_add_intercompany_settlement_payments.down.sql"
             ),
         ),
         (

@@ -20,7 +20,7 @@ use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, Comm
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
-use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentOrigin};
+use crate::enterprise::entities::employee_payment::EmployeePayment;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::entities::harvest_closing::HarvestClosing;
@@ -44,6 +44,7 @@ use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
+use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,7 +189,7 @@ pub struct CardMark {
     pub card_id: Option<Uuid>,
 }
 
-/// What a use case that creates a Salário payment saw of that employee's reference month. The
+/// What a use case that creates a Salário payment, or takes an advance off one, saw of that employee's reference month. The
 /// unit of work takes the month's advisory lock first, re-reads these facts and refuses the commit
 /// with `SALARY_MONTH_CHANGED` if they differ.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,31 +199,37 @@ pub struct SalaryMonthGuard {
     pub reference_month: chrono::NaiveDate,
     /// `(id, version)` of the registered `scheduled_salary` Salário payments, ordered by id.
     pub scheduled: Vec<(Uuid, i64)>,
+    /// `(id, version)` of the registered advances, ordered by id.
+    pub advances: Vec<(Uuid, i64)>,
     pub manual_registered: bool,
 }
 
 impl SalaryMonthGuard {
-    /// From the registered Salário payments of the month.
+    /// From the registered Salário payments and advances of the month.
     pub fn new(
         company_id: Uuid,
         employee_id: Uuid,
         reference_month: chrono::NaiveDate,
         registered: &[EmployeePayment],
     ) -> Self {
-        let mut scheduled: Vec<(Uuid, i64)> = registered
-            .iter()
-            .filter(|payment| matches!(payment.origin(), EmployeePaymentOrigin::ScheduledSalary(_)))
-            .map(|payment| (payment.id(), payment.version()))
-            .collect();
-        scheduled.sort();
+        let versions = |wanted: fn(&EmployeePayment) -> bool| {
+            let mut found: Vec<(Uuid, i64)> = registered
+                .iter()
+                .filter(|payment| wanted(payment))
+                .map(|payment| (payment.id(), payment.version()))
+                .collect();
+            found.sort();
+            found
+        };
         Self {
             company_id,
             employee_id,
             reference_month,
-            scheduled,
-            manual_registered: registered
-                .iter()
-                .any(|payment| matches!(payment.origin(), EmployeePaymentOrigin::Manual)),
+            scheduled: versions(EmployeePayment::is_scheduled_salary),
+            advances: versions(|payment| payment.kind() == EmployeePaymentKind::Advance),
+            manual_registered: registered.iter().any(|payment| {
+                payment.kind() == EmployeePaymentKind::Salary && !payment.is_scheduled_salary()
+            }),
         }
     }
 }
@@ -432,7 +439,7 @@ impl Changes {
     /// The salary-month guard and the #78 lock prefixes never share a transaction (DBA M1 on the
     /// #74 S1b + #78 merge). Their lock orders conflict both ways (guard: payment, then payable;
     /// reversal: inter-company payment, then titles), so no order of the two in `apply` would be
-    /// safe. Only the two Salário writers set the guard and none of them sets a #78 part; a
+    /// safe. Only the writers of a Salário and of an advance set the guard and none sets a #78 part; a
     /// commit that combines them is a programming error, refused before any lock or write.
     pub fn check_salary_month_disjoint(&self) -> Result<(), RepositoryError> {
         if self.salary_month.is_none() {

@@ -51,7 +51,6 @@ function deliveryWord(contractKind: string): string {
   return CONTRACT_KIND_TEXTS[kindOfContract(contractKind)].word;
 }
 
-/** `onNet` says the basis of a purchase's percentage, the only kind with taxes withheld. */
 export function rateInWords(terms: RateTerms, contractKind: string, onNet?: boolean): string {
   if (terms.kind === "per_sack") return `${formatMoney(terms.cents)} por saca de cada ${deliveryWord(contractKind)}`;
   if (terms.kind === "percentage") {

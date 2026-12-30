@@ -5,7 +5,7 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::idempotency::CLAIMED;
 
 use super::contract_repository::highest_sequence;
-use super::employee_payment_repository::registered_salaries;
+use super::employee_payment_repository::registered_salary_month;
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::service_contract_repository::{highest_service_sequence, waiver_amounts};
 use super::{FakeFinance, State};
@@ -1174,7 +1174,7 @@ fn check_salary_month(
         state.salary_month_conflicts -= 1;
         return Err(changed());
     }
-    let registered = registered_salaries(
+    let registered = registered_salary_month(
         &state.employee_payments,
         guard.company_id,
         guard.employee_id,

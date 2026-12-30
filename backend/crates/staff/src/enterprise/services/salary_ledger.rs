@@ -29,6 +29,7 @@ use crate::enterprise::value_objects::salary::{
     proportional, reference_month_for, salary_window, worked_days,
 };
 use crate::enterprise::value_objects::salary_history::SalaryHistory;
+use crate::enterprise::value_objects::salary_stops::{SalaryStop, SalaryStops};
 
 /// A raise of the salary from a reference month (#74 S3): the amount that was in force
 /// before it, for the history, and the first reference month the new amount applies to.
@@ -47,6 +48,9 @@ pub enum LedgerCommand {
         today: NaiveDate,
         retry_rejected: bool,
         paid: BTreeSet<Month>,
+        /// The reference months whose salary has a payment, partial included: one edited by
+        /// hand keeps its days, since finance isn't asked about it (FOL F2).
+        with_payment: BTreeSet<Month>,
         /// The amount changed from a reference month: the history and the launched months
         /// from it on change (`None` for any other change).
         raise: Option<SalaryRaise>,
@@ -99,6 +103,18 @@ pub enum LedgerCommand {
         amount: i64,
         reason: String,
     },
+    /// A member stopped the launches (FOL F7): the stopped months with no payment leave
+    /// Contas a pagar. `with_payment` as in `Reconcile`.
+    Stop {
+        stop: SalaryStop,
+        with_payment: BTreeSet<Month>,
+    },
+    /// A member resumed the launches from the reference month `first` on (FOL F7).
+    Resume {
+        first: Month,
+        today: NaiveDate,
+        paid: BTreeSet<Month>,
+    },
     Canceled {
         launch_id: Uuid,
     },
@@ -147,6 +163,8 @@ pub struct LedgerEffects {
     pub skipped_paid: usize,
     /// The history after a raise, to replace the stored one (S3).
     pub history: Option<SalaryHistory>,
+    /// The stops after a stop or a resume, to replace the stored ones (FOL F7).
+    pub stops: Option<SalaryStops>,
     /// The reference months of the launched rows whose amount change was asked (S3).
     pub amount_changed_months: Vec<Month>,
     /// Months launched by the ensure after a settled month (`Settled` and the job's AC-42).
@@ -165,6 +183,7 @@ impl LedgerEffects {
 struct Working<'a> {
     employee: &'a Employee,
     history: SalaryHistory,
+    stops: SalaryStops,
     origin: &'a Actor,
     now: DateTime<Utc>,
     rows: Vec<(SalaryLaunch, bool)>,
@@ -176,6 +195,7 @@ pub fn decide(
     employee: &Employee,
     rows: &[SalaryLaunch],
     history: &SalaryHistory,
+    stops: &SalaryStops,
     command: &LedgerCommand,
     origin: &Actor,
     now: DateTime<Utc>,
@@ -183,6 +203,7 @@ pub fn decide(
     let mut working = Working {
         employee,
         history: history.clone(),
+        stops: stops.clone(),
         origin,
         now,
         rows: rows
@@ -198,8 +219,9 @@ pub fn decide(
             today,
             retry_rejected,
             paid,
+            with_payment,
             raise,
-        } => working.reconcile(*today, *retry_rejected, paid, raise.as_ref())?,
+        } => working.reconcile(*today, *retry_rejected, paid, with_payment, raise.as_ref())?,
         LedgerCommand::Remove => working.withdraw_after(None, WithdrawalReason::Removed),
         LedgerCommand::Job {
             today,
@@ -234,6 +256,8 @@ pub fn decide(
             amount,
             reason,
         } => working.edit_amount(*launch_id, *amount, reason)?,
+        LedgerCommand::Stop { stop, with_payment } => working.stop(stop, with_payment)?,
+        LedgerCommand::Resume { first, today, paid } => working.resume(*first, *today, paid)?,
         LedgerCommand::Canceled { launch_id } => {
             working.answer(*launch_id, SalaryLaunch::canceled, Some(None));
         }
@@ -333,9 +357,10 @@ impl Working<'_> {
         today: NaiveDate,
         retry_rejected: bool,
         paid: &BTreeSet<Month>,
+        with_payment: &BTreeSet<Month>,
         raise: Option<&SalaryRaise>,
     ) -> Result<(), DomainError> {
-        let recounted = self.recount_days()?;
+        let recounted = self.recount_days(with_payment)?;
         if let Some(raise) = raise {
             self.raise(raise)?;
         }
@@ -345,7 +370,10 @@ impl Working<'_> {
         }
         for index in 0..self.rows.len() {
             let month = self.rows[index].0.due_month();
-            if self.within(month) && self.rows[index].0.keep_requested() {
+            if self.within(month)
+                && !self.stops.covers(self.rows[index].0.reference_month())
+                && self.rows[index].0.keep_requested()
+            {
                 self.rows[index].1 = true;
             }
         }
@@ -443,7 +471,11 @@ impl Working<'_> {
         let first = first_due_month(terms.starts_month(), self.employee.admitted_on());
         for index in 0..self.rows.len() {
             let month = self.rows[index].0.due_month();
-            if month < first || !self.within(month) || !due(&self.rows[index].0, now) {
+            if month < first
+                || !self.within(month)
+                || self.stops.covers(self.rows[index].0.reference_month())
+                || !due(&self.rows[index].0, now)
+            {
                 continue;
             }
             if self.rows[index].0.status() == SalaryLaunchStatus::Rejected
@@ -491,7 +523,7 @@ impl Working<'_> {
             .map(|(row, _)| row.due_month())
             .collect();
         for planned in planned_months(terms.due_rule(), window)? {
-            if held.contains(&planned.due_month) {
+            if held.contains(&planned.due_month) || self.stops.covers(planned.reference_month) {
                 continue;
             }
             if paid.contains(&planned.reference_month) {
@@ -568,6 +600,9 @@ impl Working<'_> {
                 continue;
             }
             let reference_month = reference_month_for(month);
+            if self.stops.covers(reference_month) {
+                continue;
+            }
             if paid.contains(&reference_month) {
                 // `schedule` already counts the months of the window (up to C + 1); count
                 // each month beyond it once, however many settled months reach it.
@@ -616,8 +651,8 @@ impl Working<'_> {
 
     /// A corrected admission, or a termination in the admission month, changes the days the
     /// launched months pay. Answers the rows to ask finance about; a month still `requested`
-    /// refuses, as in a raise.
-    fn recount_days(&mut self) -> Result<Vec<usize>, DomainError> {
+    /// refuses, as in a raise. An edited month with a payment keeps its days.
+    fn recount_days(&mut self, with_payment: &BTreeSet<Month>) -> Result<Vec<usize>, DomainError> {
         let Some(terms) = self.terms() else {
             return Ok(Vec::new());
         };
@@ -626,6 +661,9 @@ impl Working<'_> {
         let mut recounted = Vec::new();
         for (index, (row, dirty)) in self.rows.iter_mut().enumerate() {
             if !row.holds_the_month() || row.due_month() < first {
+                continue;
+            }
+            if row.scheduled_amount().is_some() && with_payment.contains(&row.reference_month()) {
                 continue;
             }
             if !row.recount_days(worked_days(
@@ -730,6 +768,101 @@ impl Working<'_> {
         .subject_ids(self.employee.subject_ids());
         self.effects.actions.push(action);
         Ok(())
+    }
+
+    /// FOL F7: nothing launches a stopped month, and the ones already launched are withdrawn,
+    /// but the ones with a payment.
+    fn stop(
+        &mut self,
+        stop: &SalaryStop,
+        with_payment: &BTreeSet<Month>,
+    ) -> Result<(), DomainError> {
+        let Some(stops) = self.stops.with(stop.clone()) else {
+            return Err(DomainError::Rule {
+                code: "salary_already_stopped",
+                message: "O salário deste mês já está parado.".to_string(),
+            });
+        };
+        let now = self.now;
+        let mut canceled = Vec::new();
+        for index in 0..self.rows.len() {
+            let row = &mut self.rows[index].0;
+            let reference = row.reference_month();
+            if !stop.covers(reference) || with_payment.contains(&reference) {
+                continue;
+            }
+            let outcome = row.stop(now);
+            if outcome == Withdrawal::None {
+                continue;
+            }
+            let row = row.clone();
+            self.rows[index].1 = true;
+            self.effects.withdrawn_months.push(row.due_month());
+            canceled.push(reference.label());
+            if outcome == Withdrawal::Started {
+                self.withdrawal_event(&row, WithdrawalReason::Stopped);
+            }
+        }
+        self.effects.stops = Some(stops.clone());
+        self.stops = stops;
+        let action = self
+            .stop_action("staff.employee.salary_stop")
+            .after(json!({
+                "first_month": stop.first.label(),
+                "last_month": stop.last.map(Month::label),
+                "reason": stop.reason,
+                "canceled_months": canceled,
+            }))
+            .personal_fields(["/reason"]);
+        self.effects.actions.push(action);
+        Ok(())
+    }
+
+    /// FOL F7: the months from `first` on are launched again; the stopped ones before it
+    /// stay out. A month finance is still canceling is launched again by the next job.
+    fn resume(
+        &mut self,
+        first: Month,
+        today: NaiveDate,
+        paid: &BTreeSet<Month>,
+    ) -> Result<(), DomainError> {
+        let Some(stops) = self.stops.resumed(first) else {
+            return Err(DomainError::Rule {
+                code: "salary_not_stopped",
+                message: "O salário não está parado a partir deste mês.".to_string(),
+            });
+        };
+        self.effects.stops = Some(stops.clone());
+        self.stops = stops;
+        for index in 0..self.rows.len() {
+            let row = &self.rows[index].0;
+            if row.reference_month() >= first
+                && self.within(row.due_month())
+                && self.rows[index].0.keep_requested()
+            {
+                self.rows[index].1 = true;
+            }
+        }
+        if let Some(terms) = self.terms() {
+            self.schedule(&terms, today, paid)?;
+        }
+        let launched: Vec<String> = self
+            .effects
+            .inserted
+            .iter()
+            .map(|row| row.reference_month().label())
+            .collect();
+        let action = self
+            .stop_action("staff.employee.salary_resume")
+            .after(json!({ "first_month": first.label(), "launched_months": launched }));
+        self.effects.actions.push(action);
+        Ok(())
+    }
+
+    fn stop_action(&self, action: &'static str) -> ActionPerformed {
+        ActionPerformed::new(self.origin, action, "employee", self.employee.id())
+            .read_permission(PAYMENT_READ)
+            .subject_ids(self.employee.subject_ids())
     }
 
     /// S3: the amount changed from `raise.start`. The history keeps the old amount for the
@@ -908,7 +1041,9 @@ impl Working<'_> {
         let row = self.rows[index].0.clone();
         self.effects.actions.push(self.launch_action(&row));
         if outcome == Registration::Withdrawing {
-            let reason = if self.employee.is_removed() {
+            let reason = if row.stopped() {
+                WithdrawalReason::Stopped
+            } else if self.employee.is_removed() {
                 WithdrawalReason::Removed
             } else {
                 WithdrawalReason::Terminated

@@ -10,9 +10,26 @@ use crate::enterprise::entities::intercompany_payment::{
     AccountSide, IntercompanyPayment, PaymentSide,
 };
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
-use crate::enterprise::entities::intercompany_settlement::IntercompanySettlement;
+use crate::enterprise::entities::intercompany_settlement::{IntercompanySettlement, PairKind};
 use crate::enterprise::entities::sharing_link::SharingLink;
 use crate::enterprise::value_objects::period::DatePeriod;
+
+/// The balance of a payment between two companies with a different open amount in each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DifferingBalance {
+    pub title_id: Uuid,
+    pub open_amount: i64,
+    pub other_company_id: Uuid,
+    pub other_company_name: String,
+    pub other_open_amount: i64,
+}
+
+/// The live payment in two companies a settlement is one side of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BothSidesLabel {
+    pub pair_id: Uuid,
+    pub other_company_name: String,
+}
 
 /// The conflict name a commit answers when an offer's link is no longer live, or the active company
 /// is not one of its sides, or the account is not the active company's live account (the offer's
@@ -184,13 +201,30 @@ pub trait SharingRepository: Send + Sync {
         id: Uuid,
     ) -> Result<Option<IntercompanyRefund>, RepositoryError>;
 
-    /// The whole row of a "Não cobrar" between two companies where the company is a side, reversed
-    /// or not (#140 A3).
+    /// The whole row of a pair of this kind where the company is a side, reversed or not (#140 A3,
+    /// SOC-22).
     async fn intercompany_settlement(
         &self,
         company_id: Uuid,
         id: Uuid,
+        kind: PairKind,
     ) -> Result<Option<IntercompanySettlement>, RepositoryError>;
+
+    /// By settlement: those of the company that belong to a live pair of kind `payment` whose
+    /// other company still has its side.
+    async fn paid_on_both_sides(
+        &self,
+        company_id: Uuid,
+        settlement_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, BothSidesLabel>, RepositoryError>;
+
+    /// The balances with other companies of live payments where what is open here isn't what is
+    /// open there, `settled_on` of the payment DESC, then id; for writes and for who may read both
+    /// companies, never answered as is.
+    async fn differing_balances(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<DifferingBalance>, RepositoryError>;
 
     /// The live refunds of those payments where the company is a side, by date, `created_at` and
     /// id.

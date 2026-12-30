@@ -93,6 +93,9 @@ pub struct RegisterPurchaseBody {
     /// The moment it was agreed, with an offset: of `purchased_on` in Brasília and not in the future; up to 5 minutes ahead of the server it is saved as the server's now, whose day `purchased_on` must be. Without it, the time is unknown.
     #[schema(example = "2026-03-10T11:00:00-03:00")]
     purchased_at: Option<DateTime<Utc>>,
+    /// The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed
+    #[schema(example = 11_800)]
+    price_per_sack: Option<i64>,
     spot_price: Option<SpotPriceBody>,
     contract: Option<ContractPriceBody>,
     producer_note: Option<ProducerNoteData>,
@@ -109,6 +112,9 @@ pub struct RegisterPurchaseBody {
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdatePurchaseBody {
+    /// The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed
+    #[schema(example = 11_800)]
+    price_per_sack: Option<i64>,
     spot_price: Option<SpotPriceBody>,
     contract: Option<ContractPriceBody>,
     producer_note: Option<ProducerNoteData>,
@@ -283,14 +289,27 @@ impl PurchaseData {
             status: purchase.status().as_str().to_string(),
             stock_movement_id: purchase.stock_movement_id(),
             rejection_code: purchase.rejection_code().map(str::to_string),
-            spot_price: purchase.spot_price().map(|spot| SpotPriceData {
-                board_price_id: spot.board_price_id(),
-                board_price: spot.board_price(),
-                board_price_effective_at: labels
-                    .board_price(spot.board_price_id())
-                    .map(|entry| entry.effective_at()),
-                premium: spot.premium(),
-            }),
+            spot_price: purchase
+                .spot_price()
+                .map(|spot| SpotPriceData {
+                    board_price_id: spot.board_price_id(),
+                    board_price: spot.board_price(),
+                    board_price_effective_at: labels
+                        .board_price(spot.board_price_id())
+                        .map(|entry| entry.effective_at()),
+                    premium: spot.premium(),
+                })
+                .or_else(|| {
+                    let lousa = purchase.lousa_reference()?;
+                    Some(SpotPriceData {
+                        board_price_id: lousa.board_price_id,
+                        board_price: lousa.board_price,
+                        board_price_effective_at: labels
+                            .board_price(lousa.board_price_id)
+                            .map(|entry| entry.effective_at()),
+                        premium: item.price_per_sack()? - lousa.board_price,
+                    })
+                }),
             contract: ContractSummaryData::of(purchase.contract_id(), labels),
             items: vec![PurchaseItemData {
                 quantity: item.quantity(),
@@ -383,7 +402,7 @@ pub struct PurchaseListQuery {
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per purchase, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase the first request saved, and save nothing")),
     request_body(
         content = RegisterPurchaseBody,
-        description = "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the lousa entry in effect at `purchased_at`, its exact start included, or, without `purchased_at`, the one in effect at the end of `purchased_on` or another entry in effect at some moment of that date, plus the typed premium), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the lousa plus the contract's premium for one a fixar), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `producer_note` answers whether the purchase has the producer's note, issued or to be issued: `without_note` withholds nothing, even without `withholding_tax_ids`, and refuses a tax named with it; `with_note`, `null` or absent, the taxes are chosen as above. `installments` only with a price, adding up to its net value (the value minus the taxes withheld)"
+        description = "A purchase of a producer's grain he has in the warehouse, priced by `spot_price` (the last lousa entry posted, whatever the date of the purchase, plus the typed premium; an entry named in `board_price_id` must be that one or one in effect at `purchased_at` or, without it, at some moment of `purchased_on`), by `contract` (an open purchase contract of the producer for the product and the purchase's harvest: its price, or the last lousa plus the contract's premium for one a fixar), with `price_per_sack` any price above zero typed in place of the lousa (not for a fixed-price contract, nor together with `premium`), or neither, to be priced later. `withholding_tax_ids` names the taxes withheld (possibly none); without it, the producer's: each active tax his setting withholds or, without a setting, withheld by default. `producer_note` answers whether the purchase has the producer's note, issued or to be issued: `without_note` withholds nothing, even without `withholding_tax_ids`, and refuses a tax named with it; `with_note`, `null` or absent, the taxes are chosen as above. `installments` only with a price, adding up to its net value (the value minus the taxes withheld)"
     ),
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the purchase the first request saved, as it is now, with `negative_balances` always empty; nothing is saved, and `inventory` moves no other grain. For a caller without `purchase:read`, the payable's fields and `stock_movement_id` are `null` and the competence is the one of the register", body = RegisteredPurchaseBody),
@@ -393,7 +412,7 @@ pub struct PurchaseListQuery {
         (status = 403, description = "Missing `purchase:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The producer, the product, the harvest, the contract, the lousa entry, or a withholding tax doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract, or a month's withheld-tax payable, changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa in effect (`board_price_missing`), an entry not in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "The purchase would leave the producer's balance of that harvest below zero and the body lacks `confirm_negative_balance: true` (`negative_balance_unconfirmed`), a product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), no lousa posted and no `price_per_sack` (`board_price_missing`), a named entry that is neither the last one nor in effect at `purchased_at` or, without it, that day (`board_price_not_in_effect`), a contract of another partner, product, or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), an inactive or removed tax (`withholding_tax_inactive`), installments that don't add up to the net value (`installments_total_mismatch`), or invalid data (`invalid`, with `field`: a tax named twice or rates adding up to 100% or more, or any tax with `without_note`, on `withholding_tax_ids`); the `Idempotency-Key` already saved a purchase with another body, or one whose price, taxes withheld or `producer_note` changed since for a caller without `purchase:read` (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -405,6 +424,7 @@ pub async fn register(
     let response =
         RegisterPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .confirming_over_contract(body.confirm_over_contract)
+            .typing_price(body.price_per_sack)
             .handle(
                 &actor,
                 RegisterPurchaseRequest {
@@ -527,7 +547,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The purchase's id")),
     request_body(
         content = UpdatePurchaseBody,
-        description = "Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`, by the purchase's own `purchased_at`, which never changes. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `producer_note` changes the answer about the producer's note under the same conditions: `without_note` takes every tax off, `with_note` over `without_note` takes the producer's taxes unless `withholding_tax_ids` names them, and otherwise keeps the ones the purchase has; `null` or absent keeps the answer. `installments` only with `withholding_tax_ids`. Any other field answers 400"
+        description = "Prices a pending purchase: `spot_price` or `contract`, chosen as in `finance_purchase_register`; the purchase's own `purchased_at`, which never changes, only limits which entry may be named. `withholding_tax_ids` sets the purchase's whole new set of taxes withheld (a tax already on it keeps its copied name and rate, even if deactivated since; a tax newly added must be active and copies its current name and rate), while the purchase is pending or, once priced, while its payable has no settlement: the payable takes the new net value, keeping its due date when it has one installment; with several, `installments` must come in the same request, adding up to the new net value. `producer_note` changes the answer about the producer's note under the same conditions: `without_note` takes every tax off, `with_note` over `without_note` takes the producer's taxes unless `withholding_tax_ids` names them, and otherwise keeps the ones the purchase has; `null` or absent keeps the answer. `installments` only with `withholding_tax_ids`. Any other field answers 400"
     ),
     responses(
         (status = 200, description = "The purchase; once priced, its payable is generated or revalued, and each month's withheld-tax payable grows or shrinks by the difference; allocated to a contract with a broker, it earns his commission (`commission`, `null` for a caller without `commission:read`)", body = PurchaseBody),
@@ -548,6 +568,7 @@ pub async fn update(
 ) -> Result<Json<PurchaseBody>, UseCaseError> {
     let response = UpdatePurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .confirming_over_contract(body.confirm_over_contract)
+        .typing_price(body.price_per_sack)
         .handle(
             &actor,
             UpdatePurchaseRequest {

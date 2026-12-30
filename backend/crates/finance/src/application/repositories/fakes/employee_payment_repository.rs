@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::{PageRequest, RepositoryError};
@@ -7,6 +9,7 @@ use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::employee_payment_repository::{
     EmployeePaymentFilter, EmployeePaymentPage, EmployeePaymentRepository,
 };
+use crate::application::usecases::employee_payment::salary_advances::undeducted;
 use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentOrigin};
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
@@ -98,22 +101,50 @@ impl EmployeePaymentRepository for FakeFinance {
             .collect())
     }
 
-    async fn registered_salaries(
+    async fn registered_salary_month(
         &self,
         company_id: Uuid,
         employee_id: Uuid,
         reference_month: NaiveDate,
     ) -> Result<Vec<EmployeePayment>, RepositoryError> {
-        Ok(registered_salaries(
+        Ok(registered_salary_month(
             &self.state().employee_payments,
             company_id,
             employee_id,
             reference_month,
         ))
     }
+
+    async fn undeducted_advances(
+        &self,
+        company_id: Uuid,
+        salary_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i64>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .employee_payments
+            .iter()
+            .filter(|salary| {
+                salary.company_id() == company_id
+                    && salary_ids.contains(&salary.id())
+                    && salary.is_scheduled_salary()
+                    && !salary.is_canceled()
+            })
+            .filter_map(|salary| {
+                let month = registered_salary_month(
+                    &state.employee_payments,
+                    company_id,
+                    salary.employee_id(),
+                    salary.reference_month(),
+                );
+                let total: i64 = undeducted(&month).iter().map(EmployeePayment::amount).sum();
+                (total > 0).then_some((salary.id(), total))
+            })
+            .collect())
+    }
 }
 
-pub(crate) fn registered_salaries(
+pub(crate) fn registered_salary_month(
     payments: &[EmployeePayment],
     company_id: Uuid,
     employee_id: Uuid,
@@ -125,7 +156,10 @@ pub(crate) fn registered_salaries(
             payment.company_id() == company_id
                 && payment.employee_id() == employee_id
                 && payment.reference_month() == reference_month
-                && payment.kind() == EmployeePaymentKind::Salary
+                && matches!(
+                    payment.kind(),
+                    EmployeePaymentKind::Salary | EmployeePaymentKind::Advance
+                )
                 && payment.status() == EmployeePaymentStatus::Registered
         })
         .cloned()

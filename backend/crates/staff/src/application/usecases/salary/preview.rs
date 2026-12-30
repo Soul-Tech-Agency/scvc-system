@@ -17,6 +17,7 @@ use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::{
     PlannedMonth, SalaryChange, SalaryTerms, planned_months, salary_window,
 };
+use crate::enterprise::value_objects::salary_stops::SalaryStops;
 
 pub struct SalaryPreviewRequest {
     pub kind: Option<String>,
@@ -99,6 +100,7 @@ impl SalaryPreviewUseCase {
         let mut partner_id = request.partner_id;
         let mut terminated_on = None;
         let mut held = BTreeSet::new();
+        let mut stops = SalaryStops::default();
         if let Some(employee_id) = request.employee_id {
             require_or_hide(
                 actor,
@@ -124,6 +126,7 @@ impl SalaryPreviewUseCase {
                 .await?
                 .into_iter()
                 .collect();
+            stops = self.ledger.stops(actor.company_id(), employee_id).await?;
             let admitted_before = employee.admitted_on();
             if has_terms && admitted_on < admitted_before {
                 employee.change_admission(admitted_on);
@@ -181,7 +184,7 @@ impl SalaryPreviewUseCase {
                 employee,
                 terms,
                 *admitted_before,
-                &held,
+                |month| held.contains(&month.due_month) || stops.covers(month.reference_month),
                 today,
                 request.previous_month_paid,
             )
@@ -212,6 +215,7 @@ impl SalaryPreviewUseCase {
             .into_iter()
             .filter(|month| {
                 !held.contains(&month.due_month)
+                    && !stops.covers(month.reference_month)
                     && !paid.contains(&month.reference_month.first_day())
             })
             .collect();

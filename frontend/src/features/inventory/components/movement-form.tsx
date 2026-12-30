@@ -42,7 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAny, useIsOwner } from "@/lib/account/active-company-context";
 import { accountKeys } from "@/lib/account/keys";
 import { meQueryOptions } from "@/lib/account/queries";
 import { getActiveCompanyId } from "@/lib/active-company";
@@ -93,8 +93,6 @@ import {
   DIRECTIONS,
   MANUAL_KINDS,
   asksSalePrice,
-  brasiliaInstant,
-  isTime,
   movementBody,
   movementFormSchema,
   needsReason,
@@ -226,14 +224,17 @@ const NEW_APPLICATION_PATH = "/lavoura/aplicacoes/nova";
 const APPLICATION_ONLY_TEXT =
   "Defensivo e fertilizante só saem do estoque pela aplicação no talhão. Em venda ou devolução ao fornecedor, informe o comprador em “Mais detalhes”.";
 
+const PARTNER_DEBT_OWNER_ONLY =
+  "Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Deixar de cobrar.";
+
 function salePriceSentence(markup: number): string {
-  return `O financeiro cobra a lousa em vigor mais ${formatMoney(markup)} por saca. Se não houver lousa em vigor, a venda espera até a lousa ser lançada.`;
+  return `O financeiro cobra a última lousa lançada mais ${formatMoney(markup)} por saca. Se não houver nenhuma lousa, a venda fica sem preço: abra a venda e informe o preço.`;
 }
 
 const NO_BOARD_PRICE = "Não há lousa lançada para este produto. Informe o preço.";
 
 function referencePriceSentence(reference: number, markup: number): string {
-  return `Lousa em vigor mais ${formatMoney(markup)}: ${formatMoney(reference)} por saca.`;
+  return `Última lousa mais ${formatMoney(markup)}: ${formatMoney(reference)} por saca.`;
 }
 
 function otherPriceSentence(price: number, reference: number): string {
@@ -549,6 +550,7 @@ function MovementForm() {
   const [url] = useQueryStates(urlParsers);
   const canPriceSale = useCan("sale:update");
   const canEveryMovement = useCan(EVERY_MOVEMENT_CREATE);
+  const isOwner = useIsOwner();
   const kinds: readonly ManualKind[] = canEveryMovement ? MANUAL_KINDS : ENTRY_EXIT_KINDS;
   const transferTypes: readonly TransferType[] = canEveryMovement ? TRANSFER_TYPES : ENTRY_EXIT_TRANSFERS;
   const [initial] = useState(() => defaultsFrom(url, new Date(), canPriceSale, kinds));
@@ -654,12 +656,7 @@ function MovementForm() {
     productCategory: product?.category ?? null,
     pricesSale: canPriceSale,
   });
-  const time = values.time ?? "";
-  const soldAt =
-    values.whenChanged && values.date && isCalendarDate(values.date) && (time === "" || isTime(time))
-      ? brasiliaInstant(values.date, time)
-      : openedAt;
-  const board = useBoardPriceAt(productId ?? "", soldAt, {
+  const board = useBoardPriceAt(productId ?? "", openedAt, {
     enabled: pricing && canReadBoard && productId !== null,
   });
   const loadingReference = pricing && (markup.isPending || (canReadBoard && board.isPending));
@@ -752,7 +749,15 @@ function MovementForm() {
   );
   const showDetails = detailsOpen || detailsHaveErrors;
 
+  const takesIn = kind === "entry" || (kind === "adjustment" && direction === "increase");
+  const receiving = changesOwner
+    ? destinationOwnerId &&
+      balanceIn(destinationBalances.data?.data, harvestIdOf(values.destinationHarvest ?? null))
+    : takesIn && ownerId && balanceIn(stock.balances, harvestIdOf(harvest));
+  const coversDebt = !isOwner && Boolean(receiving && receiving.quantity < 0);
+
   const blockers = [
+    ...(coversDebt ? [PARTNER_DEBT_OWNER_ONLY] : []),
     ...(canReadProducts ? [] : [PRODUCTS_NO_PERMISSION]),
     ...(grain && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : []),
     ...((sale || free) && !canReadPartners ? [PARTNERS_NO_PERMISSION] : []),

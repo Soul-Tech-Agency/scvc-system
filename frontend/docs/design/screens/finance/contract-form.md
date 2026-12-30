@@ -174,9 +174,9 @@ One function builds the sentence of the form's last alert, the line on the contr
 | Compra | Fixo | A prazo, dias | "Cada compra é paga {N} dias depois dela." |
 | Compra | Fixo | A prazo, data | "Cada compra é paga em {data}." |
 | Compra | Fixo | Sobre rodas | "Cada compra é paga no dia dela." |
-| Compra | A fixar | Por fixação | "Cada fixação é uma compra, ao preço da lousa do momento mais {adicional} por saca, paga {N} dias depois dela." |
-| Compra | A fixar | Sobre rodas | "Cada compra é feita ao preço da lousa do momento mais {adicional} por saca e paga no dia dela." |
-| Compra | A fixar | A prazo | "Cada compra é feita ao preço da lousa do momento mais {adicional} por saca e paga {N} dias depois dela" (data: "paga em {data}") |
+| Compra | A fixar | Por fixação | "Cada fixação é uma compra, ao preço da última lousa lançada mais {adicional} por saca, paga {N} dias depois dela." |
+| Compra | A fixar | Sobre rodas | "Cada compra é feita ao preço da última lousa lançada mais {adicional} por saca e paga no dia dela." |
+| Compra | A fixar | A prazo | "Cada compra é feita ao preço da última lousa lançada mais {adicional} por saca e paga {N} dias depois dela" (data: "paga em {data}") |
 | Venda | Fixo | A prazo, dias | "Cada venda é cobrada {N} dias depois dela." |
 | Venda | Fixo | A prazo, data | "Cada venda é cobrada em {data}." |
 | Venda | Fixo | Sobre rodas | "Cada venda é cobrada no dia dela." |
@@ -384,3 +384,7 @@ Decided by the user, 2026-10-26 (AC-4). When the active company's kind is `farm`
 Inline, warning color with the `TriangleAlert` icon and text (`components/shared/warning-note.tsx`); never blocks saving and takes no focus.
 
 - Broker group: when the contract's broker has a payment (`brokerage.title_has_settlements`) and the person clears or changes him, "A comissão deste corretor já tem pagamento." under "Corretor", also announced politely. Not shown without `commission:read`, which does not get the field.
+
+## Replacing or correcting the broker
+
+Saving a change of broker, or of the commission other than a fixed amount's value, on a contract with commissions and nothing paid opens a dialog with no option chosen: "Trocar ou corrigir o corretor?" (replacement or correction of the record) or "A nova comissão vale para quais cargas?" (only new loads, or also earlier unpaid ones). "Continuar" stays disabled until one is chosen; closing it keeps the form and saves nothing. Sent as `brokerage.applies_to`. It also asks when the current commission is a percentage still adding up to R$ 0,00. With a current fixed amount, "Só para as cargas novas" says the amount stays owed in full. Choosing replacement when the current broker has no payment date shows the required "Data de pagamento a {corretor}" (`brokerage.previous_due_on`).

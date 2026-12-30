@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+use crate::application::ports::fakes::grain_merchant_tickets::FakeGrainMerchantTickets;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
@@ -29,6 +30,7 @@ pub(super) struct Api {
     pub(super) products: Arc<FakeProductCatalog>,
     pub(super) stock: Arc<FakeStockDirectory>,
     pub(super) partners: Arc<FakePartnerDirectory>,
+    pub(super) tickets: Arc<FakeGrainMerchantTickets>,
 }
 
 impl Api {
@@ -39,6 +41,7 @@ impl Api {
         let products = Arc::new(FakeProductCatalog::default());
         let stock = Arc::new(FakeStockDirectory::default());
         let partners = Arc::new(FakePartnerDirectory::default());
+        let tickets = Arc::new(FakeGrainMerchantTickets::default());
         Self {
             router: router(
                 pool.clone(),
@@ -48,6 +51,7 @@ impl Api {
                     products: products.clone(),
                     stock: stock.clone(),
                     partners: partners.clone(),
+                    tickets: tickets.clone(),
                 },
             ),
             company_id: Uuid::now_v7(),
@@ -56,6 +60,7 @@ impl Api {
             products,
             stock,
             partners,
+            tickets,
         }
     }
 

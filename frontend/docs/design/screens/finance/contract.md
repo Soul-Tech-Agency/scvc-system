@@ -167,7 +167,7 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`):
 | Produto | the name, as a link to `/estoque/produtos/{product_id}` (with `product:read`) | `product_id`, `product_name` |
 | Safra | the name, as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`) | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it in parentheses | `quantity` |
-| Preço | "R$ 65,00 / sc"; or the badge "A fixar" and, for a purchase contract, "Lousa do momento mais R$ 1,00 / sc" | `pricing`, `price_per_sack`, `premium` |
+| Preço | "R$ 65,00 / sc"; or the badge "A fixar" and, for a purchase contract, "Última lousa lançada mais R$ 1,00 / sc" | `pricing`, `price_per_sack`, `premium` |
 | Pagamento | the sentence of `contract-form.md`, "How the payment is told" | `payment_modality`, `payment_term_days`, `payment_due_on` |
 | Entrega | "{de} a {até}" and, when the period is over and the contract is open, "O prazo de entrega passou." | `delivery_from`, `delivery_until` |
 | Observações | the text; "—" when none | `notes` |

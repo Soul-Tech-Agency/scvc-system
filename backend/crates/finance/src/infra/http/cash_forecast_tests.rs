@@ -286,6 +286,59 @@ async fn what_has_no_price_or_delivery_is_counted_and_never_summed(pool: PgPool)
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_tolerated_contract_leaves_the_count_and_its_open_bill_stays(pool: PgPool) {
+    let api = api(&pool).await;
+    api.cash_with(100_000).await;
+    let contract = api
+        .contract(
+            "sale",
+            1_000,
+            json!({ "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let uri = format!("/contracts/{}", id(&contract));
+    let sale = api.sale_of(&api.exit_to(Some(api.buyer), 990)).await;
+    api.ok(
+        Method::PATCH,
+        &format!("/sales/{sale}"),
+        Some(json!({ "contract_id": contract["id"] })),
+    )
+    .await;
+    let bills = |found: &Value| (found["overdue"].clone(), found["lines"].clone());
+    let before = api.forecast(None, 30).await;
+
+    api.ok(
+        Method::POST,
+        &format!("{uri}/tolerance-percent"),
+        Some(json!({ "percent": "5.00" })),
+    )
+    .await;
+    let by_percentage = api.forecast(None, 30).await;
+    let tolerate = async |tolerated: bool| {
+        api.ok(
+            Method::POST,
+            &format!("{uri}/tolerance"),
+            Some(json!({ "tolerated": tolerated })),
+        )
+        .await;
+        api.forecast(None, 30).await
+    };
+    let tolerated = tolerate(true).await;
+    let taken_back = tolerate(false).await;
+
+    assert_eq!(before["pending"]["contracts_to_deliver"], 1);
+    assert_eq!(by_percentage["pending"]["contracts_to_deliver"], 1);
+    assert_eq!(tolerated["pending"]["contracts_to_deliver"], 0);
+    assert_eq!(taken_back["pending"]["contracts_to_deliver"], 1);
+    assert_ne!(
+        bills(&before),
+        (amounts(0, 0), json!([])),
+        "the load has an open bill"
+    );
+    assert_eq!(bills(&tolerated), bills(&before));
+}
+
+#[sqlx::test(migrations = false)]
 async fn another_company_sees_nothing_of_it(pool: PgPool) {
     let api = api(&pool).await;
     api.cash_with(100_000).await;

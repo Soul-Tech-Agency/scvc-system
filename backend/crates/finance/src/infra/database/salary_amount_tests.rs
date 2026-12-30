@@ -22,6 +22,9 @@ use crate::application::usecases::employee_payment::scheduled_salary::{
     ChangeScheduledSalaryAmountUseCase, RegisterScheduledSalaryOutcome,
     RegisterScheduledSalaryRequest, RegisterScheduledSalaryUseCase,
 };
+use crate::application::usecases::employee_payment::set_salary_lines::{
+    SalaryLineRequest, SetSalaryLinesRequest, SetSalaryLinesUseCase,
+};
 use crate::application::usecases::fixtures::{Kit, date};
 use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
@@ -30,6 +33,7 @@ use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::salary_line::{SalaryLine, SalaryLineKind};
 
 const WAIT: Duration = Duration::from_secs(30);
 
@@ -116,7 +120,7 @@ impl Pg {
             ports: kit.ports.clone(),
             system: kit.system(),
             owner: kit.owner(),
-            clerk: kit.member(&["employee_payment:create"]),
+            clerk: kit.member(&["employee_payment:create", "employee_payment:read"]),
             salaries,
             account: account.id(),
         }
@@ -537,4 +541,106 @@ async fn another_origin_with_the_launch_id_is_never_found_or_changed(pool: PgPoo
     .await
     .unwrap();
     assert_eq!(changed, 0);
+}
+
+/// FOL F1: the columns of the deduction, the month's guard with its advances, and the gross that
+/// `staff` compares with the salary.
+#[sqlx::test(migrations = false)]
+async fn an_advance_comes_off_the_salary_and_staff_still_reads_the_gross(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let advance = || RegisterEmployeePaymentRequest {
+        retry: None,
+        employee_id: pg.employee,
+        kind: Some("advance".to_string()),
+        reference_month: Some("2026-11".to_string()),
+        amount: 50_000,
+        days: None,
+        category_id: pg.salaries,
+        notes: None,
+        due_on: Some(date("2026-11-20")),
+        paid_from: None,
+    };
+    let usecase = RegisterEmployeePaymentUseCase::new(pg.repositories.clone(), pg.ports.clone());
+    usecase.handle(&pg.clerk, advance()).await.unwrap();
+    let launch = pg.launched("2026-11-01").await;
+    let second = usecase.handle(&pg.clerk, advance()).await.unwrap().data;
+
+    assert_eq!(pg.amounts(launch.launch_id).await, (150_000, 150_000));
+    let stored = pg
+        .repositories
+        .employee_payments
+        .find(pg.company_id, second.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.deduction(), second.deduction());
+    let salary_id = second.deduction().unwrap().salary_id;
+    let found = find_salary_payments_since(&pool, pg.company_id, pg.employee, date("2026-11-01"))
+        .await
+        .unwrap();
+    assert_eq!(found[0].amount, 250_000);
+    let undeducted = pg
+        .repositories
+        .employee_payments
+        .undeducted_advances(pg.company_id, &[salary_id])
+        .await
+        .unwrap();
+    assert!(undeducted.is_empty());
+
+    let lines = vec![
+        SalaryLine::new("INSS", SalaryLineKind::Deduct, 25_000, Some("guia")).unwrap(),
+        SalaryLine::new("Hora extra", SalaryLineKind::Add, 10_000, None).unwrap(),
+    ];
+    let version = pg
+        .repositories
+        .employee_payments
+        .find(pg.company_id, salary_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .version();
+    SetSalaryLinesUseCase::new(pg.repositories.clone(), pg.ports.clone())
+        .handle(
+            &pg.clerk,
+            SetSalaryLinesRequest {
+                id: salary_id,
+                version,
+                lines: lines
+                    .iter()
+                    .map(|line| SalaryLineRequest {
+                        name: line.name().to_string(),
+                        kind: line.kind().as_str().to_string(),
+                        amount: line.amount(),
+                        notes: line.notes().map(str::to_string),
+                    })
+                    .collect(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(pg.amounts(launch.launch_id).await, (135_000, 135_000));
+    let salary = pg
+        .repositories
+        .employee_payments
+        .find(pg.company_id, salary_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(salary.lines(), lines);
+
+    sqlx::query(
+        "UPDATE finance.employee_payments SET deducted_from = NULL, deducted_amount = NULL
+         WHERE id = $1",
+    )
+    .bind(second.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let undeducted = pg
+        .repositories
+        .employee_payments
+        .undeducted_advances(pg.company_id, &[salary_id])
+        .await
+        .unwrap();
+    assert_eq!(undeducted.get(&salary_id), Some(&50_000));
 }

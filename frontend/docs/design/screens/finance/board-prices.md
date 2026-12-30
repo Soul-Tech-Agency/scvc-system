@@ -106,7 +106,7 @@ There is no "Editar": under the header, the line "A lousa não se edita: um pre�
 | Vale a partir de                                             |
 | [ 10/03/2026 ] [cal]   [ 14:00 ]                             |
 |                                                              |
-| Vendas a produtores que esperavam por uma lousa passam a ter |
+| Só as vendas a produtores sem preço feitas a partir do momento desta lousa passam a ter |
 | preço.                                                       |
 |                                                              |
 |    [ Cancelar ] [ Lançar e adicionar outra ] [ Lançar lousa ] |

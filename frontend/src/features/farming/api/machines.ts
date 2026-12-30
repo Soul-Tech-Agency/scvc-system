@@ -10,11 +10,12 @@ export type Machine = components["schemas"]["MachineData"];
 export type RegisterMachineBody = components["schemas"]["RegisterMachineBody"];
 export type UpdateMachineBody = components["schemas"]["UpdateMachineBody"];
 
-export function useMachines(params: MachineListParams) {
+export function useMachines(params: MachineListParams, enabled = true) {
   return useQuery({
     queryKey: machineKeys.list(params),
     queryFn: async ({ signal }) => dataOf(await api.GET("/machines", { params: { query: params }, signal })),
     placeholderData: keepPreviousData,
+    enabled,
   });
 }
 

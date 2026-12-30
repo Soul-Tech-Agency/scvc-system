@@ -21,6 +21,7 @@ import {
   serveFarmFilters,
   serveHarvestRecords,
   serveHarvests,
+  serveMachines,
   servePartners,
   servePlantings,
   serveProducts,
@@ -42,6 +43,7 @@ configure({ asyncUtilTimeout: 5_000 });
 
 beforeEach(() => {
   serveHarvests();
+  serveMachines([]);
   servePlantings();
   serveFarmFilters();
   serveProducts();

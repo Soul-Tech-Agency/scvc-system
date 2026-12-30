@@ -62,6 +62,7 @@ pub const PAID_BY_HAND: &str = "paid_by_hand";
 pub enum WithdrawalReason {
     Terminated,
     Removed,
+    Stopped,
 }
 
 impl WithdrawalReason {
@@ -69,6 +70,7 @@ impl WithdrawalReason {
         match self {
             Self::Terminated => "terminated",
             Self::Removed => "removed",
+            Self::Stopped => "stopped",
         }
     }
 }
@@ -125,6 +127,8 @@ pub struct SalaryLaunch {
     /// What the salary gives for a month whose amount was edited by hand; a raise updates it
     /// and leaves the amount. `None`: not edited (FOL F2).
     scheduled_amount: Option<i64>,
+    /// The withdrawal came from a member's stop (FOL F7).
+    stopped: bool,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -150,6 +154,7 @@ pub struct SalaryLaunchRecord {
     pub worked_days: Option<i16>,
     pub pending_worked_days: Option<i16>,
     pub scheduled_amount: Option<i64>,
+    pub stopped: bool,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -204,6 +209,7 @@ impl SalaryLaunch {
             worked_days: None,
             pending_worked_days: None,
             scheduled_amount: None,
+            stopped: false,
             version: 1,
             created_at: now,
         }
@@ -253,6 +259,7 @@ impl SalaryLaunch {
             worked_days: record.worked_days,
             pending_worked_days: record.pending_worked_days,
             scheduled_amount: record.scheduled_amount,
+            stopped: record.stopped,
             version: record.version,
             created_at: record.created_at,
         })
@@ -466,10 +473,24 @@ impl SalaryLaunch {
         }
     }
 
-    /// A termination undone before finance answered: the month stays.
+    /// Stop this month because a member stopped the launches (FOL F7).
+    pub fn stop(&mut self, now: DateTime<Utc>) -> Withdrawal {
+        let outcome = self.withdraw(now);
+        if outcome != Withdrawal::None {
+            self.stopped = true;
+        }
+        outcome
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.stopped
+    }
+
+    /// A termination or a stop undone before finance answered: the month stays.
     pub fn keep_requested(&mut self) -> bool {
         if self.awaits_withdrawal() {
             self.withdrawal_requested_at = None;
+            self.stopped = false;
             true
         } else {
             false
@@ -635,12 +656,16 @@ impl SalaryLaunch {
         }
     }
 
-    /// Why a `withdrawn` or withdrawing row stopped, as the list says it: `terminated` once a
-    /// withdrawal was asked, `replaced_by_manual` for a withdrawn row nobody asked to
+    /// Why a `withdrawn` or withdrawing row stopped, as the list says it: `stopped` or
+    /// `terminated` once a withdrawal was asked, `replaced_by_manual` for a withdrawn row nobody asked to
     /// withdraw (the S1b transitions are the only way there), none otherwise.
     pub fn cancel_reason(&self) -> Option<&'static str> {
         if self.withdrawal_requested_at.is_some() {
-            Some("terminated")
+            Some(if self.stopped {
+                "stopped"
+            } else {
+                "terminated"
+            })
         } else if self.status == SalaryLaunchStatus::Withdrawn {
             Some("replaced_by_manual")
         } else {

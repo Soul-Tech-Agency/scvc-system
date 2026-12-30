@@ -129,6 +129,30 @@ export function useEditSalaryLaunchAmount(id: string, companyId?: string) {
   );
 }
 
+export function useStopSalaryLaunches(id: string, companyId?: string) {
+  return useStaffMutation(async (body: components["schemas"]["StopSalaryLaunchesBody"]) =>
+    dataOf(
+      await api.POST("/employees/{id}/salary-launches/stop", {
+        params: { path: { id } },
+        body,
+        headers: companyHeaders(companyId),
+      }),
+    ).data,
+  );
+}
+
+export function useResumeSalaryLaunches(id: string, companyId?: string) {
+  return useStaffMutation(async (month: string) =>
+    dataOf(
+      await api.POST("/employees/{id}/salary-launches/resume", {
+        params: { path: { id } },
+        body: { month },
+        headers: companyHeaders(companyId),
+      }),
+    ).data,
+  );
+}
+
 export function useTerminateEmployee(id: string) {
   return useStaffMutation(
     async (terminatedOn: string) =>

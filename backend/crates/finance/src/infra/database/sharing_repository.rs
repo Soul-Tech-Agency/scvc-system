@@ -8,13 +8,14 @@ use uuid::Uuid;
 
 use super::{conflict, intercompany_repository as payments, write_error};
 use crate::application::repositories::traits::sharing_repository::{
-    NamedOffer, OFFER_TARGET_GONE, OfferState, PaymentFilter, PaymentView, SharingRepository,
+    BothSidesLabel, DifferingBalance, NamedOffer, OFFER_TARGET_GONE, OfferState, PaymentFilter,
+    PaymentView, SharingRepository,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::account_offer::{AccountOffer, AccountOfferData, OfferWithdrawal};
 use crate::enterprise::entities::intercompany_payment::IntercompanyPayment;
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
-use crate::enterprise::entities::intercompany_settlement::IntercompanySettlement;
+use crate::enterprise::entities::intercompany_settlement::{IntercompanySettlement, PairKind};
 use crate::enterprise::entities::sharing_link::{LinkRemoval, SharingLink, SharingLinkData, pair};
 
 const SELECT_LINKS: &str = "SELECT id, low_company_id, high_company_id, created_by, created_at,
@@ -291,8 +292,24 @@ impl SharingRepository for PgSharingRepository {
         &self,
         company_id: Uuid,
         id: Uuid,
+        kind: PairKind,
     ) -> Result<Option<IntercompanySettlement>, RepositoryError> {
-        payments::find_intercompany_settlement(&self.pool, company_id, id).await
+        payments::find_intercompany_settlement(&self.pool, company_id, id, kind).await
+    }
+
+    async fn paid_on_both_sides(
+        &self,
+        company_id: Uuid,
+        settlement_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, BothSidesLabel>, RepositoryError> {
+        payments::paid_on_both_sides(&self.pool, company_id, settlement_ids).await
+    }
+
+    async fn differing_balances(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<DifferingBalance>, RepositoryError> {
+        payments::differing_balances(&self.pool, company_id).await
     }
 
     async fn intercompany_refunds_of(

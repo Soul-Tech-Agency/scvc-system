@@ -5325,6 +5325,8 @@ mod brokerages {
                         rate: fixed(50_000),
                         due_on: Some(Some(date("2026-06-30"))),
                         on_net: None,
+                        applies_to: None,
+                        previous_due_on: None,
                     }),
                     quality_items: None,
                     barter_purchase_ids: None,
@@ -5684,6 +5686,8 @@ mod brokerages {
                         rate: fixed(50_000),
                         due_on: Some(Some(date("2026-06-30"))),
                         on_net: None,
+                        applies_to: None,
+                        previous_due_on: None,
                     }),
                     quality_items: None,
                     barter_purchase_ids: None,
@@ -6340,6 +6344,9 @@ mod employee_payments {
                     status: draft.status(),
                     version: 0,
                     created_at: draft.created_at(),
+                    gross_amount: None,
+                    deduction: None,
+                    lines: Vec::new(),
                 },
             )
             .unwrap();

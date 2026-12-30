@@ -6,6 +6,9 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::finance_directory::{FinanceDirectory, PlantingExpense};
+pub use application::ports::grain_merchant_tickets::{
+    GrainMerchantTickets, LinkedMerchant, MerchantTicket,
+};
 pub use application::ports::harvest_catalog::{CatalogHarvest, HarvestCatalog};
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::product_catalog::{CatalogProduct, ProductCatalog};

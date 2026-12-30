@@ -2267,6 +2267,58 @@ mod edit_amount {
     }
 
     #[tokio::test]
+    async fn an_edited_month_keeps_its_days_only_when_it_has_a_payment() {
+        use crate::application::ports::finance_directory::DirectoryPaidSalary;
+
+        for (has_settlement, days, scheduled) in [(true, 11, 110_000), (false, 15, 150_000)] {
+            let kit = Kit::new();
+            let carlos = kit
+                .register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+                .await;
+            kit.register_all().await;
+            open_edit(&kit, 90_000).await.unwrap();
+            answer_change(&kit).await;
+            let finance = kit.world.finance().salary_payment(
+                kit.world.company_id,
+                carlos.partner_id(),
+                DirectoryPaidSalary {
+                    reference_month: date("2026-11-01"),
+                    origin: "scheduled_salary".to_string(),
+                    amount: 90_000,
+                    has_settlement,
+                },
+            );
+
+            UpdateEmployeeUseCase::new(
+                kit.world.store.clone(),
+                kit.world.store.clone(),
+                Arc::new(kit.world.partners()),
+                Arc::new(kit.world.memberships()),
+                SalaryPorts {
+                    ledger: kit.world.store.clone(),
+                    finance: Arc::new(finance),
+                    clock: clock("2026-11-20"),
+                },
+            )
+            .handle(
+                &kit.actor(),
+                UpdateEmployeeRequest {
+                    admitted_on: Some(date("2026-11-16")),
+                    ..UpdateEmployeeRequest::new(carlos.id())
+                },
+            )
+            .await
+            .unwrap();
+
+            let december = kit.launch("2026-12");
+            assert_eq!(december.amount(), 90_000);
+            assert_eq!(december.worked_days(), Some(days));
+            assert_eq!(december.pending_worked_days(), None);
+            assert_eq!(december.scheduled_amount(), Some(scheduled));
+        }
+    }
+
+    #[tokio::test]
     async fn the_last_month_of_a_terminated_employee_is_edited() {
         let (kit, carlos) = launched().await;
         kit.terminate("2026-11-10", &carlos, "2026-11-10").await;
@@ -2439,12 +2491,14 @@ fn decide_refuses_an_admission_past_a_held_month_on_the_locked_rows() {
         today: date("2026-11-05"),
         retry_rejected: false,
         paid: Default::default(),
+        with_payment: Default::default(),
         raise: None,
     };
 
     let refused = decide(
         &employee,
         std::slice::from_ref(&held),
+        &Default::default(),
         &Default::default(),
         &command,
         &owner(world.company_id),
@@ -2454,6 +2508,7 @@ fn decide_refuses_an_admission_past_a_held_month_on_the_locked_rows() {
     let allowed = decide(
         &employee,
         &[held],
+        &Default::default(),
         &Default::default(),
         &command,
         &owner(world.company_id),
@@ -2707,6 +2762,7 @@ mod duplicate_guard {
             &employee,
             &[],
             &Default::default(),
+            &Default::default(),
             &command,
             &owner(world.company_id),
             moment("2026-11-04"),
@@ -2891,6 +2947,7 @@ mod duplicate_guard {
 
 mod qa_s1_calibre;
 mod qa_s1_guard;
+mod stopped;
 
 /// #74 S2, launch on settlement (ADR 0015 Change 1; AC-37 to AC-42).
 mod settled {

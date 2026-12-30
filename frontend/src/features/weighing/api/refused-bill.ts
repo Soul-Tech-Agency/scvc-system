@@ -4,7 +4,6 @@ import { api, dataOf } from "@/lib/api/client";
 
 import { weighingKeys } from "./keys";
 
-/** The bill that kept a ticket in the stock, as it is now. */
 export function useRefusedBill(id: string | null, { enabled }: { enabled: boolean }) {
   return useQuery({
     queryKey: [...weighingKeys.all, "refused-bill", id],
