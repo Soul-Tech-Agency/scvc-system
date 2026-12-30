@@ -17,6 +17,7 @@ use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, BalanceChange, EventEnvelope, MovementRegistered, ORIGIN_GRAIN_DEBT,
 };
+use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, DomainError, PeriodScope, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -202,6 +203,34 @@ pub(super) fn movement_registered(
     )
 }
 
+/// EST-18: what left a partner beyond his balance is grain he has to buy, so the event says how
+/// much of the exit was his. `negatives` are those of the write, read under the balance's lock.
+fn movement_registered_with_coverage(
+    actor: &Actor,
+    movement: &Movement,
+    category: &str,
+    negatives: &[NegativeBalance],
+) -> EventEnvelope {
+    EventEnvelope::new(
+        actor,
+        &MovementRegistered {
+            covered_quantity: covered_quantity(movement, negatives),
+            ..movement_registered_payload(movement, category, None)
+        },
+    )
+}
+
+fn covered_quantity(movement: &Movement, negatives: &[NegativeBalance]) -> Option<i64> {
+    let line = movement.first_line();
+    if movement.kind() != MovementKind::Exit || line.owner_id().is_none() {
+        return None;
+    }
+    let below_zero = NegativeBalance::of(negatives, movement.id())
+        .first()
+        .map_or(0, |negative| negative.quantity);
+    Some((below_zero - line.quantity()).max(0))
+}
+
 pub(super) fn movement_registered_payload(
     movement: &Movement,
     category: &str,
@@ -236,6 +265,7 @@ pub(super) fn movement_registered_payload(
         price_per_sack: movement.price_per_sack(),
         residue_of_ticket_id,
         actor_user_id: None,
+        covered_quantity: None,
         due_on: None,
         grain_debt_action_id,
         movement_id: movement.id(),
@@ -445,5 +475,6 @@ mod tests {
         assert_eq!(event.category, "fuel");
         assert_eq!(event.changes[0].delta, -10);
         assert_eq!(event.source_ticket_id, None);
+        assert_eq!(event.covered_quantity, None);
     }
 }
