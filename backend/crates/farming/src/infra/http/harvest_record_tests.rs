@@ -542,7 +542,12 @@ async fn a_ticket_of_the_linked_cerealista_is_offered_chosen_and_cleared(pool: P
         .await;
     let (reader, _) = farm
         .api
-        .call(As::Member(&["field_harvest:read"]), Method::GET, &list, None)
+        .call(
+            As::Member(&["field_harvest:read"]),
+            Method::GET,
+            &list,
+            None,
+        )
         .await;
 
     assert_eq!(

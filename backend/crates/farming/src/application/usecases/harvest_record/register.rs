@@ -577,9 +577,7 @@ mod tests {
                 .await
                 .err()
         };
-        let assistant = world
-            .owner()
-            .with_assistant_connection(Uuid::now_v7());
+        let assistant = world.owner().with_assistant_connection(Uuid::now_v7());
         let key = Actor::integration(
             None,
             Uuid::now_v7(),
@@ -587,11 +585,7 @@ mod tests {
             ["field_harvest:create".to_string()].into(),
         );
 
-        for (actor, choice) in [
-            (world.owner(), hidden),
-            (assistant, own),
-            (key, own),
-        ] {
+        for (actor, choice) in [(world.owner(), hidden), (assistant, own), (key, own)] {
             assert!(matches!(
                 choose(actor, choice).await,
                 Some(UseCaseError::Forbidden("ticket:read"))

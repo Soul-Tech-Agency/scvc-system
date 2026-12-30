@@ -1674,10 +1674,7 @@ mod service_ticket_tests {
         ] {
             s.c.ticket(left_out).await;
         }
-        let (from, until) = (
-            "2026-02-01".parse().unwrap(),
-            "2026-04-30".parse().unwrap(),
-        );
+        let (from, until) = ("2026-02-01".parse().unwrap(), "2026-04-30".parse().unwrap());
         let ids = async |company_id: Uuid, limit: u8| {
             find_owner_tickets(&pool, company_id, s.partner, from, until, limit)
                 .await
