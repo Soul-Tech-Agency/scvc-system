@@ -637,7 +637,13 @@ async fn allocating_a_sale_and_removing_its_fixation_at_once_never_leaves_a_pric
                     due_on: None,
                 }
             ),
-            remove.handle(&owner, RemoveFixationRequest { id: fixation.id() }),
+            remove.handle(
+                &owner,
+                RemoveFixationRequest {
+                    id: fixation.id(),
+                    reason: None
+                }
+            ),
         );
 
         let exists = pg

@@ -837,7 +837,7 @@ mod tests {
             sale.take_from_fixation(fixation.id(), 13_000, sacks(100))
                 .unwrap();
         }
-        let titles: HashMap<Uuid, Title> = fixations
+        let titles: HashMap<Uuid, (Title, NaiveDate)> = fixations
             .iter()
             .rev()
             .map(|fixation| {

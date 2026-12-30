@@ -79,7 +79,6 @@ export const SALE_PRICE_TEXTS = {
   confirmFar: "Salvar mesmo assim",
 };
 
-/** How far from the lousa a typed price warns, in percent; our choice until the user names one (CVR-17). */
 const FAR_FROM_BOARD_PERCENT = 10;
 
 export function farFromBoardText(price: number, board: number): string | null {

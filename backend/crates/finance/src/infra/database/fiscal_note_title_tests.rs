@@ -123,6 +123,7 @@ impl Case {
                         category_id,
                         description: None,
                         draft_sha256: hash,
+                        confirm_duplicate: false,
                     },
                 )
                 .await
