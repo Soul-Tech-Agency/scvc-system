@@ -6,7 +6,6 @@ export type TicketRemainder = {
   final: number | null;
 };
 
-/** What is left of the ticket for this colheita; `null` when nothing is left or the uses can't be read. */
 export function ticketRemainder(
   ticket: Pick<GrainMerchantTicket, "net_grams" | "final_grams" | "used" | "uses">,
   recordId?: string,
