@@ -14777,6 +14777,14 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "impurity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -14970,7 +14978,7 @@
           }
         ],
         "requestBody": {
-          "description": "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. Nothing else changes",
+          "description": "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes",
           "content": {
             "application/json": {
               "schema": {
@@ -15033,6 +15041,16 @@
           },
           "409": {
             "description": "The code was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Moisture and impurity at once (`discount_mark_conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -35033,7 +35051,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest. Not paged",
+            "description": "The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest, and how many there are. Not paged",
             "content": {
               "application/json": {
                 "schema": {
@@ -87610,6 +87628,7 @@
           "external_id",
           "name",
           "moisture",
+          "impurity",
           "created_at"
         ],
         "properties": {
@@ -87624,6 +87643,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "impurity": {
+            "type": "boolean"
           },
           "moisture": {
             "type": "boolean"
@@ -114369,9 +114391,14 @@
           "product_name",
           "reason",
           "registered_by_name",
+          "by_integration",
           "registered_at"
         ],
         "properties": {
+          "by_integration": {
+            "type": "boolean",
+            "description": "Registered by an integration key"
+          },
           "kind": {
             "$ref": "#/components/schemas/MovementKind",
             "description": "`loss`, `adjustment` or `transfer` (a correction)"
@@ -114403,7 +114430,7 @@
               "string",
               "null"
             ],
-            "description": "Null for an integration key"
+            "description": "Null for an integration key and for who left the company"
           },
           "without_charge": {
             "type": "boolean",
@@ -114414,7 +114441,8 @@
       "StockChangeListBody": {
         "type": "object",
         "required": [
-          "data"
+          "data",
+          "total"
         ],
         "properties": {
           "data": {
@@ -114423,6 +114451,12 @@
               "$ref": "#/components/schemas/StockChangeData"
             },
             "description": "Newest first"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many there are in the period, shown here or not",
+            "example": 23
           }
         }
       },
@@ -119329,6 +119363,12 @@
       "UpdateDiscountAliasBody": {
         "type": "object",
         "properties": {
+          "impurity": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "moisture": {
             "type": [
               "boolean",

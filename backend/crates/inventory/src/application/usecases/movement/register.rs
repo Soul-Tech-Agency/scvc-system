@@ -2504,6 +2504,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_owners_assistant_corrects_between_a_partner_and_the_company_and_no_other_does() {
+        let world = world();
+        stock_joao(&world, 1_000).await;
+        let correction = || RegisterMovementRequest {
+            reason: Some("Acerto".to_string()),
+            ..transfer(
+                &world,
+                Some(TransferPurpose::Correction),
+                (Some(world.joao), None),
+                (None, None),
+                10,
+            )
+        };
+        let members_assistant =
+            member(world.company_id, &[EVERY_MOVEMENT]).with_assistant_connection(Uuid::now_v7());
+        let key = integration(world.company_id, &[EVERY_MOVEMENT]);
+        for refused in [members_assistant, key] {
+            assert!(matches!(
+                world.usecase.handle(&refused, correction()).await,
+                Err(UseCaseError::Forbidden("owner"))
+            ));
+            assert!(
+                world
+                    .usecase
+                    .check_batch(&refused, vec![correction()])
+                    .await
+                    .is_err()
+            );
+        }
+        let owners_assistant = owner(world.company_id).with_assistant_connection(Uuid::now_v7());
+
+        world
+            .usecase
+            .check_batch(&owners_assistant, vec![correction()])
+            .await
+            .unwrap();
+        world
+            .usecase
+            .handle_batch(&owners_assistant, vec![correction()], Some(Uuid::now_v7()))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
     async fn a_transfer_without_charge_keeps_its_mark_and_needs_a_reason_and_two_partners() {
         let mut world = world();
         let bento = Uuid::now_v7();

@@ -11305,6 +11305,7 @@ export interface components {
             external_id: string;
             /** Format: uuid */
             id: string;
+            impurity: boolean;
             moisture: boolean;
             /** @example Umidade */
             name: string | null;
@@ -20452,6 +20453,8 @@ export interface components {
             meta: components["schemas"]["PageMeta"];
         };
         StockChangeData: {
+            /** @description Registered by an integration key */
+            by_integration: boolean;
             /** @description `loss`, `adjustment` or `transfer` (a correction) */
             kind: components["schemas"]["MovementKind"];
             /** Format: uuid */
@@ -20462,7 +20465,7 @@ export interface components {
             reason: string | null;
             /** Format: date-time */
             registered_at: string;
-            /** @description Null for an integration key */
+            /** @description Null for an integration key and for who left the company */
             registered_by_name: string | null;
             /** @description Grain given from one partner to another without money */
             without_charge: boolean;
@@ -20470,6 +20473,12 @@ export interface components {
         StockChangeListBody: {
             /** @description Newest first */
             data: components["schemas"]["StockChangeData"][];
+            /**
+             * Format: int64
+             * @description How many there are in the period, shown here or not
+             * @example 23
+             */
+            total: number;
         };
         /** @enum {string} */
         StockStatusData: "skipped" | "awaiting_links" | "requested" | "posted" | "rejected" | "reversal_requested" | "reverted";
@@ -22008,6 +22017,7 @@ export interface components {
             items: components["schemas"]["CostItemInput"][];
         };
         UpdateDiscountAliasBody: {
+            impurity?: boolean | null;
             moisture?: boolean | null;
         };
         UpdateDryerBody: {
@@ -34212,6 +34222,7 @@ export interface operations {
                 /** @example umidade */
                 search?: string;
                 moisture?: boolean;
+                impurity?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -34364,7 +34375,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. Nothing else changes */
+        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateDiscountAliasBody"];
@@ -34418,6 +34429,15 @@ export interface operations {
             };
             /** @description The code was changed at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Moisture and impurity at once (`discount_mark_conflict`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -48950,7 +48970,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest. Not paged */
+            /** @description The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest, and how many there are. Not paged */
             200: {
                 headers: {
                     [name: string]: unknown;

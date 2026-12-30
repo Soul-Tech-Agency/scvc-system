@@ -233,6 +233,7 @@ export function aDiscountAlias(overrides: Partial<DiscountAliasData> = {}): Disc
     external_id: "1",
     name: "Umidade",
     moisture: true,
+    impurity: false,
     created_at: "2026-10-14T12:13:00Z",
     ...overrides,
   };

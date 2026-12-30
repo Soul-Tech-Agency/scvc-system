@@ -92,7 +92,8 @@ pub async fn entity_changes(
 }
 
 /// The company's newest `limit` changes since `since` whose action is one of `actions` and whose
-/// `after` contains one of `shapes`, newest first, without what `except_user_id` did.
+/// `after` contains one of `shapes`, newest first, without what `except_user_id` did, and how many
+/// there are in all.
 pub async fn changes_by_others(
     pool: &PgPool,
     company_id: Uuid,
@@ -101,8 +102,8 @@ pub async fn changes_by_others(
     since: DateTime<Utc>,
     except_user_id: Uuid,
     limit: i64,
-) -> Result<Vec<EntityChange>, RepositoryError> {
-    sqlx::query_as::<_, EntityChangeRow>(
+) -> Result<Page<EntityChange>, RepositoryError> {
+    let items = sqlx::query_as::<_, EntityChangeRow>(
         "SELECT action, actor_kind, actor_id, assistant_connection_id IS NOT NULL AS by_assistant,
                 before, after, occurred_at
          FROM audit.change_records
@@ -121,7 +122,22 @@ pub async fn changes_by_others(
     .await?
     .into_iter()
     .map(EntityChangeRow::into_change)
-    .collect()
+    .collect::<Result<_, _>>()?;
+
+    let total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit.change_records
+         WHERE company_id = $1 AND occurred_at >= $2 AND action = ANY($3)
+           AND after @> ANY($4::jsonb[]) AND actor_id IS DISTINCT FROM $5",
+    )
+    .bind(company_id)
+    .bind(since)
+    .bind(actions)
+    .bind(shapes)
+    .bind(except_user_id)
+    .fetch_one(pool)
+    .await?;
+
+    Ok(Page { items, total })
 }
 
 #[cfg(test)]

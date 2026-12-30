@@ -18,6 +18,7 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 #[serde(deny_unknown_fields)]
 pub struct UpdateDiscountAliasBody {
     moisture: Option<bool>,
+    impurity: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -31,6 +32,7 @@ pub struct DiscountAliasData {
     #[schema(required = true, example = "Umidade")]
     name: Option<String>,
     moisture: bool,
+    impurity: bool,
     created_at: DateTime<Utc>,
 }
 
@@ -43,6 +45,7 @@ impl DiscountAliasData {
             external_id: alias.external_id().to_string(),
             name: alias.name().map(str::to_string),
             moisture: alias.moisture(),
+            impurity: alias.impurity(),
             created_at: alias.created_at(),
         }
     }
@@ -70,6 +73,7 @@ pub struct DiscountAliasListQuery {
     #[param(example = "umidade")]
     search: Option<String>,
     moisture: Option<bool>,
+    impurity: Option<bool>,
 }
 
 #[utoipa::path(
@@ -103,6 +107,7 @@ pub async fn list(
                 scale_id: query.scale_id,
                 search: query.search,
                 moisture: query.moisture,
+                impurity: query.impurity,
             },
         )
         .await?;
@@ -155,7 +160,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The discount alias's id")),
     request_body(
         content = UpdateDiscountAliasBody,
-        description = "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. Nothing else changes"
+        description = "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes"
     ),
     responses(
         (status = 200, description = "The discount kind with its mark", body = DiscountAliasBody),
@@ -164,6 +169,7 @@ pub async fn get(
         (status = 403, description = "Missing `discount_alias:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such discount kind in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The code was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Moisture and impurity at once (`discount_mark_conflict`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -180,6 +186,7 @@ pub async fn update(
             UpdateDiscountAliasRequest {
                 id,
                 moisture: body.moisture,
+                impurity: body.impurity,
             },
         )
         .await?;

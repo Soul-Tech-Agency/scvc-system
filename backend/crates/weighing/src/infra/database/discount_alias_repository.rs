@@ -13,7 +13,7 @@ use crate::enterprise::entities::discount_alias::{DiscountAlias, DiscountAliasRe
 
 macro_rules! select_aliases {
     () => {
-        "SELECT id, company_id, scale_id, external_id, name, moisture, created_at
+        "SELECT id, company_id, scale_id, external_id, name, moisture, impurity, created_at
          FROM weighing.discount_aliases"
     };
 }
@@ -26,6 +26,7 @@ macro_rules! filter_aliases {
                              WHERE s.company_id = $1 AND s.kind = 'scale')
             AND ($2::uuid IS NULL OR scale_id = $2)
             AND ($4::boolean IS NULL OR moisture = $4)
+            AND ($5::boolean IS NULL OR impurity = $5)
             AND ($3::text IS NULL OR normalized_name LIKE '%' || $3 || '%'
                  OR ",
             normalized_code!(),
@@ -42,6 +43,7 @@ pub(super) struct DiscountAliasRow {
     external_id: String,
     name: Option<String>,
     moisture: bool,
+    impurity: bool,
     created_at: DateTime<Utc>,
 }
 
@@ -54,6 +56,7 @@ impl DiscountAliasRow {
             external_id: self.external_id,
             name: self.name,
             moisture: self.moisture,
+            impurity: self.impurity,
             created_at: self.created_at,
         })
         .map_err(corrupt)
@@ -119,12 +122,13 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         let items = sqlx::query_as::<_, DiscountAliasRow>(concat!(
             select_aliases!(),
             filter_aliases!(),
-            " ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6"
+            " ORDER BY created_at DESC, id DESC LIMIT $6 OFFSET $7"
         ))
         .bind(company_id)
         .bind(filter.scale_id)
         .bind(search)
         .bind(filter.moisture)
+        .bind(filter.impurity)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(&self.pool)
@@ -140,6 +144,7 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         .bind(filter.scale_id)
         .bind(search)
         .bind(filter.moisture)
+        .bind(filter.impurity)
         .fetch_one(&self.pool)
         .await?;
         Ok(Page { items, total })
@@ -152,12 +157,13 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         let updated = sqlx::query(
-            "UPDATE weighing.discount_aliases SET moisture = $3
+            "UPDATE weighing.discount_aliases SET moisture = $3, impurity = $4
              WHERE id = $1 AND company_id = $2",
         )
         .bind(alias.id())
         .bind(alias.company_id())
         .bind(alias.moisture())
+        .bind(alias.impurity())
         .execute(&mut *tx)
         .await?;
         if updated.rows_affected() != 1 {
@@ -179,7 +185,7 @@ mod tests {
     use crate::infra::database::testing::migrate;
 
     #[sqlx::test(migrations = false)]
-    async fn saves_the_moisture_mark_and_filters_by_it(pool: PgPool) {
+    async fn saves_the_marks_and_filters_by_them(pool: PgPool) {
         migrate(&pool).await;
         let (company_id, scale_id) = (Uuid::now_v7(), Uuid::now_v7());
         sqlx::query(
@@ -216,9 +222,9 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(!alias.moisture());
+        assert!(!alias.moisture() && !alias.impurity());
 
-        alias.mark_moisture(true);
+        alias.mark(true, false).unwrap();
         repository
             .save(
                 &alias,
@@ -260,5 +266,36 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(unmarked.items[0].external_id(), "02");
+
+        let mut dirt = unmarked.items[0].clone();
+        dirt.mark(false, true).unwrap();
+        repository
+            .save(
+                &dirt,
+                &ActionPerformed::new(&Caller::system(None), "weighing.test", "test", dirt.id()),
+            )
+            .await
+            .unwrap();
+        for (impurity, code) in [(true, "02"), (false, "01")] {
+            let page = repository
+                .list(
+                    company_id,
+                    &DiscountAliasFilter {
+                        impurity: Some(impurity),
+                        ..DiscountAliasFilter::default()
+                    },
+                    &PageRequest::new(None, None).unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(page.total, 1);
+            assert_eq!(page.items[0].external_id(), code);
+        }
+        assert!(
+            sqlx::query("UPDATE weighing.discount_aliases SET moisture = true, impurity = true")
+                .execute(&pool)
+                .await
+                .is_err()
+        );
     }
 }

@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
-use shared_kernel::{Actor, AssistantConfirmation, PageMeta, UseCaseError};
+use shared_kernel::{Actor, AssistantConfirmation, CallerKind, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -696,9 +696,11 @@ pub struct StockChangeData {
     /// Personal field
     #[schema(required = true)]
     reason: Option<String>,
-    /// Null for an integration key
+    /// Null for an integration key and for who left the company
     #[schema(required = true)]
     registered_by_name: Option<String>,
+    /// Registered by an integration key
+    by_integration: bool,
     registered_at: DateTime<Utc>,
 }
 
@@ -706,6 +708,9 @@ pub struct StockChangeData {
 pub struct StockChangeListBody {
     /// Newest first
     data: Vec<StockChangeData>,
+    /// How many there are in the period, shown here or not
+    #[schema(example = 23)]
+    total: i64,
 }
 
 #[utoipa::path(
@@ -715,7 +720,7 @@ pub struct StockChangeListBody {
     tag = "inventory",
     security(("session" = [])),
     responses(
-        (status = 200, description = "The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest. Not paged", body = StockChangeListBody),
+        (status = 200, description = "The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest, and how many there are. Not paged", body = StockChangeListBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Only an owner, signed in (`forbidden`)", body = ErrorBody),
@@ -739,9 +744,11 @@ pub async fn changes(
                 product_name: named.product_name,
                 reason: named.change.reason,
                 registered_by_name: named.registered_by_name,
+                by_integration: matches!(named.change.registered_by, CallerKind::Integration(_)),
                 registered_at: named.change.registered_at,
             })
             .collect(),
+        total: response.total,
     }))
 }
 

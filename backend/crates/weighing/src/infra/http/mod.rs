@@ -2457,6 +2457,25 @@ mod tests {
                 .all(|alias| alias["id"] != json!(seed.discount_alias))
         );
         assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        assert_eq!(marked["data"]["impurity"], false);
+
+        let (both, refusal) = api
+            .owner(Method::PATCH, &uri, Some(json!({ "impurity": true })))
+            .await;
+        let (_, swapped) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "moisture": false, "impurity": true })),
+            )
+            .await;
+        let (_, impurities) = api
+            .owner(Method::GET, "/discount-aliases?impurity=true", None)
+            .await;
+        assert_eq!(both, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refusal["error"]["code"], "discount_mark_conflict");
+        assert_eq!(swapped["data"]["impurity"], true);
+        assert_eq!(impurities["meta"]["total"], 1);
     }
 
     #[sqlx::test(migrations = false)]
