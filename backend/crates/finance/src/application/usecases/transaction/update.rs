@@ -674,7 +674,10 @@ mod tests {
         {
             Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
                 assert_eq!(code, "transaction_from_settlement");
-                assert_eq!(message, "Este lançamento é de uma baixa: estorne a baixa e registre outra.");
+                assert_eq!(
+                    message,
+                    "Este lançamento é de uma baixa: estorne a baixa e registre outra."
+                );
             }
             Err(other) => panic!("expected transaction_from_settlement, got {other:?}"),
             Ok(_) => panic!("expected transaction_from_settlement"),
@@ -862,5 +865,4 @@ mod tests {
         assert_eq!(kit.store.commits(), 0);
         assert!(kit.store.actions().is_empty());
     }
-
 }

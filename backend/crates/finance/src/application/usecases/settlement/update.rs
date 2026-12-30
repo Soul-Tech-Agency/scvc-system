@@ -17,8 +17,7 @@ pub const NOT_CHARGED_NOT_EDITABLE: &str =
 pub const ON_CARD_NOT_EDITABLE: &str =
     "Esta baixa foi feita no cartão e não pode ser editada. Estorne e registre de novo.";
 
-pub const EDIT_ENDED: &str =
-    "A baixa não é mais corrigida. Estorne com o motivo e registre outra.";
+pub const EDIT_ENDED: &str = "A baixa não é mais corrigida. Estorne com o motivo e registre outra.";
 
 pub struct UpdateSettlementRequest {
     pub id: Uuid,

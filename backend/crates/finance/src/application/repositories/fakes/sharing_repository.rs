@@ -335,9 +335,7 @@ impl SharingRepository for FakeFinance {
             .state()
             .intercompany_settlements
             .iter()
-            .find(|pair| {
-                pair.id == id && pair.kind == kind && pair.record_of(company_id).is_some()
-            })
+            .find(|pair| pair.id == id && pair.kind == kind && pair.record_of(company_id).is_some())
             .cloned())
     }
 

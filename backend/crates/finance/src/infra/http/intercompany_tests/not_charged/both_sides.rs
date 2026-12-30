@@ -44,10 +44,7 @@ impl World {
     }
 
     async fn get(&self, actor: Actor, uri: &str) -> (StatusCode, Value) {
-        let mut request = Request::builder()
-            .uri(uri)
-            .body(Body::empty())
-            .unwrap();
+        let mut request = Request::builder().uri(uri).body(Body::empty()).unwrap();
         request.extensions_mut().insert(actor.caller().clone());
         request.extensions_mut().insert(actor);
         let response = self.pairs.clone().oneshot(request).await.unwrap();
@@ -58,7 +55,8 @@ impl World {
 
     async fn terms(&self, actor: Actor) -> (StatusCode, Value) {
         let title_id = self.title_of(actor.company_id());
-        self.get(actor, &format!("{BOTH}?title_id={title_id}")).await
+        self.get(actor, &format!("{BOTH}?title_id={title_id}"))
+            .await
     }
 
     async fn paid(&self, accounts: &Accounts, amount: i64) -> Value {

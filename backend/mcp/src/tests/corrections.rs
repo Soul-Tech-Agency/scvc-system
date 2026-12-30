@@ -51,7 +51,9 @@ async fn server() -> (super::Server, Shared) {
                         _ => return Err(StatusCode::NOT_FOUND),
                     };
                     let kind = if id == CREDIT_CARD { "credit" } else { "debit" };
-                    Ok(Json(json!({ "data": { "id": id, "kind": kind, "name": name } })))
+                    Ok(Json(
+                        json!({ "data": { "id": id, "kind": kind, "name": name } }),
+                    ))
                 }),
             )
     })

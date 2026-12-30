@@ -84,14 +84,7 @@ mod tests {
         let grain = company_of(&pool, ana, "11.222.333/0001-81").await;
         let farm = company_of(&pool, ana, "11.222.333/0002-62").await;
         let third = company_of(&pool, carla, "11.444.777/0001-61").await;
-        add_member(
-            &pool,
-            carla,
-            third,
-            "ana@example.com",
-            &["title:read"],
-        )
-        .await;
+        add_member(&pool, carla, third, "ana@example.com", &["title:read"]).await;
         let directory = PartyOwnerDirectory::new(pool.clone());
 
         assert!(directory.is_owner(farm, ana).await.unwrap());

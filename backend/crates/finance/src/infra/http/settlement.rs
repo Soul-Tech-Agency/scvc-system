@@ -75,7 +75,6 @@ pub struct CommissionPaymentBody {
     amount: i64,
 }
 
-
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SettlementOffsetData {
     id: Uuid,

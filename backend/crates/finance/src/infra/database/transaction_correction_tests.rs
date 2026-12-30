@@ -253,9 +253,7 @@ async fn a_correction_changes_the_description_and_the_category_and_no_balance(po
 
 /// The database guards what a balance is made of, whatever the use cases allow.
 #[sqlx::test(migrations = false)]
-async fn the_database_refuses_a_date_before_the_opening_and_moving_a_removed_balance(
-    pool: PgPool,
-) {
+async fn the_database_refuses_a_date_before_the_opening_and_moving_a_removed_balance(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let caixa = pg.account("Caixa", 0).await;
     let late = pg.account_opened("Conta nova", 0, "2026-11-01").await;
@@ -586,7 +584,11 @@ async fn a_remove_racing_a_correction_never_overwrites_it(pool: PgPool) {
                 deleted.is_some()
             ),
         };
-        assert_eq!((text.as_str(), version), expected, "round {round}: {state:?}");
+        assert_eq!(
+            (text.as_str(), version),
+            expected,
+            "round {round}: {state:?}"
+        );
     }
 }
 
