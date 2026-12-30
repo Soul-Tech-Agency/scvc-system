@@ -341,6 +341,10 @@ impl Assistant {
             lines.push(due_line(&installment["due_on"]));
             batch.due += 1;
         }
+        let reason = &body["adjustment_reason"];
+        if reason.as_str().is_some_and(|text| !text.trim().is_empty()) {
+            lines.push(format!("Motivo: {}", clean(reason)));
+        }
         batch.move_balance(
             uuid_of(&body["account_id"]),
             &account,
@@ -359,6 +363,7 @@ impl Assistant {
                 "settled": amount,
                 "interest": body["interest"],
                 "discount": body["discount"],
+                "adjustment_reason": body["adjustment_reason"],
                 "net": net,
                 "settled_on": body["settled_on"],
                 "account": account,

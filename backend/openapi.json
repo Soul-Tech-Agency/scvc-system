@@ -78485,6 +78485,24 @@
           }
         }
       },
+      "BrokerLeftoverBody": {
+        "type": "object",
+        "required": [
+          "keeps",
+          "reason"
+        ],
+        "properties": {
+          "keeps": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What stays with the broker who leaves, in cents: from what was paid to the agreed amount"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "BrokerageBody": {
         "type": "object",
         "properties": {
@@ -118198,6 +118216,17 @@
       "UpdateContractBody": {
         "type": "object",
         "properties": {
+          "brokerage_leftover": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BrokerLeftoverBody",
+                "description": "Only when a broker of a fixed amount who was already paid in part leaves or changes; never by the assistant"
+              }
+            ]
+          },
           "additional_buyer_ids": {
             "type": [
               "array",

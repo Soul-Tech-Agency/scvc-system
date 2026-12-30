@@ -331,4 +331,4 @@ With `movement:create`, the cancel dialog links the exit to undo: "Ir para o tic
 
 ## A price far from the lousa (CVR-17)
 
-In "Definir o comprador e o preço", a typed price more than 10% above or below the product's lousa in effect shows "Preço {n}% abaixo (acima) da lousa ({R$} por saca). Confira antes de salvar.". The first press on the button does not send; it becomes "Salvar mesmo assim". Never refused. No lousa, or no `board_price:read`: no warning.
+In "Definir o comprador e o preço", a typed price more than 10% above or below the product's lousa of the sale's date (the latest one in effect in that day) shows "Preço {n}% abaixo (acima) da lousa ({R$} por saca). Confira antes de salvar.". The first press on the button does not send; it becomes "Salvar mesmo assim". Never refused. No lousa, or no `board_price:read`: no warning.

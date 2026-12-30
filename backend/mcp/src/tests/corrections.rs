@@ -360,6 +360,26 @@ async fn a_register_names_the_payment_date_and_warns_on_the_due_date() {
 }
 
 #[tokio::test]
+async fn a_register_shows_the_reason_before_it_is_confirmed() {
+    let (server, _, _) = server().await;
+    let (error, answer) = preview(
+        &server,
+        json!([{
+            "operation_id": "finance_settlement_register",
+            "body": {
+                "title_id": TITLE, "installment_number": 1, "account_id": SICREDI,
+                "amount": 100, "interest": 50, "settled_on": "2026-11-09",
+                "adjustment_reason": "Peso do comprador",
+            },
+        }]),
+    )
+    .await;
+    assert!(!error, "{answer}");
+    let shown = lines(&answer["items"][0]);
+    assert!(shown.contains(&"Motivo: Peso do comprador"), "{shown:?}");
+}
+
+#[tokio::test]
 async fn a_register_names_the_card_it_is_paid_with() {
     let (server, _, _) = server().await;
     let (error, answer) = preview(

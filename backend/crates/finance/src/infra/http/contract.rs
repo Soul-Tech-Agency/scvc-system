@@ -227,6 +227,14 @@ impl BarterData {
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+pub struct BrokerLeftoverBody {
+    /// What stays with the broker who leaves, in cents: from what was paid to the agreed amount
+    keeps: i64,
+    reason: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateContractBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>, example = "CT-7781")]
@@ -257,6 +265,9 @@ pub struct UpdateContractBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<BrokerageBody>)]
     brokerage: Option<Option<BrokerageBody>>,
+    /// Only when a broker of a fixed amount who was already paid in part leaves or changes; never
+    /// by the assistant
+    brokerage_leftover: Option<BrokerLeftoverBody>,
     quality_items: Option<Vec<QualityItemBody>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<BarterBody>)]
@@ -825,6 +836,10 @@ pub async fn update(
     ApiJson(body): ApiJson<UpdateContractBody>,
 ) -> Result<Json<ContractBody>, UseCaseError> {
     let response = UpdateContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .with_broker_leftover(
+            body.brokerage_leftover
+                .map(|leftover| (leftover.keeps, leftover.reason)),
+        )
         .handle(
             &actor,
             UpdateContractRequest {
@@ -883,15 +898,16 @@ pub async fn tolerance(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<ContractToleranceBody>,
 ) -> Result<Json<ContractBody>, UseCaseError> {
-    let response = TolerateContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
-        .handle(
-            &actor,
-            TolerateContractRequest {
-                id,
-                tolerated: body.tolerated,
-            },
-        )
-        .await?;
+    let response =
+        TolerateContractUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                TolerateContractRequest {
+                    id,
+                    tolerated: body.tolerated,
+                },
+            )
+            .await?;
     Ok(Json(ContractBody {
         data: ContractData::new(&response.data, &response.labels),
     }))

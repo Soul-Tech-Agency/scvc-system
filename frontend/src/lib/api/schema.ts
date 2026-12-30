@@ -8252,6 +8252,14 @@ export interface components {
             /** Format: date */
             bought_on: string;
         };
+        BrokerLeftoverBody: {
+            /**
+             * Format: int64
+             * @description What stays with the broker who leaves, in cents: from what was paid to the agreed amount
+             */
+            keeps: number;
+            reason: string;
+        };
         BrokerageBody: {
             /** Format: uuid */
             broker_id?: string | null;
@@ -21701,6 +21709,7 @@ export interface components {
             name?: string | null;
         };
         UpdateContractBody: {
+            brokerage_leftover?: null | components["schemas"]["BrokerLeftoverBody"];
             additional_buyer_ids?: string[] | null;
             barter?: components["schemas"]["BarterBody"] | null;
             brokerage?: components["schemas"]["BrokerageBody"] | null;

@@ -397,6 +397,10 @@ impl Settlement {
             interest: correction.interest,
             discount: correction.discount,
             settled_on: correction.settled_on,
+            adjustment_reason: self
+                .adjustment_reason
+                .clone()
+                .filter(|_| correction.interest > 0 || correction.discount > 0),
             ..self.clone()
         };
         let changed = corrected != *self;
@@ -447,6 +451,15 @@ mod tests {
         assert_eq!(with.adjustment_reason(), Some("Peso do comprador"));
         assert!(with.explain(&"a".repeat(501)).is_err());
         assert!(Settlement::new(draft(0)).unwrap().explain("x").is_err());
+        with.correct(SettlementCorrection {
+            account_id: with.account_id().unwrap(),
+            amount: 1_000,
+            interest: 0,
+            discount: 0,
+            settled_on: NaiveDate::default(),
+        })
+        .unwrap();
+        assert_eq!(with.adjustment_reason(), None);
     }
 
     #[test]

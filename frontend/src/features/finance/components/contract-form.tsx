@@ -113,6 +113,7 @@ import {
   type ContractFormValues,
 } from "../schemas/contract-schema";
 import { qualityItemErrorPath, rowsOf, sameQualityItems } from "../schemas/quality-items-schema";
+import { BrokerLeftoverDialog, type Leftover } from "./broker-leftover-dialog";
 import { BROKER_TEXTS, ContractBrokerFields, fixedDateLocked } from "./contract-broker-fields";
 import { BUYERS_TEXTS } from "./contract-buyers-editor";
 import { ContractBuyersSection } from "./contract-buyers-section";
@@ -1445,6 +1446,8 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
   const steps = useContractSteps({ form, current, locks, today, onAnnounce: announce });
   const [blocking, setBlocking] = useState<string | null>(null);
   const [removal, setRemoval] = useState<{ resolve: (confirmed: boolean) => void } | null>(null);
+  const [leftover, setLeftover] = useState<{ replacing: boolean; resolve: (answer: Leftover) => void } | null>(null);
+  const canReadTitles = useCan("title:read");
   const blockers = !locks.harvest && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : [];
 
   const refresh = async () => {
@@ -1464,7 +1467,17 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
       rateKind: valid.brokerage?.rate.kind ?? "per_sack",
     });
     const body = contractChanges(current, valid, locks, { dateLocked });
-    if (body.brokerage === null && current.brokerage && asksRemoval(current.brokerage, canReadCommissions)) {
+    const paid = current.brokerage?.title_has_settlements && current.brokerage.title_id && canReadTitles;
+    const replacing = Boolean(body.brokerage?.broker_id && body.brokerage.broker_id !== current.brokerage?.broker_id);
+    if (paid && (body.brokerage === null || replacing)) {
+      const answer = await new Promise<Leftover>((resolve) => setLeftover({ replacing, resolve }));
+      setLeftover(null);
+      if (answer === null) throw new ApiError({ status: 0, code: REMOVAL_KEPT, message: "" });
+      if (answer !== "keep") {
+        body.brokerage_leftover = { keeps: answer.keeps, reason: answer.reason };
+        if (answer.passes !== null && body.brokerage) body.brokerage.rate = { kind: "fixed", value: answer.passes };
+      }
+    } else if (body.brokerage === null && current.brokerage && asksRemoval(current.brokerage, canReadCommissions)) {
       if (!(await confirmRemoval())) {
         throw new ApiError({ status: 0, code: REMOVAL_KEPT, message: "" });
       }
@@ -1507,6 +1520,14 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
         onCancel={() => router.push(contractPath(current.id))}
         onSubmit={onSubmit}
       />
+      {leftover && current.brokerage ? (
+        <BrokerLeftoverDialog
+          brokerage={current.brokerage}
+          name={brokerName}
+          replacing={leftover.replacing}
+          onAnswer={leftover.resolve}
+        />
+      ) : null}
       {current.brokerage ? (
         <ConfirmDialog
           open={removal !== null}

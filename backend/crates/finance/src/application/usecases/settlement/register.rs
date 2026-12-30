@@ -2,13 +2,14 @@ use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
-use shared_kernel::value_objects::capped_money;
+use shared_kernel::value_objects::{PAYROLL_READ, capped_money};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{card_race, label_ids, settlement_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::used::{CardUse, UsedCard, with_card};
+use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
@@ -184,7 +185,7 @@ impl RegisterSettlementUseCase {
         if let Some(card) = card {
             with_card(&mut after, card.enter(&transaction, &mut changes)?);
         }
-        let action = ActionPerformed::new(
+        let mut action = ActionPerformed::new(
             actor,
             "finance.settlement.register",
             "settlement",
@@ -193,6 +194,14 @@ impl RegisterSettlementUseCase {
         .after(after)
         .personal_fields(["/settlement/adjustment_reason"])
         .subject_ids(title.partner_id());
+        if settlement.adjustment_reason().is_some() {
+            action =
+                action.read_permission(if is_payroll(&self.repositories, actor, &title).await? {
+                    PAYROLL_READ
+                } else {
+                    "title:read"
+                });
+        }
         changes.actions.push(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), settlement.id()));
         changes.titles.push(Stored::Changed(title));
@@ -252,6 +261,25 @@ mod tests {
             discount: 20,
             settled_on: date("2026-04-12"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_reason_is_audited_for_who_reads_the_title() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+
+        RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .with_adjustment_reason(Some("Peso do comprador".to_string()))
+            .handle(
+                &kit.member(&["settlement:create"]),
+                request(title.id(), account.id(), 400),
+            )
+            .await
+            .unwrap();
+
+        let action = kit.store.actions().pop().unwrap();
+        assert_eq!(action.read_permission.as_deref(), Some("title:read"));
     }
 
     #[tokio::test]
