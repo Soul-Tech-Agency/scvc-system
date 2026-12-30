@@ -19,6 +19,7 @@ pub mod contract_link;
 pub mod contracts_totals;
 pub mod document;
 pub mod employee_payment;
+pub mod encontro;
 pub mod expense_report;
 pub mod fixation;
 #[cfg(test)]

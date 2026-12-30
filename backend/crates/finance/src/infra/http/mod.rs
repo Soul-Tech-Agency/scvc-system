@@ -16,6 +16,7 @@ mod contract_link;
 mod contracts_totals;
 mod document;
 mod employee_payment;
+mod encontro;
 mod expense_report;
 mod fixation;
 mod freight;
@@ -218,6 +219,7 @@ pub fn router(
             get(title::get).patch(title::update).delete(title::remove),
         )
         .route("/titles/{id}/purge", post(title::purge))
+        .route("/offsets", post(encontro::register))
         .route(
             "/settlements",
             post(settlement::register).get(settlement::list),
@@ -991,6 +993,7 @@ pub struct StatementsApiDoc;
         title::update,
         title::remove,
         title::purge,
+        encontro::register,
         settlement::register,
         settlement::list,
         settlement::get,
@@ -1291,6 +1294,12 @@ pub struct StatementsApiDoc;
         title::TitleListMeta,
         title::TitleListBody,
         title::RemovedTitleBody,
+        encontro::EncontroPurpose,
+        encontro::EncontroSideRefBody,
+        encontro::RegisterEncontroBody,
+        encontro::EncontroSideData,
+        encontro::EncontroData,
+        encontro::EncontroBody,
         settlement::RegisterSettlementBody,
         settlement::RemoveSettlementBody,
         settlement::SettlementBillData,
