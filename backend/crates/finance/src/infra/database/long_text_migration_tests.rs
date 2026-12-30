@@ -1,6 +1,7 @@
 use sqlx::PgPool;
 
-use super::testing::migrate;
+use super::testing::{migrate, revert_after};
+
 /// Inserts `length` characters where only `constraint` of `table` judges them.
 async fn probe(
     pool: &PgPool,
@@ -98,6 +99,7 @@ async fn every_long_text_check_takes_10000_characters_and_not_one_more(pool: PgP
 #[sqlx::test(migrations = false)]
 async fn the_down_brings_every_bound_back(pool: PgPool) {
     migrate(&pool).await;
+    revert_after(&pool, "20270214100100").await;
     sqlx::raw_sql(include_str!(
         "../../../migrations/20270214100000_widen_long_texts.down.sql"
     ))
