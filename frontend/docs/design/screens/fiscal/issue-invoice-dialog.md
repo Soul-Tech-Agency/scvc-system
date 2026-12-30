@@ -120,7 +120,7 @@ The **result** of a note that SEFAZ rejected or denied replaces the dialog's con
 
 The dialog has no other field: the sale is the one the dialog was opened from (`sale_id` or the sale in the route).
 
-**Delta #104 (plates on the NF-e; texts approved by the user 2026-12-16; not built; supersedes the earlier line "A placa do caminhão ainda não vai na nota.").** When the sale came from a ticket that has plates **and has a freight**, the dialog gets the block "Placas do caminhão" between "Informações adicionais" and the line about the tax rule. A sale without a ticket carries no plates (decided, Q-10/Q-11), and a sale without freight carries none until the accountant answers (decided, 20): in both cases there is no block and nothing else changes. One UF per plate (decided).
+**Delta #104 (plates on the NF-e; texts approved by the user 2026-12-16; in the dialog since 2026-12-29; supersedes the earlier line "A placa do caminhão ainda não vai na nota.").** When the sale came from a ticket that has plates **and has a freight**, the dialog gets the block "Placas do caminhão" between "Informações adicionais" and the line about the tax rule. A sale without a ticket carries no plates (decided, Q-10/Q-11), and a sale without freight carries none until the accountant answers (decided, 20): in both cases there is no block and nothing else changes. One UF per plate (decided).
 
 ```
 | Placas do caminhão                                           |

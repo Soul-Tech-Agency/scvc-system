@@ -116,7 +116,6 @@ test.describe("shared blocks of the new modules", () => {
     await page.getByRole("button", { name: "Emitir nota fiscal" }).click();
     const dialog = page.getByRole("dialog", { name: "Emitir nota fiscal" });
     await expect(dialog.getByRole("textbox", { name: "Informações adicionais (opcional)" })).toBeFocused();
-    await expect(dialog).toContainText("A placa do caminhão ainda não vai na nota.");
     expect(await wcagViolations(page)).toEqual([]);
 
     await dialog.getByRole("button", { name: "Emitir nota" }).click();

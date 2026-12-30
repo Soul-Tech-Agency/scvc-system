@@ -148,7 +148,7 @@ function IssueDialogDemo() {
             ticketId: null,
             productName: "Milho",
             quantityText: "450,00 sc",
-            fromTicket: true,
+            fromTicket: false,
           }}
           onIssued={() => undefined}
           onCheckNotes={() => setOpen(false)}
