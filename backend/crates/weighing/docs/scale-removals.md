@@ -46,7 +46,7 @@ Built in B2 and ended by the user on 2026-12-29. The columns, records, events an
 | Episode | Becomes |
 |---|---|
 | `in_review`, links not read yet (`links_checked_at` null) | the same, with its links and the reason `linked` when there is any; record `scale_removal_links_checked`, no message |
-| `open` (left by an older version), stock not in flight, in the stock or out of it | `in_review`, `linked` with the links, else `auto_off` |
+| `open` (left by an older version), stock not in flight, in the stock or out of it | `in_review`, `auto_off`, and `linked` with the links when there is any |
 | `excluded` by an automatic reversal and not read since (`reversed_by_system`; older version) | `in_review`, outcome `pending`, the stock still reversed and `reversed_at` kept; `linked_after_reversal` with the links, else `auto_off` |
 
 **Steps under way when the version changed.** Nothing is lost or half done: an `open` one goes to review in the next minute; a `reverting` one waits for the stock's answer, then `TicketStockReversed` takes it through `excluded` to review in the next minute, and `TicketStockReversalRejected` to review at once; one `returned` while `reverting` reopens in review when the stock answers. An episode already finished (reversed by the system, links read) stays as it is.

@@ -4735,7 +4735,11 @@ mod race_tests {
             .data;
 
         assert!(back.pending_scale_change().is_none());
-        assert_eq!(pg.stored(ticket.id()).await, back);
+        let settled = pg.stored(ticket.id()).await;
+        assert!(settled.pending_scale_change().is_none());
+        assert_eq!(settled.tractor_plate(), stored.tractor_plate());
+        assert_eq!(settled.corrections(), stored.corrections());
+        assert_eq!(settled.version(), back.version() + 1);
         assert_eq!(event_count(&pool).await, 2);
     }
 

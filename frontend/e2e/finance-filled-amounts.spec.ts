@@ -195,6 +195,7 @@ const debt = {
   open_quantity: 18_000_000,
   status: "open",
   actions: { charge: true, offset: true, waive: true },
+  offset_sources: [],
 };
 
 const PRICES: PriceCase[] = [
@@ -234,7 +235,11 @@ const PRICES: PriceCase[] = [
       await page.getByRole("button", { name: "Definir comprador e preço" }).first().click();
       return sent;
     },
-    save: (page) => page.getByRole("dialog").getByRole("button", { name: "Definir comprador e preço" }).click(),
+    save: async (page) => {
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Definir comprador e preço" }).click();
+      await dialog.getByRole("button", { name: "Salvar mesmo assim" }).click();
+    },
   },
   {
     title: "the lousa used to charge a grain debt",
@@ -400,7 +405,7 @@ for (const { name, hasTouch, press } of POINTERS) {
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("button", { name: /Juros, multa ou desconto/ }).click();
       const interest = dialog.getByRole("textbox", { name: "Juros e multa" });
-      const discount = dialog.getByRole("textbox", { name: "Desconto" });
+      const discount = dialog.getByRole("textbox", { name: "Desconto", exact: true });
 
       await press(interest);
       await page.keyboard.type("20,00");
@@ -409,6 +414,7 @@ for (const { name, hasTouch, press } of POINTERS) {
       await press(discount);
       await page.keyboard.type("5,00");
       await expect(discount).toHaveValue("5,00");
+      await dialog.getByRole("textbox", { name: "Motivo dos juros ou do desconto" }).fill("Combinado com o produtor");
       await dialog.getByRole("button", { name: "Dar baixa", exact: true }).click();
 
       await expect(page.getByText("Baixa registrada.")).toBeVisible();
@@ -423,12 +429,13 @@ for (const { name, hasTouch, press } of POINTERS) {
         ["Juros e multa", "50,00", "20,00"],
         ["Desconto", "7,00", "0"],
       ] as const) {
-        const field = dialog.getByRole("textbox", { name: label });
+        const field = dialog.getByRole("textbox", { name: label, exact: label === "Desconto" });
         await expect(field).toHaveValue(filled);
         await press(field);
         await page.keyboard.type(typed);
         await expect(field).toHaveValue(typed === "0" ? "0,00" : typed);
       }
+      await dialog.getByRole("textbox", { name: "Motivo dos juros ou do desconto" }).fill("Combinado com o produtor");
       await page.keyboard.press("Enter");
       await expect(page.getByText("Baixa registrada.")).toBeVisible();
       expect(sent.body).toMatchObject({ amount: 120_000, interest: 2_000, discount: 0 });

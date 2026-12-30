@@ -547,6 +547,8 @@ test.describe("Venda no registro de movimento, só com o teclado", () => {
 
     await tabTo(page, page.getByRole("radio", { name: "Correção de dono ou safra" }));
     await page.keyboard.press("ArrowRight", { delay: 60 });
+    await expect(page.getByRole("radio", { name: "Transferência sem cobrança" })).toBeChecked();
+    await page.keyboard.press("ArrowRight", { delay: 60 });
     await expect(page.getByRole("radio", { name: "Venda" })).toBeChecked();
     await tabTo(page, page.getByRole("button", { name: "Continuar" }));
     await page.keyboard.press("Enter");

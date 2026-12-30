@@ -167,6 +167,7 @@ const debt = {
   open_quantity: 18_000_000,
   status: "open",
   actions: { charge: true, offset: true, waive: true },
+  offset_sources: [],
 };
 
 const CASES: FieldCase[] = [
@@ -201,7 +202,12 @@ const CASES: FieldCase[] = [
     filled: "0,10",
     typed: "7,55",
     start: (page, keep) => open(page, `/comercial/contratos/${SALE_CONTRACT_ID}/editar`, SHORT, (current) => ({ ...brokerageHandlers(current), "PATCH /contracts/*": keep })),
-    save: save("Salvar"),
+    save: async (page) => {
+      await save("Salvar")(page);
+      const question = page.getByRole("alertdialog", { name: "A nova comissão vale para quais cargas?" });
+      await question.getByRole("radio", { name: "Só para as cargas novas" }).click();
+      await question.getByRole("button", { name: "Continuar" }).click();
+    },
     sent: ":755",
   },
   {

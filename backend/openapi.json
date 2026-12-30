@@ -24340,7 +24340,7 @@
             }
           },
           "403": {
-            "description": "Without `fiscal_profile:read` (`forbidden`)",
+            "description": "Missing `fiscal_profile:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {

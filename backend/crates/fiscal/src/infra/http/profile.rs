@@ -195,7 +195,7 @@ fn body(profile: &FiscalProfile, document: &Document, locks: CounterLocks) -> Pr
         (status = 200, description = "The company as issuer of notes, with its document (CNPJ or CPF) from party and only the owner and expiry of its A1 certificate; `next_number_locked` / `next_production_number_locked` say whether that environment's counter is controlled by the system (a note of that environment was issued)", body = ProfileBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Without `fiscal_profile:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `fiscal_profile:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The profile was not set up yet (`not_found`)", body = ErrorBody),
         (status = 502, description = "party could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),

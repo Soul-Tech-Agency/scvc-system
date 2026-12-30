@@ -115,7 +115,8 @@ async fn a_canceled_sale_does_not_lower_a_broker_s_bill_of_a_closed_month() {
         Pricing::ToBeFixed,
         CommissionRate::PerSack(10),
     );
-    let sale = deliver(&kit, &contract).await;
+    deliver(&kit, &contract).await;
+    let sale = kit.store.state().sales[0].clone();
     close_january(&kit);
 
     assert_january(

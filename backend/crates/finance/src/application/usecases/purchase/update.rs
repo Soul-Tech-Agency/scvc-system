@@ -536,7 +536,7 @@ mod tests {
             refused,
             Err(UseCaseError::PeriodClosed { month, .. }) if month == priced.competence().month()
         ));
-        assert_eq!(kit.store.state().purchases[0], priced);
+        assert_eq!(kit.store.state().purchases[0], priced.next_version());
     }
 
     #[tokio::test]

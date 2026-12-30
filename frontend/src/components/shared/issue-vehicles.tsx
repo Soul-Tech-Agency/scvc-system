@@ -63,8 +63,7 @@ export function IssueVehicles({ idPrefix, rows, choices, showErrors, onChoose }:
             <Field data-invalid={invalid || undefined} className="sm:flex-1">
               <FieldLabel htmlFor={id}>
                 <span>
-                  {VEHICLE_TEXTS.uf}
-                  <span className="sr-only">{` da placa ${row.plate}`}</span>
+                  {VEHICLE_TEXTS.uf} <span className="sr-only">{`da placa ${row.plate}`}</span>
                 </span>
               </FieldLabel>
               <Select value={row.chosen} onValueChange={(uf) => onChoose(row.plate, uf)}>

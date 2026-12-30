@@ -120,7 +120,9 @@ mod tests {
                 "operation_id": null,
                 "version": 7,
                 "issued_on": "2026-05-14",
-                "replay": true
+                "replay": true,
+                "number": null,
+                "homologation": false
             })
         );
         assert!(FiscalNoteChanged::STATUSES.contains(&event.status.as_str()));
@@ -129,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn an_old_fiscal_note_changed_without_issued_on_nor_replay_decodes_as_a_live_change() {
+    fn an_old_fiscal_note_changed_without_the_later_fields_decodes_as_a_live_change() {
         let payload = serde_json::json!({
             "company_id": Uuid::nil(),
             "invoice_id": Uuid::nil(),
@@ -145,6 +147,8 @@ mod tests {
 
         assert_eq!(event.issued_on, None);
         assert!(!event.replay);
+        assert_eq!(event.number, None);
+        assert!(!event.homologation);
         assert_eq!(event.version, 4);
     }
 
