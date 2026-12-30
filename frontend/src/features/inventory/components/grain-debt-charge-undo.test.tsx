@@ -102,6 +102,24 @@ describe("undoing the charge of a grain debt", () => {
     );
   });
 
+  it("keeps the window open with the reason while finance has not opened the bill, and sends it again", async () => {
+    const waiting = "O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em instantes.";
+    serveUndo(apiError(409, "grain_debt_charge_pending", waiting));
+    const table = await openHistory();
+    await userEvent.click(within(table).getByRole("button", { name: UNDO }));
+    const dialog = await screen.findByRole("alertdialog", { name: TITLE });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), REASON);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(waiting);
+    expect(within(dialog).getByRole("textbox", { name: "Motivo" })).toHaveValue(REASON);
+
+    const sent = serveUndo();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
   it("is not offered to a clerk", async () => {
     const clerk = await openHistory({ membership: CLERK });
     expect(within(clerk).queryByRole("button", { name: UNDO })).toBeNull();

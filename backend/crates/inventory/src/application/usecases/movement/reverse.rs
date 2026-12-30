@@ -12,7 +12,7 @@ use super::{
 };
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
-use crate::application::ports::undo_check::UndoCheck;
+use crate::application::ports::undo_check::{UnappliedCharge, UndoCheck};
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
     ExitReversal, MovementRecords, MovementRepository, NegativeBalance, Registration,
@@ -27,8 +27,9 @@ use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 pub const MOVEMENT_NOT_REVERSIBLE: &str = "movement_not_reversible";
 pub const EXIT_COVERS_TICKET: &str = "exit_covers_ticket";
 
-/// SOC-08: turned on only after a release in which `finance` undoes a charge's sale and asks for the
-/// proof that the money went back. Before that, the undo would leave the receivable in force.
+/// SOC-08: turned on only after a release in which `finance` undoes a charge's sale, asks for the
+/// proof that the money went back and answers `UndoCheck::unapplied_charge`. Before that, the undo
+/// would leave the receivable in force, or one still to be born.
 pub const GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE: bool = false;
 
 pub struct ReverseMovementRequest {
@@ -79,6 +80,21 @@ fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {
         PathMessage::new("scale_code", code),
     ])
     .into()
+}
+
+fn charge_pending(charge: UnappliedCharge) -> UseCaseError {
+    let message = match charge {
+        UnappliedCharge::Waiting => {
+            "O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em instantes."
+        }
+        UnappliedCharge::GaveUp => {
+            "O financeiro não conseguiu lançar a conta a receber desta cobrança. Fale com o suporte: depois que a conta for lançada, estorne de novo."
+        }
+    };
+    UseCaseError::Conflict {
+        code: "grain_debt_charge_pending",
+        message: message.to_string(),
+    }
 }
 
 /// ADR 0032 D6: only a session may confirm a negative balance on a reversal;
@@ -214,6 +230,14 @@ impl ReverseMovementUseCase {
             )
             .await?;
         }
+        if charge
+            && let Some(unapplied) = self
+                .undo_check
+                .unapplied_charge(company_id, movement.id())
+                .await?
+        {
+            return Err(charge_pending(unapplied));
+        }
         let accounts = self
             .undo_check
             .check(actor, &undone_operations(&originals))
@@ -292,7 +316,7 @@ impl ReverseMovementUseCase {
 
 #[cfg(test)]
 impl ReverseMovementUseCase {
-    fn undoing_charges(self) -> Self {
+    pub(crate) fn undoing_charges(self) -> Self {
         self.with_charge_reversal(true)
     }
 
@@ -306,6 +330,7 @@ impl ReverseMovementUseCase {
 
 #[cfg(test)]
 mod tests {
+    use async_trait::async_trait;
     use chrono::Utc;
     use shared_kernel::DomainError;
     use shared_kernel::events::MovementRegistered;
@@ -351,7 +376,7 @@ mod tests {
     fn checking(
         movements: Arc<FakeMovementRepository>,
         product: &Product,
-        undo_check: Arc<FakeUndoCheck>,
+        undo_check: Arc<dyn UndoCheck>,
     ) -> ReverseMovementUseCase {
         ReverseMovementUseCase::new(
             movements,
@@ -983,6 +1008,113 @@ mod tests {
                 ..
             })
         ));
+        assert_eq!(movements.stored().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_charge_is_undone_only_after_finance_applies_it() {
+        for (unapplied, message) in [
+            (
+                UnappliedCharge::Waiting,
+                "O financeiro ainda está lançando a conta a receber desta cobrança. Tente de novo em instantes.",
+            ),
+            (
+                UnappliedCharge::GaveUp,
+                "O financeiro não conseguiu lançar a conta a receber desta cobrança. Fale com o suporte: depois que a conta for lançada, estorne de novo.",
+            ),
+        ] {
+            let product = soybean(Uuid::now_v7());
+            let (charge, movements) = charged(&product, Uuid::now_v7());
+            let check = Arc::new(
+                FakeUndoCheck::default()
+                    .with_account(Uuid::now_v7(), 0)
+                    .with_unapplied(product.company_id(), charge.id(), unapplied),
+            );
+            let usecase = checking(movements.clone(), &product, check.clone()).undoing_charges();
+            let actor = owner(product.company_id());
+
+            let refused = usecase.handle(&actor, undo_of(&charge, UNDONE)).await;
+
+            let Err(UseCaseError::Conflict {
+                code,
+                message: said,
+            }) = refused
+            else {
+                panic!("expected the unapplied charge to be refused");
+            };
+            assert_eq!(
+                (code, said.as_str()),
+                ("grain_debt_charge_pending", message)
+            );
+            assert_eq!(movements.stored().len(), 1);
+            assert!(movements.actions().is_empty());
+            assert!(movements.events().is_empty());
+
+            check.apply_charges();
+            usecase
+                .handle(&actor, undo_of(&charge, UNDONE))
+                .await
+                .unwrap();
+
+            assert_eq!(movements.stored().len(), 2);
+            assert_eq!(movements.held(), [check.accounts().clone()]);
+        }
+    }
+
+    /// A finance that only knows the question of before.
+    struct OldFinance;
+
+    #[async_trait]
+    impl UndoCheck for OldFinance {
+        async fn check(
+            &self,
+            _: &Actor,
+            _: &UndoneOperations,
+        ) -> Result<UndoAccounts, UseCaseError> {
+            Ok(UndoAccounts::new())
+        }
+    }
+
+    #[tokio::test]
+    async fn with_no_message_left_or_an_old_finance_a_charge_is_undone_as_before() {
+        let product = soybean(Uuid::now_v7());
+        let (charge, movements) = charged(&product, Uuid::now_v7());
+
+        checking(movements.clone(), &product, Arc::new(OldFinance))
+            .undoing_charges()
+            .handle(&owner(product.company_id()), undo_of(&charge, UNDONE))
+            .await
+            .unwrap();
+
+        assert_eq!(movements.stored().len(), 2);
+        assert_eq!(movements.held(), [UndoAccounts::new()]);
+    }
+
+    #[tokio::test]
+    async fn only_a_charge_waits_for_finance_to_apply_it() {
+        let product = soybean(Uuid::now_v7());
+        let (company_id, buyer) = (product.company_id(), Uuid::now_v7());
+        let sale = sale(&product, buyer, 600);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(sale.clone())
+                .with_balance((company_id, product.id(), Some(buyer), None), 600, 0),
+        );
+        let check = FakeUndoCheck::default().with_unapplied(
+            company_id,
+            sale.id(),
+            UnappliedCharge::Waiting,
+        );
+
+        checking(movements.clone(), &product, Arc::new(check))
+            .undoing_charges()
+            .handle(
+                &member(company_id, &["movement:create"]),
+                request(sale.id()),
+            )
+            .await
+            .unwrap();
+
         assert_eq!(movements.stored().len(), 2);
     }
 
