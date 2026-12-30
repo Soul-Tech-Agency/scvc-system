@@ -471,7 +471,7 @@ async fn pay(pg: &Pg, title: &Title, amounts: &[i64]) -> Vec<Settlement> {
 
 async fn reverse_payment(pg: &Pg, payment: &Settlement) {
     RemoveSettlementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
-        .to_correct(Some(false))
+        .stating_correction(Some(false))
         .handle(
             &pg.owner,
             RemoveSettlementRequest {
