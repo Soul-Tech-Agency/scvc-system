@@ -64,14 +64,23 @@ export async function newMember(
   const context = await browser.newContext();
   const person = await registerViaApi(context.request, { ...newPerson("membro"), name: "Membro E2E" });
   await logInViaApi(context.request, person, person.email, "sign_up");
-  const member = await api<{ id: string }>(world, "post", "/members", {
-    contact: person.email,
-    role: "restricted",
-    permissions,
-  });
+  let memberId = "";
+  await expect
+    .poll(
+      async () => {
+        const added = await world.request.post(`${API_URL}/members`, {
+          headers: { Origin: ORIGIN, "X-Company-Id": world.companyId },
+          data: { contact: person.email, role: "restricted", permissions },
+        });
+        if (added.status() === 201) memberId = ((await added.json()) as { data: { id: string } }).data.id;
+        return added.status();
+      },
+      { timeout: 20_000, intervals: [500, 1_000, 2_000] },
+    )
+    .toBe(201);
   const page = await context.newPage();
   await chooseCompany(page, world.companyId);
-  return { page, memberId: member.id, person };
+  return { page, memberId, person };
 }
 
 export function newPartner(world: World, name: string, type: string): Promise<{ id: string }> {

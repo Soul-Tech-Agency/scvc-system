@@ -44,6 +44,7 @@ Contact change, audit, and stock (backlog #2, #4, #5):
 | Safras | `/estoque/safras` | `screens/inventory/harvests.md` |
 | Cadastrar ou editar safra | `/estoque/safras/nova`, `/estoque/safras/{id}` | `screens/inventory/harvest-form.md` |
 | Custos da safra | `/estoque/safras/{id}/custos` | `screens/inventory/harvest-costs.md` |
+| Resíduo da limpeza | `/estoque/residuo-da-limpeza` | `screens/inventory/residue-settings.md` |
 
 The scale (backlog #6, #7, #8), grain merchants only:
 

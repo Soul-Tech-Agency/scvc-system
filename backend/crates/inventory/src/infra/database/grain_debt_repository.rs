@@ -625,10 +625,14 @@ mod tests {
     mod guard;
 
     use chrono::Duration;
+    use shared_kernel::UseCaseError;
     use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 
     use super::*;
-    use crate::application::ports::undo_check::UndoAccounts;
+    use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
+    use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::undo_check::FakeUndoCheck;
+    use crate::application::ports::undo_check::{UnappliedCharge, UndoAccounts};
     use crate::application::repositories::traits::company_stock_repository::{
         CompanyStockCounts, CompanyStockRepository,
     };
@@ -637,7 +641,10 @@ mod tests {
         MovementRecords, MovementRepository, NegativeBalance,
     };
     use crate::application::repositories::traits::product_repository::ProductRepository;
-    use crate::application::usecases::fixtures::{inbox, soybean, soybean_harvest, urea};
+    use crate::application::usecases::fixtures::{inbox, owner, soybean, soybean_harvest, urea};
+    use crate::application::usecases::movement::reverse::{
+        ReverseMovementRequest, ReverseMovementUseCase,
+    };
     use crate::enterprise::entities::grain_debt_action::{
         BoardPriceReference, ChargeDraft, OffsetDraft,
     };
@@ -2291,6 +2298,77 @@ mod tests {
                 Ok(Registration::Registered(..)) => undone += 1,
                 Err(RepositoryError::Conflict(_)) => {}
                 other => panic!("unexpected {:?}", other.map(|_| ())),
+            }
+        }
+
+        assert_eq!(undone, 1);
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, -100 * SACK);
+        assert_eq!(quantity(&pool, &stock, None).await, 500 * SACK);
+        assert_eq!(written(&pool).await, (1, 2));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_owners_at_once_undo_a_charge_only_after_finance_applies_it_and_only_once(
+        pool: PgPool,
+    ) {
+        let stock = stock(&pool).await;
+        let ana = Uuid::now_v7();
+        let charge = charged(&pool, &stock, ana).await;
+        let finance = Arc::new(
+            FakeUndoCheck::default()
+                .with_account(Uuid::now_v7(), 0)
+                .with_unapplied(stock.company_id, charge.id(), UnappliedCharge::Waiting),
+        );
+        let usecase = Arc::new(
+            ReverseMovementUseCase::new(
+                Arc::new(
+                    PgMovementRepository::with_open_months(pool.clone())
+                        .with_undo_guard(finance.clone()),
+                ),
+                Arc::new(PgProductRepository::new(pool.clone())),
+                Arc::new(PgHarvestRepository::new(pool.clone())),
+                Arc::new(FakePartnerDirectory::default()),
+                Arc::new(FakeHarvestClosingDirectory::default()),
+                finance.clone(),
+            )
+            .undoing_charges(),
+        );
+        let undo = || {
+            let usecase = usecase.clone();
+            let actor = owner(stock.company_id);
+            let request = ReverseMovementRequest {
+                id: charge.id(),
+                reason: Some("Quantidade digitada errada".to_string()),
+                confirm_negative_balance: false,
+            };
+            tokio::spawn(async move { usecase.handle(&actor, request).await.map(|_| ()) })
+        };
+
+        for attempt in [undo(), undo()] {
+            assert!(matches!(
+                attempt.await.unwrap(),
+                Err(UseCaseError::Conflict {
+                    code: "grain_debt_charge_pending",
+                    ..
+                })
+            ));
+        }
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, 0);
+        assert_eq!(written(&pool).await, (1, 1));
+
+        finance.apply_charges();
+        let mut undone = 0;
+        for attempt in [undo(), undo()] {
+            match attempt.await.unwrap() {
+                Ok(()) => undone += 1,
+                Err(
+                    UseCaseError::Repository(RepositoryError::Conflict(_))
+                    | UseCaseError::Refused {
+                        code: "movement_not_reversible",
+                        ..
+                    },
+                ) => {}
+                Err(other) => panic!("unexpected {other:?}"),
             }
         }
 

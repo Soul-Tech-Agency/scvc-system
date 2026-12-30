@@ -27,6 +27,10 @@ function labels(sections: ReturnType<typeof visibleNavigation>) {
 
 describe("visibleNavigation", () => {
   const STOCK = ["Estoque", ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Safras"]];
+  const MERCHANT_STOCK = [
+    "Estoque",
+    ["Saldos", "Dívidas de grão", "Movimentos", "Produtos", "Resíduo da limpeza", "Safras"],
+  ];
   const COMMERCIAL = [
     "Comercial",
     ["Contratos", "Compras", "Vendas", "Posição da safra"],
@@ -104,7 +108,7 @@ describe("visibleNavigation", () => {
     expect(labels(visibleNavigation("grain_merchant", owner))).toEqual([
       ["Geral", ["Dashboard"]],
       ["Balança", ["Tickets", "Para revisar", "Códigos da balança", "Balanças"]],
-      STOCK,
+      MERCHANT_STOCK,
       MERCHANT_COMMERCIAL,
       FINANCE,
       FISCAL,
@@ -138,6 +142,7 @@ describe("visibleNavigation", () => {
       ["/estoque/dividas-de-grao", "stock_balance:read"],
       ["/estoque/movimentos", "movement:read"],
       ["/estoque/produtos", "product:read"],
+      ["/estoque/residuo-da-limpeza", "product:read"],
       ["/estoque/safras", ["harvest:read", "finance_report:read"]],
       ["/comercial/contratos", ["contract:read", "service_contract:read"]],
       ["/comercial/lousa", "board_price:read"],

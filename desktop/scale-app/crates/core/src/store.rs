@@ -15,6 +15,11 @@ pub const FAILED_KEPT_DAYS: i64 = 30;
 pub const QUEUE_MAX_DAYS: i64 = 30;
 pub const QUEUE_WARN_DAYS: i64 = 20;
 pub const EXPIRED_CODE: &str = "queue_expired";
+/// The app never waits longer than an hour: a stored wait further ahead than this was written
+/// while the computer's clock was ahead, and it is over.
+pub const WAIT_LIMIT_HOURS: i64 = 2;
+/// When an item may be tried, by that rule. `?1` is now and `?2` is `wait_limit(now)`.
+const NEXT_TRY: &str = "CASE WHEN next_attempt_at > ?2 THEN ?1 ELSE next_attempt_at END";
 /// The API's message text is kept up to this many characters (QA Security INFO-1).
 pub const MESSAGE_KEPT_CHARS: usize = 500;
 
@@ -188,6 +193,15 @@ pub type StoreResult<T> = Result<T, StoreError>;
 
 pub fn ts(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+fn wait_limit(now: DateTime<Utc>) -> DateTime<Utc> {
+    now + chrono::Duration::hours(WAIT_LIMIT_HOURS)
+}
+
+/// Whether a stored pause still holds the queue (`WAIT_LIMIT_HOURS`).
+pub fn waits(until: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    until > now && until <= wait_limit(now)
 }
 
 fn parse_ts(value: &str) -> StoreResult<DateTime<Utc>> {
@@ -805,10 +819,10 @@ impl Store {
         self.conn
             .query_row(
                 &format!(
-                    "SELECT {ITEM_COLUMNS} FROM outbox WHERE state IN ('pending', 'blocked') AND next_attempt_at <= ?1
+                    "SELECT {ITEM_COLUMNS} FROM outbox WHERE state IN ('pending', 'blocked') AND {NEXT_TRY} <= ?1
                      ORDER BY second_weighing_at, id LIMIT 1"
                 ),
-                [ts(now)],
+                [ts(now), ts(wait_limit(now))],
                 item_from_row,
             )
             .optional()?
@@ -816,10 +830,10 @@ impl Store {
             .transpose()
     }
 
-    pub fn next_attempt_at(&self) -> StoreResult<Option<DateTime<Utc>>> {
+    pub fn next_attempt_at(&self, now: DateTime<Utc>) -> StoreResult<Option<DateTime<Utc>>> {
         let raw: Option<String> = self.conn.query_row(
-            "SELECT MIN(next_attempt_at) FROM outbox WHERE state IN ('pending', 'blocked')",
-            [],
+            &format!("SELECT MIN({NEXT_TRY}) FROM outbox WHERE state IN ('pending', 'blocked')"),
+            [ts(now), ts(wait_limit(now))],
             |r| r.get(0),
         )?;
         raw.as_deref().map(parse_ts).transpose()
@@ -1157,6 +1171,19 @@ impl Store {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM outbox WHERE state IN ('pending', 'sending', 'blocked')",
             [],
+            |r| r.get::<_, i64>(0),
+        )? as u64)
+    }
+
+    /// What erasing the queue would lose: the open items, and the expired ones still listed. It
+    /// warns and never refuses: an expired ticket deleted at the scale can't be sent any more.
+    pub fn unsent(&self) -> StoreResult<u64> {
+        Ok(self.conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM outbox o WHERE o.state IN ('pending', 'sending', 'blocked')
+                   OR (o.last_code = ?1 AND {SHOWN_FAILED})"
+            ),
+            [EXPIRED_CODE],
             |r| r.get::<_, i64>(0),
         )? as u64)
     }
@@ -1858,11 +1885,13 @@ impl Store {
         let row = self
             .conn
             .query_row(
-                "SELECT p.id, p.external_id, t.scale_code, p.present, p.observed_at, p.removed_at_scale_at, t.first_sent_at,
-                        p.refresh_observed, p.attempts, p.last_code
-                 FROM presence_reports p LEFT JOIN tickets t ON t.external_id = p.external_id
-                 WHERE p.state = 'pending' AND p.next_attempt_at <= ?1 ORDER BY p.next_attempt_at, p.id LIMIT 1",
-                [ts(now)],
+                &format!(
+                    "SELECT p.id, p.external_id, t.scale_code, p.present, p.observed_at, p.removed_at_scale_at, t.first_sent_at,
+                            p.refresh_observed, p.attempts, p.last_code
+                     FROM presence_reports p LEFT JOIN tickets t ON t.external_id = p.external_id
+                     WHERE p.state = 'pending' AND {NEXT_TRY} <= ?1 ORDER BY p.next_attempt_at, p.id LIMIT 1"
+                ),
+                [ts(now), ts(wait_limit(now))],
                 |r| {
                     Ok((
                         r.get::<_, i64>(0)?,
@@ -1896,10 +1925,10 @@ impl Store {
         .transpose()
     }
 
-    pub fn next_presence_at(&self) -> StoreResult<Option<DateTime<Utc>>> {
+    pub fn next_presence_at(&self, now: DateTime<Utc>) -> StoreResult<Option<DateTime<Utc>>> {
         let raw: Option<String> = self.conn.query_row(
-            "SELECT MIN(next_attempt_at) FROM presence_reports WHERE state = 'pending'",
-            [],
+            &format!("SELECT MIN({NEXT_TRY}) FROM presence_reports WHERE state = 'pending'"),
+            [ts(now), ts(wait_limit(now))],
             |r| r.get(0),
         )?;
         raw.as_deref().map(parse_ts).transpose()
@@ -1976,10 +2005,10 @@ impl Store {
     }
 
     /// Every pending report waits at least until `until` (429 on the route).
-    pub fn hold_presence(&self, until: DateTime<Utc>) -> StoreResult<()> {
+    pub fn hold_presence(&self, until: DateTime<Utc>, now: DateTime<Utc>) -> StoreResult<()> {
         self.conn.execute(
-            "UPDATE presence_reports SET next_attempt_at = MAX(next_attempt_at, ?1) WHERE state = 'pending'",
-            [ts(until)],
+            &format!("UPDATE presence_reports SET next_attempt_at = MAX({NEXT_TRY}, ?3) WHERE state = 'pending'"),
+            [ts(now), ts(wait_limit(now)), ts(until)],
         )?;
         Ok(())
     }

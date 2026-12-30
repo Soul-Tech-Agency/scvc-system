@@ -44,6 +44,7 @@ import {
   PiggyBank,
   Receipt,
   ReceiptText,
+  Recycle,
   Scale,
   ScanBarcode,
   ShoppingCart,
@@ -271,6 +272,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: "/estoque/produtos",
     icon: Package,
     kinds: EVERY_KIND,
+    requires: "product:read",
+  },
+  {
+    group: "inventory",
+    label: "Resíduo da limpeza",
+    href: "/estoque/residuo-da-limpeza",
+    icon: Recycle,
+    kinds: ["grain_merchant"],
     requires: "product:read",
   },
   {

@@ -1003,7 +1003,7 @@ async fn the_database_refuses_a_covered_quantity_that_does_not_fit(pool: PgPool)
     let withdrawal = pg.withdrawals().await.remove(0);
     assert_eq!(withdrawal.waived_quantity(), sacks(400));
     assert_eq!(withdrawal.charged_quantity(), 0);
-    assert_eq!(pg.balances(ON).await[0].remaining, sacks(50));
+    assert_eq!(pg.balances("2026-11-10").await[0].remaining, sacks(50));
 
     for (covered, refused_by) in [
         (-1, "withdrawals_covered_quantity_check"),
