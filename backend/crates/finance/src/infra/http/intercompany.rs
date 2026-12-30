@@ -380,7 +380,7 @@ pub async fn get(
     path = "/intercompany-payments/{id}",
     operation_id = "finance_intercompany_payment_remove",
     tag = "finance",
-    description = "Estorno (ADR 0025 Delta 2 D2.2), answered by the active company's side. Side expense (B): `settlement:delete` and `shared_account:use`; 403, 404, 422 side purged, 422 no shared owner, 422 settled debt. Side account (A): an owner of A only (no permission grants it); 403, 404, 422 side purged, 422 settled debt. One commit removes B's settlement (its installment is open again), A's transaction and both inter-company titles; audited in both companies with the side that reversed. Allowed after the offer was withdrawn or the link removed.",
+    description = "Estorno, answered by the active company's side. Side expense (B): `settlement:delete` and `shared_account:use`. Side account (A): an owner of A only (no permission grants it). One commit removes B's settlement (its installment is open again), A's transaction and both inter-company titles; audited in both companies with the side that reversed. Allowed after the offer was withdrawn or the link removed.",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The payment's id")),
     request_body = RemoveIntercompanyPaymentBody,
