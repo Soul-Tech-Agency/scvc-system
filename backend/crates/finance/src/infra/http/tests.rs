@@ -2976,6 +2976,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/offered-accounts"
                 && path != "/intercompany-settlements/differing"
                 && path != "/input-purchases/alike"
+                && path != "/withholding-notices"
                 && path != "/repeating-salary-lines/{employee_id}"
             {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
@@ -3062,7 +3063,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 214);
+    assert_eq!(total, 215);
 }
 
 impl Api {

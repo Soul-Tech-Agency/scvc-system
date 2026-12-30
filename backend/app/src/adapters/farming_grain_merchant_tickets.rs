@@ -185,7 +185,15 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let soy = product_of(&pool, merchant_id, "Soja", "grain", Some("soybean"), "kg").await;
+        let soy = product_of(
+            &pool,
+            merchant_id,
+            "Soja",
+            "grain",
+            Some("soybean"),
+            "kilogram",
+        )
+        .await;
         let own = ticket_of(&pool, merchant_id, farmer, soy).await;
         let foreign = ticket_of(&pool, merchant_id, stranger, soy).await;
         let directory = FarmingGrainMerchantTickets::new(pool);

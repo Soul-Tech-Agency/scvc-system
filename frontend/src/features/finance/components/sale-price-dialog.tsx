@@ -155,7 +155,6 @@ function apiErrorsFor(shown: "price" | "contract" | null): ApiErrorOptions<SaleP
       allocation_over_contract: "alert",
       sale_split_confirmation_required: "alert",
       [UNCONFIRMED_CODE]: "none",
-      [PRICE_NOT_CONFIRMED]: "none",
       conflict: "none",
       not_found: "alert",
       forbidden: "alert",

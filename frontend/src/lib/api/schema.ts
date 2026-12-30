@@ -4997,6 +4997,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/period-closes/changed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_changed_months"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/period-closes/months": {
         parameters: {
             query?: never;
@@ -5055,22 +5071,6 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["finance_month_reopen"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/period-closes/changed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["finance_changed_months"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8837,8 +8837,7 @@ export interface components {
             reason: string;
         };
         BrokerageBody: {
-            /** @description On a change of broker or rate with nothing paid: `new_loads` replaces (earlier commissions stay as they are), `unpaid` corrects everything unpaid. The assistant and integration keys must say which; ignored when there is nothing to choose. */
-            applies_to?: null | components["schemas"]["AppliesToBody"];
+            applies_to?: components["schemas"]["AppliesToBody"] | null;
             /** Format: uuid */
             broker_id?: string | null;
             /**
@@ -9737,8 +9736,6 @@ export interface components {
             reason?: string | null;
             status: components["schemas"]["TaskStatusData"];
         };
-        /** @enum {string} */
-        Channel: "email" | "whatsapp";
         ChangedMonthData: {
             /** Format: uuid */
             invoice_id: string;
@@ -9752,6 +9749,8 @@ export interface components {
         ChangedMonthsBody: {
             data: components["schemas"]["ChangedMonthData"][];
         };
+        /** @enum {string} */
+        Channel: "email" | "whatsapp";
         ChargeGrainDebtBody: {
             /** @example true */
             confirmed?: boolean;
@@ -14345,6 +14344,8 @@ export interface components {
             issuer_name: string;
             /** @example nfe */
             kind: string;
+            /** @description Set on a received note recorded after its month was closed */
+            late_remark: string | null;
             number: string;
             /** @example sale */
             operation: string | null;
@@ -14353,8 +14354,6 @@ export interface components {
             recipient_document: string | null;
             /** @example João da Silva */
             recipient_name: string | null;
-            /** @description Set on a received note recorded after its month was closed */
-            late_remark: string | null;
             /** Format: date */
             retained_until: string | null;
             retention_ended: boolean | null;
@@ -15269,7 +15268,6 @@ export interface components {
              */
             broker_debit_proposed: number | null;
             commissions: components["schemas"]["NotChargedLiveCommissionData"][];
-            /** @description `null` unless `reverse_commission` was sent */
             payable: components["schemas"]["NotChargedBrokerPayableData"] | null;
             /**
              * @description Whether the title is the bill of a sale with a live broker's commission: the screen then
@@ -60942,6 +60940,66 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_changed_months: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notes canceled at SEFAZ in the last 7 days whose month is still closed, newest first. Not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangedMonthsBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner, signed in (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_period_months: {
         parameters: {
             query: {
@@ -61279,65 +61337,6 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
-        };
-    };
-    finance_changed_months: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
-                "X-Company-Id"?: components["parameters"]["XCompanyId"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Notes canceled at SEFAZ in the last 7 days whose month is still closed, newest first. Not paged */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangedMonthsBody"];
-                };
-            };
-            /** @description No active company (`company_required`) */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not logged in (`unauthenticated`) */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Only an owner, signed in (`forbidden`) */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unexpected error (`internal`) */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
         };
     };
     finance_reopened_periods: {
