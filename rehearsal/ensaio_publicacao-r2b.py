@@ -18,9 +18,9 @@ r1 = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(r1)
 base, Parada = r1.base, r1.Parada
 
-r1.ANTIGA = "4c3deb7df96e6640ce764a5dd50712c64f375510"
-r1.NOVA = "45d17c58356c5c79a694e949a4ab463b868482f2"
-r1.VOLTA = "67a52e7ceb53a80309522c0df472053d9ac9b791"
+r1.ANTIGA = "62fd2ec02f2867a83687d418d0afffb26d223e8d"
+r1.NOVA = "3fa66aa514415ecc202b1a6b15cfe83744bfcdd5"
+r1.VOLTA = "c495ea7bcd5f0969773da624f5134efcffcaead3"
 r1.QUANTAS = 56
 r1.TOCADAS += ("finance.contracts", "finance.purchases", "finance.brokerages", "weighing.tickets",
                "weighing.ticket_stock")
