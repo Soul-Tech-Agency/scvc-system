@@ -9605,6 +9605,14 @@ async fn the_position_shows_the_farms_debt_by_name_only_to_who_reads_both_compan
     let (his, unknown) = (Uuid::now_v7(), Uuid::now_v7());
     api.owners.farm(his, "Fazenda Exemplo", &[api.producer]);
     api.owners.farm(unknown, "Sítio Exemplo", &[]);
+    sqlx::query(
+        "INSERT INTO finance.settings_shareholders (company_id, partner_id) VALUES ($1, $2)",
+    )
+    .bind(his)
+    .bind(Uuid::now_v7())
+    .execute(&api.pool)
+    .await
+    .unwrap();
     owed_by_company(&api, his, 125_000).await;
     owed_by_company(&api, unknown, 9_900).await;
 
@@ -9619,9 +9627,11 @@ async fn the_position_shows_the_farms_debt_by_name_only_to_who_reads_both_compan
     assert_eq!(hidden, before);
     let debts = json!([{ "farm_name": "Fazenda Exemplo", "open_amount": 125_000 }]);
     assert_eq!(shown["farm_debts"], debts);
-    assert_eq!(shown["farms_not_linked"], json!(["Sítio Exemplo"]));
-    assert_eq!(clerk["farm_debts"], debts);
-    assert_eq!(clerk["farms_not_linked"], json!([]));
+    assert_eq!(
+        shown["farms_not_linked"],
+        json!([{ "farm_name": "Sítio Exemplo", "reason": "other_cpf" }])
+    );
+    assert_eq!(clerk, before);
     for block in ["company_owes", "shareholder_owes", "net"] {
         assert_eq!(shown[block], before[block], "{block}");
     }

@@ -13191,6 +13191,16 @@ export interface components {
              */
             open_amount: number;
         };
+        FarmNotLinked: {
+            /** @example Fazenda Exemplo */
+            farm_name: string;
+            /**
+             * @description `other_cpf`: no sócio has its CPF; `several_partners` or `partners_not_informed`: a sócio
+             *     has it, and the farm's own Settings name more than one sócio, or none
+             * @example other_cpf
+             */
+            reason: string;
+        };
         /**
          * @description Why a withdrawal was created without the fee: `shareholder`, a sócio's (ADR 0039)
          * @enum {string}
@@ -21740,8 +21750,8 @@ export interface components {
             company_owes: components["schemas"]["CompanyOwesData"];
             /** @description What each farm with the sócio's CPF owes this company in bills; in no total */
             farm_debts?: components["schemas"]["FarmDebtLine"][];
-            /** @description Farms that owe this company and are no sócio's by CPF */
-            farms_not_linked?: string[];
+            /** @description Farms that owe this company and are linked to no sócio; for the screen, not for his paper */
+            farms_not_linked?: components["schemas"]["FarmNotLinked"][];
             net: components["schemas"]["PositionNetData"];
             /** @description Empty until the waiver slices ship */
             not_charged: components["schemas"]["NotChargedLine"][];

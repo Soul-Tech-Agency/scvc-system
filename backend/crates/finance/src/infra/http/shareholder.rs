@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::common::FinanceState;
 use super::intercompany_not_charged::OwnerDirectoryHandle;
-use crate::application::usecases::shareholder::farm_debts::FarmDebt;
+use crate::application::usecases::shareholder::farm_debts::{FarmDebt, FarmNotLinked};
 use crate::application::usecases::shareholder::get_position::{
     GetShareholderPositionRequest, GetShareholderPositionUseCase, ShareholderPosition,
 };
@@ -319,6 +319,26 @@ impl From<FarmDebt> for FarmDebtLineData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = FarmNotLinked)]
+pub struct FarmNotLinkedData {
+    #[schema(example = "Fazenda Exemplo")]
+    farm_name: String,
+    /// `other_cpf`: no sócio has its CPF; `several_partners` or `partners_not_informed`: a sócio
+    /// has it, and the farm's own Settings name more than one sócio, or none
+    #[schema(example = "other_cpf")]
+    reason: String,
+}
+
+impl From<FarmNotLinked> for FarmNotLinkedData {
+    fn from(farm: FarmNotLinked) -> Self {
+        Self {
+            farm_name: farm.farm_name,
+            reason: farm.reason.as_str().to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 #[schema(as = ShareholderPosition)]
 pub struct PositionData {
     partner_id: Uuid,
@@ -335,9 +355,9 @@ pub struct PositionData {
     /// What each farm with the sócio's CPF owes this company in bills; in no total
     #[schema(required = false)]
     farm_debts: Vec<FarmDebtLineData>,
-    /// Farms that owe this company and are no sócio's by CPF
+    /// Farms that owe this company and are linked to no sócio; for the screen, not for his paper
     #[schema(required = false)]
-    farms_not_linked: Vec<String>,
+    farms_not_linked: Vec<FarmNotLinkedData>,
 }
 
 impl From<ShareholderPosition> for PositionData {
@@ -403,7 +423,12 @@ impl From<ShareholderPosition> for PositionData {
                 .into_iter()
                 .map(Into::into)
                 .collect(),
-            farms_not_linked: position.farms.not_linked,
+            farms_not_linked: position
+                .farms
+                .not_linked
+                .into_iter()
+                .map(Into::into)
+                .collect(),
         }
     }
 }

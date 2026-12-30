@@ -18,11 +18,37 @@ pub struct FarmDebt {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FarmDebts {
     pub of_partner: Vec<FarmDebt>,
-    /// The farms that owe and are nobody's by CPF, by name.
-    pub not_linked: Vec<String>,
+    /// The farms that owe and are linked to no sócio, by name, with why.
+    pub not_linked: Vec<FarmNotLinked>,
 }
 
-/// Only the farms whose titles the user may read there too. An assistant connection covers only the
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FarmNotLinked {
+    pub farm_name: String,
+    pub reason: NotLinkedReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotLinkedReason {
+    /// Its document is no sócio's CPF.
+    OtherCpf,
+    /// It has a sócio's CPF, and more than one sócio in its own Settings.
+    SeveralPartners,
+    /// It has a sócio's CPF, and no sócio in its own Settings: whether he is the only one is unknown.
+    PartnersNotInformed,
+}
+
+impl NotLinkedReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::OtherCpf => "other_cpf",
+            Self::SeveralPartners => "several_partners",
+            Self::PartnersNotInformed => "partners_not_informed",
+        }
+    }
+}
+
+/// Only for who may read titles here and in the farm's company, both read now. An assistant connection covers only the
 /// companies chosen for it, so it reads none; neither does a caller that is not a user.
 pub async fn farm_debts(
     repositories: &Repositories,
@@ -33,7 +59,7 @@ pub async fn farm_debts(
     let mut found = FarmDebts::default();
     let Some(user_id) = actor
         .user_id()
-        .filter(|_| actor.caller().assistant_connection_id().is_none())
+        .filter(|_| actor.caller().assistant_connection_id().is_none() && actor.has(TITLE_READ))
     else {
         return Ok(found);
     };
@@ -58,10 +84,13 @@ pub async fn farm_debts(
         .await?
     {
         let partners_there = repositories.settings.get(farm.company_id).await?;
-        let owner = farm
-            .partner_id
-            .filter(|_| partners_there.shareholder_ids().len() <= 1);
-        if owner == Some(partner_id) {
+        let owner = match (farm.partner_id, partners_there.shareholder_ids().len()) {
+            (None, _) => Err(NotLinkedReason::OtherCpf),
+            (Some(_), 0) => Err(NotLinkedReason::PartnersNotInformed),
+            (Some(owner), 1) => Ok(owner),
+            (Some(_), _) => Err(NotLinkedReason::SeveralPartners),
+        };
+        if owner == Ok(partner_id) {
             let open = owed
                 .iter()
                 .filter(|(other, _)| *other == farm.company_id)
@@ -71,13 +100,18 @@ pub async fn farm_debts(
                 farm_name: farm.name,
                 open_amount: to_cents(open)?,
             });
-        } else if owner.is_none() && actor.has(TITLE_READ) {
-            found.not_linked.push(farm.name);
+        } else if let Err(reason) = owner {
+            found.not_linked.push(FarmNotLinked {
+                farm_name: farm.name,
+                reason,
+            });
         }
     }
     found
         .of_partner
         .sort_by(|one, other| one.farm_name.cmp(&other.farm_name));
-    found.not_linked.sort();
+    found
+        .not_linked
+        .sort_by(|one, other| one.farm_name.cmp(&other.farm_name));
     Ok(found)
 }
