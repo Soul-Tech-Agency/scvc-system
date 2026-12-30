@@ -4,7 +4,7 @@
 # Revision 9 (2026-12-15): S6/S7 (ADR section R9): service contract billing_mode/charge_on/per_ticket_category_id, nullable delivery_until, per_ticket statements, /receipts.
 # Quantities in grams, money in cents, dates ISO 8601. Synthetic ids, names and figures only. Texts marked "proposed" go to the PO/designer.
 # Every route works in the active company only; an id of another company answers 404. Integration keys get 403 on every grain-debt write.
-# Revision 6 (2026-12-15): release_waiting_tickets accepted; POST /movements use_grain_debt_route built (R2-Q4 decided).
+# Revision 6 (2026-12-15): release_waiting_tickets accepted; POST /movements refuses a non-owner's manual increase into a negative partner balance with 403 forbidden (R2-Q4).
 # Revision 4 (2026-12-15, EST-03): charge reversal never removes the receivable; new 422s on /movements/{id}/reverse.
 # Revision 3 (2026-12-15): /movements refusals, origin/purpose values, assistant 403 on reverse, release_waiting_tickets not accepted yet, charge owner rule named (waits for R2-Q1).
 # Revision 2 (2026-12-15, review round 1): ADR section R2 wins; changed in place: charge body and owner rule below the lousa, unmark 409, history sources and title:read nulls, residue settings compare-and-set.
@@ -375,10 +375,11 @@ paths:
         Existing route (and /movements/batch). Rev 2/3 refusals: transfer_purpose debt_waived or shareholder_debt_charge → 422 invalid on transfer_purpose
         ("Use a tela Dívidas de grão para esta operação."); a Sale transfer to a sócio → 422 shareholder_debt_in_account; a Sale transfer of an
         is_residue product → 422 residue_debt_grain_only; price_per_sack (or any unknown field) → 400. Rev 6 (R2-Q4 decided): a Correction from the company's own stock,
-        a manual Entry or an increase Adjustment into a negative partner balance by anyone but the owner → 422 use_grain_debt_route.
+        a manual Entry or an increase Adjustment into a negative partner balance by anyone but the owner → 403 forbidden.
       responses:
         '400': { $ref: '#/components/responses/Error' }
-        '422': { description: "`invalid` (transfer_purpose), `shareholder_debt_in_account`, `residue_debt_grain_only`, `use_grain_debt_route`, existing codes", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { $ref: '#/components/responses/Error' }
+        '422': { description: "`invalid` (transfer_purpose), `shareholder_debt_in_account`, `residue_debt_grain_only`, existing codes", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /movements/{id}/reverse:
     post:
       operationId: inventory_movement_reverse
