@@ -12,6 +12,8 @@ pub enum TransactionOrigin {
     CardBill(Uuid),
     /// ADR 0053 D8: the `In` on a credit card of an expense's refund.
     CardRefund(Uuid),
+    /// FIN-S3: the `Out` that gives a customer's credit back to him.
+    CreditReturn(Uuid),
 }
 
 impl TransactionOrigin {
@@ -27,6 +29,7 @@ impl TransactionOrigin {
             ("intercompany", Some(id), None) => Ok(TransactionOrigin::Intercompany(id)),
             ("card_bill", Some(id), None) => Ok(TransactionOrigin::CardBill(id)),
             ("card_refund", Some(id), None) => Ok(TransactionOrigin::CardRefund(id)),
+            ("credit_return", Some(id), None) => Ok(TransactionOrigin::CreditReturn(id)),
             _ => Err(DomainError::Invalid {
                 field: "origin",
                 message: "Origem do lançamento inválida.".to_string(),
@@ -42,6 +45,7 @@ impl TransactionOrigin {
             TransactionOrigin::Intercompany(_) => "intercompany",
             TransactionOrigin::CardBill(_) => "card_bill",
             TransactionOrigin::CardRefund(_) => "card_refund",
+            TransactionOrigin::CreditReturn(_) => "credit_return",
         }
     }
 
@@ -52,7 +56,8 @@ impl TransactionOrigin {
             | TransactionOrigin::Transfer(id)
             | TransactionOrigin::Intercompany(id)
             | TransactionOrigin::CardBill(id)
-            | TransactionOrigin::CardRefund(id) => Some(*id),
+            | TransactionOrigin::CardRefund(id)
+            | TransactionOrigin::CreditReturn(id) => Some(*id),
         }
     }
 
@@ -78,6 +83,7 @@ mod tests {
             TransactionOrigin::Intercompany(id),
             TransactionOrigin::CardBill(id),
             TransactionOrigin::CardRefund(id),
+            TransactionOrigin::CreditReturn(id),
         ] {
             assert_eq!(
                 TransactionOrigin::new(origin.as_str(), origin.origin_id(), origin.category_id())

@@ -31,6 +31,7 @@ mod not_charged;
 mod paid_by_other;
 mod partner_contract;
 mod partner_contract_attachment;
+mod partner_credit;
 mod payable;
 mod period_close;
 mod period_month;
@@ -229,6 +230,18 @@ pub fn router(
         .route(
             "/titles/{id}/encontro-candidates",
             get(encontro::candidates),
+        )
+        .route(
+            "/partner-credits/{id}/use",
+            post(partner_credit::use_on_bill),
+        )
+        .route(
+            "/partner-credits/{id}/return",
+            post(partner_credit::give_back),
+        )
+        .route(
+            "/partner-credits/{id}/moves/{move_id}",
+            delete(partner_credit::undo),
         )
         .route(
             "/settlements",
@@ -1008,6 +1021,9 @@ pub struct StatementsApiDoc;
         encontro_list::list,
         encontro_list::export,
         encontro_list::authors,
+        partner_credit::use_on_bill,
+        partner_credit::give_back,
+        partner_credit::undo,
         settlement::register,
         settlement::list,
         settlement::get,

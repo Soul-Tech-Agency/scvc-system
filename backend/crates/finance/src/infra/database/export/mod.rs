@@ -722,6 +722,8 @@ enum ExportPurpose {
     Ledger,
     PaidByOther,
     IntercompanyRefund,
+    CreditUse,
+    ContractAdvance,
 }
 
 impl ExportPurpose {
@@ -738,6 +740,8 @@ impl ExportPurpose {
             "ledger" => Self::Ledger,
             "paid_by_other" => Self::PaidByOther,
             "intercompany_refund" => Self::IntercompanyRefund,
+            "credit_use" => Self::CreditUse,
+            "contract_advance" => Self::ContractAdvance,
             other => {
                 return Err(corrupt(DomainError::Invalid {
                     field: "purpose",
@@ -761,6 +765,8 @@ impl ExportPurpose {
             Self::Ledger => "Conta corrente de sócios",
             Self::PaidByOther => "Pago com cartão de outra pessoa",
             Self::IntercompanyRefund => "Reembolso entre companhias",
+            Self::CreditUse => "Crédito do cliente usado",
+            Self::ContractAdvance => "Adiantamento de contrato",
         }
     }
 

@@ -30,6 +30,9 @@ pub struct TargetInfo {
     pub visible_links: i64,
     /// One of them is the proof of a refund, which has a place of its own beyond the limit.
     pub has_refund: bool,
+    /// The money of this payment stayed as the customer's credit: once reversed, it still takes the
+    /// proof that it was given back.
+    pub credited: bool,
 }
 
 impl TargetInfo {

@@ -1773,7 +1773,9 @@ mod purge_and_defaults {
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
     };
     use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
-    use crate::enterprise::entities::partner_credit::PartnerCredit;
+    use crate::enterprise::entities::partner_credit::{
+        CreditMoveTarget, PartnerCredit, PartnerCreditMove,
+    };
     use crate::enterprise::entities::producer_withholding::ProducerWithholding;
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft, SpotPrice};
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
@@ -1794,7 +1796,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 37] = [
+    const TABLES: [&str; 38] = [
         "withholding_notices",
         "brokerages",
         "commissions",
@@ -1808,6 +1810,7 @@ mod purge_and_defaults {
         "transactions",
         "titles",
         "installments",
+        "partner_credit_moves",
         "partner_credits",
         "settlements",
         "board_prices",
@@ -1936,8 +1939,36 @@ mod purge_and_defaults {
         })
         .unwrap();
         changes.titles.push(Stored::New(payable));
+        let (credit_id, return_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let returned = Transaction::new(TransactionDraft {
+            company_id,
+            account_id: bank.id(),
+            direction: CashDirection::Out,
+            amount: 10,
+            occurred_on: date("2026-04-11"),
+            description: "Energia",
+            origin: TransactionOrigin::CreditReturn(return_id),
+        })
+        .unwrap();
+        changes
+            .partner_credit_moves
+            .push(Stored::New(PartnerCreditMove {
+                id: return_id,
+                company_id,
+                credit_id,
+                target: CreditMoveTarget::Return {
+                    transaction_id: returned.id(),
+                    document_ids: vec![Uuid::now_v7()],
+                },
+                amount: 10,
+                moved_on: date("2026-04-11"),
+                created_by: Uuid::now_v7(),
+                created_at: shared_kernel::now(),
+                undone: None,
+            }));
+        changes.transactions.push(Stored::New(returned));
         changes.partner_credits.push(PartnerCredit {
-            id: Uuid::now_v7(),
+            id: credit_id,
             company_id,
             partner_id: supplier,
             settlement_id: Some(settlement.id()),

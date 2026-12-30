@@ -147,6 +147,7 @@ describe("originLine", () => {
     expect(originLine(aSystemRow({ origin: "intercompany" }))).toBe("Pagamento entre companhias");
     expect(originLine(aSystemRow({ origin: "card_bill" }))).toBe("Pagamento de fatura");
     expect(originLine(aSystemRow({ origin: "card_refund" }))).toBe("Reembolso no cartão");
+    expect(originLine(aSystemRow({ origin: "credit_return" }))).toBe("Devolução a cliente");
   });
 });
 

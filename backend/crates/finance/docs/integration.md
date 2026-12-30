@@ -142,7 +142,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `WithholdingCompetenceStale` | `finance` | `RefreshCompetenceUseCase`, as `System`: resolves the purchases a live trigger could not (lock 1 busy, or a month not locked); takes lock 1 shared with a try and fails at once when it is busy, so the outbox retries; idempotent (resolving again gives the same result) |
 | `CompanyPurged` | `party` | deletes every object under `finance/<company_id>/` (`FileStorage::delete_prefix`, the signed copies of contracts), then purges all of the company's financial data (already in its data export), the sharing links where it is a side first (their offers, of either company, follow by cascade; ADR 0025); a storage failure returns the error and the outbox tries again (both steps are safe to repeat) |
 
-`PartnerPurged` only replaces the reasons of the partner's encontros and of the payments kept as his credit (`docs/titles-and-settlements.md`); no row goes: titles, contracts, brokerages, commissions, purchases, sales, withdrawals, withholding taxes, producers' withholding settings, employee payments, the sócios, the closings' balances, and service contracts and their statements (#84, not built) keep the partner id as history.
+`PartnerPurged` only replaces the reasons of the partner's encontros, of the payments kept as his credit and of its undone uses and returns (`docs/titles-and-settlements.md`); no row goes: titles, contracts, brokerages, commissions, purchases, sales, withdrawals, withholding taxes, producers' withholding settings, employee payments, the sócios, the closings' balances, and service contracts and their statements (#84, not built) keep the partner id as history.
 
 | Table | Description |
 |---|---|

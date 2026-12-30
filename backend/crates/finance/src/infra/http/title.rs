@@ -33,6 +33,7 @@ use crate::application::usecases::title::update::{
     TitleUpdateWarning, UpdateTitleRequest, UpdateTitleUseCase,
 };
 use crate::application::usecases::title::{InstallmentInput, TitleView};
+use crate::enterprise::entities::partner_credit::CreditMoveTarget;
 use crate::enterprise::entities::title::{Title, installment_status, title_status};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -737,6 +738,11 @@ pub struct TitleWithPaymentAccountData {
 pub struct TitleCustomerCreditData {
     id: Uuid,
     amount: i64,
+    /// What is left of it, after what was used and returned
+    balance: i64,
+    /// The reversed payment it came from: the proof of a return is attached to it
+    #[schema(required = true)]
+    settlement_id: Option<Uuid>,
     /// The bill it had paid
     title_id: Uuid,
     title_description: String,
@@ -748,20 +754,86 @@ pub struct TitleCustomerCreditData {
     #[schema(required = true)]
     created_by_name: Option<String>,
     created_at: DateTime<Utc>,
+    /// Whether the caller may use it on this bill now; the server still checks
+    can_use: bool,
+    /// Whether the caller may give it back now; the server still checks
+    can_return: bool,
+    /// What was used and returned of it, oldest first, undone ones included
+    moves: Vec<TitleCustomerCreditMoveData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleCustomerCreditMoveData {
+    id: Uuid,
+    /// `use`, on a bill, or `return`, of the money
+    #[schema(example = "use")]
+    kind: &'static str,
+    amount: i64,
+    moved_on: NaiveDate,
+    /// The bill it paid; `null` of a return
+    #[schema(required = true)]
+    title_id: Option<Uuid>,
+    #[schema(required = true)]
+    title_description: Option<String>,
+    #[schema(required = true)]
+    created_by_name: Option<String>,
+    #[schema(required = true)]
+    undone: Option<TitleCustomerCreditUndoneData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleCustomerCreditUndoneData {
+    at: DateTime<Utc>,
+    #[schema(required = true)]
+    by_name: Option<String>,
+    #[schema(required = true)]
+    reason: Option<String>,
 }
 
 impl From<NamedPartnerCredit> for TitleCustomerCreditData {
     fn from(named: NamedPartnerCredit) -> Self {
         let line = named.line;
+        let name = |id: &Uuid| named.names.get(id).cloned();
         Self {
             id: line.credit.id,
             amount: line.credit.amount,
+            balance: line.balance(),
+            settlement_id: line.credit.settlement_id,
             title_id: line.title_id,
             title_description: line.title_description,
             settled_on: line.settled_on,
             reason: line.reason,
-            created_by_name: named.created_by_name,
+            created_by_name: name(&line.credit.created_by),
             created_at: line.credit.created_at,
+            can_use: named.can_use,
+            can_return: named.can_return,
+            moves: line
+                .moves
+                .into_iter()
+                .map(|used| {
+                    let (title_id, title_description) = used.title.unzip();
+                    TitleCustomerCreditMoveData {
+                        id: used.entry.id,
+                        kind: match used.entry.target {
+                            CreditMoveTarget::Use { .. } => "use",
+                            CreditMoveTarget::Return { .. } => "return",
+                        },
+                        amount: used.entry.amount,
+                        moved_on: used.entry.moved_on,
+                        title_id,
+                        title_description,
+                        created_by_name: name(&used.entry.created_by),
+                        undone: used
+                            .entry
+                            .undone
+                            .map(|undone| TitleCustomerCreditUndoneData {
+                                at: undone.at,
+                                by_name: name(&undone.by),
+                                reason: undone.reason,
+                            }),
+                    }
+                })
+                .collect(),
         }
     }
 }
