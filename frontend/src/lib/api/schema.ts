@@ -42826,7 +42826,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `fiscal_profile:read` (`forbidden`) */
+            /** @description Missing `fiscal_profile:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
