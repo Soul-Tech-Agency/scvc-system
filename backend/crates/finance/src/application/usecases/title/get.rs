@@ -14,7 +14,7 @@ use crate::application::usecases::document::summary::{
 use crate::application::usecases::encontro::{self, TitleEncontro};
 use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::partner_credit::{
-    CUSTOMER_CREDIT_ACTIVE, NamedPartnerCredit, credits_of_title, require_person,
+    CUSTOMER_CREDIT_ACTIVE, NamedPartnerCredit, allow_moves, credits_of_title, require_person,
 };
 use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::shareholder;
@@ -158,17 +158,21 @@ impl GetTitleUseCase {
             }
         }
 
-        let can_keep_as_credit = if self.credit_active && require_person(actor).is_ok() {
-            settlements
-                .iter()
-                .filter(|settlement| PartnerCredit::can_keep(&title, settlement))
-                .map(|settlement| settlement.id())
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let customer_credits =
+        let can_keep_as_credit =
+            if self.credit_active && require_person(actor, "settlement:delete").is_ok() {
+                settlements
+                    .iter()
+                    .filter(|settlement| PartnerCredit::can_keep(&title, settlement))
+                    .map(|settlement| settlement.id())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+        let mut customer_credits =
             credits_of_title(&self.repositories, &self.ports, actor, &title).await?;
+        if self.credit_active && !customer_credits.is_empty() {
+            allow_moves(&self.repositories, actor, &title, &mut customer_credits).await?;
+        }
 
         let shareholder_mark = if actor.has(shareholder::READ) {
             match self

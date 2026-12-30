@@ -166,7 +166,7 @@ pub async fn checked_targets(
         if target.payroll {
             require_payroll(actor)?;
         }
-        if target.settlement_reversed {
+        if target.settlement_reversed && !(refund && target.credited) {
             return Err(target_reversed(*link).into());
         }
         if target.settlement_offset && doc_type.is_payment_proof() {
@@ -177,7 +177,7 @@ pub async fn checked_targets(
         }
     }
     if refund {
-        refund_proof::check_targets(&documents.repositories, actor, doc_type, links).await?;
+        refund_proof::check_targets(&documents.repositories, actor, doc_type, &targets).await?;
     }
     Ok(targets)
 }

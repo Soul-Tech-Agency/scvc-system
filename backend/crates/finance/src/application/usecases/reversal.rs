@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
@@ -5,8 +7,12 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::Repositories;
+use super::brokerage::{
+    bill_months, books_json, books_of_deliveries, brokers, take_back, write_books,
+};
 use super::commercial::add_reversals;
 use super::freight::freight_json;
+use super::sale::sale_json;
 use super::settlement::settlement_json;
 use super::title::title_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
@@ -14,6 +20,7 @@ use crate::enterprise::entities::offset::{Offset, ReversalDraft};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::calendar::{add_months, first_of_month, today};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
@@ -129,13 +136,14 @@ pub async fn waits_only_for_its_payments(
 }
 
 /// The bill of an operation undone while paid stays until its last payment is reversed: the act
-/// that reverses that payment retires the bill in the same commit, and removes the freight an
-/// undone input purchase had kept.
+/// that reverses that payment retires the bill in the same commit, removes the freight an undone
+/// input purchase had kept, and takes a part of a split sale out of its contract.
 pub async fn retire_undone(
     repositories: &Repositories,
     actor: &Actor,
     changes: &mut Changes,
 ) -> Result<(), UseCaseError> {
+    let mut parts: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
     for change in std::mem::take(&mut changes.titles) {
         let title = change.entity();
         let reason = undone_reason(title.origin()).filter(|_| {
@@ -183,8 +191,95 @@ pub async fn retire_undone(
             changes.actions.push(action);
             changes.freights.push(Stored::Changed(freight));
         }
+        if let TitleOrigin::SaleAllocation(id) = title.origin() {
+            parts.entry(title.company_id()).or_default().push(id);
+        }
         add_reversals(retired, changes);
     }
+    for (company_id, parts) in parts {
+        release_parts(repositories, actor, company_id, &parts, changes).await?;
+    }
+    Ok(())
+}
+
+/// The parts of undone split sales whose bills were just retired leave their contracts, and their
+/// commissions are reversed: what the broker was already paid becomes a proposal of his debit. A
+/// whole load on one contract stays on it, with its commission.
+async fn release_parts(
+    repositories: &Repositories,
+    actor: &Actor,
+    company_id: Uuid,
+    parts: &[Uuid],
+    changes: &mut Changes,
+) -> Result<(), UseCaseError> {
+    let sale_ids: BTreeSet<Uuid> = repositories
+        .sales
+        .sales_of_allocations(company_id, parts)
+        .await?
+        .into_values()
+        .collect();
+    let mut released = Vec::new();
+    let mut contract_ids = Vec::new();
+    let mut origins = Vec::new();
+    for sale_id in sale_ids {
+        let Some(stored) = repositories.sales.find(company_id, sale_id).await? else {
+            continue;
+        };
+        if stored.whole_allocation().is_some() {
+            continue;
+        }
+        let mut standing = Vec::new();
+        for part in stored.allocations().active() {
+            if parts.contains(&part.id()) {
+                contract_ids.push(part.target_id());
+                origins.push(CommissionOrigin::SaleAllocation(part.id()));
+            } else {
+                standing.push(part.id());
+            }
+        }
+        if standing.len() == stored.allocations().active().len() {
+            continue;
+        }
+        let mut sale = stored.clone();
+        sale.end_undone_shares(&standing, true, actor.user_id())?;
+        released.push((stored, sale));
+    }
+    if released.is_empty() {
+        return Ok(());
+    }
+
+    let cause = asked_by(actor, ReversalReason::SaleCanceled);
+    let mut books = books_of_deliveries(repositories, company_id, &origins).await?;
+    for book in &mut books {
+        book.take_changed_bill(changes);
+    }
+    take_back(repositories, company_id, &mut books, &origins, Some(cause)).await?;
+    for book in &mut books {
+        book.reconcile()?;
+    }
+    changes.periods.extend(bill_months(&books));
+    contract_ids.sort();
+    contract_ids.dedup();
+    changes.touched_contracts.extend(
+        repositories
+            .contracts
+            .find_many(company_id, &contract_ids)
+            .await?,
+    );
+    for (stored, sale) in released {
+        let mut action =
+            ActionPerformed::new(actor, "finance.sale.allocations.set", "sale", sale.id())
+                .before(sale_json(&stored))
+                .after(json!({
+                    "sale": sale_json(&sale),
+                    "commissions": books_json(&books),
+                }))
+                .subject_ids(sale.buyer_id().into_iter().chain(brokers(&books)));
+        action.company_id = Some(company_id);
+        changes.actions.push(action);
+        changes.sales.push(Stored::Changed(sale));
+    }
+    write_books(&books, changes);
     Ok(())
 }
 

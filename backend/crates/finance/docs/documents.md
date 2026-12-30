@@ -24,7 +24,7 @@ Typed documents (nota fiscal, boleto, cupom, contrato, pedido, comprovante, reci
 
 ## Proof of a refund ("Comprovante da devolução", user, 2026-12-29: CVR-30, CVR-P2, CON-27, BAL-30, FIS-09)
 
-A `comprovante` with `refund = true` (`POST /documents`, `refund=true`; only at the upload, never changed later) proves that the money of a settlement came back. It is attached to the live settlement **before** the reversal and stays on it, visible in "Documentos" of the account. The rule that asks for it is in `docs/titles-and-settlements.md` (Settlement, `remove`). A payment kept as the customer's credit asks for none: its money didn't go back.
+A `comprovante` with `refund = true` (`POST /documents`, `refund=true`; only at the upload, never changed later) proves that the money of a settlement came back. It is attached to the live settlement **before** the reversal and stays on it, visible in "Documentos" of the account. The rule that asks for it is in `docs/titles-and-settlements.md` (Settlement, `remove`). A payment kept as the customer's credit asks for none: its money didn't go back. When the credit is returned, the proof is attached to that reversed payment, the only case in which a reversed settlement takes a document; it is never unlinked after that.
 
 - Who sends it: owner or `settlement:delete` (not `settlement:create`), only to settlements the rule covers, in open months (`refund_proof_not_asked`, `period_closed`).
 - It never counts as the payment's receipt: the views `document_counting_links`, `payment_proof_balances`, `titles_missing_receipt` and `titles_receipt_mismatch`, and `receipt_missing`, leave it out.

@@ -263,6 +263,9 @@ finance_partner_contract_reopen            closed     -        -
 finance_partner_contract_seller_balance    closed     -        -
 finance_partner_contract_sellers           closed     -        -
 finance_partner_contract_update            closed     -        -
+finance_partner_credit_return              closed     -        Devolver crédito do cliente
+finance_partner_credit_undo                closed     soft     Desfazer uso ou devolução do crédito
+finance_partner_credit_use                 closed     -        Usar crédito do cliente
 finance_payable_list                       read       -        Listar contas a pagar
 finance_period_month                       read       -        Consultar fechamento do mês
 finance_period_months                      read       -        Listar fechamentos dos meses

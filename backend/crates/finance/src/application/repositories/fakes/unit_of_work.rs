@@ -34,6 +34,7 @@ use crate::application::usecases::employee_payment::salary_settled::{
 use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::employee_payment::EmployeePaymentOrigin;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+use crate::enterprise::entities::partner_credit::{CreditMoveTarget, PartnerCreditMove};
 use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
@@ -475,6 +476,28 @@ fn check_service(state: &State, changes: &Changes) -> Result<(), RepositoryError
                     return Err(conflict("service_statements"));
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+fn check_credit_moves(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
+    for change in &changes.partner_credit_moves {
+        let entry = change.entity();
+        let live =
+            |stored: &&PartnerCreditMove| stored.credit_id == entry.credit_id && stored.is_live();
+        let mut moved = state.partner_credit_moves.iter().filter(live);
+        let fits = match change {
+            Stored::New(_) => {
+                let taken: i64 = moved.map(|stored| stored.amount).sum();
+                state.partner_credits.iter().any(|credit| {
+                    credit.id == entry.credit_id && taken + entry.amount <= credit.amount
+                })
+            }
+            Stored::Changed(_) => moved.any(|stored| stored.id == entry.id),
+        };
+        if !fits {
+            return Err(conflict("partner_credits"));
         }
     }
     Ok(())
@@ -1310,6 +1333,7 @@ impl UnitOfWork for FakeFinance {
         check(&state, &changes)?;
         check_shareholder(&state, &changes.shareholder)?;
         check_purged_marks(&state, &changes)?;
+        check_credit_moves(&state, &changes)?;
         let (new_months, month_titles) = plan_months(&state, &changes)?;
         let writes = !changes.sharing_links.is_empty()
             || !changes.account_offers.is_empty()
@@ -1394,6 +1418,7 @@ impl UnitOfWork for FakeFinance {
             settlements,
             refund_proofs: _,
             partner_credits,
+            partner_credit_moves,
             offsets,
             board_prices,
             deleted_board_prices,
@@ -1589,6 +1614,20 @@ impl UnitOfWork for FakeFinance {
         apply_plain!(state.offsets, offsets);
         apply_plain!(state.settlements, settlements);
         state.partner_credits.extend(partner_credits);
+        for change in partner_credit_moves {
+            match change {
+                Stored::New(entry) => state.partner_credit_moves.push(entry),
+                Stored::Changed(entry) => {
+                    if let Some(stored) = state
+                        .partner_credit_moves
+                        .iter_mut()
+                        .find(|stored| stored.id == entry.id)
+                    {
+                        *stored = entry;
+                    }
+                }
+            }
+        }
         state.commission_marks.extend(commission_marks);
         state.board_prices.extend(board_prices);
         state.board_prices.retain(|stored| {
@@ -1781,8 +1820,28 @@ impl UnitOfWork for FakeFinance {
                 .filter(|credit| credit.company_id == company_id && credit.partner_id == partner_id)
                 .map(|credit| credit.settlement_id)
                 .collect();
+            let theirs: Vec<Uuid> = state
+                .partner_credits
+                .iter()
+                .filter(|credit| credit.company_id == company_id && credit.partner_id == partner_id)
+                .map(|credit| credit.id)
+                .collect();
+            let mut uses: Vec<Uuid> = Vec::new();
+            for entry in &mut state.partner_credit_moves {
+                if theirs.contains(&entry.credit_id)
+                    && let Some(undone) = &mut entry.undone
+                {
+                    undone.reason =
+                        Some(crate::enterprise::entities::offset::FORGOTTEN_REASON.to_string());
+                    if let CreditMoveTarget::Use { offset_id } = entry.target {
+                        uses.push(offset_id);
+                    }
+                }
+            }
             for settlement in &mut state.settlements {
-                if credited.contains(&Some(settlement.id())) {
+                if credited.contains(&Some(settlement.id()))
+                    || settlement.offset_id().is_some_and(|id| uses.contains(&id))
+                {
                     settlement.forget_reversal_reason();
                 }
             }

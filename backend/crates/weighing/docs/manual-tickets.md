@@ -86,7 +86,7 @@ User, 2026-12-30 (replaces Q-6 and Q-16 (manual)): an inbound manual ticket take
              - (t.gross_weight_kg - t.tare_weight_kg) * 10 * sum(d.discount_percentage)) > 1;
   ```
 
-  A person fixes each one in "Corrigir": any change to a weight or a percentage works all the kilograms out again (undo the posting first if it is in the stock).
+  Undo the posting first if the ticket is in the stock. "Corrigir" sends only what changed, so when the weights and percentages are already right there is nothing to send: save a different gross weight and then the right one (two corrections), or send the same `gross_weight_kg` again through the API (`PATCH /tickets/{id}`). Either works all the kilograms out again, and clears them on an exit.
 - The screen shows the same kilograms while the person types (`frontend/src/features/weighing/lib/manual-discounts.ts`, the same cases in both tests); the API's are the ones stored.
 
 ## Correcting (`UpdateTicketUseCase`, `PATCH /tickets/{id}`)

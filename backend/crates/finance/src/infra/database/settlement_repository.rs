@@ -240,7 +240,19 @@ impl SettlementRepository for PgSettlementRepository {
         company_id: Uuid,
         partner_id: Uuid,
     ) -> Result<Vec<PartnerCreditLine>, RepositoryError> {
-        super::partner_credits::of_partner(&self.pool, company_id, partner_id).await
+        super::partner_credits::find(&self.pool, company_id, Some(partner_id), None).await
+    }
+
+    async fn partner_credit(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<PartnerCreditLine>, RepositoryError> {
+        Ok(
+            super::partner_credits::find(&self.pool, company_id, None, Some(id))
+                .await?
+                .pop(),
+        )
     }
 
     async fn find(

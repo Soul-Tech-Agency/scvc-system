@@ -23,13 +23,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan } from "@/lib/account/active-company-context";
 import { useActiveCompanyId, useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
-import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import type { Settlement } from "../api/settlements";
+import { CREDIT_USE, CUSTOMER_CREDIT_TEXTS } from "../lib/customer-credit-texts";
 import { ENCONTRO_LABEL } from "../lib/encontro-texts";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
@@ -85,6 +86,7 @@ import { MAX_DOCUMENTS } from "../documents/lib/labels";
 import { AttachDocumentDialog } from "../documents/components/attach-document-dialog";
 import { DocumentsSection } from "../documents/components/documents-section";
 import { RECEIPT_COLUMN, SettlementReceiptCell } from "../documents/components/settlement-receipt-cell";
+import { CustomerCreditNotice } from "./customer-credit";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { OffsetBadge, OverdueBadge, SystemCategoryBadge, TitleKindBadge, TitleStatusBadge } from "./finance-badges";
 import { PaidByOtherDialog, UndoPaidByOtherDialog, type UndoTarget } from "./paid-by-other-dialogs";
@@ -271,28 +273,6 @@ function OriginNotices({ title }: { title: TitleDetail }) {
       {title.origin === WITHHELD_TAX_ORIGIN ? <WithheldTaxNotice /> : null}
       {isUndone || SELF_EXPLAINED_ORIGINS.includes(title.origin) ? null : <CreatedByNotice title={title} />}
     </>
-  );
-}
-
-function CustomerCreditNotice({ credits }: { credits: NonNullable<TitleWithPaymentAccount["customer_credits"]> }) {
-  if (credits.length === 0) return null;
-  const total = credits.reduce((sum, credit) => sum + credit.amount, 0);
-  return (
-    <Alert variant="info" role="status">
-      <Info aria-hidden="true" />
-      <AlertDescription className="flex flex-col items-start gap-1">
-        <p>{`Este cliente tem crédito de ${formatMoney(total)}. O valor não é descontado sozinho de nenhuma conta.`}</p>
-        <ul className="flex flex-col gap-1">
-          {credits.map((credit) => (
-            <li key={credit.id} className="wrap-anywhere whitespace-pre-line">
-              {`${formatMoney(credit.amount)}, recebido em ${formatCalendarDate(credit.settled_on)}, da conta a receber `}
-              <TextLink href={titleHref(credit.title_id, "receivable")}>{credit.title_description}</TextLink>
-              {`. ${credit.created_by_name ? `Deixado como crédito por ${credit.created_by_name}. ` : ""}${credit.reason ? `Motivo: ${credit.reason}` : ""}`}
-            </li>
-          ))}
-        </ul>
-      </AlertDescription>
-    </Alert>
   );
 }
 
@@ -624,6 +604,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
   }
   if (settlement.card_label) return <>{paidWithLabelText(settlement.card_label.name)}</>;
   if (settlement.offset_purpose === "encontro") return <>{ENCONTRO_LABEL}</>;
+  if (settlement.offset_purpose === CREDIT_USE) return <>{CUSTOMER_CREDIT_TEXTS.settledBy}</>;
   if (offset) {
     return (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -662,7 +643,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
 }
 
 function MovedValue({ settlement }: { settlement: Settlement }) {
-  if (!settlement.offset && !settlement.card_label && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro") return <Money value={settlement.net} />;
+  if (!settlement.offset && !settlement.card_label && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro" && settlement.offset_purpose !== CREDIT_USE) return <Money value={settlement.net} />;
   return (
     <>
       <span aria-hidden="true">—</span>
@@ -701,9 +682,9 @@ function SettlementsSection({
   const canRefund = useCan("settlement:create") && canUseShared;
   const canReadPayments = useCan("settlement:read");
   const showsReceiptLine = (settlement: Settlement) =>
-    !restrictedDocuments && settlement.offset === null && settlement.offset_purpose !== "encontro" && settlement.offset_purpose !== REFUND_SETTLEMENT && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
+    !restrictedDocuments && settlement.offset === null && settlement.offset_purpose !== "encontro" && settlement.offset_purpose !== CREDIT_USE && settlement.offset_purpose !== REFUND_SETTLEMENT && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
   const reverseButton = (settlement: Settlement, wide: boolean) =>
-    canReverse && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro" && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
+    canReverse && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro" && settlement.offset_purpose !== CREDIT_USE && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
         type="button"
         variant="outline"
@@ -1118,7 +1099,7 @@ function TitleView({
         }
       />
       <OriginNotices title={title} />
-      <CustomerCreditNotice credits={title.customer_credits ?? []} />
+      <CustomerCreditNotice title={title} companyId={companyId} />
       <section aria-labelledby="a-conta" className="flex flex-col gap-3">
         <SectionHeading id="a-conta">{TITLE_PAGE_TEXTS.about}</SectionHeading>
         <LabeledValueList>

@@ -6,9 +6,12 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::{TicketAliasMap, TicketSources, ensure_harvest_open, rule};
+use super::{
+    MANUAL_TICKET_HARVEST_CLOSED, TicketAliasMap, TicketSources, ensure_harvest_open, rule,
+};
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::direction::Direction;
 
 /// Off in the release that teaches `inventory` to read `TicketStockRequested.without_harvest`: a
 /// version before it ignores the field and picks a harvest. On only in a later release.
@@ -172,6 +175,9 @@ impl ChooseWithoutHarvestUseCase {
         if !ticket.choose_without_harvest(without_harvest)? {
             return Ok(());
         }
+        if without_harvest {
+            self.ensure_not_counted(actor.company_id(), &ticket).await?;
+        }
         let aliases =
             TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
         if let Some(product_id) = aliases.links(&ticket).product_id {
@@ -194,6 +200,37 @@ impl ChooseWithoutHarvestUseCase {
         .after(choice_json(&ticket));
         self.ticket_repository.save(&ticket, &action, &[]).await?;
         Ok(())
+    }
+
+    /// A closing takes only exits. One made after this reading is met by `repost_surplus_tickets`.
+    async fn ensure_not_counted(
+        &self,
+        company_id: Uuid,
+        ticket: &Ticket,
+    ) -> Result<(), UseCaseError> {
+        if ticket.direction() != Direction::Outbound {
+            return Ok(());
+        }
+        match self
+            .sources
+            .closed_harvests
+            .counting(company_id, ticket.id())
+            .await?
+        {
+            Some(harvest) => Err(UseCaseError::Refused {
+                code: MANUAL_TICKET_HARVEST_CLOSED,
+                message: format!(
+                    "A safra {} está fechada e este ticket já entrou na conta do fechamento. Para \
+                     deixá-lo sem safra, reabra a safra, marque o ticket e feche de novo. Se a \
+                     sobra já foi lançada no estoque, reabrir não a desfaz: acerte a diferença \
+                     com um ajuste de estoque.",
+                    harvest.name
+                ),
+                reason: None,
+                harvest_id: Some(harvest.id),
+            }),
+            None => Ok(()),
+        }
     }
 }
 
@@ -449,6 +486,55 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn an_exit_a_closing_in_force_counted_is_refused_and_the_others_go_on() {
+        let world = World::new().linked();
+        let mut request = world.request();
+        request.external_id = "9003".to_string();
+        request.direction = "outbound".to_string();
+        let counted = world.import_request(request).await;
+        world.store.update_ticket(counted.id(), |ticket| {
+            ticket.record_rejected("insufficient_stock");
+        });
+        let other = another_refused(&world).await;
+        let closed = FakeClosedHarvests::default().counted(
+            world.company_id,
+            counted.id(),
+            HarvestRef {
+                id: Uuid::now_v7(),
+                name: "Milho 2024/25".to_string(),
+            },
+        );
+        let sources = TicketSources {
+            closed_harvests: Arc::new(closed),
+            ..world.sources()
+        };
+
+        let choices = choose(
+            &world,
+            sources,
+            &owner(world.company_id),
+            vec![counted.id(), other.id()],
+            true,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            codes(&choices),
+            [Some("manual_ticket_harvest_closed"), None]
+        );
+        let message = &choices[0].refusal.as_ref().unwrap().message;
+        assert!(
+            message.starts_with("A safra Milho 2024/25 está fechada"),
+            "{message}"
+        );
+        assert!(message.contains("reabra a safra"), "{message}");
+        let stored = |id| world.store.ticket(id).unwrap();
+        assert!(!stored(counted.id()).stock().without_harvest());
+        assert!(stored(other.id()).stock().without_harvest());
+    }
+
     /// Another person changes the ticket between its reading and its saving.
     struct ChangedMeanwhile {
         store: Arc<FakeStore>,
@@ -467,6 +553,14 @@ mod tests {
             self.store.update_ticket(self.ticket_id, |ticket| {
                 *ticket = ticket.with_next_version();
             });
+            Ok(None)
+        }
+
+        async fn counting(
+            &self,
+            _company_id: Uuid,
+            _ticket_id: Uuid,
+        ) -> Result<Option<HarvestRef>, UseCaseError> {
             Ok(None)
         }
     }

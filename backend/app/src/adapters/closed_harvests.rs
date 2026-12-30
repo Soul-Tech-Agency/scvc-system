@@ -43,6 +43,32 @@ impl weighing::ClosedHarvests for InventoryFinanceClosedHarvests {
                 name: harvest.name,
             }))
     }
+
+    async fn counting(
+        &self,
+        company_id: Uuid,
+        ticket_id: Uuid,
+    ) -> Result<Option<weighing::HarvestRef>, UseCaseError> {
+        let ids: Vec<Uuid> = finance::ticket_commercial_links(&self.pool, company_id, ticket_id)
+            .await?
+            .into_iter()
+            .filter(|link| link.kind == finance::TicketCommercialLinkKind::HarvestClosing)
+            .filter_map(|link| link.harvest_id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(None);
+        }
+        let in_force =
+            finance::find_harvests_with_closing_in_force(&self.pool, company_id, &ids).await?;
+        Ok(inventory::find_harvests(&self.pool, company_id, &ids)
+            .await?
+            .into_iter()
+            .find(|harvest| in_force.contains(&harvest.id))
+            .map(|harvest| weighing::HarvestRef {
+                id: harvest.id,
+                name: harvest.name,
+            }))
+    }
 }
 
 #[cfg(test)]
@@ -105,6 +131,52 @@ mod tests {
                 id: harvest_id,
                 name: "Soja 2025/26".to_string(),
             })
+        );
+    }
+
+    #[sqlx::test]
+    async fn a_ticket_is_counted_only_by_a_closing_in_force_of_its_company(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        finance::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let ticket_id = Uuid::now_v7();
+        let harvest_id = harvest_of(&pool, company_id, "Milho 2025/26", "corn").await;
+        close(&pool, company_id, harvest_id, false).await;
+        sqlx::query(
+            "INSERT INTO finance.harvest_closing_tickets
+               (closing_id, ticket_id, product_id, quantity, second_weighing_at)
+             SELECT id, $1, $2, 1000, now() FROM finance.harvest_closings",
+        )
+        .bind(ticket_id)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let harvests = InventoryFinanceClosedHarvests::new(pool.clone());
+
+        let found = harvests.counting(company_id, ticket_id).await.unwrap();
+        assert_eq!(
+            found,
+            Some(weighing::HarvestRef {
+                id: harvest_id,
+                name: "Milho 2025/26".to_string(),
+            })
+        );
+        for (company, ticket) in [(company_id, Uuid::now_v7()), (Uuid::now_v7(), ticket_id)] {
+            assert_eq!(harvests.counting(company, ticket).await.unwrap(), None);
+        }
+
+        sqlx::query(
+            "UPDATE finance.harvest_closings
+             SET reopened_at = now(), reopened_by = $1, reopen_reason = 'Ajuste da safra'",
+        )
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            harvests.counting(company_id, ticket_id).await.unwrap(),
+            None
         );
     }
 

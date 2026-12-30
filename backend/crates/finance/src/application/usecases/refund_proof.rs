@@ -6,7 +6,7 @@ use uuid::Uuid;
 use super::commercial::payment_month;
 use super::{Repositories, brl, period_lock, rule};
 use crate::application::repositories::traits::document_repository::{
-    DocumentView, RefundFile, RefundProof,
+    DocumentView, RefundFile, RefundProof, TargetInfo,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::document::LinkTarget;
@@ -46,7 +46,7 @@ pub fn require(
                 Some(proved) => Err(UseCaseError::Conflict {
                     code: "refund_proof_amount_differs",
                     message: format!(
-                        "O comprovante da devolução é de {}, e a baixa foi de {}. Se está certo, confirme o estorno de novo.",
+                        "O comprovante da devolução é de {}, e o valor devolvido é de {}. Se está certo, confirme de novo.",
                         brl(proved),
                         brl(paid)
                     ),
@@ -57,7 +57,7 @@ pub fn require(
         (RefundProof::OfThePayment, _) => Err(proof_of_the_payment()),
         (RefundProof::Missing, None) => Err(rule(
             "refund_proof_required",
-            "Anexe o comprovante de que o dinheiro foi devolvido para estornar esta baixa.",
+            "Anexe o comprovante de que o dinheiro foi devolvido.",
         )),
         (RefundProof::Missing, Some(company)) => Err(UseCaseError::Domain(DomainError::Rule {
             code: "refund_proof_required",
@@ -83,22 +83,26 @@ pub fn proof_of_the_refund() -> UseCaseError {
     )
 }
 
-/// What a proof of a refund is attached to: live payments of the four operations, in open months.
+/// What a proof of a refund is attached to: live payments of the four operations, in open months,
+/// or a payment whose money stayed as the customer's credit, for when it is given back.
 pub async fn check_targets(
     repositories: &Repositories,
     actor: &Actor,
     doc_type: DocType,
-    links: &[LinkTarget],
+    targets: &[TargetInfo],
 ) -> Result<(), UseCaseError> {
     actor.require("settlement:delete")?;
     let company_id = actor.company_id();
-    for link in links {
-        let LinkTarget::Settlement(id) = link else {
+    for target in targets {
+        let LinkTarget::Settlement(id) = target.target else {
             return Err(not_asked());
         };
+        if target.settlement_reversed && target.credited && doc_type == DocType::Comprovante {
+            continue;
+        }
         let settlement = repositories
             .settlements
-            .find(company_id, *id)
+            .find(company_id, id)
             .await?
             .ok_or(UseCaseError::NotFound("settlement"))?;
         let title = repositories
