@@ -77,6 +77,7 @@ impl Staged {
                 fields: env.directories.clone(),
                 finance: env.directories.clone(),
                 storage: env.storage.clone(),
+                closed_months: Arc::new(FakeClosedMonths::default()),
             },
             uploads.clone(),
             Arc::new(FixedClock(T0.parse().unwrap())),

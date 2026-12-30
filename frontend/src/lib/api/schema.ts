@@ -53867,7 +53867,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not 100% (`allocation_sum`), a default before this month (`invalid`, `valid_from`) or invalid data (`invalid`) */
+            /** @description Not 100% (`allocation_sum`), a default before this month (`invalid`, `valid_from`), invalid data (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -53939,6 +53939,15 @@ export interface operations {
             };
             /** @description No override for that month (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Its month is closed in the financeiro (`period_closed`, with `month`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -54822,7 +54831,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A personnel title outside a payroll category (`guide_category_not_payroll`), a Funrural/other title in one (`guide_category_payroll`), or invalid data (`invalid`) */
+            /** @description A personnel title outside a payroll category (`guide_category_not_payroll`), a Funrural/other title in one (`guide_category_payroll`), invalid data (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54983,6 +54992,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Its month is closed in the financeiro (`period_closed`, with `month`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Unexpected error (`internal`) */
             500: {
                 headers: {
@@ -55067,7 +55085,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Category rules or invalid data, or the guide was removed (`guide_removed`) */
+            /** @description Category rules or invalid data, the guide was removed (`guide_removed`), or its month is closed in the financeiro (`period_closed`, with `month`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55333,7 +55351,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A failed import (`import_failed`), the re-parse found errors (`import_problems`, with `problems`), or invalid totals (`invalid`) */
+            /** @description A failed import (`import_failed`), the re-parse found errors (`import_problems`, with `problems`), invalid totals (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56683,7 +56701,7 @@ export interface operations {
                     "application/json": components["schemas"]["RunExistsBody"];
                 };
             };
-            /** @description Invalid data (`invalid`, with `field`), or over the money cap (`payroll_overflow`) */
+            /** @description Invalid data (`invalid`, with `field`), over the money cap (`payroll_overflow`), or its month is closed in the financeiro (`period_closed`, with `month`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -57114,7 +57132,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No reason (`invalid`) */
+            /** @description No reason (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -57278,7 +57296,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data or no reason (`invalid`) */
+            /** @description Invalid data or no reason (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`) */
             422: {
                 headers: {
                     [name: string]: unknown;

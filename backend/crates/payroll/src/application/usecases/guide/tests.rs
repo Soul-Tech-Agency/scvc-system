@@ -9,7 +9,7 @@ use super::update::{UpdateGuideRequest, UpdateGuideUseCase};
 use super::{LineRequest, TitleRequest};
 use crate::application::ports::finance_directory::{FinancePayment, FinanceTitle, PaymentKind};
 use crate::application::usecases::fixtures::{
-    World, conflict_code, folha, forbidden, member, rule_code,
+    World, closed_month, conflict_code, folha, forbidden, member, rule_code,
 };
 use crate::enterprise::entities::revenue_code::RevenueCode;
 use crate::enterprise::value_objects::kinds::GuideComponent;
@@ -461,4 +461,51 @@ async fn a_bill_the_accountant_is_not_offered_answers_as_a_missing_one() {
         ));
     }
     assert!(bills.setup.world.store.action_names().is_empty());
+}
+
+#[tokio::test]
+async fn a_guide_of_a_closed_month_is_not_recorded_changed_or_removed_until_it_reopens() {
+    let setup = setup();
+    let company_id = setup.world.company_id;
+    let actor = folha(company_id);
+    let store = &setup.world.store;
+    let month = "2026-10-01".parse().unwrap();
+    let link = || darf(&setup, vec![(setup.personnel, "personnel")]);
+    let update = |id| UpdateGuideRequest {
+        id,
+        version: 1,
+        titles: None,
+        lines: None,
+    };
+    let remove = |id| RemoveGuideRequest { id, version: 1 };
+    let updates = UpdateGuideUseCase::new(store.clone(), setup.world.payables());
+    let removals = RemoveGuideUseCase::new(store.clone());
+
+    store.closed_months.close(company_id, month);
+    let recorded = record(&setup).handle(&actor, link()).await;
+    assert_eq!(
+        closed_month(recorded.map(|response| response.data)),
+        "2026-10-01"
+    );
+    assert!(store.guides.lock().unwrap().is_empty());
+
+    store.closed_months.reopen(company_id, month);
+    let id = record(&setup)
+        .handle(&actor, link())
+        .await
+        .unwrap()
+        .data
+        .id();
+    store.closed_months.close(company_id, month);
+    let updated = updates.handle(&actor, update(id)).await;
+    assert_eq!(
+        closed_month(updated.map(|response| response.data)),
+        "2026-10-01"
+    );
+    let removed = removals.handle(&actor, remove(id)).await;
+    assert_eq!(closed_month(removed.map(|_| ())), "2026-10-01");
+    assert_eq!(store.action_names(), ["payroll.guide.link"]);
+
+    store.closed_months.reopen(company_id, month);
+    removals.handle(&actor, remove(id)).await.unwrap();
 }

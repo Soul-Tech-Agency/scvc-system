@@ -25,6 +25,7 @@ use super::staged::NoStagedUploads;
 use super::{Ports, routes, usecases};
 use crate::application::ports::clock::FixedClock;
 use crate::application::ports::fakes::FakeDirectories;
+use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::usecases::company::purge::{
     PurgeCompanyPayrollRequest, PurgeCompanyPayrollUseCase,
 };
@@ -91,6 +92,7 @@ impl Env {
                 fields: self.directories.clone(),
                 finance: self.directories.clone(),
                 storage: self.storage.clone(),
+                closed_months: Arc::new(FakeClosedMonths::default()),
             },
             Arc::new(NoStagedUploads),
             Arc::new(FixedClock(now.parse::<DateTime<Utc>>().unwrap())),

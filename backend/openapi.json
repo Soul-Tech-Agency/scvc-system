@@ -41856,7 +41856,7 @@
             }
           },
           "422": {
-            "description": "Not 100% (`allocation_sum`), a default before this month (`invalid`, `valid_from`) or invalid data (`invalid`)",
+            "description": "Not 100% (`allocation_sum`), a default before this month (`invalid`, `valid_from`), invalid data (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -41951,6 +41951,16 @@
           },
           "404": {
             "description": "No override for that month (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Its month is closed in the financeiro (`period_closed`, with `month`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43068,7 +43078,7 @@
             }
           },
           "422": {
-            "description": "A personnel title outside a payroll category (`guide_category_not_payroll`), a Funrural/other title in one (`guide_category_payroll`), or invalid data (`invalid`)",
+            "description": "A personnel title outside a payroll category (`guide_category_not_payroll`), a Funrural/other title in one (`guide_category_payroll`), invalid data (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43274,6 +43284,16 @@
               }
             }
           },
+          "422": {
+            "description": "Its month is closed in the financeiro (`period_closed`, with `month`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Unexpected error (`internal`)",
             "content": {
@@ -43385,7 +43405,7 @@
             }
           },
           "422": {
-            "description": "Category rules or invalid data, or the guide was removed (`guide_removed`)",
+            "description": "Category rules or invalid data, the guide was removed (`guide_removed`), or its month is closed in the financeiro (`period_closed`, with `month`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43721,7 +43741,7 @@
             }
           },
           "422": {
-            "description": "A failed import (`import_failed`), the re-parse found errors (`import_problems`, with `problems`), or invalid totals (`invalid`)",
+            "description": "A failed import (`import_failed`), the re-parse found errors (`import_problems`, with `problems`), invalid totals (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45505,7 +45525,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`), or over the money cap (`payroll_overflow`)",
+            "description": "Invalid data (`invalid`, with `field`), over the money cap (`payroll_overflow`), or its month is closed in the financeiro (`period_closed`, with `month`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46079,7 +46099,7 @@
             }
           },
           "422": {
-            "description": "No reason (`invalid`)",
+            "description": "No reason (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -46291,7 +46311,7 @@
             }
           },
           "422": {
-            "description": "Invalid data or no reason (`invalid`)",
+            "description": "Invalid data or no reason (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)",
             "content": {
               "application/json": {
                 "schema": {

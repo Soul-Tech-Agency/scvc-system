@@ -305,6 +305,7 @@ fn api_routes(
     let products = Arc::new(InventoryProductCatalog::new(pool.clone()));
     let harvests = Arc::new(InventoryHarvestCatalog::new(pool.clone()));
     let closed_months = Arc::new(FinanceClosedMonths::new(pool.clone()));
+    let closed_months_of_writes = Arc::new(FinanceClosedMonths::apart(&pool));
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
 
@@ -375,7 +376,7 @@ fn api_routes(
                 Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
                 Arc::new(WeighingCoveredTickets),
                 Arc::new(FinanceUndoGuard::new(pool.clone())),
-                Arc::new(FinanceClosedMonths::apart(&pool)),
+                closed_months_of_writes.clone(),
                 config.inventory_batch,
                 inventory::GrainDebtDirectories {
                     shareholders: grain_debt_finance.clone(),
@@ -584,6 +585,7 @@ fn api_routes(
                     fields: Arc::new(FarmingFieldDirectory::new(pool.clone())),
                     finance: Arc::new(FinancePayrollDirectory::new(pool.clone())),
                     storage: gateways.file_storage.clone(),
+                    closed_months: closed_months_of_writes,
                 },
                 staged.clone(),
             ),

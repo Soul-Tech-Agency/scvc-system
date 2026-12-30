@@ -16,7 +16,7 @@ One month, all accounts. The owner sees what is still open, goes to each account
 | Novembro de 2026  [Aberto]                     [ Reabrir mês ] / [ Fechar mês ]|
 | 2 de 4 contas fechadas. O mês fecha sozinho quando a última conta fechar.    |
 |                                                                              |
-| (i) O mês fechado ainda não trava notas fiscais, preço das compras de grão, Funrural, folha, ...        |
+| (i) O mês fechado ainda não trava notas fiscais, preço das compras de grão, Funrural, ...               |
 | (!) Uma nota deste mês foi cancelada na SEFAZ depois do fechamento. ...      |
 |                                                                              |
 | Contas                                                                       |
@@ -55,9 +55,9 @@ A non-owner sees no button. For a month that is Aberto and whose accounts are al
 
 | Notice | When | Component and text |
 |---|---|---|
-| Not locked yet | month Fechado or about to close | `Alert` info: "O mês fechado ainda não trava notas fiscais, preço das compras de grão, Funrural, folha, compensações da troca por insumos nem estoque." (user, 2026-12-29: say only what the server locks today). "preço das compras de grão" and "Funrural" only for a grain merchant; "estoque" leaves the sentence when `locks.stock` is true (6.28) |
+| Not locked yet | month Fechado or about to close | `Alert` info: "O mês fechado ainda não trava notas fiscais, preço das compras de grão, Funrural, compensações da troca por insumos nem estoque." (user, 2026-12-29: say only what the server locks today). "preço das compras de grão" and "Funrural" only for a grain merchant; "estoque" leaves the sentence when `locks.stock` is true (6.28) |
 | After the close | `changed_after_close` true | `Alert` warning, `TriangleAlert`, title "Alterado após o fechamento", text "Depois do fechamento de {mm/aaaa}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar.", and under it the list of what changed, each with a link: "{dd/mm/aaaa} · Nota {número} cancelada na SEFAZ" → the note |
-| Reopened | state Reaberto | `Alert` warning, `LockOpen`: "Este mês está reaberto: valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias voltam a aceitar alterações." (with `locks.stock` true, "estoque" closes the list) |
+| Reopened | state Reaberto | `Alert` warning, `LockOpen`: "Este mês está reaberto: valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha voltam a aceitar alterações." (with `locks.stock` true, "estoque" closes the list) |
 | Why it is not closed | none: each account's state says it |
 
 How the mark clears (Q-26) is the API's: the page shows the mark when `changed_after_close` is true, and every past mark stays in "Histórico do fechamento" as an event entry. Either answer fits: with (a) a new close starts without the mark and the old one is in the history; with (b) the mark stays and the list under the `Alert` keeps growing.
@@ -95,7 +95,7 @@ A short list, in plain words, that says what a closed month locks, with the stat
 | Notas fiscais recebidas | both | "Ainda não trava, mesmo com o mês fechado" | idem |
 | Preço das compras de grão | grain merchant | "Ainda não trava, mesmo com o mês fechado" | idem |
 | Funrural | grain merchant | "Ainda não trava, mesmo com o mês fechado" | idem |
-| Folha de pagamento | both | "Ainda não trava, mesmo com o mês fechado" | idem |
+| Folha de pagamento | both | "Travado: folhas, guias e rateios desta competência" | "Trava quando o mês fecha" |
 | Compensações da troca por insumos | both | "Ainda não trava, mesmo com o mês fechado" | idem |
 | Pagamentos entre companhias | both | "Travado: com data neste mês, se o mês estiver fechado em qualquer uma das duas companhias" | "Trava quando o mês fecha em qualquer uma das duas companhias" |
 | Estoque, `locks.stock` false | both | "Ainda não trava, mesmo com o mês fechado" | idem |

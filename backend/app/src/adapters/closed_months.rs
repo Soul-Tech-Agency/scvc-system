@@ -77,6 +77,23 @@ impl fiscal::ClosedMonths for FinanceClosedMonths {
     }
 }
 
+#[async_trait]
+impl payroll::ClosedMonths for FinanceClosedMonths {
+    async fn closed(
+        &self,
+        company_id: Uuid,
+        months: &[NaiveDate],
+    ) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
+        finance::find_payroll_closed_months(&self.pool, company_id, months)
+            .await
+            .inspect_err(|error| {
+                if without_connection(error) {
+                    tracing::error!(%company_id, "the month check of a payroll write had no connection: the write is undone");
+                }
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use futures_util::future::join_all;
@@ -103,6 +120,31 @@ mod tests {
 
         assert!(answers.into_iter().all(|answer| answer.unwrap().is_empty()));
     }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_payroll_sees_only_its_company_s_closed_months(pool: PgPool) {
+        finance::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let months: [NaiveDate; 2] = ["2026-07-01".parse().unwrap(), "2026-08-01".parse().unwrap()];
+        sqlx::query(
+            "INSERT INTO finance.month_closes
+               (id, company_id, month, closed_by, closed_at, close_cause)
+             VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')",
+        )
+        .bind(company_id)
+        .bind(months[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+        let port: &dyn payroll::ClosedMonths = &FinanceClosedMonths::apart(&pool);
+
+        let own = port.closed(company_id, &months).await.unwrap();
+        let other = port.closed(Uuid::now_v7(), &months).await.unwrap();
+
+        assert_eq!(own, BTreeSet::from([months[0]]));
+        assert!(other.is_empty());
+    }
+
     #[sqlx::test(migrations = false)]
     async fn a_check_without_a_connection_is_logged_and_the_next_one_answers(pool: PgPool) {
         finance::migrate(&pool).await.unwrap();

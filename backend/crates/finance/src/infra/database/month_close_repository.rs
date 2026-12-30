@@ -39,6 +39,15 @@ pub async fn find_closed_months(
     closed_months_under(STOCK_LOCK_ACTIVE, pool, company_id, months).await
 }
 
+/// The closed months the payroll is locked in.
+pub async fn find_payroll_closed_months(
+    pool: &PgPool,
+    company_id: Uuid,
+    months: &[NaiveDate],
+) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
+    closed_months_under(true, pool, company_id, months).await
+}
+
 async fn closed_months_under(
     lock_active: bool,
     pool: &PgPool,

@@ -7,6 +7,8 @@ use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use crate::application::ports::closed_months::{ClosedMonths, month_closed};
+use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::application::repositories::traits::charge_profile_repository::{
     ChargeProfileRepository, NOT_AFTER_LATEST,
@@ -64,6 +66,7 @@ pub struct FakeStore {
     pub guides: Mutex<Vec<Guide>>,
     pub actions: Mutex<Vec<ActionPerformed>>,
     pub attach_failure: Mutex<Option<AttachFailure>>,
+    pub closed_months: FakeClosedMonths,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,6 +82,23 @@ pub enum AttachFailure {
 impl FakeStore {
     pub fn new() -> Arc<Self> {
         Arc::new(Self::default())
+    }
+
+    async fn ensure_open(
+        &self,
+        company_id: Uuid,
+        competence: Competence,
+    ) -> Result<(), RepositoryError> {
+        let month = competence.first_day();
+        match self
+            .closed_months
+            .closed(company_id, &[month])
+            .await?
+            .first()
+        {
+            Some(month) => Err(month_closed(*month)),
+            None => Ok(()),
+        }
     }
 
     fn record(&self, action: &ActionPerformed) {
@@ -780,6 +800,7 @@ impl RunRepository for FakeStore {
         snapshots: &[Allocation],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        self.ensure_open(run.company_id(), run.competence()).await?;
         let mut runs = self.runs.lock().unwrap();
         if runs.iter().any(|stored| {
             stored.company_id() == run.company_id()
@@ -804,6 +825,16 @@ impl RunRepository for FakeStore {
         snapshots: &[Allocation],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        let competence = self
+            .runs
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|run| run.id() == version.run_id())
+            .map(Run::competence);
+        if let Some(competence) = competence {
+            self.ensure_open(version.company_id(), competence).await?;
+        }
         let mut versions = self.versions.lock().unwrap();
         if versions.iter().any(|stored| {
             stored.company_id() == version.company_id()
@@ -1241,6 +1272,8 @@ impl GuideRepository for FakeStore {
     }
 
     async fn add(&self, guide: &Guide, action: &ActionPerformed) -> Result<(), RepositoryError> {
+        self.ensure_open(guide.company_id(), guide.competence())
+            .await?;
         let mut guides = self.guides.lock().unwrap();
         let taken = guides
             .iter()
@@ -1269,6 +1302,8 @@ impl GuideRepository for FakeStore {
         _at: chrono::DateTime<Utc>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        self.ensure_open(guide.company_id(), guide.competence())
+            .await?;
         let mut guides = self.guides.lock().unwrap();
         let taken = guides
             .iter()
@@ -1338,6 +1373,10 @@ impl AllocationRepository for FakeStore {
         allocations: &[Allocation],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
+        for allocation in allocations {
+            self.ensure_open(allocation.company_id(), allocation.valid_from())
+                .await?;
+        }
         let mut stored = self.allocations.lock().unwrap();
         for allocation in allocations {
             for old in stored.iter_mut().filter(|old| {
@@ -1374,6 +1413,7 @@ impl AllocationRepository for FakeStore {
         competence: Competence,
         action: &ActionPerformed,
     ) -> Result<bool, RepositoryError> {
+        self.ensure_open(company_id, competence).await?;
         let mut stored = self.allocations.lock().unwrap();
         let mut cleared = false;
         for old in stored.iter_mut().filter(|old| {
