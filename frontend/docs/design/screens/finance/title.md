@@ -69,6 +69,7 @@ Phone (360 px): the pairs stack; each parcela is a block (number and due date as
 | Title | the `description` as it came ("Compra de Soja em 14/10/2026") |
 | Badges | the kind, the situation, the mark Vencida (6.9) |
 | Button "Dar baixa" | `default`; owner or `settlement:create`; the conta is not settled; opens the dialog on the next open parcela |
+| Button "Baixar nas duas companhias" | `outline`; only with `can_settle_both_sides`, on an inter-company conta: `settle-both-sides.md` |
 | Button "Editar" | `outline`; owner or `title:update`; goes to `/financeiro/{tipo}/{id}/editar` |
 | Menu "Mais ações" | (grain merchant, conta a pagar, #128 S0) "Pago em nome do sócio", or "Desmarcar" when the conta has a mark: owner, or `shareholder_account:read` **and** `shareholder_account:post` **and** `title:read`; hidden on a salary, a monthly withholding, an inter-company payable and a conta a receber; with no baixa yet it is `aria-disabled="true"` with the second line "Dê baixa na conta antes de marcar." Dialogs and texts: `shareholder-position.md` section 3; "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `title:delete`, `text-destructive`; only on a conta typed by hand: a generated one has no "Remover" here, and its notice below says how it leaves, FIN-09; disabled with a second line when the conta has a baixa: "Estorne as baixas antes.") |
 
@@ -165,6 +166,8 @@ One row per baixa not removed, in the order the API sends (`settlements` of `GET
 Under the table: "O que sai da conta é o valor, mais juros e multa, menos o desconto." (a receber: "O que entra na conta…").
 
 **Conta de outra companhia (#78):** a baixa of kind `intercompany` reads "Paga com a conta {conta} da {companhia}" (no link), its estorno goes through the payment, and an inter-company conta (origin `intercompany_payable` / `intercompany_receivable`) shows the other company's name instead of a parceiro, its origin "Acerto entre companhias", and no "Como pagar": `intercompany-payment.md` sections 3 and 4.
+
+**Baixa nas duas companhias (SOC-22):** a baixa with `both_sides` reads "Baixada também na {companhia}", has no "Corrigir", and its estorno undoes both companies: `settle-both-sides.md`.
 
 **Troca por insumos (barter, #60 slice 1):** a baixa of kind "Compensado na troca" in this table, and its estorno is specified in `contract-barter.md`.
 

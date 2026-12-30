@@ -10,6 +10,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::usecases::document::sees_payroll;
+use crate::application::usecases::intercompany::both_sides::settled_on_both_sides;
 use crate::application::usecases::not_charged::origin_guard;
 use crate::application::usecases::{Ports, Repositories, rule};
 use crate::enterprise::entities::settlement::Settlement;
@@ -89,7 +90,8 @@ pub fn installment_marked(to: &str) -> UseCaseError {
     )
 }
 
-/// While an installment is owed to who paid it, what was settled before the mark stays as it is.
+/// While an installment is owed to who paid it, what was settled before the mark stays as it is. A
+/// balance paid in two companies at once is never undone in one of them.
 pub async fn check_reversal(
     repositories: &Repositories,
     ports: &Ports,
@@ -97,6 +99,15 @@ pub async fn check_reversal(
     title: &Title,
     settlement: &Settlement,
 ) -> Result<(), UseCaseError> {
+    if title.origin().intercompany_payment_id().is_some()
+        && !repositories
+            .sharing
+            .paid_on_both_sides(actor.company_id(), &[settlement.id()])
+            .await?
+            .is_empty()
+    {
+        return Err(settled_on_both_sides());
+    }
     match title.owed_after(settlement.installment_number(), settlement.created_at()) {
         Some(partner_id) => Err(installment_marked(
             &owed_to(repositories, ports, actor, title, partner_id).await?,

@@ -37,7 +37,7 @@ export function settlementActionName(
 }
 
 export function canRedoSettlement(
-  settlement: Pick<Settlement, "kind" | "offset" | "card"> & { offset_purpose?: string | null },
+  settlement: Pick<Settlement, "kind" | "offset" | "card" | "both_sides"> & { offset_purpose?: string | null },
 ): boolean {
-  return settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.card?.kind !== "credit" && settlement.kind !== "offset" && settlement.kind !== "intercompany" && settlement.offset === null;
+  return !settlement.both_sides && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.card?.kind !== "credit" && settlement.kind !== "offset" && settlement.kind !== "intercompany" && settlement.offset === null;
 }

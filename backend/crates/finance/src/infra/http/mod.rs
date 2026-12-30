@@ -23,6 +23,7 @@ mod harvest_closing;
 mod harvest_position;
 mod input_purchase;
 mod intercompany;
+mod intercompany_both_sides;
 mod intercompany_not_charged;
 mod not_charged;
 mod paid_by_other;
@@ -930,6 +931,10 @@ pub struct StatementsApiDoc;
         intercompany_not_charged::preview,
         intercompany_not_charged::register,
         intercompany_not_charged::reverse,
+        intercompany_both_sides::register,
+        intercompany_both_sides::terms,
+        intercompany_both_sides::reverse,
+        intercompany_both_sides::differing,
         title::list,
         title::get,
         title::update,
@@ -1504,6 +1509,15 @@ pub struct StatementsApiDoc;
         intercompany_not_charged::IntercompanySettlementReversalData,
         intercompany_not_charged::IntercompanySettlementData,
         intercompany_not_charged::IntercompanySettlementBody,
+        intercompany_both_sides::SettleBothSidesBody,
+        intercompany_both_sides::SettledBothSidesData,
+        intercompany_both_sides::SettledBothSidesBody,
+        intercompany_both_sides::ReverseBothSidesBody,
+        intercompany_both_sides::OtherCompanyAccountData,
+        intercompany_both_sides::BothSidesTermsData,
+        intercompany_both_sides::BothSidesTermsBody,
+        intercompany_both_sides::DifferingBalanceData,
+        intercompany_both_sides::DifferingBalanceListBody,
         attach_targets::AttachTargetsData,
         attach_targets::AttachTargetData,
         attach_targets::AttachLabelData,

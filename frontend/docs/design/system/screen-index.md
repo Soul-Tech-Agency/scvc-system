@@ -119,6 +119,7 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Documentos das contas (section of the conta, attach dialog, comprovante on the baixa, markers and 3 filters in the lists; payroll restriction) | none (section of `title.md`, dialogs, `titles.md`) | `screens/finance/document-attachments.md` |
 | Não cobrar uma conta (dialog with preview, "Não cobrado" section, selo, filter, estorno with reason; #140 N1) | none (changes the conta's page and the lists) | `screens/finance/not-charged-dialog.md` |
 | Não cobrar entre companhias (dialog with both sides, estorno in both; #140 N2) | none (changes the conta's page and the lists of an inter-company conta) | `screens/finance/not-charged-pair.md` |
+| Baixar o acerto nas duas companhias (dialog, estorno in both, list of differing balances; SOC-22) | none (changes the conta's page and "Contas entre companhias") | `screens/finance/settle-both-sides.md` |
 | Contas e caixa | `/financeiro/contas` | `screens/finance/accounts.md` |
 | Cadastrar ou editar conta bancária, caixa ou cartão | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |
 | Contas removidas (lista e restaurar) | `/financeiro/contas/removidas` | `screens/finance/removed-accounts.md` |

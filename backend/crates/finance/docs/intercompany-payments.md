@@ -12,7 +12,7 @@ ADR 0025 S1-B (Decision 3; Delta 1 D1.1, D1.4 to D1.6; Delta 2 D2.2, D2.3; Delta
 | `Title` payable | B | origin `intercompany_payable`, the same shape, system category `intercompany_payable`, no partner |
 | `IntercompanyPayment` | both | `finance.intercompany_payments`: each side's ids, the link, `net_amount`, `settled_on`, the snapshots `expense_company_name`, `account_company_name`, `account_name`, `description` (as they were at creation, Q-5) |
 
-The inter-company titles are ordinary titles otherwise: each company settles its own with an ordinary settlement (OQ-1/U-5 default). They name the other company instead of a partner (`counterpart_company_name`), and their partner never changes.
+The inter-company titles are ordinary titles otherwise: each company settles its own with an ordinary settlement (OQ-1/U-5 default), or both at once (Paying the balance on both sides at once). They name the other company instead of a partner (`counterpart_company_name`), and their partner never changes.
 
 **System categories** "Acerto entre companhias (a receber)" (income) and "(a pagar)" (expense), keys `intercompany_receivable`/`intercompany_payable`, are **not** among a company's defaults (`SystemCategory::INTERCOMPANY`, not `EVERY`). The first payment creates the missing one in each company in its own small commit before the payment's (`system_category_of`, `CategoryRepository::ensure_system`: `INSERT ... ON CONFLICT DO NOTHING`, then read back, so two first payments at once share the one category; "(sistema)" is appended when a live category already has the name, which is never changed; a name taken at that same moment, or both names taken, is the generic 409 `conflict`), audited `finance.category.register_system` in that company (D4.5).
 
@@ -137,6 +137,20 @@ Closes the same amount of the receivable in A and of the payable in B, together 
 - **Audit:** `finance.intercompany_settlement.create` / `.reverse`, one copy per company (the active one first), each with its own title and offset and the other company's **name** only; `/reason`, `/reversal_reason` and `/title/description` are personal; `read_permission` `title:read`.
 - **Locks:** the register locks the payment `FOR SHARE`, the reversal locks the pair's row `FOR UPDATE`, both before any title; then the titles, the pair, the offsets, the settlements.
 - **Export:** each company's `baixas.csv` and `compensacoes.csv` carry its own rows, "Não cobrado entre companhias".
+
+## Paying the balance on both sides at once (SOC-22, SOC-P2)
+
+`POST /intercompany-settlements/both-sides` `{ title_id, version, account_id, other_account_id, amount, settled_on }`, optional `Idempotency-Key`. One commit: an ordinary settlement and its lançamento in each company (the money leaves an account of who owes and enters an account of who receives), both titles lowered by the same amount, and one `finance.intercompany_settlements` row of kind `payment`, whose record ids are the two settlements. Any refusal leaves both as they were.
+
+- **Who:** a user with `settlement:create` in **both** companies (read live in the other one), otherwise 403. The recommendation of SOC-P2, still to be confirmed by the user. Closed to the assistant.
+- **Checks, in order:** amount; the title (404) and its payment, as "Não cobrar"; the other company purged (422 `intercompany_payment_side_purged`); the permission there; `version` (409); the same open amount in both titles (422 `intercompany_sides_differ`, never adjusted); each account live in its own company (404) and not a credit card's (422 on `account_id` or `other_account_id`); the date (not before either opening, not after today); the amount, which goes to the oldest open installment and has to fit in it; the month and the account open in both companies (422 `period_closed`, naming the company).
+- **No interest and no discount**, and not for the balance of a refund (`intercompany_settlement_titles`).
+- **What the screen reads:** `GET /intercompany-settlements/both-sides?title_id=` (`settlement:create` and `account:read` in both): the version, what is open in the oldest open installment, whether the companies differ, and the **names** of the other company's accounts, without balances or credit cards. `can_settle_both_sides` in `GET /titles/{id}` says who sees the action.
+- **Reversal:** `POST /intercompany-settlements/both-sides/{id}/reverse` `{ reason, version }`, from either company, with `settlement:delete` in **both**. One commit: both settlements and both transactions leave, both titles open again, the pair keeps who, when and why; attached proofs stay. Refused whole when the month or an account is closed in either company, or an account was removed. 404 when already undone. A live settlement of such a pair carries `both_sides` (the pair's id and the other company's name), and `DELETE /settlements/{id}` of one side answers 422 `settlement_on_both_sides`. Once the other company was purged, the side left is undone by that ordinary route.
+- The ordinary `POST /settlements` still settles one side, as before; whether to refuse it is the user's decision.
+- `GET /intercompany-settlements/differing` (`title:read` in both): the balances whose open amount differs between the companies. Read only.
+- **Audit:** `finance.settlement.register` and `finance.settlement.remove` in each company, with its own ids, the pair's id and the other company's name.
+- **Going back:** the version before reads these settlements as ordinary ones and lets one side be undone alone. The migration `20270203100000` only widens the kinds; its down refuses while a `payment` exists.
 
 ## Purge (D4.3)
 

@@ -6,6 +6,8 @@ use crate::infra::http::{
     NotChargedPreviewKey, intercompany_not_charged_router, with_owner_directory,
 };
 
+mod both_sides;
+
 const REASON: &str = "Despesa da outra companhia que não será cobrada.";
 const UNDO: &str = "Lançado na conta errada.";
 const PAIRS: &str = "/intercompany-settlements";

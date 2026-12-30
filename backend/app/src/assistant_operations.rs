@@ -616,10 +616,14 @@ mod tests {
     }
 
     #[test]
-    fn not_charging_between_two_companies_stays_closed_to_the_assistant() {
+    fn what_settles_a_balance_in_two_companies_stays_closed_to_the_assistant() {
         let lines = lines();
 
         for id in [
+            "finance_intercompany_both_sides_register",
+            "finance_intercompany_both_sides_reverse",
+            "finance_intercompany_both_sides_terms",
+            "finance_intercompany_differing_list",
             "finance_intercompany_settlement_preview",
             "finance_intercompany_settlement_register",
             "finance_intercompany_settlement_reverse",

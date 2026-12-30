@@ -30303,6 +30303,426 @@
         ]
       }
     },
+    "/intercompany-settlements/both-sides": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_both_sides_terms",
+        "parameters": [
+          {
+            "name": "title_id",
+            "in": "query",
+            "description": "The receivable or the payable of a payment between the two companies",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What is open, the title's version and the accounts of the other company the payment may use. Changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BothSidesTermsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such title in the company, or its payment was reversed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`intercompany_settlement_titles` (not a balance between two companies); `intercompany_payment_side_purged` (the other company's data was erased)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_both_sides_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId",
+            "description": "Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per register, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleBothSidesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: what the first request saved; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettledBothSidesBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Both companies in one commit: the money leaves an account of who owes and enters an account of who receives, and each title is settled by the same amount",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettledBothSidesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `settlement:create` in either company, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such title in the company, its payment was reversed, or no such account in its company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Either title changed since `version` or at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `amount`, `settled_on`, `account_id` or `other_account_id` (a credit card); `intercompany_settlement_titles` (not a balance between two companies); `intercompany_payment_side_purged` (the other company's data was erased); `intercompany_sides_differ` (what is open differs between the companies: nothing is adjusted); `settlement_exceeds_installment`; `period_closed` (closed in either company, named); `idempotency_key_reused` or `idempotency_record_removed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/intercompany-settlements/both-sides/{id}/reverse": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_both_sides_reverse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId",
+            "description": "The `both_sides.id` of either company's settlement"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The pair's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseBothSidesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Undone in both companies in one commit, from either: both settlements and both transactions leave, and both titles open again. Everything is kept in the history, with who and why, and the attached proofs stay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettledBothSidesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `settlement:delete` in either company, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment in the company, or it was already undone (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The active company's title changed since `version`, or either title at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `reason`; `intercompany_settlement_side_purged` (the other company's data was erased: undo this side alone); `installment_marked_for_reimbursement`; an account removed since; `period_closed` (closed in either company, named)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/intercompany-settlements/differing": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_differing_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every balance of a live payment between the active company and another whose open amount differs between the two, the latest payment first; only with companies where the user may read titles too. Changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DifferingBalanceListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `title:read`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/intercompany-settlements/preview": {
       "post": {
         "tags": [
@@ -79926,6 +80346,55 @@
           }
         }
       },
+      "BothSidesTermsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BothSidesTermsData"
+          }
+        }
+      },
+      "BothSidesTermsData": {
+        "type": "object",
+        "description": "What the screen needs to pay a balance in both companies",
+        "required": [
+          "other_company_name",
+          "version",
+          "open_amount",
+          "differs",
+          "other_accounts"
+        ],
+        "properties": {
+          "differs": {
+            "type": "boolean",
+            "description": "What is open differs between the companies: the payment of both sides is refused"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open in the oldest open installment: the most one payment takes"
+          },
+          "other_accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OtherCompanyAccountData"
+            },
+            "description": "The other company's accounts by name, without credit cards"
+          },
+          "other_company_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The current version of the title"
+          }
+        }
+      },
       "BoughtData": {
         "type": "object",
         "required": [
@@ -88587,6 +89056,49 @@
           "number": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "DifferingBalanceData": {
+        "type": "object",
+        "description": "A balance with a different open amount in each company",
+        "required": [
+          "title_id",
+          "open_amount",
+          "other_company_name",
+          "other_open_amount"
+        ],
+        "properties": {
+          "open_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "other_company_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "other_open_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The title of the active company"
+          }
+        }
+      },
+      "DifferingBalanceListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DifferingBalanceData"
+            }
           }
         }
       },
@@ -98690,6 +99202,24 @@
           "source": {
             "type": "string",
             "example": "paid_with_vacation"
+          }
+        }
+      },
+      "OtherCompanyAccountData": {
+        "type": "object",
+        "description": "An account of the other company, without its balance",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Banco Exemplo"
           }
         }
       },
@@ -110081,6 +110611,27 @@
           }
         }
       },
+      "ReverseBothSidesBody": {
+        "type": "object",
+        "required": [
+          "reason",
+          "version"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "The reason of the reversal",
+            "example": "Lançado na conta errada."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version of the active company's title",
+            "example": 4
+          }
+        },
+        "additionalProperties": false
+      },
       "ReverseIntercompanySettlementBody": {
         "type": "object",
         "required": [
@@ -113504,6 +114055,108 @@
           }
         }
       },
+      "SettleBothSidesBody": {
+        "type": "object",
+        "description": "One title of the active company; the other company's is found by the server",
+        "required": [
+          "title_id",
+          "version",
+          "account_id",
+          "other_account_id",
+          "amount",
+          "settled_on"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An account of the active company, not a credit card's"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above 0 and at most what is open in the oldest open installment",
+            "example": 100000,
+            "minimum": 1
+          },
+          "other_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An account of the other company, not a credit card's"
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Today (Brasília) or earlier, not before the opening of either account",
+            "example": "2026-12-14"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The receivable or the payable of a payment between the two companies"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version of `title_id` the screen read",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
+      },
+      "SettledBothSidesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SettledBothSidesData"
+          }
+        }
+      },
+      "SettledBothSidesData": {
+        "type": "object",
+        "description": "The payment of both sides as the active company sees it",
+        "required": [
+          "id",
+          "settlement_id",
+          "other_company_name",
+          "amount",
+          "settled_on",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "other_company_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "settlement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The settlement of the active company"
+          }
+        }
+      },
       "SettlementBillData": {
         "type": "object",
         "required": [
@@ -113541,6 +114194,25 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/SettlementData"
+          }
+        }
+      },
+      "SettlementBothSidesData": {
+        "type": "object",
+        "description": "SOC-22: a balance between two companies paid in both at once; it is undone only in both",
+        "required": [
+          "id",
+          "company_name"
+        ],
+        "properties": {
+          "company_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The id to undo it by, in `/intercompany-settlements/both-sides/{id}/reverse`"
           }
         }
       },
@@ -113618,6 +114290,17 @@
               "$ref": "#/components/schemas/SettlementBillData"
             },
             "description": "Where each installment fell on a credit card's bills; empty without one"
+          },
+          "both_sides": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettlementBothSidesData",
+                "description": "Only on a live payment made in two companies at once: `DELETE /settlements/{id}` refuses it"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "card": {
             "oneOf": [
@@ -118925,6 +119608,13 @@
                   "null"
                 ],
                 "description": "Only in `GET /titles/{id}`: whether the caller may \"Não cobrar\" this inter-company title now\nin both companies at once (an owner of both, an open title, the other company not deleted);\nthe server still checks"
+              },
+              "can_settle_both_sides": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both\ncompanies at once (`settlement:create` and `account:read` in both, an open title); the\nserver still checks"
               },
               "not_charged": {
                 "type": "array",

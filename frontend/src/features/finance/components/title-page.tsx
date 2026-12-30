@@ -89,8 +89,10 @@ import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
 import { REDO_TEXTS, canRedoSettlement, settlementActionName } from "../lib/settlement-redo";
 import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
+import { ReverseBothSidesDialog, SettleBothSidesDialog } from "../shared-accounts/components/both-sides-dialogs";
 import { counterpartCompanyOf } from "../shared-accounts/intercompany";
-import { BrokerageContractLink, OriginLink, TitleOrigin, useFixationContractHref, useOriginHref, useServiceOriginHref } from "./title-origin";
+import { BOTH_SIDES_TEXTS, alsoSettledIn } from "../shared-accounts/texts";
+import { BrokerageContractLink, OriginLink, TitleOrigin, useOriginHref } from "./title-origin";
 import { TitleSalaryLines } from "./salary-advances";
 import { useTitleNotCharged } from "./title-not-charged";
 import {
@@ -574,6 +576,14 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
     ) : (
       settlement.account_name
     );
+  if (settlement.both_sides) {
+    return (
+      <span className="flex flex-col wrap-anywhere">
+        <span>{account}</span>
+        <span className="text-sm text-muted-foreground">{alsoSettledIn(settlement.both_sides.company_name)}</span>
+      </span>
+    );
+  }
   if (!settlement.card) return <>{account}</>;
   return (
     <span className="flex flex-col wrap-anywhere">
@@ -928,6 +938,7 @@ function TitleView({
     setReversing(settlement);
   };
   useBaixaParam(title, canReverse && canSettle, askRedo);
+  const [settlingBoth, setSettlingBoth] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [refunding, setRefunding] = useState<IntercompanyPayment | null>(null);
   const [refundOpen, setRefundOpen] = useState(false);
@@ -1011,6 +1022,11 @@ function TitleView({
                 onClick={() => setSettling({ number: null })}
               >
                 {TITLE_PAGE_TEXTS.settle}
+              </Button>
+            ) : null}
+            {title.can_settle_both_sides ? (
+              <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setSettlingBoth(true)}>
+                {BOTH_SIDES_TEXTS.action}
               </Button>
             ) : null}
             {canUpdate ? (
@@ -1152,7 +1168,7 @@ function TitleView({
         settlement={reversing}
         again={redoing}
         companyId={companyId}
-        open={reversing !== null}
+        open={reversing !== null && !reversing.both_sides}
         onOpenChange={(open) => {
           if (!open) setReversing(null);
         }}
@@ -1164,6 +1180,29 @@ function TitleView({
           } else reversed.current = true;
         }}
         onRefresh={() => setReversing(null)}
+        onCloseAutoFocus={focusSettlements}
+      />
+      <SettleBothSidesDialog
+        title={title}
+        companyId={companyId}
+        open={settlingBoth}
+        onOpenChange={setSettlingBoth}
+        onDone={() => {
+          settled.current = true;
+        }}
+        onCloseAutoFocus={focusInstallments}
+      />
+      <ReverseBothSidesDialog
+        settlement={reversing}
+        version={title.version}
+        companyId={companyId}
+        open={reversing !== null}
+        onOpenChange={(open) => {
+          if (!open) setReversing(null);
+        }}
+        onDone={() => {
+          reversed.current = true;
+        }}
         onCloseAutoFocus={focusSettlements}
       />
       <IntercompanyRefundDialog

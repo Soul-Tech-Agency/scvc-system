@@ -83,6 +83,15 @@ pub struct SettlementOffsetData {
     sale_id: Uuid,
 }
 
+/// SOC-22: a balance between two companies paid in both at once; it is undone only in both
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SettlementBothSidesData {
+    /// The id to undo it by, in `/intercompany-settlements/both-sides/{id}/reverse`
+    id: Uuid,
+    #[schema(example = "Fazenda Exemplo")]
+    company_name: String,
+}
+
 /// ADR 0025 AC-11: a settlement paid with another company's account; the screen labels it "Paga
 /// com a conta {account_name} da {company_name}"
 #[derive(Debug, Serialize, ToSchema)]
@@ -160,6 +169,9 @@ pub struct SettlementData {
     /// Kind `intercompany` only (ADR 0025): `account_id` is `null`, the money left another company's account
     #[schema(required = true)]
     intercompany: Option<SettlementIntercompanyData>,
+    /// Only on a live payment made in two companies at once: `DELETE /settlements/{id}` refuses it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    both_sides: Option<SettlementBothSidesData>,
     amount: i64,
     interest: i64,
     discount: i64,
@@ -238,6 +250,12 @@ impl SettlementData {
                     payment_id: view.id,
                     account_name: view.account_name.clone(),
                     company_name: view.other_company_name.clone(),
+                }),
+            both_sides: labels
+                .both_sides(settlement.id())
+                .map(|label| SettlementBothSidesData {
+                    id: label.pair_id,
+                    company_name: label.other_company_name.clone(),
                 }),
             amount: settlement.amount(),
             interest: settlement.interest(),

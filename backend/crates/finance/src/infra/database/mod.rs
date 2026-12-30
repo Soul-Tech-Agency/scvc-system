@@ -579,6 +579,15 @@ pub(crate) mod testing {
             include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.up.sql"),
             include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql"),
         ),
+        (
+            "20270203100000",
+            include_str!(
+                "../../../migrations/20270203100000_add_intercompany_settlement_payments.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270203100000_add_intercompany_settlement_payments.down.sql"
+            ),
+        ),
     ];
 
     async fn run(pool: &PgPool, sql: &'static str) {

@@ -3044,6 +3044,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/intercompany-settlements/both-sides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_intercompany_both_sides_terms"];
+        put?: never;
+        post: operations["finance_intercompany_both_sides_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/intercompany-settlements/both-sides/{id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_intercompany_both_sides_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/intercompany-settlements/differing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_intercompany_differing_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/intercompany-settlements/preview": {
         parameters: {
             query?: never;
@@ -8442,6 +8490,28 @@ export interface components {
             data: components["schemas"]["BoardPriceData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        BothSidesTermsBody: {
+            data: components["schemas"]["BothSidesTermsData"];
+        };
+        /** @description What the screen needs to pay a balance in both companies */
+        BothSidesTermsData: {
+            /** @description What is open differs between the companies: the payment of both sides is refused */
+            differs: boolean;
+            /**
+             * Format: int64
+             * @description Open in the oldest open installment: the most one payment takes
+             */
+            open_amount: number;
+            /** @description The other company's accounts by name, without credit cards */
+            other_accounts: components["schemas"]["OtherCompanyAccountData"][];
+            /** @example Fazenda Exemplo */
+            other_company_name: string;
+            /**
+             * Format: int64
+             * @description The current version of the title
+             */
+            version: number;
+        };
         BoughtData: {
             /** @example Marcelino */
             bought_by: string;
@@ -11408,6 +11478,23 @@ export interface components {
             data: components["schemas"]["EmployeeDiffData"][];
             /** Format: int32 */
             number: number;
+        };
+        /** @description A balance with a different open amount in each company */
+        DifferingBalanceData: {
+            /** Format: int64 */
+            open_amount: number;
+            /** @example Fazenda Exemplo */
+            other_company_name: string;
+            /** Format: int64 */
+            other_open_amount: number;
+            /**
+             * Format: uuid
+             * @description The title of the active company
+             */
+            title_id: string;
+        };
+        DifferingBalanceListBody: {
+            data: components["schemas"]["DifferingBalanceData"][];
         };
         /** @enum {string} */
         DirectionData: "inbound" | "outbound";
@@ -14820,6 +14907,13 @@ export interface components {
             run_type: string;
             /** @example paid_with_vacation */
             source: string;
+        };
+        /** @description An account of the other company, without its balance */
+        OtherCompanyAccountData: {
+            /** Format: uuid */
+            id: string;
+            /** @example Banco Exemplo */
+            name: string;
         };
         OtherCompanyData: {
             /** @example Fazenda São Carlos */
@@ -18819,6 +18913,19 @@ export interface components {
         RevenueCodeListBody: {
             data: components["schemas"]["RevenueCodeData"][];
         };
+        ReverseBothSidesBody: {
+            /**
+             * @description The reason of the reversal
+             * @example Lançado na conta errada.
+             */
+            reason: string;
+            /**
+             * Format: int64
+             * @description The version of the active company's title
+             * @example 4
+             */
+            version: number;
+        };
         ReverseIntercompanySettlementBody: {
             /**
              * @description The reason of the reversal, 10 to 200 characters
@@ -19940,6 +20047,63 @@ export interface components {
              */
             withdrawal_markup_per_sack: number;
         };
+        /** @description One title of the active company; the other company's is found by the server */
+        SettleBothSidesBody: {
+            /**
+             * Format: uuid
+             * @description An account of the active company, not a credit card's
+             */
+            account_id: string;
+            /**
+             * Format: int64
+             * @description Cents, above 0 and at most what is open in the oldest open installment
+             * @example 100000
+             */
+            amount: number;
+            /**
+             * Format: uuid
+             * @description An account of the other company, not a credit card's
+             */
+            other_account_id: string;
+            /**
+             * Format: date
+             * @description Today (Brasília) or earlier, not before the opening of either account
+             * @example 2026-12-14
+             */
+            settled_on: string;
+            /**
+             * Format: uuid
+             * @description The receivable or the payable of a payment between the two companies
+             */
+            title_id: string;
+            /**
+             * Format: int64
+             * @description The version of `title_id` the screen read
+             * @example 3
+             */
+            version: number;
+        };
+        SettledBothSidesBody: {
+            data: components["schemas"]["SettledBothSidesData"];
+        };
+        /** @description The payment of both sides as the active company sees it */
+        SettledBothSidesData: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @example Fazenda Exemplo */
+            other_company_name: string;
+            /** Format: date */
+            settled_on: string;
+            /**
+             * Format: uuid
+             * @description The settlement of the active company
+             */
+            settlement_id: string | null;
+        };
         SettlementBillData: {
             /**
              * Format: int64
@@ -19958,6 +20122,16 @@ export interface components {
         };
         SettlementBody: {
             data: components["schemas"]["SettlementData"];
+        };
+        /** @description SOC-22: a balance between two companies paid in both at once; it is undone only in both */
+        SettlementBothSidesData: {
+            /** @example Fazenda Exemplo */
+            company_name: string;
+            /**
+             * Format: uuid
+             * @description The id to undo it by, in `/intercompany-settlements/both-sides/{id}/reverse`
+             */
+            id: string;
         };
         SettlementCardLabelData: {
             /** Format: uuid */
@@ -19979,6 +20153,7 @@ export interface components {
             amount: number;
             /** @description Where each installment fell on a credit card's bills; empty without one */
             bills: components["schemas"]["SettlementBillData"][];
+            both_sides?: components["schemas"]["SettlementBothSidesData"] | null;
             card: components["schemas"]["PaymentCardData"] | null;
             card_label?: components["schemas"]["SettlementCardLabelData"] | null;
             /** Format: date-time */
@@ -21673,6 +21848,12 @@ export interface components {
              *     the server still checks
              */
             can_not_charge_pair?: boolean | null;
+            /**
+             * @description Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both
+             *     companies at once (`settlement:create` and `account:read` in both, an open title); the
+             *     server still checks
+             */
+            can_settle_both_sides?: boolean | null;
             /** @description Every "Não cobrar" on the title, live and reversed, oldest first (#140) */
             not_charged: components["schemas"]["NotChargedData"][];
             settlements: components["schemas"]["TitleSettlementData"][];
@@ -45711,6 +45892,336 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    finance_intercompany_both_sides_terms: {
+        parameters: {
+            query: {
+                /** @description The receivable or the payable of a payment between the two companies */
+                title_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is open, the title's version and the accounts of the other company the payment may use. Changes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BothSidesTermsBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such title in the company, or its payment was reversed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `intercompany_settlement_titles` (not a balance between two companies); `intercompany_payment_side_purged` (the other company's data was erased) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finance_intercompany_both_sides_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+                /** @description Optional: a UUID per register, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettleBothSidesBody"];
+            };
+        };
+        responses: {
+            /** @description The same `Idempotency-Key` and body again: what the first request saved; nothing is saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettledBothSidesBody"];
+                };
+            };
+            /** @description Both companies in one commit: the money leaves an account of who owes and enters an account of who receives, and each title is settled by the same amount */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettledBothSidesBody"];
+                };
+            };
+            /** @description Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `settlement:create` in either company, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such title in the company, its payment was reversed, or no such account in its company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Either title changed since `version` or at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `amount`, `settled_on`, `account_id` or `other_account_id` (a credit card); `intercompany_settlement_titles` (not a balance between two companies); `intercompany_payment_side_purged` (the other company's data was erased); `intercompany_sides_differ` (what is open differs between the companies: nothing is adjusted); `settlement_exceeds_installment`; `period_closed` (closed in either company, named); `idempotency_key_reused` or `idempotency_record_removed` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finance_intercompany_both_sides_reverse: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The pair's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverseBothSidesBody"];
+            };
+        };
+        responses: {
+            /** @description Undone in both companies in one commit, from either: both settlements and both transactions leave, and both titles open again. Everything is kept in the history, with who and why, and the attached proofs stay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettledBothSidesBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `settlement:delete` in either company, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such payment in the company, or it was already undone (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The active company's title changed since `version`, or either title at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `reason`; `intercompany_settlement_side_purged` (the other company's data was erased: undo this side alone); `installment_marked_for_reimbursement`; an account removed since; `period_closed` (closed in either company, named) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finance_intercompany_differing_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every balance of a live payment between the active company and another whose open amount differs between the two, the latest payment first; only with companies where the user may read titles too. Changes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DifferingBalanceListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Without `title:read`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     finance_intercompany_settlement_preview: {

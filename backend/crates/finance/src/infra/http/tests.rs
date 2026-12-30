@@ -2380,6 +2380,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/titles/{id}/not-charged/preview"
                 && path != "/intercompany-settlements/preview"
                 && path != "/intercompany-settlements/{id}/reverse"
+                && path != "/intercompany-settlements/both-sides/{id}/reverse"
                 && path != "/card-accounts/preview"
                 && path != "/offsets/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
@@ -2425,6 +2426,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/partner-contracts/seller-balance"
                 && path != "/sharing-links"
                 && path != "/offered-accounts"
+                && path != "/intercompany-settlements/differing"
             {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
@@ -2481,6 +2483,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/titles/{id}/paid-by-other",
                     "/titles/{id}/not-charged",
                     "/intercompany-settlements",
+                    "/intercompany-settlements/both-sides",
                 ]
                 .contains(&path.as_str())
                     && method == "post"

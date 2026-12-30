@@ -33,6 +33,19 @@ impl finance::OwnerDirectory for PartyOwnerDirectory {
             .is_some_and(|membership| membership.owner))
     }
 
+    async fn allows(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        permission: &str,
+    ) -> Result<bool, UseCaseError> {
+        Ok(party::find_membership(&self.pool, company_id, user_id)
+            .await?
+            .is_some_and(|membership| {
+                membership.owner || membership.permissions.contains(permission)
+            }))
+    }
+
     async fn share_an_owner(&self, one: Uuid, other: Uuid) -> Result<bool, UseCaseError> {
         if one == other {
             return Ok(false);
@@ -71,12 +84,31 @@ mod tests {
         let grain = company_of(&pool, ana, "11.222.333/0001-81").await;
         let farm = company_of(&pool, ana, "11.222.333/0002-62").await;
         let third = company_of(&pool, carla, "11.444.777/0001-61").await;
-        add_member(&pool, carla, third, "ana@example.com", &[]).await;
+        add_member(
+            &pool,
+            carla,
+            third,
+            "ana@example.com",
+            &["title:read"],
+        )
+        .await;
         let directory = PartyOwnerDirectory::new(pool.clone());
 
         assert!(directory.is_owner(farm, ana).await.unwrap());
         assert!(!directory.is_owner(third, ana).await.unwrap());
         assert!(!directory.is_owner(Uuid::now_v7(), ana).await.unwrap());
+        for (company_id, permission, allowed) in [
+            (farm, "settlement:create", true),
+            (third, "title:read", true),
+            (third, "settlement:create", false),
+            (Uuid::now_v7(), "title:read", false),
+        ] {
+            assert_eq!(
+                directory.allows(company_id, ana, permission).await.unwrap(),
+                allowed,
+                "{permission}"
+            );
+        }
         assert!(directory.share_an_owner(grain, farm).await.unwrap());
         assert!(!directory.share_an_owner(grain, third).await.unwrap());
         assert!(!directory.share_an_owner(grain, grain).await.unwrap());
