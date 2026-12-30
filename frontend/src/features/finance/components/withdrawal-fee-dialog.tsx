@@ -53,7 +53,6 @@ export const WITHDRAWAL_FEE_TEXTS = {
   submit: "Definir taxa",
   pending: "Salvando…",
   done: "Taxa definida.",
-  saved: "Alterações salvas.",
   settled: "Estorne a baixa da conta a receber antes de mudar a taxa.",
   seeTitle: "Ver a conta a receber",
 };
@@ -186,11 +185,6 @@ function FeeForm({
 
   const onSubmit = async (body: WithdrawalFeeValues) => {
     setBlocking(null);
-    if (current !== null && body.fee_per_sack === current) {
-      notify.success(WITHDRAWAL_FEE_TEXTS.saved);
-      onDone();
-      return;
-    }
     try {
       await update.mutateAsync(body);
     } catch (error) {

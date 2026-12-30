@@ -1585,8 +1585,12 @@ mod tests {
                     .named(filial, "Cerealista Filial"),
             ),
             Arc::new(FakeHarvestClosingDirectory::default()),
+            Arc::new(FakeCoveredTickets::default()),
+            Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeClosedMonths::default()),
             BatchLimits::default(),
             grain_debt_directories(),
+            Arc::new(FakeStockChangeDirectory::default()),
         );
         let api = |company_id, user_id| Api {
             router: router.clone(),

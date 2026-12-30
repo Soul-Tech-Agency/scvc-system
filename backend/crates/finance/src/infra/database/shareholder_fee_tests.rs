@@ -199,7 +199,8 @@ fn constraint(error: &sqlx::Error) -> Option<&str> {
 async fn snapshot(pool: &PgPool, company_id: Uuid) -> serde_json::Value {
     sqlx::query_scalar(
         "SELECT jsonb_build_object(
-           'withdrawals', (SELECT jsonb_agg(to_jsonb(w) - 'fee_exemption' ORDER BY w.id)
+           'withdrawals', (SELECT jsonb_agg(to_jsonb(w) - 'fee_exemption' - 'covered_quantity'
+                                            ORDER BY w.id)
                            FROM finance.withdrawals w WHERE w.company_id = $1),
            'charges', (SELECT jsonb_agg(to_jsonb(c) ORDER BY c.withdrawal_id)
                        FROM finance.withdrawal_charges c
@@ -505,15 +506,9 @@ async fn the_migrations_change_no_existing_withdrawal_charge_title_or_setting(po
 #[sqlx::test(migrations = false)]
 async fn the_down_file_refuses_while_an_exemption_or_the_switch_on_would_be_lost(pool: PgPool) {
     let pg = Pg::new(&pool).await;
-    revert_after(&pool, "20261203100000").await;
     pg.switch_on(150).await;
-    let switch = sqlx::raw_sql(AssertSqlSafe(DOWN)).execute(&pool).await;
     pg.exit(pg.kit.producer, 100).await;
-    pg.update_settings(UpdateSettingsRequest {
-        shareholder_withdrawals_fee_free: Some(false),
-        ..pg.settings_request()
-    })
-    .await;
+    revert_after(&pool, "20261203100000").await;
     let mark = sqlx::raw_sql(AssertSqlSafe(DOWN)).execute(&pool).await;
     sqlx::query("DELETE FROM finance.withdrawal_charges")
         .execute(&pool)
@@ -523,6 +518,12 @@ async fn the_down_file_refuses_while_an_exemption_or_the_switch_on_would_be_lost
         .execute(&pool)
         .await
         .unwrap();
+    let switch = sqlx::raw_sql(AssertSqlSafe(DOWN)).execute(&pool).await;
+    pg.update_settings(UpdateSettingsRequest {
+        shareholder_withdrawals_fee_free: Some(false),
+        ..pg.settings_request()
+    })
+    .await;
     let clean = sqlx::raw_sql(AssertSqlSafe(DOWN)).execute(&pool).await;
 
     assert!(

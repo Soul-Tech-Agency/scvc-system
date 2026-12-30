@@ -15,6 +15,7 @@ import {
   Coins,
   CreditCard,
   HandCoins,
+  Info,
   Landmark,
   Lock,
   PencilLine,
@@ -40,6 +41,7 @@ import { byEncontro } from "../lib/encontro-texts";
 import { ALLOCATION_STATUS_TEXTS, type AllocationStatus } from "../lib/sale-split";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
 import { NOT_CHARGED_KIND_TEXTS, notChargedSeal, notChargedWordsOf } from "../lib/not-charged-texts";
+import { WITHDRAWAL_WAIVER_TEXTS, grainToBuy } from "../lib/withdrawal-waiver";
 import type { Withdrawal } from "../api/withdrawals";
 import {
   FREIGHT_TERMS_TEXTS,
@@ -361,4 +363,14 @@ export function ShareholderBadge({ withdrawal }: { withdrawal: Pick<Withdrawal, 
   ) : (
     <StatusBadge variant="outline" icon={UserRound} label={SHAREHOLDER_TEXTS.feeFreeBadge} />
   );
+}
+
+export function GrainToBuyBadge({
+  withdrawal,
+}: {
+  withdrawal: Pick<Withdrawal, "status" | "quantity" | "uncovered_quantity">;
+}) {
+  return grainToBuy(withdrawal) === withdrawal.quantity ? (
+    <StatusBadge variant="outline" icon={Info} label={WITHDRAWAL_WAIVER_TEXTS.toBuy} />
+  ) : null;
 }

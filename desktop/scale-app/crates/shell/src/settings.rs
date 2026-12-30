@@ -541,8 +541,8 @@ fn source_change_text(unsent: u64) -> String {
     }
     crate::view::tickets(
         unsent,
-        "ticket ainda não foi enviado ao sistema. Se você continuar, ele some da lista Com erro. Para enviar antes, clique em Voltar e use Reenviar.",
-        "tickets ainda não foram enviados ao sistema. Se você continuar, eles somem da lista Com erro. Para enviar antes, clique em Voltar e use Reenviar em cada um.",
+        "ticket saiu da fila sem ser enviado e ainda está em Com erro. Se você continuar, ele some dessa lista. Para enviar antes, clique em Voltar e use Reenviar.",
+        "tickets saíram da fila sem ser enviados e ainda estão em Com erro. Se você continuar, eles somem dessa lista. Para enviar antes, clique em Voltar e use Reenviar em cada um.",
     )
 }
 

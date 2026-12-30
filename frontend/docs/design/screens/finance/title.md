@@ -164,14 +164,14 @@ One row per baixa not removed, in the order the API sends (`settlements` of `GET
 |---|---|---|---|
 | Data | `settled_on` | right | `settled_on` |
 | Parcela | the number | right | `installment_number` |
-| Conta | the account's name (a link to `/financeiro/lancamentos?conta={account_id}` with `transaction:read`); an account removed since reads "Conta removida" | left | `account_id`, `account_name` |
+| Conta | the account's name (a link to `/financeiro/lancamentos?conta={account_id}` with `transaction:read`); an account removed since reads "Conta removida". The line that undid the conta (`offset_purpose` `reversal`) reads "Estorno da conta" and, below it in `text-muted-foreground`, why and who: "Venda cancelada, por Maria", only the reason when no person did it | left | `account_id`, `account_name`, `offset_purpose`, `reversal` |
 | Valor | what it took off the parcela | right | `amount` |
 | Juros e multa | `Money`; "R$ 0,00" when none | right | `interest` |
 | Desconto | `Money` | right | `discount` |
-| Saiu da conta (a receber: Entrou na conta) | `amount + interest − discount`, the money that moved in the account | right | `net` |
-| (Ações) | "Corrigir" (`outline`, `sm`) with `settlement:delete` and `settlement:create`, not on a compensation (`settlement-edit-dialog.md`), then "Estornar" (`outline`, `sm`) with `settlement:delete`; their names carry the date ("Corrigir a baixa de 13/11/2026", "Estornar a baixa de 13/11/2026") | right | — |
+| Saiu da conta (a receber: Entrou na conta) | `amount + interest − discount`, the money that moved in the account; "—" (hidden text "não movimenta conta") on the line that undid the conta | right | `net` |
+| (Ações) | "Corrigir" (`outline`, `sm`) with `settlement:delete` and `settlement:create`, not on a compensation (`settlement-edit-dialog.md`), then "Estornar" (`outline`, `sm`) with `settlement:delete`, never on the line that undid the conta; their names carry the date ("Corrigir a baixa de 13/11/2026", "Estornar a baixa de 13/11/2026") | right | — |
 
-**Comprovante:** not a column. Under each row, a second row with one full-width cell, "Comprovante:" plus "Ver ({n})" or "Sem comprovante" and "Anexar comprovante" (`document-attachments.md` 4.1); none for a compensation or for a payroll conta without Folha, in the table or in the blocks below 1280 px (no label, no "—", no screen-reader text). The "Conta" cell wraps only between words. Cells and headers use `px-2`, so "Editar" and "Estornar" are not cut at 1280 and 1440 (`document-attachments.md` 4.1); if both do not fit at 1280 px, the table starts at 1440 px and below that each baixa is a block. The table's scroll container is focusable (`tabIndex={0}`, `role="region"`, named "Baixas da conta").
+**Comprovante:** not a column. Under each row, a second row with one full-width cell, "Comprovante:" plus "Ver ({n})" or "Sem comprovante" and "Anexar comprovante" (`document-attachments.md` 4.1); none for a compensation, for the line that undid the conta, or for a payroll conta without Folha, in the table or in the blocks below 1280 px (no label, no "—", no screen-reader text). The "Conta" cell wraps only between words. Cells and headers use `px-2`, so "Editar" and "Estornar" are not cut at 1280 and 1440 (`document-attachments.md` 4.1); if both do not fit at 1280 px, the table starts at 1440 px and below that each baixa is a block. The table's scroll container is focusable (`tabIndex={0}`, `role="region"`, named "Baixas da conta").
 
 Under the table: "O que sai da conta é o valor, mais juros e multa, menos o desconto." (a receber: "O que entra na conta…").
 

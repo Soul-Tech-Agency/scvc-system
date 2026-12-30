@@ -150,3 +150,58 @@ async fn a_partial_charge_sent_again_after_a_lost_answer_is_one_receivable(pool:
     assert_eq!(again, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(refused["error"]["code"], "idempotency_key_reused");
 }
+
+/// The stock asks before it undoes a charge: a bill that can still be born would come with the
+/// grain already back.
+#[sqlx::test]
+async fn the_undo_of_a_charge_knows_whether_its_bill_can_still_be_born(pool: PgPool) {
+    use inventory::{UnappliedCharge, UndoCheck};
+
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let partner = world.partner_in_debt(100 * SACK).await;
+    api.dispatcher.deliver_pending().await;
+    let (status, answer) = world.charge(&partner, None, 100 * SACK).await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let charge: Uuid =
+        sqlx::query_scalar("SELECT id FROM inventory.movements WHERE origin = 'grain_debt'")
+            .fetch_one(&api.pool)
+            .await
+            .unwrap();
+    let company: Uuid = world.company.parse().unwrap();
+    let guard = crate::adapters::FinanceUndoGuard::new(api.pool.clone());
+    let ask = |company: Uuid| guard.unapplied_charge(company, charge);
+    let run = |sql: &'static str| sqlx::query(sql).execute(&api.pool);
+
+    assert_eq!(ask(company).await.unwrap(), Some(UnappliedCharge::Waiting));
+    assert_eq!(ask(Uuid::now_v7()).await.unwrap(), None);
+
+    run("UPDATE outbox.events SET attempts = 10, failed_at = now()
+         WHERE event_type = 'MovementRegistered'")
+    .await
+    .unwrap();
+    assert_eq!(ask(company).await.unwrap(), Some(UnappliedCharge::GaveUp));
+
+    run("CREATE TABLE public.kept AS
+         SELECT * FROM outbox.events WHERE event_type = 'MovementRegistered'")
+    .await
+    .unwrap();
+    run("DELETE FROM outbox.events WHERE event_type = 'MovementRegistered'")
+        .await
+        .unwrap();
+    assert_eq!(ask(company).await.unwrap(), None);
+
+    run("UPDATE public.kept SET attempts = 0, failed_at = NULL")
+        .await
+        .unwrap();
+    run("INSERT INTO outbox.events SELECT * FROM public.kept")
+        .await
+        .unwrap();
+    assert_eq!(world.charged().await, (1, 600_000, 1));
+    assert_eq!(ask(company).await.unwrap(), None);
+
+    run("INSERT INTO outbox.events SELECT * FROM public.kept")
+        .await
+        .unwrap();
+    assert_eq!(ask(company).await.unwrap(), None);
+}

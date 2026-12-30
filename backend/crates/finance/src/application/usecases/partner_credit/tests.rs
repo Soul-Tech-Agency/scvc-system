@@ -267,7 +267,7 @@ async fn only_a_payment_received_for_a_sale_becomes_a_credit() {
 }
 
 #[tokio::test]
-async fn only_a_person_who_reverses_payments_keeps_a_credit() {
+async fn only_a_person_who_reverses_payments_and_reads_entries_keeps_a_credit() {
     let kit = Kit::new();
     let paid = sold(&kit).await;
     let commits = kit.store.commits();
@@ -279,7 +279,8 @@ async fn only_a_person_who_reverses_payments_keeps_a_credit() {
     );
 
     for actor in [
-        kit.member(&["settlement:create", "title:read"]),
+        kit.member(&["settlement:create", "title:read", "transaction:read"]),
+        kit.member(&["settlement:delete", "title:read"]),
         kit.owner().with_assistant_connection(Uuid::now_v7()),
         key,
     ] {
@@ -290,7 +291,9 @@ async fn only_a_person_who_reverses_payments_keeps_a_credit() {
         let shown = read(&kit, &actor, &paid.title).await;
         assert!(shown.can_keep_as_credit.is_empty());
     }
-    let member = kit.member(&["settlement:delete"]);
+    let member = kit.member(&["settlement:delete", "title:read", "transaction:read"]);
+    let shown = read(&kit, &member, &paid.title).await;
+    assert_eq!(shown.can_keep_as_credit, [paid.settlement.id()]);
     assert_eq!(
         code(keep(&kit, &member, &paid.settlement, true).await),
         "ok"
@@ -648,6 +651,7 @@ async fn using_asks_who_settles_and_undoing_or_returning_who_reverses_always_on_
     let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
     let settles = kit.member(&["settlement:create", "title:read"]);
     let reverses = kit.member(&["settlement:delete", "title:read"]);
+    let returns = kit.member(&["settlement:delete", "title:read", "transaction:read"]);
 
     for actor in [&key, &assistant, &reverses] {
         let result = use_credit(&kit, actor, credit_id, &next, 100).await;
@@ -661,7 +665,8 @@ async fn using_asks_who_settles_and_undoing_or_returning_who_reverses_always_on_
         assert_eq!(code_of(give_back(actor).await), "forbidden");
     }
     assert_eq!(code_of(undo_move(&kit, &reverses, &entry).await), "ok");
-    assert_eq!(code_of(give_back(&reverses).await), "refund_proof_required");
+    assert_eq!(code_of(give_back(&reverses).await), "forbidden");
+    assert_eq!(code_of(give_back(&returns).await), "refund_proof_required");
 }
 
 #[tokio::test]

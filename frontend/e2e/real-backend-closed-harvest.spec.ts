@@ -27,17 +27,25 @@ test("refuses a purchase of a closed harvest and marks the closing outdated afte
       lines: [{ product_id: soy.productId, harvest_id: soy.harvestId, owner_id, quantity: sacks(count) }],
     });
   await enter(100, producer.id);
-  await api(world, "post", "/purchases", {
+  const purchase = await api<{ id: string }>(world, "post", "/purchases", {
     producer_id: producer.id,
     product_id: soy.productId,
     harvest_id: soy.harvestId,
     quantity: sacks(10),
     purchased_on: dayInBrasilia(),
   });
+  type Moved = { stock_movement_id: string | null };
+  await expect
+    .poll(async () => (await api<Moved>(world, "get", `/purchases/${purchase.id}`)).stock_movement_id !== null, {
+      timeout: 30_000,
+    })
+    .toBe(true);
   const closing = await api<{ id: string }>(world, "post", "/harvest-closings", {
     harvest_id: soy.harvestId,
     products: [],
   });
+  const outdated = async () =>
+    (await api<{ outdated: boolean }>(world, "get", `/harvest-closings/${closing.id}`)).outdated;
 
   await page.goto(`/comercial/compras/nova?produtor=${producer.id}&produto=${soy.productId}&safra=${soy.harvestId}`);
   await waitForHydration(page);
@@ -55,12 +63,9 @@ test("refuses a purchase of a closed harvest and marks the closing outdated afte
   await checkAccessible(page);
   await picture(page, "11-compra-recusada-safra-fechada");
 
+  expect(await outdated()).toBe(false);
   await enter(7);
-  await expect
-    .poll(async () => (await api<{ outdated: boolean }>(world, "get", `/harvest-closings/${closing.id}`)).outdated, {
-      timeout: 30_000,
-    })
-    .toBe(true);
+  await expect.poll(outdated, { timeout: 30_000 }).toBe(true);
   await page.goto(`/comercial/fechamentos-de-safra/${closing.id}`);
   await waitForHydration(page);
   await expect(page.getByText("Desatualizado", { exact: true }).first()).toBeVisible();

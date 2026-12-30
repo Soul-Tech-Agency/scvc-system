@@ -31,8 +31,8 @@ use crate::enterprise::value_objects::manual_discount::{
 };
 use crate::enterprise::value_objects::manual_ticket::{
     MANUAL_OWN_STOCK_CODE, SourceDocument, WEIGHT_CONFIRMATION_MESSAGE,
-    WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross, check_not_future, manual_trailer_plates,
-    needs_weight_confirmation,
+    WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross, check_not_future, manual_tractor_plate,
+    manual_trailer_plates, needs_weight_confirmation,
 };
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
@@ -191,8 +191,13 @@ impl UpdateTicketUseCase {
         ticket.ensure_not_held_by_scale_removal()?;
         let tractor_plate = match &request.tractor_plate {
             None => None,
-            Some(None) => Some(None),
-            Some(Some(plate)) => Some(Plate::parse("tractor_plate", plate)?),
+            Some(plate) if ticket.tractor_plate().is_some() => {
+                Some(Some(manual_tractor_plate(plate.as_deref())?))
+            }
+            Some(plate) => Some(Plate::parse(
+                "tractor_plate",
+                plate.as_deref().unwrap_or_default(),
+            )?),
         };
         let trailer_plates = request
             .trailer_plates
@@ -2141,7 +2146,7 @@ mod manual_tests {
 
         let plate_only = s
             .correct(UpdateTicketRequest {
-                tractor_plate: Some(None),
+                tractor_plate: Some(Some("XYZ9A87".to_string())),
                 ..UpdateTicketRequest::new(ticket.id(), "Placa errada")
             })
             .await
@@ -2453,6 +2458,47 @@ mod manual_tests {
             s.correct(driver_choice(s.world.joao)).await,
             Err(UseCaseError::NotFound("partner"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_correction_never_takes_the_plate_off_and_a_ticket_typed_without_one_is_corrected() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        let correction = |plate: Option<&str>| UpdateTicketRequest {
+            tractor_plate: Some(plate.map(str::to_string)),
+            source_document: Some(Some("000124".to_string())),
+            ..UpdateTicketRequest::new(ticket.id(), "Documento errado")
+        };
+        for blank in [None, Some(" - ")] {
+            assert_eq!(
+                invalid_field(s.correct(correction(blank)).await),
+                "tractor_plate"
+            );
+        }
+
+        s.world.store.update_ticket(ticket.id(), |ticket| {
+            let without_plate = TicketChanges {
+                tractor_plate: Some(None),
+                ..TicketChanges::default()
+            };
+            let reason = Reason::new("Digitado antes da regra").unwrap();
+            ticket
+                .correct_manual(Uuid::now_v7(), reason, without_plate, None, false)
+                .unwrap();
+        });
+        let corrected = s.correct(correction(None)).await.unwrap();
+
+        assert!(corrected.tractor_plate().is_none());
+        assert_eq!(
+            corrected
+                .manual()
+                .unwrap()
+                .source_document
+                .as_ref()
+                .unwrap()
+                .text(),
+            "000124"
+        );
     }
 
     #[tokio::test]

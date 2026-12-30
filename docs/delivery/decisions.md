@@ -1649,7 +1649,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 
 ## 2026-12-27: a closed harvest raises no more warnings (user)
 
-- **Rule.** Once a harvest is closed ("Fechar safra"), the system shows no more warnings about it, except "Desatualizado", asked for later (2026-12-30, below). Reopened, they come back; closed again, they stop. Example: with 3 negative balances in a closed harvest and 2 in an open one, the notice says 2.
+- **Rule.** Once a harvest is closed ("Fechar safra"), the system shows no more warnings about it, except "Desatualizado", asked for later (2026-12-29, below). Reopened, they come back; closed again, they stop. Example: with 3 negative balances in a closed harvest and 2 in an open one, the notice says 2.
 - **What stops:** the notice "N saldos negativos" and the list it opens, and the dashboard's "Saldos negativos".
 - **What stays:** the balances, grain debts, accounts and contracts, and the lists and filters that find them; the errors and confirmations of someone registering in a closed harvest; the warnings of balances "sem safra".
 - **Also stays (user, 2026-12-27), because each one is about money, a document or a load still pending:** open grain debts; purchases and a partner's grain without a price; contracts without the signed copy; contracts sold or delivered above the agreed; tickets more than 24 hours out of the stock; the "Saldo negativo" badge on a balance's row. "Faltam X para cobrir as vendas" keeps the number without the warning colour.

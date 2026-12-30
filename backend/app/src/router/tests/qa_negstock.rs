@@ -764,30 +764,50 @@ async fn qa_the_closing_counts_only_its_harvests_manual_tickets_waiting_for_appr
         .created("/harvests", json!({ "name": "Soja anterior", "crop": "soybean", "starts_on": day(200), "ends_on": day(31) }))
         .await;
     let chosen = Some(&world.harvest);
+    let mut tickets = Vec::new();
     for (at, product, harvest, days_ago) in [
         (&world, &world.soy, chosen, 40),
         (&world, &world.soy, None, 5),
         (&world, &world.soy, Some(&previous), 5),
         (&world, &world.soy, None, 40),
         (&world, &corn, None, 5),
-        (&other, &other.soy, Some(&other.harvest), 5),
         (&other, &other.soy, None, 5),
+        (&other, &other.soy, Some(&other.harvest), 5),
+        (&world, &world.soy, None, 5),
     ] {
-        at.created(
-            "/manual-tickets",
-            json!({
-                "direction": "inbound",
-                "product_id": product,
-                "own_stock": true,
-                "gross_weight_kg": 45_000,
-                "tare_weight_kg": 15_000,
-                "second_weighing_at": (now - chrono::TimeDelta::days(days_ago)).to_rfc3339(),
-                "harvest_id": harvest,
-                "reason": "paper_ticket"
-            }),
-        )
-        .await;
+        tickets.push(
+            at.created(
+                "/manual-tickets",
+                json!({
+                    "direction": "inbound",
+                    "product_id": product,
+                    "own_stock": true,
+                    "gross_weight_kg": 45_000,
+                    "tare_weight_kg": 15_000,
+                    "second_weighing_at": (now - chrono::TimeDelta::days(days_ago)).to_rfc3339(),
+                    "harvest_id": harvest,
+                    "tractor_plate": "ABC1D23",
+                    "reason": "paper_ticket"
+                }),
+            )
+            .await,
+        );
     }
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET harvest_id = $1::uuid WHERE ticket_id = $2::uuid",
+    )
+    .bind(&world.harvest)
+    .bind(&tickets[6])
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET without_harvest = true WHERE ticket_id = $1::uuid",
+    )
+    .bind(&tickets[7])
+    .execute(&api.pool)
+    .await
+    .unwrap();
     for change in [
         "UPDATE weighing.manual_tickets SET approval_required = true",
         "UPDATE weighing.ticket_stock

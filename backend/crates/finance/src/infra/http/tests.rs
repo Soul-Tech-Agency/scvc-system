@@ -1748,6 +1748,7 @@ async fn the_bill_of_an_undone_purchase_ends_reversed_at_once_or_with_its_last_p
     pool: PgPool,
 ) {
     let api = api(&pool).await;
+    api.members.set(api.company_id, api.user_id, "Maria");
     api.stock.set(
         api.company_id,
         api.soybean,
@@ -1838,6 +1839,17 @@ async fn the_bill_of_an_undone_purchase_ends_reversed_at_once_or_with_its_last_p
             .ok(Method::GET, &format!("{bills}&status=open"), None)
             .await;
         assert_eq!(open["meta"]["total"], 0);
+        let shown = api
+            .ok(Method::GET, &format!("/titles/{}", id(&bill)), None)
+            .await;
+        let (reason, by_name) = match paid {
+            true => ("Compra desfeita", json!("Maria")),
+            false => ("Compra recusada pelo estoque", Value::Null),
+        };
+        assert_eq!(
+            shown["data"]["settlements"][0]["reversal"],
+            json!({ "reason": reason, "by_name": by_name })
+        );
     }
 }
 

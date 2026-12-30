@@ -4564,6 +4564,49 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_manual_ticket_needs_the_plate_and_takes_no_reason(pool: PgPool) {
+        let api = api(&pool).await;
+        let shortest = || {
+            json!({
+                "direction": "inbound",
+                "product_id": api.world.soybean,
+                "partners": { "producer": api.world.magno },
+                "gross_weight_kg": 45000,
+                "tare_weight_kg": 15000,
+                "second_weighing_at": "2026-10-13T14:55:00-03:00",
+                "tractor_plate": "ABC1D23"
+            })
+        };
+        let mut absent = shortest();
+        absent.as_object_mut().unwrap().remove("tractor_plate");
+        let mut null = shortest();
+        null["tractor_plate"] = Value::Null;
+        let mut blank = shortest();
+        blank["tractor_plate"] = json!(" - ");
+        for body in [absent, null, blank] {
+            let (status, refused) = api.owner(Method::POST, "/manual-tickets", Some(body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+            assert_eq!(refused["error"]["code"], "invalid");
+            assert_eq!(refused["error"]["field"], "tractor_plate");
+            assert_eq!(refused["error"]["message"], "Informe a placa do cavalo.");
+        }
+
+        let mut null_reason = shortest();
+        null_reason["reason"] = Value::Null;
+        for body in [shortest(), null_reason] {
+            let (status, created) = api.owner(Method::POST, "/manual-tickets", Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            let uri = format!("/tickets/{}", created["data"]["id"].as_str().unwrap());
+            let (_, shown) = api.owner(Method::GET, &uri, None).await;
+            assert_eq!(shown["data"]["manual"]["reason"], "other");
+            assert_eq!(shown["data"]["manual"]["reason_text"], "Não informado");
+            assert_eq!(shown["data"]["stock_status"], "requested");
+        }
+        let (_, list) = api.owner(Method::GET, "/tickets", None).await;
+        assert_eq!(list["meta"]["total"], 2);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn only_people_with_the_permission_create_or_check_and_unknown_roles_are_refused(
         pool: PgPool,
     ) {

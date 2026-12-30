@@ -27,12 +27,16 @@ export function isOpen(withdrawal: Pick<Withdrawal, "status">): boolean {
   return withdrawal.status === "pending" || withdrawal.status === "priced";
 }
 
+export function canCharge(withdrawal: Pick<Withdrawal, "status" | "charged_quantity" | "title_id">): boolean {
+  return isOpen(withdrawal) && (withdrawal.charged_quantity > 0 || withdrawal.title_id !== null);
+}
+
 export function grainToBuy(withdrawal: Pick<Withdrawal, "status" | "uncovered_quantity">): number {
   return isOpen(withdrawal) ? withdrawal.uncovered_quantity : 0;
 }
 
 export function grainToBuySentence(withdrawal: Pick<Withdrawal, "uncovered_quantity">): string {
-  return `${sacksText(withdrawal.uncovered_quantity)} passaram do saldo do produtor: é grão que ele precisa comprar e não paga a taxa. A dívida fica em Dívidas de grão.`;
+  return `Na hora da saída, ${sacksText(withdrawal.uncovered_quantity)} passaram do saldo do produtor e não pagam a taxa. Se ele ainda dever, a dívida está em Dívidas de grão.`;
 }
 
 export function sortedAllocations(withdrawal: Pick<Withdrawal, "waiver_allocations">) {

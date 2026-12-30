@@ -5076,6 +5076,7 @@ mod tests {
     mod qa_negative_manual_s2;
     mod qa_negstock;
     mod undo_with_money;
+    mod withdrawal_fee;
 
     fn code_in(message: &notification::Message) -> String {
         message

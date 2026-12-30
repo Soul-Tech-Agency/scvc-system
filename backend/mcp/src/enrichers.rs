@@ -71,6 +71,7 @@ pub const SHORTFALL_REASON_GIVEN: &str =
 const GRAMS_PER_SACA: u64 = 60_000;
 const SETTINGS_UPDATE: &str = "finance_settings_update";
 const PROFILE_UPDATE: &str = "fiscal_profile_update";
+const WITHDRAWAL_UPDATE: &str = "finance_withdrawal_update";
 const PROFILE_SERIES: &str = "Série";
 const PROFILE_NEXT_IN: &str = "Próximo número em";
 const PROFILE_EMPTY: &str = "vazio";
@@ -214,6 +215,28 @@ pub fn incomplete_line(operation_id: &str, body: &Value, before: Option<&Value>)
     )
 }
 
+/// EST-18: what a withdrawal's new fee charges, on the grain that pays it. With none, the API
+/// accepts the fee and saves 0.
+pub fn withdrawal_fee_line(
+    operation_id: &str,
+    body: &Value,
+    before: Option<&Value>,
+) -> Option<String> {
+    let fee = body["fee_per_sack"]
+        .as_i64()
+        .filter(|_| operation_id == WITHDRAWAL_UPDATE)?;
+    let charged = before?["charged_quantity"].as_i64()?;
+    Some(match charged {
+        0 => "Nada a cobrar nesta retirada: a taxa fica em zero.".to_owned(),
+        _ => format!(
+            "{} sobre {} sc = {}",
+            brl(fee),
+            sacks(charged),
+            brl(shortfall_value(charged, fee))
+        ),
+    })
+}
+
 /// A refusal decided by the body alone, before anything is read.
 pub fn refused_early(operation_id: &str, body: &Value) -> Option<&'static str> {
     if operation_id == SET_ENVIRONMENT && body["environment"] != "homologation" {
@@ -255,13 +278,17 @@ fn refused_last_digits(value: &Value) -> Option<&'static str> {
     }
 }
 
-/// The saved value of a field of the body. A payment answers its card as an object.
+/// The saved value of a field of the body. A payment answers its card as an object, and a
+/// withdrawal its fee inside its charge.
 pub fn saved_value(record: &Map<String, Value>, key: &str) -> Value {
     match (record.get(key), key) {
         (Some(value), _) => value.clone(),
         (None, "card_id") => record
             .get("card")
             .map_or(Value::Null, |card| card["id"].clone()),
+        (None, "fee_per_sack") => record
+            .get("charge")
+            .map_or(Value::Null, |charge| charge["fee_per_sack"].clone()),
         (None, _) => Value::Null,
     }
 }
@@ -2121,6 +2148,32 @@ mod tests {
         for value in ["12345", "4111 1111 1111 1112"] {
             assert_eq!(refusal(json!(value)), Some(CARD_NUMBER_REFUSED), "{value}");
         }
+    }
+
+    #[test]
+    fn a_withdrawals_fee_is_shown_on_the_grain_that_pays_it() {
+        let line = |operation: &str, charged: i64| {
+            withdrawal_fee_line(
+                operation,
+                &json!({ "fee_per_sack": 200 }),
+                Some(&json!({ "charged_quantity": charged })),
+            )
+        };
+        let record = json!({ "charge": { "fee_per_sack": 350, "value": 140_000 } });
+
+        assert_eq!(
+            line(WITHDRAWAL_UPDATE, 24_000_000).as_deref(),
+            Some("R$ 2,00 sobre 400,00 sc = R$ 800,00")
+        );
+        assert_eq!(
+            line(WITHDRAWAL_UPDATE, 0).as_deref(),
+            Some("Nada a cobrar nesta retirada: a taxa fica em zero.")
+        );
+        assert_eq!(line(SHORTFALL_CHARGE_APPROVE, 24_000_000), None);
+        assert_eq!(
+            saved_value(record.as_object().unwrap(), "fee_per_sack"),
+            350
+        );
     }
 
     #[test]

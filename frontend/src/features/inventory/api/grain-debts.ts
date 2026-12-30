@@ -12,6 +12,7 @@ import { ApiError, isApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { isEarlierRecordError, mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components, operations } from "@/lib/api/schema";
+import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import { movementKeys } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 
@@ -179,6 +180,7 @@ function refreshAfterCharge(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: grainDebtKeys.histories() }),
     queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
     queryClient.invalidateQueries({ queryKey: movementKeys.all }),
+    queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
   ]);
 }
 

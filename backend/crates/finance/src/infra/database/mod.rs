@@ -322,7 +322,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 55] = [
+    const LATEST: [(&str, &str, &str); 58] = [
         (
             "20261202100000",
             include_str!(
@@ -646,6 +646,15 @@ pub(crate) mod testing {
             ),
         ),
         (
+            "20270212100000",
+            include_str!(
+                "../../../migrations/20270212100000_add_offsets_encontro_company_idx.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270212100000_add_offsets_encontro_company_idx.down.sql"
+            ),
+        ),
+        (
             "20270214100000",
             include_str!("../../../migrations/20270214100000_widen_long_texts.up.sql"),
             include_str!("../../../migrations/20270214100000_widen_long_texts.down.sql"),
@@ -715,6 +724,24 @@ pub(crate) mod testing {
             "20270225100000",
             include_str!("../../../migrations/20270225100000_create_contract_advances.up.sql"),
             include_str!("../../../migrations/20270225100000_create_contract_advances.down.sql"),
+        ),
+        (
+            "20270302100000",
+            include_str!(
+                "../../../migrations/20270302100000_add_withdrawals_covered_quantity.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270302100000_add_withdrawals_covered_quantity.down.sql"
+            ),
+        ),
+        (
+            "20270302100100",
+            include_str!(
+                "../../../migrations/20270302100100_validate_withdrawals_covered_quantity.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270302100100_validate_withdrawals_covered_quantity.down.sql"
+            ),
         ),
     ];
 

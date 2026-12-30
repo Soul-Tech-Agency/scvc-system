@@ -74,7 +74,7 @@ export const HARVEST_CLOSING_TEXTS = {
     "As cargas voltam para o estoque logo depois do ajuste e viram vendas aos compradores. Veja a situação de cada uma no ticket.",
   rejectedTitle: "A sobra não foi lançada no estoque",
   rejectedWhat:
-    "O fechamento continua guardado, mas as cargas continuam recusadas pelo estoque. Registre a sobra à mão com um ajuste de estoque e relance os tickets.",
+    "O fechamento continua guardado, mas as cargas continuam recusadas pelo estoque. Registre a sobra à mão com um ajuste de estoque e relance os tickets. Se a carga for um ticket manual, um dono precisa reabrir a safra antes.",
   registerAdjustment: "Registrar ajuste",
   viewAdjustment: "Ver o ajuste no estoque",
   noSurplus: "Sem sobra técnica nesta safra.",
@@ -90,9 +90,10 @@ export const HARVEST_CLOSING_TEXTS = {
   leftOut: "Deixadas de fora: continuam recusadas e sem venda.",
   repostedLoads: "As outras cargas cabiam no estoque da companhia e foram lançadas de novo.",
   carriedHelp: "Vem de um fechamento reaberto.",
-  lastLine: "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão: um ajuste de estoque e, depois, o relançamento do ticket.",
+  lastLine:
+    "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão: um ajuste de estoque e, depois, o relançamento do ticket. Se a carga for um ticket manual, um dono precisa reabrir a safra antes.",
   lastLineOwner:
-    "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo.",
+    "Cargas recusadas depois do fechamento não entram aqui. Registre-as à mão (um ajuste de estoque e, depois, o relançamento do ticket) ou, se for o dono, reabra a safra e feche de novo. Se a carga for um ticket manual, um dono precisa reabrir a safra antes.",
   history: "Fechamentos desta safra",
   notFoundTitle: "Fechamento não encontrado",
   notFoundText: "Confira o endereço ou volte para as safras.",

@@ -69,13 +69,14 @@ The two marks of a ticket are `outline` neutral badges that sit beside the situa
 
 **Finance** (contas, operations, contracts). The words are the business's; every badge has an icon.
 
-*Situation of a conta a pagar or a conta a receber* (computed from its parcelas; the API's filter values are `open`, `overdue`, `settled`). A parcela uses the same three situations.
+*Situation of a conta a pagar or a conta a receber* (computed from its parcelas; the API's filter values are `open`, `overdue`, `settled`). A parcela uses the first three.
 
 | Situation | Variant | Icon | Meaning |
 |---|---|---|---|
 | Em aberto | `outline` neutral | `CircleDashed` | nothing settled yet |
 | Parcial | `info` | `CircleDotDashed` | part of it settled |
 | Paga (a pagar) or Recebida (a receber) | `success` | `CheckCircle2` | every parcela settled |
+| Estornada | `secondary` | `Undo2` | closed only by its reversal: its operation was undone |
 
 The mark **Vencida** (`destructive`, `CalendarX2`) sits beside the situation when a parcela that is not settled has a due date before today (Brasília time). It never replaces the situation, the same way "Corrigido" never replaces a ticket's. The API gives it as `overdue` (on the conta and on each parcela). A conta whose operation was undone but which kept a baixa (`origin_status` is `reverted`) carries the badge **Desfeita** (`secondary`, `Undo2`) beside its situation in the lists of contas, as the operations do.
 

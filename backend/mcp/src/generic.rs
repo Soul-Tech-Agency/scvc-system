@@ -1032,6 +1032,11 @@ impl Assistant {
                 &item.body,
                 before.as_ref(),
             ));
+            lines.extend(enrichers::withdrawal_fee_line(
+                &operation.id,
+                &item.body,
+                before.as_ref(),
+            ));
             pins.push(extra.pinned.map(|pinned| 1 + lines.len() + pinned));
             lines.extend(extra.lines.iter().cloned());
             let touched = matches!(operation.method.as_str(), "patch" | "put");

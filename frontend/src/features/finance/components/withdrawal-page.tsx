@@ -23,6 +23,7 @@ import { withdrawalQueryOptions, type Withdrawal } from "../api/withdrawals";
 import { operationTitle, producerName, REMOVED_PRODUCER_LABEL, sacksText, ticketText } from "../lib/commercial";
 import {
   WITHDRAWAL_WAIVER_TEXTS,
+  canCharge,
   fullyWaivedSentence,
   grainToBuy,
   grainToBuySentence,
@@ -41,14 +42,13 @@ import {
   FINANCE_PATHS,
   historyPath,
   movementPath,
-  newMovementPath,
   ticketPath,
   titleHref,
 } from "../lib/paths";
 import { NotChargeDialog } from "./commercial-dialogs";
 import { useTicketLinks } from "./commercial-filters";
 import { TitleSkeleton } from "./detail-parts";
-import { CommercialStatusBadge, ShareholderBadge, commercialStatusLabel } from "./finance-badges";
+import { CommercialStatusBadge, GrainToBuyBadge, ShareholderBadge, commercialStatusLabel } from "./finance-badges";
 import {
   DetailSection,
   HarvestValue,
@@ -102,13 +102,10 @@ export const WITHDRAWAL_TEXTS = {
   fixSettled: "A conta a receber já tem baixa. Para mudar a taxa, estorne a baixa antes.",
   fixTicket:
     "Esta retirada veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a retirada e estorna a conta a receber.",
-  fixManual:
-    "Esta saída foi registrada à mão e não pode ser estornada. Para corrigir o estoque, registre um ajuste ou uma transferência de correção.",
+  fixManual: "Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar.",
   fixCanceled: "Nada a corrigir.",
   fixReverted: "Estorne as baixas da conta a receber.",
   seeTicket: "Ver o ticket",
-  registerAdjustment: "Registrar ajuste",
-  registerTransfer: "Registrar transferência",
   history: "Ver o histórico desta retirada",
 };
 
@@ -338,7 +335,7 @@ function FixSection({
   onNotCharge: () => void;
 }) {
   const canUpdate = useCan("withdrawal:update");
-  const canMove = useCan("movement:create");
+  const canSeeMovements = useCan("movement:read");
   const canSeeTitles = useCan("title:read");
   const canOpenTickets = useTicketLinks();
   const canSeeHistory = useCan("change_record:read");
@@ -348,7 +345,7 @@ function FixSection({
       <TextLink href={titleHref(withdrawal.title_id, "receivable")}>{WITHDRAWAL_TEXTS.seeTitle}</TextLink>
     ) : null;
   const actions =
-    canUpdate && !settled && withdrawal.charged_quantity > 0 ? (
+    canUpdate && !settled && canCharge(withdrawal) ? (
       <div className="flex flex-wrap gap-3">
         <Button type="button" variant="outline" onClick={onDefine} className="max-sm:w-full">
           {WITHDRAWAL_TEXTS.define}
@@ -371,16 +368,13 @@ function FixSection({
   ) : (
     <div className="flex flex-col items-start gap-1 text-sm">
       <p className="max-w-prose">{WITHDRAWAL_TEXTS.fixManual}</p>
-      {canMove ? (
-        <span className="flex flex-wrap gap-x-4 gap-y-2">
-          <TextLink href={newMovementPath("adjustment")}>{WITHDRAWAL_TEXTS.registerAdjustment}</TextLink>
-          <TextLink href={newMovementPath("transfer")}>{WITHDRAWAL_TEXTS.registerTransfer}</TextLink>
-        </span>
+      {canSeeMovements ? (
+        <TextLink href={movementPath(withdrawal.movement_id)}>{WITHDRAWAL_TEXTS.seeMovement}</TextLink>
       ) : null}
     </div>
   );
   let body: ReactNode;
-  if (isOpen(withdrawal) && withdrawal.charged_quantity === 0) {
+  if (isOpen(withdrawal) && !canCharge(withdrawal)) {
     body = origin;
   } else if (shareholderCase(withdrawal) === "fee-free" && withdrawal.status === "priced") {
     body = (
@@ -457,7 +451,7 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
   const linkItems = useLinkMenuItems();
   const title = operationTitle("Retirada", withdrawal.product_name);
   const description = `${withdrawal.producer_name ?? REMOVED_PRODUCER_LABEL} · ${formatCalendarDate(withdrawal.withdrawn_on)}`;
-  const open = isOpen(withdrawal) && withdrawal.charged_quantity > 0;
+  const open = canCharge(withdrawal);
   const settledHint = withdrawal.title_has_settlements ? WITHDRAWAL_TEXTS.settledHint : null;
 
   const menu: RowAction[] = [
@@ -513,6 +507,7 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
           <>
             <CommercialStatusBadge status={withdrawal.status} record="withdrawal" />
             <ShareholderBadge withdrawal={withdrawal} />
+            <GrainToBuyBadge withdrawal={withdrawal} />
           </>
         }
         description={<span className="wrap-anywhere">{description}</span>}
