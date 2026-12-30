@@ -11,6 +11,15 @@ pub trait OwnerDirectory: Send + Sync {
     /// company is removed. `false` for a company that does not exist.
     async fn is_owner(&self, company_id: Uuid, user_id: Uuid) -> Result<bool, UseCaseError>;
 
+    /// The user is an active member of the company now and may do this there: an owner, or a member
+    /// with the permission.
+    async fn allows(
+        &self,
+        company_id: Uuid,
+        user_id: Uuid,
+        permission: &str,
+    ) -> Result<bool, UseCaseError>;
+
     /// At least one user is an owner of both companies now, and neither company is removed.
     async fn share_an_owner(&self, one: Uuid, other: Uuid) -> Result<bool, UseCaseError>;
 

@@ -104,7 +104,7 @@ pub struct UpdateEmployeeBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<NaiveDate>)]
     terminated_on: Option<Option<NaiveDate>>,
-    /// Cents; `null` answers 422 (only a termination stops the launches).
+    /// Cents; `null` answers 422 (`salary-launches/stop` stops the launches).
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>)]
     salary: Option<Option<i64>>,

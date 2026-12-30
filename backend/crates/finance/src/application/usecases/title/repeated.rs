@@ -44,7 +44,8 @@ fn first_due_on(title: &Title) -> Option<NaiveDate> {
 }
 
 /// The 409 `possible_duplicate_title` with the live titles of any origin that look like this one;
-/// `None` without one or without a partner. The caller saves anyway once the person confirms.
+/// `None` without one or without a partner. A payroll title is told only to who reads payroll: any
+/// warning would confirm the salary. The caller saves anyway once the person confirms.
 pub async fn repeated(
     repositories: &Repositories,
     actor: &Actor,
@@ -68,12 +69,16 @@ pub async fn repeated(
     let mut duplicates = Vec::new();
     for title in found.items {
         if title.is_reversed()
+            || title.partner_id() != Some(partner_id)
             || title.amount() != new.amount
             || first_due_on(&title) != Some(due_on)
         {
             continue;
         }
-        let shown = visible(repositories, actor, &title).await?;
+        if !sees_payroll(actor) && is_payroll(repositories, company_id, &title).await? {
+            continue;
+        }
+        let shown = actor.has("title:read");
         duplicates.push(ErrorDuplicateTitle {
             id: shown.then(|| title.id()),
             description: shown.then(|| title.description().to_string()),
@@ -93,23 +98,17 @@ pub async fn repeated(
     Ok(Some(refusal.into()))
 }
 
-async fn visible(
+async fn is_payroll(
     repositories: &Repositories,
-    actor: &Actor,
+    company_id: Uuid,
     title: &Title,
 ) -> Result<bool, UseCaseError> {
-    if !actor.has("title:read") {
-        return Ok(false);
-    }
-    if sees_payroll(actor) {
-        return Ok(true);
-    }
     if title.origin().kind() == TitleOriginKind::EmployeePayment {
-        return Ok(false);
+        return Ok(true);
     }
     Ok(repositories
         .categories
-        .find(actor.company_id(), title.category_id())
+        .find(company_id, title.category_id())
         .await?
-        .is_some_and(|category| !category.is_payroll()))
+        .is_none_or(|category| category.is_payroll()))
 }

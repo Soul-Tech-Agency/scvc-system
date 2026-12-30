@@ -15,7 +15,7 @@ A `Registrado` (CLT) or `PJ` employee has a fixed monthly salary. `staff` keeps 
 
 - **Register:** a `Registrado` or `PJ` needs `salary` and `salary_category_id`, a `PJ` also `pay_day` (AC-18); a `Diarista` refuses every salary field ("Diarista é pago por dia trabalhado.").
 - **Admission:** moving `admitted_on` later is refused while a month not `withdrawn` (from the salary's start) falls before the new first due month: 422 `invalid` on `admitted_on`, "O salário de mm/aaaa já está nos lançamentos deste funcionário. A admissão pode ir até dd/mm/aaaa." (CR M1; the month may be pending or refused, QA I-4). The use case checks it, and `decide` checks it again on the locked rows (CR D1-L1).
-- **Update:** the salary may be set on an employee registered before (AC-26: nothing is launched for one without it) or changed field by field; `null` answers 422 ("Para parar de lançar, desligue o funcionário.", Q-D4); a terminated employee (`status` `terminated`) refuses any salary field ("Funcionário desligado: nenhum mês novo é lançado."). A new amount applies from a reference month (#74 S3, user 2026-11-13, replaces Q-E3 for the amount): `salary_starts_reference_month`, the current month when absent, at most the next one. Launched months from it on without any settlement change amount; a settled month and a manual payment never change. A new payment day applies only to months not launched yet. The change asks again at once the months finance refused.
+- **Update:** the salary may be set on an employee registered before (AC-26: nothing is launched for one without it) or changed field by field; `null` answers 422 ("Para não lançar mais, use Parar de lançar na página do funcionário."); a terminated employee (`status` `terminated`) refuses any salary field ("Funcionário desligado: nenhum mês novo é lançado."). A new amount applies from a reference month (#74 S3, user 2026-11-13, replaces Q-E3 for the amount): `salary_starts_reference_month`, the current month when absent, at most the next one. Launched months from it on without any settlement change amount; a settled month and a manual payment never change. A new payment day applies only to months not launched yet. The change asks again at once the months finance refused.
 - The kind never changes, so neither does the due rule's kind.
 
 ## The duplicate guard (#74 S1, AC-33, AC-34, AC-36)
@@ -53,13 +53,23 @@ The effect is an ensure: a redelivery (the inbox), a re-settlement after an esto
 
 **The job ensures too (AC-42, ADR 0015 Delta A.4).** Per employee, before the transaction, the job reads his `launched` rows (`SalaryLedgerRepository::launched`) and asks `FinanceDirectory::salary_payments` for them; a due month whose payment is `registered` and whose payable is `settled` goes in `LedgerCommand::Job.settled`. After `schedule`, `decide` runs the same `ensure_after` as the `Settled` event for each of those months, so a month settled before the update, or a lost or late event, is healed on every run (the first one a minute after startup). It is idempotent, a partial, reverted (`open`), removed or canceled payable launches nothing, and the references of candidates past the window (C + 2) are added to the manual-payment read. The job reads only `launched` rows from the current month on (an older settled month cannot produce a candidate), and each candidate beyond the window that is skipped for a manual payment counts once in `skipped_paid`. The paid read covers the window widened to C + 2, within the termination bound (Delta A.5), so a rejected C + 2 row paid by hand is not asked again on a terms change. The ensure writes the audit `staff.employee.salary_launch_settled` as the event does. The run record carries `ensured_on_settlement`; `launched` includes those months. Cost: one ledger read and one finance read more per salaried employee per daily run.
 
+## Stopping and resuming the launches (FOL F7, user 2026-12-29)
+
+`POST /employees/{id}/salary-launches/stop` with `month` (the reference month, `yyyy-mm`), `only_this_month` and `reason`, and `POST .../resume` with `month`, by who may edit a month's amount. The stopped months are in `staff.salary_stops`: `first_month` to `last_month`, or on until resumed when `last_month` is null.
+
+- **Stop** (`LedgerCommand::Stop`): one month, or from it on. The launched months it covers with no payment are withdrawn as on a termination (reason `stopped`, `cancel_reason` `stopped`); one with any payment stays, and finance refuses the cancellation of one paid meanwhile (`kept`). The employee stays active, with access and time clock. 422 `salary_not_set` without a salary, `salary_already_stopped` when the month is already covered.
+- **While stopped** nothing launches those months: `schedule` (job, raise, any reconcile), the ensure after a settlement and the retry of refused months all skip them, and the preview doesn't show them. The question about previous months ignores them.
+- **Resume** (`LedgerCommand::Resume`): from `month` on nothing is stopped, single months included; the stopped months before it are never launched. The missing months of the window are launched at once; one finance is still canceling is launched by the next daily job. 422 `salary_not_stopped` when no month from it on is stopped.
+- Audit `staff.employee.salary_stop` (months, the canceled ones, and the reason, personal) and `staff.employee.salary_resume`, both with `read_permission` `employee_payment:read`.
+- The stops go with the salary terms on a purge, and are exported in `funcionarios/salarios_parados.csv`.
+
 ## Editing the amount of one month (FOL F2, user 2026-12-29)
 
 `PUT /employees/{id}/salary-launches/{launch_id}/amount` with `amount` and `reason` (`EditSalaryLaunchAmountUseCase`, `LedgerCommand::EditAmount`), by a member with `employee:read`, `employee_payment:read` and `employee_payment:create`:
 
 - Any `launched` month whose payable has no settlement, the last one of a terminated employee included. With a settlement, 422 `salary_launch_settled`; canceled or never launched, 422 `salary_launch_not_editable`; still being launched, or with a change waiting for finance, 409 `salary_launch_pending`.
 - Finance gets the same `EmployeeSalaryLaunchAmountChanged` a raise sends, and answers the same way: the new amount is `pending_amount` until then, and finance checks the settlement again.
-- `salary_launches.scheduled_amount` keeps what the salary gives for the month; `NULL` when the amount wasn't edited. A raise or a corrected admission updates it and leaves the amount, so the list shows the difference. Editing back to it ends the edit.
+- `salary_launches.scheduled_amount` keeps what the salary gives for the month; `NULL` when the amount wasn't edited. A raise or a corrected admission updates it and leaves the amount, so the list shows the difference. Editing back to it ends the edit. An edited month that already has a payment, partial included, keeps its days and its `scheduled_amount` when the admission or the termination changes.
 - Audit `staff.employee.salary_launch_edit`: both amounts and the reason, all personal, `read_permission` `employee_payment:read`.
 
 ## The ledger (`staff.salary_launches`)
@@ -88,7 +98,7 @@ The decisions are the pure domain service `enterprise/services/salary_ledger.rs:
 | `ScheduledSalaryReplacedByManual` | `launched`, `withdrawing`, `kept` or `requested` → `withdrawn`, `withdrawal_requested_at` cleared; audit `reason: replaced_by_manual` (S1b, AC-35) |
 | `ScheduledSalaryCanceled` / `CancelRefused` | `withdrawing` → `withdrawn` / `kept` (audit `staff.employee.salary_launch_cancel`) |
 
-`cancel_reason` of the launches list is derived, not stored (Delta A.2): `terminated`/`removed` while `withdrawal_requested_at` is set; `replaced_by_manual` for a `withdrawn` row with none, which only the two S1b transitions above produce (a unit test pins it); the manual payment id is not exposed. A pending S3 amount change on the row is cleared too once S3 exists.
+`cancel_reason` of the launches list is derived, not stored (Delta A.2): `terminated`/`removed` while `withdrawal_requested_at` is set (`stopped` when the row's `stopped` is true); `replaced_by_manual` for a `withdrawn` row with none, which only the two S1b transitions above produce (a unit test pins it); the manual payment id is not exposed. A pending S3 amount change on the row is cleared too once S3 exists.
 
 Invariant (Erratum 2, E2-3): `staff` never enqueues `EmployeeSalaryLaunchWithdrawn` for a launch whose `ScheduledSalaryRegistered` it hasn't applied; a re-send of a `requested` month is always a `Requested`. A payment that already exists, canceled by a clerk or not, is answered `Registered` (E2-1): the month is `launched` and the list shows `payment_status: canceled`; it is never launched again.
 
@@ -118,7 +128,7 @@ Checked only in `application/usecases/salary/access.rs` (`staff` checks `finance
 | on an employee with a salary: undo a termination or move it later (`PATCH`, or `POST /terminate` on an existing termination), or change `admitted_on` (`PATCH`), which launch months again (Sec L-1) | `employee_payment:read` + `employee_payment:create` |
 | see the salary fields, `launched_months`, `canceled_months` | `employee_payment:read`; without it they are `null` |
 | `GET /employees/{id}/salary-launches` | `employee:read` + `employee_payment:read` |
-| `PUT /employees/{id}/salary-launches/{launch_id}/amount` | `employee:read` + `employee_payment:read` + `employee_payment:create` |
+| `PUT /employees/{id}/salary-launches/{launch_id}/amount`, `POST /employees/{id}/salary-launches/stop`, `POST /employees/{id}/salary-launches/resume` | `employee:read` + `employee_payment:read` + `employee_payment:create` |
 | `GET /employees/salary-preview` | `employee:create` or `employee:update`, + `employee_payment:read`; with `employee_id` also `employee:read` (Sec L-2) |
 | terminate (a first termination, or moved earlier), remove | unchanged: stopping payables needs no finance permission |
 
@@ -132,7 +142,7 @@ A 403 for a missing `employee_payment:*` carries `"reason": "salary_permission"`
 | `PATCH /employees/{id}` | the same fields; `data.launched_months` (months this change requested) |
 | `POST /employees/{id}/terminate`, `DELETE /employees/{id}` | `data.canceled_months` (due months whose withdrawal started) |
 | `GET /employees/salary-preview?kind&pay_day&admitted_on&employee_id&partner_id` | `today`, the months (`due_month`, `reference_month`, `due_on`, `overdue`) the schedule would launch, and `paid_reference_month` (the salary finance already paid, E4-1; `partner_id` on register, the employee's partner with `employee_id`), and `previous_month` (see Informed as paid; `previous_month_paid` in the query is the answer); nothing saved |
-| `GET /employees/{id}/salary-launches` | the ledger, newest due month first, with finance's payment and payable (`FinanceDirectory::salary_payments`, one call per page) and `failure_message` for a refused month |
+| `GET /employees/{id}/salary-launches` | the ledger, newest due month first, with finance's payment and payable (`FinanceDirectory::salary_payments`, one call per page) `failure_message` for a refused month, and `stops`, the stopped months |
 
 The employee's answers carry `salary`, `pay_day`, `salary_due_rule`, `salary_category_id`, `salary_category_name`, `salary_starts_month`, `salary_informed_paid_month`.
 

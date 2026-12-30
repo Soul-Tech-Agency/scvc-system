@@ -13,7 +13,6 @@ export const PICKER_TEXTS = {
   hint: "Sem marcar nenhuma, o pagamento vale para as mais antigas.",
 };
 
-/** The amount typed for each marked commission, by id. */
 export type CommissionMarks = Record<string, number | null | undefined>;
 
 export function markedPayments(marks: CommissionMarks) {

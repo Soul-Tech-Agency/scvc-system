@@ -743,7 +743,7 @@ function SalarySection({
       ) : (
         <>
           <LabeledValueList>
-            <LabeledValue label="Salário mensal" value={employee.salary != null ? <Money value={employee.salary} /> : <EmptyValue />} />
+            <LabeledValue label="Salário mensal bruto" value={employee.salary != null ? <Money value={employee.salary} /> : <EmptyValue />} />
             <LabeledValue label="Dia do pagamento" value={dueRuleText(employee).replace("vence", "Vencimento:")} />
             <LabeledValue label="Categoria do salário" value={employee.salary_category_name ?? <EmptyValue />} />
           </LabeledValueList>

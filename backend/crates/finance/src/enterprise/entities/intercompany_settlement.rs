@@ -1,11 +1,28 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use uuid::Uuid;
 
-/// One company's row of the pair: its own offset.
+/// What closed the balance in both companies at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PairKind {
+    NotCharged,
+    /// The money left an account of one company and entered an account of the other.
+    Payment,
+}
+
+impl PairKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotCharged => "not_charged",
+            Self::Payment => "payment",
+        }
+    }
+}
+
+/// One company's row of the pair: its own offset, or its own settlement in a payment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairSide {
     pub company_id: Uuid,
-    pub offset_id: Uuid,
+    pub record_id: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,11 +32,13 @@ pub struct PairReversal {
     pub reason: String,
 }
 
-/// A "Não cobrar" between two companies of the same owner (#140 A3): one row ties the offset of
-/// each company. Never edited: only reversed, once. A side is `None` once its company is purged.
+/// A "Não cobrar" between two companies of the same owner (#140 A3), or a balance paid on both
+/// sides at once (SOC-22): one row ties the record of each company. Never edited: only reversed,
+/// once. A side is `None` once its company is purged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntercompanySettlement {
     pub id: Uuid,
+    pub kind: PairKind,
     pub link_id: Option<Uuid>,
     /// The company it was recorded from.
     pub initiator: Option<PairSide>,
@@ -45,12 +64,12 @@ impl IntercompanySettlement {
             .is_some_and(|side| side.company_id == company_id)
     }
 
-    pub fn offset_of(&self, company_id: Uuid) -> Option<Uuid> {
+    pub fn record_of(&self, company_id: Uuid) -> Option<Uuid> {
         self.initiator
             .iter()
             .chain(&self.counterpart)
             .find(|side| side.company_id == company_id)
-            .map(|side| side.offset_id)
+            .map(|side| side.record_id)
     }
 
     /// The other company's side, `None` once it is purged.
@@ -82,10 +101,11 @@ mod tests {
     fn pair(initiator: Uuid, counterpart: Option<Uuid>) -> IntercompanySettlement {
         let side = |company_id| PairSide {
             company_id,
-            offset_id: Uuid::now_v7(),
+            record_id: Uuid::now_v7(),
         };
         IntercompanySettlement {
             id: Uuid::now_v7(),
+            kind: PairKind::NotCharged,
             link_id: None,
             initiator: Some(side(initiator)),
             initiator_company_name: "Cerealista Exemplo".to_string(),
@@ -101,14 +121,14 @@ mod tests {
     }
 
     #[test]
-    fn each_company_reads_its_own_offset_and_the_other_s_name() {
+    fn each_company_reads_its_own_record_and_the_other_s_name() {
         let (one, other) = (Uuid::now_v7(), Uuid::now_v7());
         let pair = pair(one, Some(other));
 
         assert_eq!(pair.other_company_name(one), "Fazenda Exemplo");
         assert_eq!(pair.other_company_name(other), "Cerealista Exemplo");
-        assert_ne!(pair.offset_of(one), pair.offset_of(other));
-        assert_eq!(pair.offset_of(Uuid::now_v7()), None);
+        assert_ne!(pair.record_of(one), pair.record_of(other));
+        assert_eq!(pair.record_of(Uuid::now_v7()), None);
         assert_eq!(
             pair.other_side(one).map(|side| side.company_id),
             Some(other)

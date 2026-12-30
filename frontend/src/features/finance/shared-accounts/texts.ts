@@ -261,3 +261,68 @@ export function expensePaymentLine(description: string, account: string, company
 export function accountPaymentLine(description: string, company: string, account: string, date: string): string {
   return `Pagamento de «${description}» da ${company} com a conta ${account} em ${date}`;
 }
+
+export const BOTH_SIDES_TEXTS = {
+  action: "Baixar nas duas companhias",
+  submit: "Baixar nas duas",
+  pending: "Registrando…",
+  loading: "Carregando o acerto…",
+  loadError: "Não foi possível carregar os dados do acerto.",
+  amount: "Valor",
+  amountRequired: "Informe o valor.",
+  overOpen: "O valor passa do que está em aberto.",
+  date: "Data",
+  dateRequired: "Informe a data.",
+  accountRequired: "Escolha a conta.",
+  differs:
+    "O valor em aberto deste acerto é diferente nas duas companhias, então ele não pode ser baixado nas duas de uma vez. Nada foi lançado.",
+  nothingOpen: "Este acerto não tem mais nada em aberto.",
+  done: "Baixa registrada nas duas companhias.",
+  reverseConfirm: "Estornar nas duas",
+  reversePending: "Estornando…",
+  reversed: "Baixa estornada nas duas companhias.",
+  gone: "Essa baixa já foi estornada.",
+  differingTitle: "Acertos com valores diferentes",
+  differingHelp:
+    "O valor em aberto destes acertos não é o mesmo nas duas companhias. Esta lista só mostra: nada é ajustado sozinho.",
+  here: "Em aberto aqui",
+  see: "Ver a conta",
+} as const;
+
+export function bothSidesNotice(payable: boolean, company: string): string {
+  return payable
+    ? `O valor sai da conta desta companhia e entra na conta da ${company}. O acerto baixa nas duas pelo mesmo valor, sem juros nem desconto.`
+    : `O valor sai da conta da ${company} e entra na conta desta companhia. O acerto baixa nas duas pelo mesmo valor, sem juros nem desconto.`;
+}
+
+export function openHereText(open: number): string {
+  return `Em aberto: ${formatMoney(open)}.`;
+}
+
+export function ownAccountLabel(payable: boolean): string {
+  return payable ? "Sai da conta (desta companhia)" : "Entra na conta (desta companhia)";
+}
+
+export function otherAccountLabel(payable: boolean, company: string): string {
+  return payable ? `Entra na conta (${company})` : `Sai da conta (${company})`;
+}
+
+export function alsoSettledIn(company: string): string {
+  return `Baixada também na ${company}`;
+}
+
+export function bothSidesReverseTitle(date: string): string {
+  return `Estornar a baixa de ${date} nas duas companhias?`;
+}
+
+export function bothSidesReverseDescription(amount: number, company: string): string {
+  return `O lançamento de ${formatMoney(amount)} sai da conta desta companhia e da conta da ${company}, e o acerto volta a ficar em aberto nas duas. Os comprovantes anexados continuam guardados.`;
+}
+
+export function openThere(company: string): string {
+  return `Em aberto na ${company}`;
+}
+
+export function seeDifferingName(company: string, open: number): string {
+  return `${BOTH_SIDES_TEXTS.see} com a ${company}, ${formatMoney(open)} em aberto aqui`;
+}

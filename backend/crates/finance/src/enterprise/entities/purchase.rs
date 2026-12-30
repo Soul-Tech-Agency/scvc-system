@@ -136,6 +136,14 @@ impl SpotPrice {
     }
 }
 
+/// The lousa a typed price was compared with, when the spot price (lousa plus a premium of at
+/// least zero) cannot hold it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LousaReference {
+    pub board_price_id: Uuid,
+    pub board_price: i64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PurchaseItem {
     quantity: i64,
@@ -204,6 +212,7 @@ pub struct Purchase {
     purchased_at: Option<DateTime<Utc>>,
     harvest_id: Option<Uuid>,
     spot_price: Option<SpotPrice>,
+    lousa_reference: Option<LousaReference>,
     contract_id: Option<Uuid>,
     item: PurchaseItem,
     producer_note: Option<ProducerNote>,
@@ -282,6 +291,16 @@ fn agreed_moment(
     Ok(moment)
 }
 
+fn check_typed_price(price_per_sack: i64) -> Result<(), DomainError> {
+    if price_per_sack <= 0 {
+        return Err(DomainError::Invalid {
+            field: "price_per_sack",
+            message: "O preço deve ser maior que zero.".to_string(),
+        });
+    }
+    Ok(())
+}
+
 impl Purchase {
     pub fn new(draft: PurchaseDraft) -> Result<Self, DomainError> {
         check_quantity(draft.quantity)?;
@@ -305,6 +324,7 @@ impl Purchase {
             purchased_at,
             harvest_id: draft.harvest_id,
             spot_price: None,
+            lousa_reference: None,
             contract_id: None,
             item: PurchaseItem::unpriced(draft.quantity),
             producer_note: None,
@@ -337,6 +357,7 @@ impl Purchase {
             purchased_at: record.purchased_at,
             harvest_id: record.harvest_id,
             spot_price: record.spot_price,
+            lousa_reference: None,
             contract_id: record.contract_id,
             item: record.item,
             producer_note: record.producer_note,
@@ -594,6 +615,7 @@ impl Purchase {
             board_price_id,
             value: Some(value_of(self.quantity, price_per_sack)?),
         };
+        self.lousa_reference = None;
         self.status = CommercialStatus::Priced;
         self.compute_withholdings()
     }
@@ -615,6 +637,55 @@ impl Purchase {
         self.contract_id = Some(contract_id);
         self.spot_price = None;
         Ok(())
+    }
+
+    /// A spot purchase at the price a person typed, above, below or without a lousa.
+    pub fn price_typed(
+        &mut self,
+        price_per_sack: i64,
+        lousa: Option<LousaReference>,
+    ) -> Result<(), DomainError> {
+        check_typed_price(price_per_sack)?;
+        if let Some(lousa) = lousa
+            && price_per_sack >= lousa.board_price
+        {
+            return self.price_at_spot(SpotPrice::new(
+                lousa.board_price_id,
+                lousa.board_price,
+                price_per_sack - lousa.board_price,
+            )?);
+        }
+        self.price(price_per_sack, lousa.map(|lousa| lousa.board_price_id))?;
+        self.spot_price = None;
+        self.contract_id = None;
+        self.lousa_reference = lousa;
+        Ok(())
+    }
+
+    /// The price a person typed for a purchase contract to be fixed.
+    pub fn price_typed_by_contract(
+        &mut self,
+        contract_id: Uuid,
+        price_per_sack: i64,
+        lousa: Option<LousaReference>,
+    ) -> Result<(), DomainError> {
+        check_typed_price(price_per_sack)?;
+        self.price_by_contract(
+            contract_id,
+            price_per_sack,
+            lousa.map(|lousa| lousa.board_price_id),
+        )?;
+        self.lousa_reference = lousa;
+        Ok(())
+    }
+
+    pub fn lousa_reference(&self) -> Option<LousaReference> {
+        self.lousa_reference
+    }
+
+    pub fn with_lousa_reference(mut self, reference: Option<LousaReference>) -> Self {
+        self.lousa_reference = reference;
+        self
     }
 
     /// Without what `inventory` and the fiscal notes brought after the register.
@@ -652,6 +723,38 @@ mod tests {
     use chrono::Days;
 
     use super::*;
+
+    #[test]
+    fn a_typed_price_keeps_the_lousa_above_below_or_without_one() {
+        let lousa = LousaReference {
+            board_price_id: Uuid::now_v7(),
+            board_price: 12_000,
+        };
+        let mut purchase = Purchase::new(PurchaseDraft {
+            company_id: Uuid::now_v7(),
+            producer_id: Uuid::now_v7(),
+            product_id: Uuid::now_v7(),
+            quantity: 6_000_000,
+            purchased_on: today(),
+            purchased_at: None,
+            harvest_id: None,
+        })
+        .unwrap();
+
+        purchase.price_typed(12_200, Some(lousa)).unwrap();
+        assert_eq!(purchase.spot_price().unwrap().premium(), 200);
+        assert_eq!(purchase.lousa_reference(), None);
+
+        purchase.price_typed(11_000, Some(lousa)).unwrap();
+        assert_eq!(purchase.spot_price(), None);
+        assert_eq!(purchase.lousa_reference(), Some(lousa));
+        assert_eq!(purchase.value(), Some(1_100_000));
+
+        purchase.price_typed(11_500, None).unwrap();
+        assert_eq!(purchase.lousa_reference(), None);
+        assert_eq!(purchase.item().board_price_id(), None);
+        assert!(purchase.price_typed(0, None).is_err());
+    }
 
     fn purchase(quantity: i64) -> Purchase {
         Purchase::new(PurchaseDraft {

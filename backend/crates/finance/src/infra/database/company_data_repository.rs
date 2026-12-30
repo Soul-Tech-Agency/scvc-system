@@ -46,7 +46,7 @@ const PAYMENT_PAYROLL_KEPT: &str = "UPDATE finance.intercompany_payments pay SET
      WHERE pay.expense_company_id = $1 AND s.company_id = $1 AND s.id = pay.settlement_id
        AND pay.payroll IS FALSE";
 
-const PURGE_ORDER: [&str; 110] = [
+const PURGE_ORDER: [&str; 111] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -156,6 +156,7 @@ const PURGE_ORDER: [&str; 110] = [
     "DELETE FROM finance.partner_contracts WHERE company_id = $1",
     "DELETE FROM finance.input_purchases WHERE company_id = $1",
     "DELETE FROM finance.employee_payments WHERE company_id = $1",
+    "DELETE FROM finance.repeating_salary_lines WHERE company_id = $1",
     "DELETE FROM finance.freights WHERE company_id = $1",
     "DELETE FROM finance.board_prices WHERE company_id = $1",
     "DELETE FROM finance.shareholder_reference_prices WHERE company_id = $1",
@@ -338,6 +339,12 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let repeating_salary_lines: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.repeating_salary_lines WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         let write_idempotency: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.write_idempotency WHERE company_id = $1",
         )
@@ -345,6 +352,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .fetch_one(&self.pool)
         .await?;
         Ok(CompanyFinanceCounts {
+            repeating_salary_lines,
             cards: cards.0,
             transaction_cards: cards.1,
             credit_cards: cards.2,

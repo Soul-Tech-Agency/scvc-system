@@ -126,6 +126,17 @@ impl ReverseMovementUseCase {
             });
         }
         movement.reversibility().map_err(not_reversible)?;
+        let reverser = match movement.origin() {
+            MovementOrigin::GrainDebtAction(_) => {
+                let user_id = actor.caller().require_user()?;
+                if actor.caller().assistant_connection_id().is_some() {
+                    return Err(UseCaseError::Forbidden("owner"));
+                }
+                actor.require_owner()?;
+                Some(user_id)
+            }
+            _ => None,
+        };
         let manual = movement.is_manual_stock_change();
         let originals = match movement.origin() {
             MovementOrigin::InputPurchase(_) => self
@@ -146,7 +157,11 @@ impl ReverseMovementUseCase {
             .map(|original| {
                 Movement::reversal(original, now)?
                     .with_reason(request.reason.as_deref())
-                    .map(|reversal| reversal.confirming_negative_balance(confirm))
+                    .map(|reversal| {
+                        reversal
+                            .confirming_negative_balance(confirm)
+                            .reversing_as(reverser)
+                    })
             })
             .collect::<Result<Vec<_>, _>>()?;
         let products = self.products_of(company_id, &originals).await?;
@@ -1510,5 +1525,51 @@ mod tests {
             assert_eq!(undo_check.asked(), [asked]);
             assert_eq!(movements.held(), [UndoAccounts::from([(account, 2)])]);
         }
+    }
+
+    #[tokio::test]
+    async fn only_the_owner_reverses_a_grain_debt_offset() {
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let partner = Uuid::now_v7();
+        let line = |harvest_id, quantity, cost| {
+            MovementLine::new(
+                company_id,
+                product.id(),
+                Some(partner),
+                harvest_id,
+                quantity,
+                cost,
+            )
+        };
+        let offset = Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::GrainDebtAction(Uuid::now_v7()),
+            transfer_purpose: Some(TransferPurpose::Correction),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![
+                line(None, -60_000, LineCost::Average),
+                line(Some(Uuid::now_v7()), 60_000, LineCost::FromOrigin),
+            ],
+        })
+        .unwrap();
+        let movements = Arc::new(FakeMovementRepository::default().with_movement(offset.clone()));
+
+        let refused = usecase(movements, vec![product.clone()])
+            .handle(
+                &member(company_id, &["movement:create"]),
+                ReverseMovementRequest {
+                    id: offset.id(),
+                    reason: None,
+                    confirm_negative_balance: false,
+                },
+            )
+            .await;
+
+        assert!(matches!(refused, Err(UseCaseError::Forbidden("owner"))));
     }
 }

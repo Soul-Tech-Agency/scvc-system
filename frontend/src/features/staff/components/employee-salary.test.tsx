@@ -38,7 +38,7 @@ async function fillFirstSalary(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Continuar" }));
   await user.type(await screen.findByLabelText("Função"), "Operador");
   await user.click(screen.getByRole("button", { name: "Continuar" }));
-  await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+  await user.type(await screen.findByLabelText("Salário mensal bruto"), "250000");
   await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
   await user.click(await screen.findByRole("option", { name: "Salários" }));
 }
@@ -99,7 +99,7 @@ describe("EmployeeCreatePage, salary", () => {
     await user.type(screen.getByLabelText("Função"), "Manutenção");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
 
-    await user.type(await screen.findByLabelText("Salário mensal"), "400000");
+    await user.type(await screen.findByLabelText("Salário mensal bruto"), "400000");
     await user.click(screen.getByRole("combobox", { name: /Dia do pagamento/ }));
     await user.click(await screen.findByRole("option", { name: "10" }));
     await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
@@ -159,7 +159,7 @@ describe("EmployeeCreatePage, salary", () => {
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await user.type(await screen.findByLabelText("Função"), "Operador");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.type(await screen.findByLabelText("Salário mensal bruto"), "250000");
     await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
     await user.click(await screen.findByRole("option", { name: "Salários" }));
 
@@ -300,7 +300,7 @@ describe("EmployeeCreatePage, salary", () => {
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await user.type(await screen.findByLabelText("Função"), "Operador");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.type(await screen.findByLabelText("Salário mensal bruto"), "250000");
     await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
     await user.click(await screen.findByRole("option", { name: "Salários" }));
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
@@ -360,7 +360,7 @@ describe("EmployeeEditPage, salary", () => {
     vi.spyOn(notify, "success");
     renderPage(<EmployeeEditPage id={anEmployee().id} />);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.type(await screen.findByLabelText("Salário mensal bruto"), "250000");
     await user.click(screen.getByRole("button", { name: "Salvar" }));
     expect(await screen.findByText("Escolha a categoria.")).toBeInTheDocument();
     await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
@@ -389,7 +389,7 @@ describe("EmployeeEditPage, salary", () => {
     vi.spyOn(notify, "success");
     renderPage(<EmployeeEditPage id={anEmployee().id} />);
     const user = userEvent.setup();
-    await user.type(await screen.findByLabelText("Salário mensal"), "250000");
+    await user.type(await screen.findByLabelText("Salário mensal bruto"), "250000");
     expect(await screen.findByRole("radio", { name: "Já foi pago" })).toBeChecked();
     await user.click(screen.getByRole("combobox", { name: /Categoria do salário/ }));
     await user.click(await screen.findByRole("option", { name: "Salários" }));
@@ -445,7 +445,7 @@ describe("EmployeeEditPage, salary", () => {
     });
     expect(await screen.findByText("Este funcionário ainda não tem salário.")).toBeInTheDocument();
     expect(screen.queryByText(/Informe o salário/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Salário mensal")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Salário mensal bruto")).not.toBeInTheDocument();
   });
 
   it("does not draw the salary section without employee_payment:read", async () => {
@@ -565,6 +565,85 @@ describe("EmployeePage, Salário lançado", () => {
     });
     expect((await screen.findAllByText(/Valor editado\. Pelo salário: R\$\s2\.700,00 \(R\$\s700,00 a menos\)\./)).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /Alterar o valor/ })).not.toBeInTheDocument();
+  });
+
+  it("stops launching from a month on, listing what leaves Contas a pagar", async () => {
+    serveEmployee(anEmployee({ salary: 250000 }));
+    serveSalaryLaunches([
+      aLaunch({ id: "open", due_month: "2026-11", reference_month: "2026-10" }),
+      aLaunch({ id: "partial", title_status: "partial", open_amount: 100000 }),
+    ]);
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/employees/{id}/salary-launches/stop", async ({ request, response }) => {
+        bodies.push(await jsonOf(request));
+        return response(200).json({
+          data: {
+            stops: [{ first_month: "2026-09", last_month: null, reason: "Afastado" }],
+            canceled_months: ["2026-10"],
+            launched_months: [],
+          },
+        });
+      }),
+    );
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Parar de lançar" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Parar de lançar o salário" });
+    const month = within(dialog).getByLabelText("Mês do salário");
+    await user.clear(month);
+    await user.type(month, "092026");
+    expect(await within(dialog).findByText(/^10\/2026:/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/^09\/2026:/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Parar de lançar" }));
+    expect(await within(dialog).findByText("Informe o motivo da parada.")).toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
+    await user.type(within(dialog).getByLabelText("Motivo"), "Afastado");
+    await user.click(within(dialog).getByRole("button", { name: "Parar de lançar" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(bodies).toEqual([{ month: "2026-09", only_this_month: false, reason: "Afastado" }]);
+  });
+
+  it("shows the stop and resumes from a month", async () => {
+    serveEmployee(anEmployee({ salary: 250000 }));
+    serveSalaryLaunches(
+      [aLaunch({ status: "canceled", cancel_reason: "stopped" })],
+      [{ first_month: "2026-09", last_month: null, reason: "Afastado" }],
+    );
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/employees/{id}/salary-launches/resume", async ({ request, response }) => {
+        bodies.push(await jsonOf(request));
+        return response(200).json({ data: { stops: [], canceled_months: [], launched_months: ["2026-10"] } });
+      }),
+    );
+    renderPage(<EmployeePage id={anEmployee().id} />);
+    const user = userEvent.setup();
+    expect(await screen.findByText("Salário parado a partir de 09/2026. Motivo: Afastado")).toBeInTheDocument();
+    expect(screen.getAllByText("Cancelada: salário parado").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Parar de lançar" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Voltar a lançar" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Voltar a lançar o salário" });
+    const month = within(dialog).getByLabelText("Primeiro mês do salário");
+    await user.clear(month);
+    await user.type(month, "102026");
+    await user.click(within(dialog).getByRole("button", { name: "Voltar a lançar" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(bodies).toEqual([{ month: "2026-10" }]);
+  });
+
+  it("offers no stop to who can't set salaries", async () => {
+    serveEmployee(anEmployee({ salary: 250000 }));
+    serveSalaryLaunches([aLaunch()]);
+    renderPage(<EmployeePage id={anEmployee().id} />, {
+      membership: restrictedTo("employee:read", "employee_payment:read"),
+    });
+    expect((await screen.findAllByText("Em aberto")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Parar de lançar" })).not.toBeInTheDocument();
   });
 
   it("shows the days of a proportional month", async () => {

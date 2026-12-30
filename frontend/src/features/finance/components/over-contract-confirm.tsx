@@ -11,8 +11,7 @@ export function isOverContract(error: unknown): error is Error {
   return isApiError(error) && error.code === "allocation_over_contract";
 }
 
-/** Asks the server's question; `ask` answers whether the person confirmed. */
-export function useOverContractConfirm() {
+export function useOverContractConfirm(texts: { title: string; confirm: string } = OVER_CONTRACT_TEXTS) {
   const [pending, setPending] = useState<{ message: string; resolve: (confirmed: boolean) => void } | null>(null);
   const answer = (confirmed: boolean) => {
     pending?.resolve(confirmed);
@@ -25,9 +24,9 @@ export function useOverContractConfirm() {
       onOpenChange={(next) => {
         if (!next) answer(false);
       }}
-      title={OVER_CONTRACT_TEXTS.title}
+      title={texts.title}
       description={pending.message}
-      confirmLabel={OVER_CONTRACT_TEXTS.confirm}
+      confirmLabel={texts.confirm}
       cancelLabel={CANCEL_LABEL}
       variant="default"
       onConfirm={() => answer(true)}

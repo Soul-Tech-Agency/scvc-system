@@ -26,7 +26,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
-const TAIL = "Se não houver lousa em vigor, a venda espera até a lousa ser lançada.";
+const TAIL = "Se não houver nenhuma lousa, a venda fica sem preço: abra a venda e informe o preço.";
 const PRODUCT_STEP = "Produto e quantidade";
 const DESTINATION_STEP = "Para onde";
 
@@ -105,7 +105,7 @@ describe("MovementFormPage, the price line of a Venda, with the markup", () => {
 
     const line = await within(para()).findByText(/O financeiro cobra/);
 
-    expect(line).toHaveTextContent(`O financeiro cobra a lousa em vigor mais ${shown} por saca. ${TAIL}`);
+    expect(line).toHaveTextContent(`O financeiro cobra a última lousa lançada mais ${shown} por saca. ${TAIL}`);
   });
 
   it("puts the link to the finance settings right after the sentence", async () => {
@@ -255,7 +255,7 @@ describe("MovementFormPage, the price line of a Venda, and the buyer field", () 
     expect(await screen.findByText("Escolha o parceiro que comprou.")).toBeInTheDocument();
     expect(buyerBox()).toHaveAttribute("aria-invalid", "true");
     expect(buyerBox()).toHaveAccessibleDescription(
-      /Escolha o parceiro que comprou\..*O financeiro cobra a lousa em vigor mais R\$\s15,00 por saca\./,
+      /Escolha o parceiro que comprou\..*O financeiro cobra a última lousa lançada mais R\$\s15,00 por saca\./,
     );
   });
 

@@ -630,7 +630,7 @@ async fn purchases_of_one_batch_count_in_sequence() {
 async fn a_purchases_preview_says_its_moment_or_that_it_has_none() {
     let (server, state) = server().await;
     let agreed = "Compra feita em 10/03/2026 às 11:00";
-    let unknown = "Sem hora: vale a lousa do fim do dia.";
+    let unknown = "Sem hora: vale a última lousa lançada.";
 
     for (extra, expected) in [
         (

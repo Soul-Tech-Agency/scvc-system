@@ -78,6 +78,7 @@ impl Pg {
                 today: date_of(now),
                 retry_rejected: false,
                 paid: Default::default(),
+                with_payment: Default::default(),
                 raise: None,
             },
             &system(employee.company_id()),

@@ -369,6 +369,12 @@ impl ScaleRepository for PgScaleRepository {
         if updated.rows_affected() != 1 {
             return Err(conflict());
         }
+        if scale.is_removed() {
+            sqlx::query("DELETE FROM weighing.open_tickets WHERE scale_id = $1")
+                .bind(scale.id())
+                .execute(&mut *tx)
+                .await?;
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())

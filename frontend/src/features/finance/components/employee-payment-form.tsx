@@ -30,6 +30,7 @@ import {
   REGISTER_KEY_ERRORS,
   RENEWED_CODE,
   isFirstAnswerLost,
+  isLostAnswer,
   useRegisterKey,
 } from "@/lib/api/register-key";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
@@ -83,6 +84,7 @@ import {
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
+import { useOverContractConfirm } from "./over-contract-confirm";
 import { RadioField } from "@/components/shared/radio-field";
 
 export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
@@ -96,7 +98,7 @@ export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
   done: "Pagamento registrado.",
   cleared: "Pagamento registrado. Formulário limpo.",
   advanceHelp:
-    "Cada vale é um pagamento. O salário que você registrar depois é o que foi pago naquele dia: o sistema não desconta nada.",
+    "Cada vale é um pagamento. Ele é descontado do salário do mês de referência, quando o salário é lançado automaticamente.",
   correctMonth: "Corrigir o mês",
   daysHelp: "Dias inteiros ou meios dias.",
   payment: "Como foi pago",
@@ -115,6 +117,15 @@ export function salarySettledNotice(month: string): string {
   return `Já existe um salário lançado para ${formatYearMonth(month)}. Ele já tem baixa e não será cancelado. Confira se este pagamento não fica repetido.`;
 }
 
+export function advanceDeductedNotice(month: string): string {
+  return `Este vale será descontado do salário de ${formatYearMonth(month)}, que ainda não foi pago.`;
+}
+
+export function advanceByHandNotice(month: string, amount: number | null): string {
+  const value = amount !== null && amount > 0 ? formatMoney(amount) : "o valor do vale";
+  return `O salário de ${formatYearMonth(month)} já tem pagamento e não muda. Este vale não será descontado: acerte ${value} à mão.`;
+}
+
 export function salaryDuplicateDone(duplicate: SalaryDuplicate | null | undefined): string {
   const month = duplicate ? formatYearMonth(duplicate.reference_month) : "";
   if (duplicate?.outcome === "canceled") {
@@ -126,6 +137,8 @@ export function salaryDuplicateDone(duplicate: SalaryDuplicate | null | undefine
   return EMPLOYEE_PAYMENT_FORM_TEXTS.done;
 }
 
+export const SMALLER_SALARY_TEXTS = { title: "Registrar um salário menor?", confirm: "Registrar assim mesmo" };
+
 const FORM_ID = "pagamento-a-funcionario";
 const DRAFT_VERSION = 1;
 
@@ -133,6 +146,7 @@ const API_ERRORS: ApiErrorOptions<EmployeePaymentInput> = {
   codes: {
     partner_not_employee: "employee",
     category_kind_mismatch: "category",
+    salary_smaller_than_automatic: "alert",
     card_account_changed: "paidAccount",
     card_has_bills: "paidAccount",
     card_before_start: "paidOn",
@@ -306,10 +320,18 @@ function PaymentStep({
   const monthValue = useWatch({ control: form.control, name: "month" });
   const canReadPayments = useCan("employee_payment:read");
   const launched = useScheduledSalaryLaunched(
-    kind === "salary" ? (employeeId ?? null) : null,
+    kind === "salary" || kind === "advance" ? (employeeId ?? null) : null,
     typeof monthValue === "string" ? monthValue : null,
     { enabled: canReadPayments },
   );
+  const launchedNotice = (month: string, outcome: "canceled" | "warning") => {
+    if (kind === "advance") {
+      return outcome === "canceled"
+        ? advanceDeductedNotice(month)
+        : advanceByHandNotice(month, typeof amount === "number" ? amount : null);
+    }
+    return outcome === "canceled" ? salaryAutoCancelNotice(month) : salarySettledNotice(month);
+  };
   const halves = daily ? parseHalfDays(days) : null;
   const echo = typeof monthValue === "string" ? referenceMonthEcho(kind, monthValue) : null;
 
@@ -411,7 +433,7 @@ function PaymentStep({
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>
-              {launched.data === "canceled" ? salaryAutoCancelNotice(monthValue) : salarySettledNotice(monthValue)}
+              {launchedNotice(monthValue, launched.data)}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -630,6 +652,8 @@ function EmployeePaymentForm() {
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_EMPLOYEE_PAYMENT_PATH);
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
+  const smallerSalary = useOverContractConfirm(SMALLER_SALARY_TEXTS);
+  const smallerConfirmed = useRef<string | null>(null);
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
@@ -698,8 +722,10 @@ function EmployeePaymentForm() {
       paidWithOf(choice, cards.find(choice), valid.payment.mode === "paid" ? valid.payment.cardInstallments : undefined),
     );
     let saved: Awaited<ReturnType<typeof register.mutateAsync>>;
-    try {
-      saved = await register.mutateAsync({
+    const typed = JSON.stringify(valid);
+    const save = () =>
+      register.mutateAsync({
+        ...(smallerConfirmed.current === typed ? { confirm_smaller_salary: true } : {}),
         answerLost: answerLost.current,
         employee_id: valid.employee_id,
         kind: valid.kind,
@@ -712,8 +738,16 @@ function EmployeePaymentForm() {
           ? { due_on: valid.payment.dueOn }
           : { paid_from: { ...paid, settled_on: valid.payment.paidOn } }),
       });
+    try {
+      saved = await save().catch(async (refusal: unknown) => {
+        if (!isApiError(refusal) || refusal.code !== "salary_smaller_than_automatic" || outcome.hasLeft()) throw refusal;
+        if (!(await smallerSalary.ask(refusal.message))) throw refusal;
+        smallerConfirmed.current = typed;
+        return save();
+      });
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (!isLostAnswer(error)) smallerConfirmed.current = null;
       sentPayment.refused(error, choice, paid, cards.find(choice));
       if (isApiError(error) && error.code === "card_account_changed") form.setValue("paidAccount", null);
       if (isApiError(error) && (error.status === 404 || error.status === 409 || error.code === "category_kind_mismatch")) {
@@ -723,6 +757,7 @@ function EmployeePaymentForm() {
       throw error;
     }
     answerLost.current = false;
+    smallerConfirmed.current = null;
     sentPayment.forget();
     if (outcome.signedOut()) return;
     const { alreadySaved } = saved;
@@ -826,6 +861,7 @@ function EmployeePaymentForm() {
           announcement: () => announcement.current,
         }}
       />
+      {smallerSalary.dialog}
     </>
   );
 }

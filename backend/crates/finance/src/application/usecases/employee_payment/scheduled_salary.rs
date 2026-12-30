@@ -15,15 +15,20 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::employee_payment_json;
+use super::salary_advances::{Recompute, deducted_from, lines_json, recompute, undeducted};
 use super::salary_month::{ROUNDS, contention, month_changed};
-use crate::application::repositories::traits::unit_of_work::{Changes, SalaryMonthGuard, Stored};
+use crate::application::repositories::traits::unit_of_work::{
+    Changes, RepeatingLinesGuard, SalaryMonthGuard, Stored,
+};
 use crate::application::usecases::commercial::{GeneratedTitle, generated};
 use crate::application::usecases::{Ports, Repositories, require_system, rule};
 use crate::enterprise::entities::employee_payment::{
     EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
 };
+use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
+use crate::enterprise::value_objects::salary_line::DEDUCTIONS_EXCEED;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -122,12 +127,16 @@ impl RegisterScheduledSalaryUseCase {
         };
 
         let mut changes = Changes::received(request.inbox);
+        let mut deducted = Vec::new();
         let prepared = match prepared {
-            Prepared::New { payment, title } => {
+            Prepared::New {
+                mut payment,
+                mut title,
+            } => {
                 let registered = self
                     .repositories
                     .employee_payments
-                    .registered_salaries(
+                    .registered_salary_month(
                         company_id,
                         payment.employee_id(),
                         payment.reference_month(),
@@ -146,7 +155,36 @@ impl RegisterScheduledSalaryUseCase {
                         code: "paid_by_hand".to_string(),
                     }
                 } else {
-                    Prepared::New { payment, title }
+                    deducted = undeducted(&registered);
+                    let gross = payment.amount();
+                    let repeating = self
+                        .repositories
+                        .employee_payments
+                        .repeating_salary_lines(company_id, payment.employee_id())
+                        .await?;
+                    changes.repeating_lines = Some(RepeatingLinesGuard {
+                        company_id,
+                        employee_id: payment.employee_id(),
+                        version: repeating.as_ref().map(RepeatingSalaryLines::version),
+                        change: None,
+                    });
+                    let lines = match &repeating {
+                        Some(set) => set.lines_of(payment.reference_month(), gross)?,
+                        None => Vec::new(),
+                    };
+                    let applied = payment
+                        .set_lines(lines, gross, &[])
+                        .and_then(|()| payment.change_scheduled_salary_amount(gross, &mut deducted))
+                        .and_then(|()| title.change_scheduled_salary_amount(payment.amount()));
+                    match applied {
+                        Ok(()) => Prepared::New { payment, title },
+                        Err(DomainError::Rule { code, .. }) if code == DEDUCTIONS_EXCEED => {
+                            Prepared::Rejected {
+                                code: code.to_string(),
+                            }
+                        }
+                        Err(error) => return Err(error.into()),
+                    }
                 }
             }
             other => other,
@@ -212,9 +250,17 @@ impl RegisterScheduledSalaryUseCase {
                         after["paid"] = json!(false);
                         after["origin"] = json!(payment.origin().kind().as_str());
                         after["origin_id"] = json!(launch_id);
+                        if payment.gross_amount().is_some() {
+                            after["gross_amount"] = json!(payment.gross());
+                            after["lines"] = lines_json(payment.lines());
+                        }
                         after
                     })
-                    .personal_fields(["/amount"])
+                    .personal_fields(if payment.gross_amount().is_some() {
+                        vec!["/amount", "/gross_amount", "/lines"]
+                    } else {
+                        vec!["/amount"]
+                    })
                     .read_permission("employee_payment:read")
                     .subject_ids([payment.employee_id()]),
                 );
@@ -226,6 +272,9 @@ impl RegisterScheduledSalaryUseCase {
                     title_id,
                 );
                 changes.employee_payments.push(Stored::New(*payment));
+                changes
+                    .employee_payments
+                    .extend(deducted.into_iter().map(Stored::Changed));
                 changes.titles.push(Stored::New(*title));
                 RegisterScheduledSalaryOutcome::Registered {
                     employee_payment_id,
@@ -539,9 +588,10 @@ pub enum ChangeScheduledSalaryAmountOutcome {
 
 /// ADR 0015 C1-S3: a raise from a start reference month reaches a launched month. Only the
 /// payment of the launch (`origin = scheduled_salary`) is ever matched, so a manual payment never
-/// changes; a payable with any settlement keeps its amount. Payment and payable are saved with
-/// their versions: a settlement committed meanwhile turns into a conflict, the outbox redelivers,
-/// and the redelivery sees the settlement.
+/// changes; a payable with any settlement keeps its amount. The amount asked is the gross: the
+/// advances already deducted come off it again (FOL F1). Payment and payable are saved with their
+/// versions: a settlement committed meanwhile turns into a conflict, the outbox redelivers, and the
+/// redelivery sees the settlement.
 pub struct ChangeScheduledSalaryAmountUseCase {
     repositories: Repositories,
 }
@@ -605,7 +655,19 @@ impl ChangeScheduledSalaryAmountUseCase {
                 .await;
         }
 
-        if stored.amount() == request.amount && title.amount() == request.amount {
+        if stored.with_lines(request.amount).is_err() {
+            return self
+                .refused(
+                    actor,
+                    changes,
+                    &request,
+                    Some(stored.id()),
+                    DEDUCTIONS_EXCEED,
+                )
+                .await;
+        }
+
+        if stored.gross() == request.amount && title.amount() == stored.amount() {
             changes.actions.push(
                 ActionPerformed::new(
                     actor,
@@ -616,30 +678,27 @@ impl ChangeScheduledSalaryAmountUseCase {
                 .after(json!({ "launch_id": request.launch_id, "change_id": request.change_id })),
             );
         } else {
-            let mut payment = stored.clone();
-            payment.change_scheduled_salary_amount(request.amount)?;
-            let mut changed = title.clone();
-            changed.change_scheduled_salary_amount(request.amount)?;
-            changes.actions.push(
-                ActionPerformed::new(
-                    actor,
-                    "finance.employee_payment.salary_amount_change",
-                    "employee_payment",
-                    payment.id(),
-                )
-                .before(json!({ "amount": stored.amount() }))
-                .after(json!({
-                    "amount": payment.amount(),
-                    "launch_id": request.launch_id,
-                    "change_id": request.change_id,
-                    "title_id": changed.id(),
-                }))
-                .personal_fields(["/amount"])
-                .read_permission("employee_payment:read")
-                .subject_ids([payment.employee_id()]),
-            );
-            changes.employee_payments.push(Stored::Changed(payment));
-            changes.titles.push(Stored::Changed(changed));
+            let month = self
+                .repositories
+                .employee_payments
+                .registered_salary_month(company_id, stored.employee_id(), stored.reference_month())
+                .await?;
+            recompute(
+                actor,
+                Recompute {
+                    salary: &stored,
+                    title,
+                    gross: request.amount,
+                    advances: deducted_from(&month, stored.id()),
+                    added: None,
+                    lines: None,
+                    cause: json!({
+                        "launch_id": request.launch_id,
+                        "change_id": request.change_id,
+                    }),
+                },
+                &mut changes,
+            )?;
         }
         changes.events.push(EventEnvelope::new(
             actor,

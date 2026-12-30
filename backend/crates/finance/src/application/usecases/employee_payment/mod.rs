@@ -1,7 +1,14 @@
 pub mod cancel;
+pub mod deduct_advances;
 pub mod get;
 pub mod list;
 pub mod register;
+pub mod repeating_lines;
+#[cfg(test)]
+mod repeating_lines_tests;
+pub mod salary_advances;
+#[cfg(test)]
+mod salary_advances_tests;
 #[cfg(test)]
 mod salary_amount_tests;
 pub mod salary_month;
@@ -9,6 +16,9 @@ pub mod salary_month;
 mod salary_month_tests;
 pub mod salary_settled;
 pub mod scheduled_salary;
+pub mod set_salary_lines;
+#[cfg(test)]
+mod set_salary_lines_tests;
 pub mod summary;
 
 use chrono::NaiveDate;

@@ -146,6 +146,7 @@ mod tests {
                 properties: world.store.clone(),
                 fields: world.store.clone(),
                 plantings: world.store.clone(),
+                machines: world.store.clone(),
                 applications: world.store.clone(),
                 harvests: world.harvests.clone(),
                 products: Arc::new(FakeProductCatalog::default()),
@@ -188,6 +189,7 @@ mod tests {
             applied_area_m2: None,
             area_per_pump_m2: None,
             operation: None,
+            machine: None,
             notes: None,
             items: &[NewItem {
                 product_id,

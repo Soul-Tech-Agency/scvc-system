@@ -6,7 +6,7 @@ Rules: `backend/crates/farming/docs/machines.md`. The page follows `properties.m
 
 ## Purpose
 
-The register of the farm's machines (FAZ-32). Nothing else points to a machine yet.
+The register of the farm's machines (FAZ-32). An application may name the machine that did it (`application-form.md`).
 
 ## List
 

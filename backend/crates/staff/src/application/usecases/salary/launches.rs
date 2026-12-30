@@ -10,15 +10,17 @@ use crate::application::repositories::traits::employee_repository::EmployeeRepos
 use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
 use crate::application::usecases::{require_or_hide, today};
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
+use crate::enterprise::value_objects::salary_stops::SalaryStops;
 
 /// The codes finance refuses a launch with (ADR 0015, Decision 10; Erratum 2 E2-1: a
 /// payment that already exists, canceled or not, is answered `Registered`, never refused).
 #[cfg(test)]
-pub const REJECTION_CODES: [&str; 4] = [
+pub const REJECTION_CODES: [&str; 5] = [
     "partner_not_employee",
     "not_found",
     "category_kind_mismatch",
     "invalid",
+    "salary_deductions_exceed",
 ];
 
 /// The message the page shows for a launch finance refused (design 1.3).
@@ -36,6 +38,9 @@ pub fn failure_message(code: &str) -> &'static str {
         "invalid" => {
             "O financeiro recusou o valor ou a data do salário. Confira o salário no cadastro do funcionário."
         }
+        "salary_deductions_exceed" => {
+            "Os descontos que se repetem passam do salário deste mês. Ajuste-os em Salários do mês; o salário é lançado de novo na próxima rotina diária."
+        }
         _ => "Não foi possível lançar este mês. Ele é lançado de novo na próxima rotina diária.",
     }
 }
@@ -49,6 +54,7 @@ pub struct ListSalaryLaunchesRequest {
 pub struct ListSalaryLaunchesResponse {
     pub data: Vec<SalaryLaunch>,
     pub payments: HashMap<Uuid, DirectorySalaryPayment>,
+    pub stops: SalaryStops,
     pub meta: PageMeta,
 }
 
@@ -110,7 +116,9 @@ impl ListSalaryLaunchesUseCase {
                 .salary_payments(actor.company_id(), &launch_ids)
                 .await?
         };
+        let stops = self.ledger.stops(actor.company_id(), employee.id()).await?;
         Ok(ListSalaryLaunchesResponse {
+            stops,
             meta: PageMeta::new(&page, found.total),
             data: found.items,
             payments,

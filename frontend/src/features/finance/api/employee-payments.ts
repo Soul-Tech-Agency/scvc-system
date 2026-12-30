@@ -30,6 +30,11 @@ export type EmployeeMonth = components["schemas"]["EmployeeMonthData"];
 export type RegisterEmployeePaymentBody = components["schemas"]["RegisterEmployeePaymentBody"];
 export type RegisteredEmployeePayment = components["schemas"]["RegisteredEmployeePaymentBody"];
 export type SalaryDuplicate = components["schemas"]["SalaryDuplicateData"];
+export type SalaryLine = components["schemas"]["SalaryLineData"];
+export type RepeatingLine = components["schemas"]["RepeatingLineData"];
+export type RepeatingSalaryLines = components["schemas"]["RepeatingSalaryLinesData"];
+export type SetRepeatingSalaryLinesBody = components["schemas"]["SetRepeatingSalaryLinesBody"];
+export type SetSalaryLinesBody = components["schemas"]["SetSalaryLinesBody"];
 export type EmploymentKind = components["schemas"]["EmploymentKindData"];
 
 export async function fetchEmployeePayments(
@@ -69,6 +74,43 @@ export async function cancelEmployeePayment(id: string): Promise<EmployeePayment
   return dataOf(await api.POST("/employee-payments/{id}/cancel", { params: { path: { id } } })).data;
 }
 
+export async function deductEmployeeAdvances(id: string): Promise<EmployeePayment> {
+  return dataOf(await api.POST("/employee-payments/{id}/deduct-advances", { params: { path: { id } } })).data;
+}
+
+export async function setSalaryLines(id: string, body: SetSalaryLinesBody): Promise<EmployeePayment> {
+  return dataOf(await api.PUT("/employee-payments/{id}/salary-lines", { params: { path: { id } }, body })).data;
+}
+
+export async function fetchRepeatingSalaryLines(employeeId: string, signal?: AbortSignal): Promise<RepeatingSalaryLines> {
+  return dataOf(
+    await api.GET("/repeating-salary-lines/{employee_id}", { params: { path: { employee_id: employeeId } }, signal }),
+  ).data;
+}
+
+export async function setRepeatingSalaryLines(
+  employeeId: string,
+  body: SetRepeatingSalaryLinesBody,
+): Promise<RepeatingSalaryLines> {
+  return dataOf(
+    await api.PUT("/repeating-salary-lines/{employee_id}", { params: { path: { employee_id: employeeId } }, body }),
+  ).data;
+}
+
+const SALARIES_PER_PAGE = 100;
+
+export async function fetchMonthSalaries(month: string, signal?: AbortSignal): Promise<EmployeePayment[]> {
+  const salaries: EmployeePayment[] = [];
+  for (let page = 1; ; page += 1) {
+    const { data, meta } = await fetchEmployeePayments(
+      { kind: "salary", status: "registered", from_month: month, to_month: month, page, per_page: SALARIES_PER_PAGE },
+      signal,
+    );
+    salaries.push(...data);
+    if (data.length === 0 || page * SALARIES_PER_PAGE >= meta.total) return salaries;
+  }
+}
+
 export async function fetchEmploymentKind(partnerId: string, signal?: AbortSignal): Promise<EmploymentKind | null> {
   const page = dataOf(
     await api.GET("/employees", { params: { query: { partner_id: partnerId, status: "all" } }, signal }),
@@ -94,6 +136,14 @@ export function useEmployeePayments(params: EmployeePaymentListParams) {
 
 export function useEmployeePayment(id: string) {
   return useQuery(employeePaymentQueryOptions(id));
+}
+
+export function useMonthSalaries(month: string | null) {
+  return useQuery({
+    queryKey: [...employeePaymentKeys.all, "month-salaries", month] as const,
+    queryFn: ({ signal }) => fetchMonthSalaries(month ?? "", signal),
+    enabled: month !== null,
+  });
 }
 
 export function useEmployeePaymentSummary(params: EmployeePaymentSummaryParams) {
@@ -168,6 +218,43 @@ export function useRegisterEmployeePayment() {
       if (mayHaveBeenSaved(error)) void refreshAfterChange(queryClient);
       return refreshPermissionsOnForbidden(queryClient, error);
     },
+  });
+}
+
+export function useDeductEmployeeAdvances() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: deductEmployeeAdvances,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => refreshAfterChange(queryClient),
+  });
+}
+
+/** Never refetched while a person types over it, only after a save. */
+export function useRepeatingSalaryLines(employeeId: string) {
+  return useQuery({
+    queryKey: [...employeePaymentKeys.all, "repeating-salary-lines", employeeId] as const,
+    queryFn: ({ signal }) => fetchRepeatingSalaryLines(employeeId, signal),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+}
+
+export function useSetRepeatingSalaryLines(employeeId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SetRepeatingSalaryLinesBody) => setRepeatingSalaryLines(employeeId, body),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => refreshAfterChange(queryClient),
+  });
+}
+
+export function useSetSalaryLines(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SetSalaryLinesBody) => setSalaryLines(id, body),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => refreshAfterChange(queryClient),
   });
 }
 

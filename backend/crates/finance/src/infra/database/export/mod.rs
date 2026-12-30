@@ -5,6 +5,7 @@ mod documents;
 mod labels;
 mod paid_by_other;
 mod partner_attachments;
+mod repeating_salary_lines;
 mod sale_allocations;
 mod service;
 mod service_attachments;
@@ -20,6 +21,7 @@ use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{DomainError, RepositoryError};
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::QueryAs;
+use sqlx::types::Json;
 use sqlx::{FromRow, PgConnection, PgPool, Postgres};
 use uuid::Uuid;
 
@@ -27,6 +29,8 @@ pub use sharing::export_sharing;
 pub use statements::export_statements_page;
 
 use super::corrupt;
+use super::salary_lines::SalaryLineRow;
+use crate::application::usecases::hundredths;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar::{format_month, format_time};
@@ -145,6 +149,7 @@ pub async fn export_company(
         quality_items(&mut tx, company_id, QualityTable::Standards).await?,
         quality_items(&mut tx, company_id, QualityTable::Contracts).await?,
         employee_payments(&mut tx, company_id).await?,
+        repeating_salary_lines::lines(&mut tx, company_id).await?,
         shareholders(&mut tx, company_id).await?,
         harvest_closings(&mut tx, company_id).await?,
         harvest_closing_owners(&mut tx, company_id).await?,
@@ -1157,7 +1162,12 @@ async fn purchases(
     each_row(
         conn,
         "SELECT p.id, p.producer_id, p.product_id, p.quantity, p.purchased_on, p.purchased_at,
-                p.harvest_id, s.board_price_id, s.board_price, s.premium, p.contract_id, p.status,
+                p.harvest_id, COALESCE(s.board_price_id, r.board_price_id) AS board_price_id,
+                COALESCE(s.board_price, r.board_price) AS board_price,
+                COALESCE(s.premium,
+                         (SELECT i.price_per_sack - r.board_price FROM finance.purchase_items i
+                          WHERE i.purchase_id = p.id AND i.line = 1)) AS premium,
+                p.contract_id, p.status,
                 p.stock_movement_id, p.rejection_code, p.created_at,
                 COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
                   AS competence,
@@ -1165,6 +1175,7 @@ async fn purchases(
                 p.competence_pending, p.producer_note, p.withholding_reason
          FROM finance.purchases p
          LEFT JOIN finance.purchase_spot_prices s ON s.purchase_id = p.id
+         LEFT JOIN finance.purchase_lousa_references r ON r.purchase_id = p.id
          WHERE p.company_id = $1 AND p.id > $2
          ORDER BY p.id
          LIMIT $3",
@@ -1584,6 +1595,32 @@ struct EmployeePaymentRow {
     automatic: bool,
     origin_id: Option<Uuid>,
     created_at: DateTime<Utc>,
+    gross_amount: Option<i64>,
+    deducted_from: Option<Uuid>,
+    deducted_amount: Option<i64>,
+    salary_lines: Json<Vec<SalaryLineRow>>,
+}
+
+/// `INSS [7,50%]: -250,00 | Hora extra: 100,00 (domingo)`.
+fn salary_lines_text(lines: &[SalaryLineRow]) -> String {
+    lines
+        .iter()
+        .map(|line| {
+            let sign = if line.kind == "deduct" { "-" } else { "" };
+            let amount = hundredths(line.amount.unsigned_abs());
+            let notes = line
+                .notes
+                .as_ref()
+                .map(|notes| format!(" ({notes})"))
+                .unwrap_or_default();
+            let rate = line
+                .rate
+                .map(|rate| format!(" [{}%]", hundredths(rate.unsigned_abs().into())))
+                .unwrap_or_default();
+            format!("{}{rate}: {sign}{amount}{notes}", line.name)
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 
 async fn employee_payments(
@@ -1604,11 +1641,16 @@ async fn employee_payments(
         "Criado em",
         "Lançado automaticamente",
         "Id do lançamento",
+        "Valor bruto",
+        "Descontado do salário",
+        "Id do salário do desconto",
+        "Acréscimos e descontos",
     ]);
     each_row(
         conn,
         "SELECT id, employee_id, kind, reference_month, amount, half_days, due_on, category_id,
-                notes, status, (origin = 'scheduled_salary') AS automatic, origin_id, created_at
+                notes, status, (origin = 'scheduled_salary') AS automatic, origin_id, created_at,
+                gross_amount, deducted_from, deducted_amount, salary_lines
          FROM finance.employee_payments
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -1635,6 +1677,10 @@ async fn employee_payments(
                 CsvField::date_time(row.created_at),
                 CsvField::boolean(row.automatic),
                 row.origin_id.map(CsvField::uuid).unwrap_or_default(),
+                row.gross_amount.map(CsvField::money).unwrap_or_default(),
+                row.deducted_amount.map(CsvField::money).unwrap_or_default(),
+                row.deducted_from.map(CsvField::uuid).unwrap_or_default(),
+                CsvField::text(salary_lines_text(&row.salary_lines)),
             ]);
             Ok(())
         },

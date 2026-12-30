@@ -235,65 +235,38 @@ describe("Registrar compra: the date", () => {
 describe("Registrar compra: the price", () => {
   beforeEach(() => resetNavigation());
 
-  it("asks for the adicional when it is cleared", async () => {
+  it("asks for the price when it is cleared", async () => {
     const { bodies } = setup();
     renderPage(<PurchaseFormPage />);
     await fillPurchase();
     await typeQuantity("10");
     await screen.findByText(/^Lousa usada: R\$/);
-    await userEvent.clear(screen.getByRole("textbox", { name: "Adicional por saca" }));
+    await userEvent.clear(screen.getByRole("textbox", { name: "Preço por saca" }));
     await userEvent.click(register());
-    expect(await screen.findByText("Informe o adicional. Use R$ 0,00 se não houver.")).toBeInTheDocument();
+    expect(await screen.findByText("Informe o preço por saca.")).toBeInTheDocument();
     expect(bodies).toHaveLength(0);
   });
 
-  it("names the lousa of the day that was in effect on a past date and asks the API for that day", async () => {
-    const { prices } = setup({
-      boardPrices: () => [aBoardPrice({ effective_at: "2026-03-09T17:00:00Z", price_per_sack: 12_150 })],
-    });
-    renderPage(<PurchaseFormPage />);
-    await fillPurchase();
-    await typeMoment("10/03/2026", "11:00");
-    expect(plain(await screen.findByText(/^Lousa usada: R\$/))).toBe(
-      "Lousa usada: R$ 121,50 · em vigor às 11:00 de 10/03/2026",
-    );
-    await waitFor(() => {
-      const query = prices.queries.at(-1);
-      expect(query?.get("in_effect_on")).toBe("2026-03-10");
-      expect(query?.get("product_id")).toBe(SOY_ID);
-    });
-  });
-
-  it("takes the lousa of the time typed, without a choice among the entries of the day (AC-13)", async () => {
+  it("fills the price with the last lousa, warns when it differs and sends the typed one below it (CVR-05, CVR-06)", async () => {
     const { bodies } = setup({
       boardPrices: () => [
-        aBoardPrice({ id: "bp3", effective_at: "2026-03-10T17:00:00Z", price_per_sack: 12_150 }),
-        aBoardPrice({ id: "bp2", effective_at: "2026-03-10T11:00:00Z", price_per_sack: 12_000 }),
-        aBoardPrice({ id: "bp1", effective_at: "2026-03-09T20:00:00Z", price_per_sack: 11_800 }),
+        aBoardPrice({ id: "bp2", effective_at: "2026-03-10T17:00:00Z", price_per_sack: 12_150 }),
+        aBoardPrice({ id: "bp1", effective_at: "2026-03-10T11:00:00Z", price_per_sack: 12_000 }),
       ],
     });
     renderPage(<PurchaseFormPage />);
     await fillPurchase();
     await typeQuantity("200");
-    await typeMoment("10/03/2026", "14:00");
-    expect(plain(await screen.findByText(/^Lousa usada: R\$/))).toBe(
-      "Lousa usada: R$ 121,50 · em vigor às 14:00 de 10/03/2026",
-    );
-    await typeMoment("10/03/2026", "07:59");
-    expect(plain(await screen.findByText(/^Lousa usada: R\$/))).toContain("R$ 118,00 · em vigor às 07:59");
     await typeMoment("10/03/2026", "11:00");
-    expect(plain(await screen.findByText(/^Lousa usada: R\$/))).toContain("R$ 120,00 · em vigor às 11:00");
-    expect(screen.queryByRole("combobox", { name: "Lousa usada" })).not.toBeInTheDocument();
-    await userEvent.type(screen.getByRole("textbox", { name: "Adicional por saca" }), "100");
-    const summary = screen.getByRole("heading", { name: "Resumo" }).closest("section") as HTMLElement;
-    await waitFor(() => expect(plain(summary)).toContain("R$ 121,00 / sc"));
+    expect(plain(await screen.findByText(/^Lousa usada: R\$/))).toBe("Lousa usada: R$ 121,50 · desde 14:00 de 10/03/2026");
+    const box = screen.getByRole("textbox", { name: "Preço por saca" });
+    expect(box).toHaveValue("121,50");
+    await userEvent.clear(box);
+    await userEvent.type(box, "12000");
+    expect(plain(screen.getByText(/por saca abaixo da lousa\.$/))).toBe("R$ 1,50 por saca abaixo da lousa.");
     await userEvent.click(register());
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toMatchObject({
-      purchased_on: "2026-03-10",
-      purchased_at: "2026-03-10T11:00:00-03:00",
-      spot_price: { board_price_id: "bp2", premium: 100 },
-    });
+    expect(bodies[0]).toMatchObject({ spot_price: { board_price_id: "bp2" }, price_per_sack: 12_000 });
   });
 
   it("blocks the purchase when there is no lousa and lets a member who may post one do it without submitting the purchase", async () => {
@@ -312,7 +285,7 @@ describe("Registrar compra: the price", () => {
     await typeQuantity("10");
     expect(await screen.findByText("Não há lousa de Soja em vigor nesse momento.")).toBeInTheDocument();
     await userEvent.click(register());
-    expect(await screen.findByText("Lance a lousa ou mude a data ou a hora.")).toBeInTheDocument();
+    expect(await screen.findByText("Lance a lousa ou digite o preço.")).toBeInTheDocument();
     expect(bodies).toHaveLength(0);
 
     await userEvent.click(screen.getByRole("button", { name: "Lançar lousa" }));
@@ -353,9 +326,10 @@ describe("Registrar compra: the price", () => {
     await fillPurchase();
     await typeQuantity("10");
     await screen.findByText(/^Lousa usada: R\$/);
-    await userEvent.type(screen.getByRole("textbox", { name: "Adicional por saca" }), "100");
+    await userEvent.clear(screen.getByRole("textbox", { name: "Preço por saca" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Preço por saca" }), "12100");
     await userEvent.click(screen.getByRole("radio", { name: "Definir depois" }));
-    expect(screen.queryByRole("textbox", { name: "Adicional por saca" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Preço por saca" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "O pagamento" })).not.toBeInTheDocument();
     await userEvent.click(register());
     await waitFor(() => expect(bodies).toHaveLength(1));
@@ -559,7 +533,8 @@ describe("Registrar compra: one more", () => {
     await fillPurchase();
     await typeQuantity("100");
     await screen.findByText(/^Lousa usada: R\$/);
-    await userEvent.type(screen.getByRole("textbox", { name: "Adicional por saca" }), "200");
+    await userEvent.clear(screen.getByRole("textbox", { name: "Preço por saca" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Preço por saca" }), "12200");
     await typeMoment("10/03/2026", "11:00");
     await userEvent.click(screen.getAllByRole("button", { name: "Registrar e adicionar outra" })[0] as HTMLElement);
     await screen.findByText("Compra registrada. Formulário limpo.");
@@ -570,7 +545,7 @@ describe("Registrar compra: one more", () => {
     expect(screen.getByRole("textbox", { name: "Data da compra" })).toHaveValue("10/03/2026");
     expect(screen.getByRole("textbox", { name: "Hora da compra" })).toHaveValue("");
     expect(screen.getByRole("radio", { name: "Pela lousa do dia" })).toBeChecked();
-    expect(screen.getByRole("textbox", { name: "Adicional por saca" })).toHaveValue("0,00");
+    expect(screen.getByRole("textbox", { name: "Preço por saca" })).toHaveValue("120,00");
     expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("");
   });
 

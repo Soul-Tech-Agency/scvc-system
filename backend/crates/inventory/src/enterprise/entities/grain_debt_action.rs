@@ -99,6 +99,18 @@ pub struct ChargeDraft {
     pub created_by: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OffsetDraft {
+    pub id: Uuid,
+    pub owner_id: Uuid,
+    pub product_id: Uuid,
+    pub harvest_id: Option<Uuid>,
+    pub from_harvest_id: Option<Uuid>,
+    pub quantity: i64,
+    pub movement_id: Uuid,
+    pub created_by: Uuid,
+}
+
 pub fn check_charge(
     quantity: i64,
     price_per_sack: i64,
@@ -165,6 +177,27 @@ impl GrainDebtAction {
             due_on: draft.due_on,
             reference_board_price_id: draft.reference.board_price_id,
             reference_price_per_sack: draft.reference.price_per_sack,
+            reason: None,
+            movement_id: draft.movement_id,
+            created_by: draft.created_by,
+            created_at,
+            reversal: None,
+        })
+    }
+
+    pub fn offset(draft: OffsetDraft, created_at: DateTime<Utc>) -> Result<Self, DomainError> {
+        Self::restore(GrainDebtActionRecord {
+            id: draft.id,
+            kind: GrainDebtActionKind::Offset,
+            owner_id: draft.owner_id,
+            product_id: draft.product_id,
+            harvest_id: draft.harvest_id,
+            from_harvest_id: draft.from_harvest_id,
+            quantity: draft.quantity,
+            price_per_sack: None,
+            due_on: None,
+            reference_board_price_id: None,
+            reference_price_per_sack: None,
             reason: None,
             movement_id: draft.movement_id,
             created_by: draft.created_by,

@@ -15,7 +15,7 @@ use crate::application::usecases::brokerage::{
     books_json, brokers, earn, purchase_delivery, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
-    check_over_purchase_contract, price_purchase, purchase_title,
+    check_negotiation, check_over_purchase_contract, price_purchase, purchase_title,
 };
 use crate::application::usecases::contract::register::check_harvest;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
@@ -90,6 +90,7 @@ pub struct RegisterPurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
     confirm_over_contract: bool,
+    typed_price: Option<i64>,
 }
 
 impl RegisterPurchaseUseCase {
@@ -98,7 +99,14 @@ impl RegisterPurchaseUseCase {
             repositories,
             ports,
             confirm_over_contract: false,
+            typed_price: None,
         }
+    }
+
+    /// The price a person typed in place of the lousa plus the premium.
+    pub fn typing_price(mut self, price_per_sack: Option<i64>) -> Self {
+        self.typed_price = price_per_sack;
+        self
     }
 
     /// The person confirmed the quantity above the purchase contract.
@@ -186,6 +194,9 @@ impl RegisterPurchaseUseCase {
             .spot_price
             .and_then(|spot| spot.premium)
             .map(|premium| capped_money("premium", premium))
+            .transpose()?;
+        self.typed_price
+            .map(|price| capped_money("price_per_sack", price))
             .transpose()?;
         capped_installments(request.installments.as_deref().unwrap_or_default())?;
 
@@ -293,8 +304,10 @@ impl RegisterPurchaseUseCase {
             Some(&product.name),
             request.spot_price.map(|spot| spot.request()),
             request.contract.map(|contract| contract.request()),
+            self.typed_price,
         )
         .await?;
+        check_negotiation(actor, &purchase, self.typed_price)?;
         let excess = match &contract {
             Some(contract) => {
                 check_over_purchase_contract(
@@ -636,6 +649,7 @@ mod tests {
         kit.board_price(kit.soybean.id, "2026-03-08T11:00:00Z", 11_000);
         let previous_day = kit.board_price(kit.soybean.id, "2026-03-09T11:00:00Z", 11_500);
         let next_day = kit.board_price(kit.soybean.id, "2026-03-11T11:00:00Z", 12_500);
+        kit.board_price(kit.soybean.id, "2026-03-12T11:00:00Z", 13_000);
         let usecase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
         let spot = |board_price_id| SpotPriceInput {
             board_price_id: Some(board_price_id),
@@ -730,7 +744,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_lousa_of_the_moment_prices_a_spot_purchase_and_a_fixation_alike() {
+    async fn the_last_lousa_prices_a_spot_purchase_and_a_fixation_alike() {
         let kit = Kit::new();
         two_prices_in_the_day(&kit);
         kit.board_price(kit.soybean.id, "2026-03-08T08:00:00-03:00", 11_900);
@@ -743,14 +757,10 @@ mod tests {
             None,
         );
 
-        for (at, price) in [
-            ("2026-03-10T00:00:00-03:00", 12_000),
-            ("2026-03-10T07:59:59.999999-03:00", 12_000),
-            ("2026-03-10T08:00:00-03:00", 12_100),
-            ("2026-03-10T11:00:00-03:00", 12_100),
-            ("2026-03-10T13:59:59.999999-03:00", 12_100),
-            ("2026-03-10T14:00:00-03:00", 12_250),
-            ("2026-03-11T02:30:00Z", 12_250),
+        for at in [
+            "2026-03-10T00:00:00-03:00",
+            "2026-03-10T11:00:00-03:00",
+            "2026-03-11T02:30:00Z",
         ] {
             let spot = register(&kit, agreed(&kit, at, None)).await;
             let fixation = register(
@@ -766,39 +776,27 @@ mod tests {
             )
             .await;
 
-            assert_eq!(spot.item().price_per_sack(), Some(price), "{at}");
-            assert_eq!(fixation.item().price_per_sack(), Some(price), "{at}");
+            assert_eq!(spot.item().price_per_sack(), Some(12_250), "{at}");
+            assert_eq!(fixation.item().price_per_sack(), Some(12_250), "{at}");
             assert_eq!(spot.purchased_at(), Some(moment(at)));
         }
     }
 
     #[tokio::test]
-    async fn without_a_lousa_at_the_moment_it_is_refused_even_with_one_later_in_the_day() {
+    async fn a_purchase_before_the_first_lousa_of_the_day_takes_the_last_one() {
         let kit = Kit::new();
         two_prices_in_the_day(&kit);
-        let usecase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
 
-        let refused = usecase
-            .handle(
-                &kit.owner(),
-                agreed(&kit, "2026-03-10T07:00:00-03:00", None),
-            )
-            .await;
+        let purchase = register(&kit, agreed(&kit, "2026-03-10T07:00:00-03:00", None)).await;
 
-        assert_eq!(
-            refused_rule(refused),
-            (
-                "board_price_missing".to_string(),
-                "Não há lousa de Soja em vigor nesse momento.".to_string()
-            )
-        );
-        assert_eq!(kit.store.commits(), 0);
+        assert_eq!(purchase.item().price_per_sack(), Some(12_250));
     }
 
     #[tokio::test]
     async fn a_named_entry_must_be_the_one_in_effect_at_the_moment() {
         let kit = Kit::new();
         let (morning, afternoon) = two_prices_in_the_day(&kit);
+        kit.board_price(kit.soybean.id, "2026-03-12T08:00:00-03:00", 13_000);
         let usecase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
 
         for (at, named) in [

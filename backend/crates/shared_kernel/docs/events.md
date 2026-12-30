@@ -143,7 +143,7 @@ Every event, its payload, and who publishes and consumes it. Ids are `Uuid`, tim
 | `HarvestSurplusRecorded` | `closing_id`, `company_id`, `harvest_id`, `movements: Vec<HarvestSurplusMovement>` (`product_id`, `movement_id`), `ticket_ids: Vec<Uuid>` | `inventory` | `finance`, `weighing` |
 | `HarvestSurplusRejected` | `closing_id`, `company_id`, `code` | `inventory` | `finance` |
 | `EmployeeSalaryLaunchRequested` | `company_id`, `launch_id`, `partner_id`, `reference_month: NaiveDate` (1st of the month), `amount: i64` (cents), `due_on: NaiveDate`, `category_id` | `staff` | `finance` |
-| `EmployeeSalaryLaunchWithdrawn` | `company_id`, `launch_id`, `reason: String` (`terminated` or `removed`) | `staff` | `finance` |
+| `EmployeeSalaryLaunchWithdrawn` | `company_id`, `launch_id`, `reason: String` (`terminated`, `removed` or `stopped`) | `staff` | `finance` |
 | `ScheduledSalaryRegistered` | `company_id`, `launch_id`, `employee_payment_id`, `title_id` | `finance` | `staff` |
 | `ScheduledSalaryRejected` | `company_id`, `launch_id`, `code: String` (`partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `paid_by_hand`: a registered manual Salário of that month exists, staff withdraws the month) | `finance` | `staff` |
 | `ScheduledSalaryCanceled` | `company_id`, `launch_id` | `finance` | `staff` |

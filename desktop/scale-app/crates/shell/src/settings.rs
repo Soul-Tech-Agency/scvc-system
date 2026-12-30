@@ -78,6 +78,9 @@ pub struct Settings {
     pub start_date: NaiveDate,
     pub time_zone: Tz,
     pub window_days: i64,
+    /// A copy of the one in the database, which may be lost and recreated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact_weight_since: Option<DateTime<Utc>>,
 }
 
 impl Settings {
@@ -93,16 +96,31 @@ impl Settings {
 }
 
 /// Set once, on the first start with this version, and never moved: it splits the tickets weighed
-/// before from the ones that follow the scale to the gram.
-pub fn exact_weight_since(store: &Store, now: DateTime<Utc>) -> Result<DateTime<Utc>, StoreError> {
-    if let Some(since) = store
+/// before from the ones that follow the scale to the gram. It is kept in the database and in
+/// settings.json, and the one that is missing is written again from the other.
+pub fn exact_weight_since(
+    store: &Store,
+    path: &Path,
+    settings: &Settings,
+    now: DateTime<Utc>,
+) -> Result<DateTime<Utc>, SettingsError> {
+    let stored: Option<DateTime<Utc>> = store
         .setting(EXACT_WEIGHT_SINCE_KEY)?
-        .and_then(|saved| saved.parse().ok())
-    {
-        return Ok(since);
+        .and_then(|saved| saved.parse().ok());
+    let since = stored.or(settings.exact_weight_since).unwrap_or(now);
+    if settings.exact_weight_since != Some(since) {
+        write(
+            path,
+            &Settings {
+                exact_weight_since: Some(since),
+                ..settings.clone()
+            },
+        )?;
     }
-    store.set_setting(EXACT_WEIGHT_SINCE_KEY, &now.to_rfc3339())?;
-    Ok(now)
+    if stored.is_none() {
+        store.set_setting(EXACT_WEIGHT_SINCE_KEY, &since.to_rfc3339())?;
+    }
+    Ok(since)
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -461,6 +479,7 @@ pub fn parse(
         start_date: start_date.expect("checked"),
         time_zone: time_zone.expect("checked"),
         window_days: window_days.expect("checked"),
+        exact_weight_since: None,
     })
 }
 
@@ -539,7 +558,7 @@ pub fn check(
             None
         }
     };
-    let settings = match parse(
+    let mut settings = match parse(
         form,
         today,
         has_key,
@@ -549,6 +568,7 @@ pub fn check(
         Ok(s) => s,
         Err(errors) => return Ok(Checked::Answer(SaveResult::Invalid { errors })),
     };
+    settings.exact_weight_since = previous.as_ref().and_then(|p| p.exact_weight_since);
     let source_changed = previous.as_ref().is_some_and(|p| {
         p.scale_id != settings.scale_id
             || p.brand != settings.brand

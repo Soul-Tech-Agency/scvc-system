@@ -43,6 +43,7 @@ import {
 } from "@/lib/api/register-key";
 import { formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
+import { isInvalidNumber } from "@/lib/form-schemas";
 import { formatPercent } from "@/lib/percent";
 import { todayInBrasilia } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
@@ -124,7 +125,7 @@ export const PURCHASE_FORM_TEXTS = {
   harvest: "Safra",
   date: "Data da compra",
   time: "Hora da compra",
-  timeHelp: "Vale a lousa deste horário.",
+  timeHelp: "A compra usa a última lousa lançada.",
   checkClock: "Confira o relógio deste aparelho ou digite a hora da compra.",
   quantity: "Quantidade",
   available: "Disponível:",
@@ -191,7 +192,8 @@ const API_ERRORS: ApiErrorOptions<PurchaseFormInput> = {
     purchased_at: "time",
     spot_price: "boardPrice",
     "spot_price.board_price_id": "boardPrice",
-    "spot_price.premium": "premium",
+    "spot_price.premium": "price",
+    price_per_sack: "price",
     contract: "contract",
     "contract.contract_id": "contract",
     "contract.board_price_id": "boardPrice",
@@ -206,6 +208,7 @@ export function producerBalanceText(grams: number): string {
 }
 
 export function priceDetail(input: PurchasePriceInput): string | null {
+  if (input.price !== undefined && input.boardPricePrice !== null) return `(lousa ${formatMoney(input.boardPricePrice)})`;
   if (input.pricing === "spot" && input.boardPricePrice !== null && typeof input.premium === "number") {
     return `(lousa ${formatMoney(input.boardPricePrice)} + adicional ${formatMoney(input.premium)})`;
   }
@@ -550,6 +553,8 @@ function PurchaseForm({
     boardPricePrice: values.boardPricePrice ?? null,
     boardPriceSince: values.boardPriceSince ?? null,
     premium: typeof values.premium === "number" || values.premium === null ? values.premium : null,
+    price:
+      typeof values.price === "number" || values.price === null || isInvalidNumber(values.price) ? values.price : undefined,
     contract: values.contract ?? null,
     contractPricing: values.contractPricing ?? null,
     contractPrice: values.contractPrice ?? null,
@@ -1028,7 +1033,6 @@ function PurchaseForm({
             withoutHarvest={withoutHarvest}
             date={date}
             at={moment.at}
-            time={moment.time}
             quantity={quantity}
             allowLater
             insideDialog={false}

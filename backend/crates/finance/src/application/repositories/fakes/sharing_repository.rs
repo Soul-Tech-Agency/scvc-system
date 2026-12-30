@@ -8,12 +8,13 @@ use shared_kernel::{Page, PageRequest};
 
 use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::sharing_repository::{
-    ExpenseView, LiveOffer, NamedOffer, OfferState, PaymentFilter, PaymentView, SharingRepository,
+    BothSidesLabel, DifferingBalance, ExpenseView, LiveOffer, NamedOffer, OfferState,
+    PaymentFilter, PaymentView, SharingRepository,
 };
 use crate::enterprise::entities::account_offer::AccountOffer;
 use crate::enterprise::entities::intercompany_payment::{IntercompanyPayment, PaymentSide};
 use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
-use crate::enterprise::entities::intercompany_settlement::IntercompanySettlement;
+use crate::enterprise::entities::intercompany_settlement::{IntercompanySettlement, PairKind};
 use crate::enterprise::entities::sharing_link::{SharingLink, pair};
 
 impl FakeFinance {
@@ -328,13 +329,71 @@ impl SharingRepository for FakeFinance {
         &self,
         company_id: Uuid,
         id: Uuid,
+        kind: PairKind,
     ) -> Result<Option<IntercompanySettlement>, RepositoryError> {
         Ok(self
             .state()
             .intercompany_settlements
             .iter()
-            .find(|pair| pair.id == id && pair.offset_of(company_id).is_some())
+            .find(|pair| pair.id == id && pair.kind == kind && pair.record_of(company_id).is_some())
             .cloned())
+    }
+
+    async fn paid_on_both_sides(
+        &self,
+        company_id: Uuid,
+        settlement_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, BothSidesLabel>, RepositoryError> {
+        Ok(self
+            .state()
+            .intercompany_settlements
+            .iter()
+            .filter(|pair| pair.kind == PairKind::Payment && !pair.is_reversed())
+            .filter(|pair| pair.other_side(company_id).is_some())
+            .filter_map(|pair| {
+                let label = BothSidesLabel {
+                    pair_id: pair.id,
+                    other_company_name: pair.other_company_name(company_id).to_string(),
+                };
+                Some((pair.record_of(company_id)?, label))
+            })
+            .filter(|(settlement_id, _)| settlement_ids.contains(settlement_id))
+            .collect())
+    }
+
+    async fn differing_balances(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<DifferingBalance>, RepositoryError> {
+        let state = self.state();
+        let open = |title_id: Uuid| {
+            state
+                .titles
+                .iter()
+                .find(|title| title.id() == title_id)
+                .map(|title| title.open_amount())
+        };
+        Ok(state
+            .intercompany_payments
+            .iter()
+            .filter(|payment| !payment.is_reversed())
+            .filter_map(|payment| {
+                let side = payment.side_of(company_id)?;
+                let (expense, account) = (payment.expense()?, payment.account()?);
+                let (title_id, other_title_id) = match side {
+                    PaymentSide::Expense => (expense.payable_title_id, account.receivable_title_id),
+                    PaymentSide::Account => (account.receivable_title_id, expense.payable_title_id),
+                };
+                Some(DifferingBalance {
+                    title_id,
+                    open_amount: open(title_id)?,
+                    other_company_id: payment.other_company_id(side)?,
+                    other_company_name: payment.other_company_name(side).to_string(),
+                    other_open_amount: open(other_title_id)?,
+                })
+            })
+            .filter(|balance| balance.open_amount != balance.other_open_amount)
+            .collect())
     }
 
     async fn intercompany_refunds_of(

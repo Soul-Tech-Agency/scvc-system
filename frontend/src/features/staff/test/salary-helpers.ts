@@ -2,7 +2,7 @@ import { server } from "@/test/msw/server";
 import { http } from "@/test/msw/http";
 import type { components } from "@/lib/api/schema";
 
-import type { SalaryLaunch } from "../api/salary";
+import type { SalaryLaunch, SalaryStop } from "../api/salary";
 
 type PreviousMonth = components["schemas"]["PreviousMonthData"];
 type SalaryPreviewMonth = components["schemas"]["PreviewMonthData"];
@@ -35,10 +35,10 @@ export function aLaunch(overrides: Partial<SalaryLaunch> = {}): SalaryLaunch {
   };
 }
 
-export function serveSalaryLaunches(launches: SalaryLaunch[]) {
+export function serveSalaryLaunches(launches: SalaryLaunch[], stops: SalaryStop[] = []) {
   server.use(
     http.get("/employees/{id}/salary-launches", ({ response }) =>
-      response(200).json({ data: launches, meta: { page: 1, per_page: 12, total: launches.length } }),
+      response(200).json({ data: launches, stops, meta: { page: 1, per_page: 12, total: launches.length } }),
     ),
   );
 }

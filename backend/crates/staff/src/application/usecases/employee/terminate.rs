@@ -10,7 +10,9 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
-use crate::application::usecases::salary::{access, paid_reference_months, pending_is_a_conflict};
+use crate::application::usecases::salary::{
+    access, months_with_payment, paid_reference_months, pending_is_a_conflict,
+};
 use crate::application::usecases::subjects;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::services::salary_ledger::LedgerCommand;
@@ -96,6 +98,7 @@ impl TerminateEmployeeUseCase {
         let now = self.salary.now();
         let today = date_of(now);
         let paid = paid_reference_months(self.salary.finance.as_ref(), &employee, today).await?;
+        let with_payment = months_with_payment(self.salary.finance.as_ref(), &employee).await?;
         let effects = self
             .salary
             .ledger
@@ -106,6 +109,7 @@ impl TerminateEmployeeUseCase {
                     today,
                     retry_rejected: false,
                     paid,
+                    with_payment,
                     raise: None,
                 },
                 actor,

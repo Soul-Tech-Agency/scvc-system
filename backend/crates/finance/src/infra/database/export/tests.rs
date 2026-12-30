@@ -1195,6 +1195,20 @@ async fn partner_contracts(pool: &PgPool, s: &Ids) {
 }
 
 async fn employee_payments(pool: &PgPool, s: &Ids) {
+    exec(
+        pool,
+        sqlx::query(
+            r#"INSERT INTO finance.repeating_salary_lines (company_id, employee_id, periods)
+               VALUES ($1, $2, '[{"first_month": "2026-09-01", "lines": [
+                 {"name": "Plano", "kind": "deduct", "amount": 5000, "rate": null,
+                  "notes": null, "last_month": "2026-12-01"},
+                 {"name": "Bônus", "kind": "add", "amount": null, "rate": 750,
+                  "notes": "Metas", "last_month": null}]}]')"#,
+        )
+        .bind(s.company)
+        .bind(s.employee),
+    )
+    .await;
     for (id, kind, half_days, amount, notes, status, automatic) in [
         (
             s.daily_wage,
@@ -1896,7 +1910,9 @@ const CONTRACT_QUALITY_ITEMS_HEADER: &str =
     "Id do contrato;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
 const EMPLOYEE_PAYMENTS_HEADER: &str = "Id;Id do funcionário;Tipo;Mês de referência;Valor;Dias;\
                                         Vencimento;Id da categoria;Observações;Situação;Criado em;\
-                                        Lançado automaticamente;Id do lançamento";
+                                        Lançado automaticamente;Id do lançamento;Valor bruto;\
+                                        Descontado do salário;Id do salário do desconto;\
+                                        Acréscimos e descontos";
 const HARVEST_CLOSINGS_HEADER: &str = "Id do fechamento;Id da safra;Id do produto;Comprado (kg);\
                                        Comprado sem preço (kg);Preço médio de compra por saca;\
                                        Vendido (kg);Vendido sem preço (kg);\
@@ -1931,7 +1947,7 @@ const STATEMENT_MATCHES_HEADER: &str = "Id da conciliação;Id do extrato;Id da 
 const ACCOUNT_CLOSES_HEADER: &str = "Id;Id da conta;Mês;Fechada por;Fechada em;Saldo do sistema;Saldo comparado;Origem do saldo comparado;Id do extrato;SHA-256 do extrato;Linhas conciliadas;Reaberta por;Reaberta em;Motivo da reabertura;Causa da reabertura";
 const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fechamento;Reaberto por;Reaberto em;Motivo da reabertura;Causa da reabertura";
 
-fn headers() -> [(&'static str, &'static str); 73] {
+fn headers() -> [(&'static str, &'static str); 74] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
@@ -2002,6 +2018,10 @@ fn headers() -> [(&'static str, &'static str); 73] {
         (
             "financeiro/pagamentos_a_funcionarios.csv",
             EMPLOYEE_PAYMENTS_HEADER,
+        ),
+        (
+            "financeiro/acrescimos_e_descontos_que_se_repetem.csv",
+            "Id do funcionário;A partir de;Nome;Soma ou desconta;Valor;% do bruto;Último mês;Observação",
         ),
         ("financeiro/socios.csv", SHAREHOLDERS_HEADER),
         (
@@ -2124,7 +2144,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 72] = [
+    let rows: [Vec<String>; 74] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2420,6 +2440,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![],
         vec![],
+        vec![],
         vec![
             format!("{};1;Umidade;Máximo;14;%;;", s.soy),
             format!("{};2;Insetos vivos;Sim/não;;;Não;", s.soy),
@@ -2432,13 +2453,17 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         vec![
             format!(
                 "{};{};Diária;09/2026;450,00;4,5;05/10/2026;{};Colheita;Registrado;\
-                 01/10/2026 09:00;Não;",
+                 01/10/2026 09:00;Não;;;;;",
                 s.daily_wage, s.employee, s.energy
             ),
             format!(
-                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00;Sim;{}",
+                "{};{};Salário;09/2026;2500,00;;05/10/2026;{};;Cancelado;01/10/2026 09:00;Sim;{};;;;",
                 s.canceled_salary, s.employee, s.energy, s.canceled_salary
             ),
+        ],
+        vec![
+            format!("{};09/2026;Plano;Desconta;50,00;;12/2026;", s.employee),
+            format!("{};09/2026;Bônus;Soma;;7,50;;Metas", s.employee),
         ],
         vec![s.producer.to_string()],
         vec![
@@ -2730,7 +2755,10 @@ async fn exports_the_employee_payments_with_the_days_of_a_daily_wage(pool: PgPoo
     assert_files(
         &pool,
         &company,
-        &["financeiro/pagamentos_a_funcionarios.csv"],
+        &[
+            "financeiro/pagamentos_a_funcionarios.csv",
+            "financeiro/acrescimos_e_descontos_que_se_repetem.csv",
+        ],
     )
     .await;
 }

@@ -61,6 +61,10 @@ pub fn purchase_json(purchase: &Purchase) -> serde_json::Value {
             "premium": spot.premium(),
         })),
         "contract_id": purchase.contract_id(),
+        "lousa_reference": purchase.lousa_reference().map(|lousa| json!({
+            "board_price_id": lousa.board_price_id,
+            "board_price": lousa.board_price,
+        })),
         "items": [{
             "quantity": item.quantity(),
             "price_per_sack": item.price_per_sack(),

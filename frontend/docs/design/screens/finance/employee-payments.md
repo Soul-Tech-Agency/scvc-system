@@ -8,7 +8,7 @@ Rules: `backend/crates/finance/docs/employee-payments.md` (Employee payments, Em
 
 Show what the company paid each employee, by type and by month, as recorded: a salary, a diária (a diarista's days worked, with the number of days), an advance (vale), overtime, vacation, the 13th, a termination, a bonus, or something else. The system **only records what is paid**: it computes no payroll and deducts nothing, so the number here is the number that left (or will leave) the account. Each payment has its conta a pagar, which is where it is paid and settled.
 
-It is the home of the area: the clerk opens it to register the month's payments and to see which are still open; the owner opens "Resumo" (`employee-payments-summary.md`) to see the weight per month.
+It is the home of the area: the clerk opens it to register the month's payments and to see which are still open; the owner opens "Resumo" (`employee-payments-summary.md`) to see the weight per month, and "Salários do mês" (`month-salaries.md`) to type what adds and what is taken off.
 
 **Who sees the pay.** The user's rule: only who can see the finance. The list needs `employee_payment:read`. The conta a pagar of each payment, its baixas, and the account's lançamentos are visible to whoever reads them, as any conta (the screens do not hide them). The staff screens (`screens/staff/`) show no money.
 
@@ -20,7 +20,7 @@ It is the home of the area: the clerk opens it to register the month's payments 
 | O que a companhia pagou a cada funcionário, por tipo e mês. Cada pagamento   |
 | gera uma conta a pagar.                                                      |
 |                                                                              |
-| Pagamentos   Resumo                                                          |
+| Pagamentos   Salários do mês   Resumo                                        |
 | ----------                                                                   |
 | [ Meses: Últimos 3 meses v ] [ Funcionário: Todos v ] [ Tipo: Todos v ]      |
 | [ Situação: Registrados v ]                                  Limpar filtros  |
@@ -43,7 +43,7 @@ It is the home of the area: the clerk opens it to register the month's payments 
 
 Phone (360 px): the "Meses" and "Situação" filters inline, "Funcionário" and "Tipo" in the "Filtros" sheet; each payment is a list item: the employee's name as the link and the menu at the top right, "{Tipo} · {mm/aaaa}" below, the value, then the conta's badges.
 
-`SectionNav` ("Pagamentos" is current, `aria-current="page"`; "Resumo" goes to `/financeiro/pagamentos-a-funcionarios/resumo`).
+`SectionNav` ("Pagamentos" is current, `aria-current="page"`; "Salários do mês" goes to `/financeiro/pagamentos-a-funcionarios/salarios`; "Resumo" goes to `/financeiro/pagamentos-a-funcionarios/resumo`).
 
 The first column has two lines: the employee's name as the link to the payment (`/financeiro/pagamentos-a-funcionarios/{id}`; "Funcionário removido" when `employee_name` is `null`), and under it the type of the payment in `text-muted-foreground`. A canceled payment is listed in `text-muted-foreground` with its badge.
 

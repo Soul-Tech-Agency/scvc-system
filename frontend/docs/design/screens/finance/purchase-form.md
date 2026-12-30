@@ -330,3 +330,10 @@ The review keeps the consequence sentence (what the stock and the conta do). **D
 - The list of the day's lousa entries (Q36) is answered by `in_effect_on`. The due date after a contract's fixed date (Q40) and a quantity above the contract (Q45) stay open in `design-system.md`, 14.2.
 - The harvest suggestion (the largest balance of the producer) is the screen's convenience, not a rule; the field always lets the person choose.
 - The installments' count limit (60) is the screen's.
+
+## Free price (user, 2026-12-29)
+
+Wins over the text above, on the form and on "Definir preço":
+- "Lousa usada" is the last lousa posted ("Lousa usada: R$ 121,50 · desde 14:00 de 10/03/2026"), whatever the date and the time of the purchase (CVR-05). The day's list and "Não há lousa nesse momento" for a past time are gone; the time's help is "A compra usa a última lousa lançada.".
+- "Preço por saca" replaces "Adicional por saca": filled with that lousa (plus the contract's adicional for one a fixar), editable above or below; a different price shows "R$ 1,50 por saca abaixo da lousa." (or "acima"). Empty without any lousa, and it may be typed. Errors: "Informe o preço por saca.", "Lance a lousa ou digite o preço.".
+- Read-only without "Negociar preço" is written and off until CVR-04 is answered.

@@ -27,7 +27,6 @@ import { boardPriceKeys, contractKeys, purchaseKeys } from "../api/keys";
 import { useUpdatePurchase, type Purchase } from "../api/purchases";
 import { contractDueSentence, producerName, purchaseMomentText, sacksText, spotDueSentence } from "../lib/commercial";
 import { termsOf } from "../lib/contracts";
-import { brasiliaParts } from "../lib/moment";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   EMPTY_PRICE,
@@ -67,7 +66,8 @@ const API_ERRORS: ApiErrorOptions<PurchasePriceInput> = {
     "contract.board_price_id": "boardPrice",
     spot_price: "boardPrice",
     "spot_price.board_price_id": "boardPrice",
-    "spot_price.premium": "premium",
+    "spot_price.premium": "price",
+    price_per_sack: "price",
   },
 };
 
@@ -106,7 +106,7 @@ function PriceForm({
     mode: "onTouched",
     defaultValues: { ...EMPTY_PRICE, pricing: "spot" },
   });
-  const [pricing, boardPrice, boardPricePrice, premium, contract, contractPricing, contractPrice, contractPremium] =
+  const [pricing, boardPrice, boardPricePrice, premium, contract, contractPricing, contractPrice, contractPremium, typedPrice] =
     useWatch({
       control: form.control,
       name: [
@@ -118,6 +118,7 @@ function PriceForm({
         "contractPricing",
         "contractPrice",
         "contractPremium",
+        "price",
       ],
     });
   const [blocking, setBlocking] = useState<Blocking | null>(null);
@@ -130,6 +131,7 @@ function PriceForm({
     boardPricePrice,
     boardPriceSince: null,
     premium,
+    price: typedPrice,
     contract,
     contractPricing,
     contractPrice,
@@ -194,7 +196,6 @@ function PriceForm({
           withoutHarvest={purchase.harvest_id === null}
           date={purchase.purchased_on}
           at={purchase.purchased_at ? Date.parse(purchase.purchased_at) : undefined}
-          time={purchase.purchased_at ? brasiliaParts(purchase.purchased_at).time : undefined}
           quantity={purchase.quantity}
           allowLater={false}
           insideDialog

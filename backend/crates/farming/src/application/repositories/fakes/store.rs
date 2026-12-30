@@ -338,6 +338,21 @@ impl MachineRepository for FakeStore {
             .filter(|machine| machine.company_id() == company_id))
     }
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Machine>, RepositoryError> {
+        Ok(self
+            .machines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|machine| machine.company_id() == company_id && ids.contains(&machine.id()))
+            .cloned()
+            .collect())
+    }
+
     async fn list(
         &self,
         company_id: Uuid,
@@ -1006,10 +1021,11 @@ impl HarvestRecordRepository for FakeStore {
             .filter(|record| record.company_id() == company_id))
     }
 
-    async fn find_by_ticket_code(
+    async fn find_by_ticket(
         &self,
         company_id: Uuid,
         ticket_code: &str,
+        ticket_id: Option<Uuid>,
         except: Uuid,
     ) -> Result<Option<HarvestRecord>, RepositoryError> {
         let normalized = |code: &str| code.trim().to_lowercase();
@@ -1019,9 +1035,26 @@ impl HarvestRecordRepository for FakeStore {
             .filter(|record| {
                 !record.is_removed()
                     && record.id() != except
-                    && record.ticket_code().map(normalized) == Some(normalized(ticket_code))
+                    && (record.ticket_code().map(normalized) == Some(normalized(ticket_code))
+                        || ticket_id.is_some_and(|id| {
+                            record.ticket().is_some_and(|ticket| ticket.id == id)
+                        }))
             })
             .max_by_key(|record| (record.harvested_on(), record.created_at(), record.id())))
+    }
+
+    async fn linked_to_tickets(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<Vec<HarvestRecord>, RepositoryError> {
+        let mut found = self.records_of(company_id);
+        found.retain(|record| {
+            let linked = record.ticket();
+            !record.is_removed() && linked.is_some_and(|ticket| ticket_ids.contains(&ticket.id))
+        });
+        found.sort_by_key(|record| (record.created_at(), record.id()));
+        Ok(found)
     }
 
     async fn list(

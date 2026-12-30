@@ -33,6 +33,8 @@ use crate::application::usecases::employee::update::UpdateEmployeeUseCase;
 use crate::application::usecases::salary::edit_amount::EditSalaryLaunchAmountUseCase;
 use crate::application::usecases::salary::launches::ListSalaryLaunchesUseCase;
 use crate::application::usecases::salary::preview::SalaryPreviewUseCase;
+use crate::application::usecases::salary::resume::ResumeSalaryLaunchesUseCase;
+use crate::application::usecases::salary::stop::StopSalaryLaunchesUseCase;
 use crate::application::usecases::time_punch::add::AddPunchUseCase;
 use crate::application::usecases::time_punch::change::ChangePunchUseCase;
 use crate::application::usecases::time_punch::disregard::DisregardPunchUseCase;
@@ -64,6 +66,8 @@ struct UseCases {
     salary_preview: SalaryPreviewUseCase,
     list_salary_launches: ListSalaryLaunchesUseCase,
     edit_salary_launch_amount: EditSalaryLaunchAmountUseCase,
+    stop_salary_launches: StopSalaryLaunchesUseCase,
+    resume_salary_launches: ResumeSalaryLaunchesUseCase,
     register_own_punch: RegisterOwnPunchUseCase,
     add_punch: AddPunchUseCase,
     change_punch: ChangePunchUseCase,
@@ -173,7 +177,12 @@ pub fn router_with_finance(
             Arc::new(SystemClock),
         ),
         list_salary_launches: ListSalaryLaunchesUseCase::new(employees.clone(), ledger, finance),
-        edit_salary_launch_amount: EditSalaryLaunchAmountUseCase::new(employees.clone(), salary),
+        edit_salary_launch_amount: EditSalaryLaunchAmountUseCase::new(
+            employees.clone(),
+            salary.clone(),
+        ),
+        stop_salary_launches: StopSalaryLaunchesUseCase::new(employees.clone(), salary.clone()),
+        resume_salary_launches: ResumeSalaryLaunchesUseCase::new(employees.clone(), salary),
         register_own_punch: RegisterOwnPunchUseCase::new(
             employees.clone(),
             punches.clone(),
@@ -237,6 +246,11 @@ pub fn router_with_finance(
             "/employees/{id}/salary-launches/{launch_id}/amount",
             put(salary::edit_amount),
         )
+        .route("/employees/{id}/salary-launches/stop", post(salary::stop))
+        .route(
+            "/employees/{id}/salary-launches/resume",
+            post(salary::resume),
+        )
         .route("/employees/{id}/time-punches", post(time_punch::add))
         .route("/employees/{id}/time-sheets/{month}", get(time_sheet::get))
         .route(
@@ -275,6 +289,8 @@ pub fn router_with_finance(
         salary::preview,
         salary::launches,
         salary::edit_amount,
+        salary::stop,
+        salary::resume,
         time_punch::register_own,
         time_punch::list,
         time_punch::list_own,
@@ -304,6 +320,11 @@ pub fn router_with_finance(
         salary::SalaryLaunchListBody,
         salary::SalaryLaunchBody,
         salary::EditSalaryLaunchAmountBody,
+        salary::StopSalaryLaunchesBody,
+        salary::ResumeSalaryLaunchesBody,
+        salary::SalaryStopsBody,
+        salary::SalaryStopsData,
+        salary::SalaryStopData,
         salary::PreviewMonthData,
         salary::PreviousMonthData,
         salary::SalaryPreviewData,

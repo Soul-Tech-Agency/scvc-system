@@ -93,7 +93,7 @@ import { BlocksSkeleton, InfoNotice, READ_ONLY_TEXT, RefreshAlert, TitleSkeleton
 import { ExpenseChangeAlert, installmentsAfter } from "./expense-change-alert";
 import { InstallmentsField, InstallmentsTable } from "./installments-field";
 import { PlantingField, useShowsPlanting } from "./planting-field";
-import { BrokerageContractLink } from "./title-origin";
+import { BrokerageContractLink, OriginLink } from "./title-origin";
 
 export const TITLE_FORM_TEXTS = {
   descriptionHelp: "Exemplo: Conta de energia de outubro.",
@@ -505,7 +505,10 @@ function TitleFormBody({ mode, kind }: { mode: Mode; kind: TitleKind }) {
         {generated && !locked && current ? (
           <Alert variant="info" role="status">
             <Info aria-hidden="true" />
-            <AlertDescription>{generatedNotice(current.origin)}</AlertDescription>
+            <AlertDescription className="flex flex-col items-start gap-1">
+              <p>{generatedNotice(current.origin)}</p>
+              <OriginLink title={current} />
+            </AlertDescription>
           </Alert>
         ) : null}
         <FormField

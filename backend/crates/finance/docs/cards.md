@@ -16,11 +16,10 @@ A company's own cards (ADR 0053, #146). Only debit cards can be registered; a cr
 
 ## The card of a payment
 
-A settlement may name the debit card it was paid with: `card_id` in `POST` and `PATCH /settlements`.
+A settlement may name the debit card it was paid with: `card_id` in `POST /settlements`.
 
 - `account_id` must be the account the card debits now: otherwise 409 `card_account_changed`. A removed or unknown card, another company's, or an account's id answers 404.
 - Changing the card's account applies to new payments only.
-- A correction without `card_id` keeps the card; `null` clears it; a new `account_id` without `card_id` clears it. Sending the card the payment already has, on the same account, keeps it without checking it again.
 - `card` (`id`, `name`, `kind`, or `null`) comes in settlements and in transactions, also after the card was removed, and never with its last digits.
 - `POST /transactions` and `/input-purchases` ignore `card_id`: no card is named there yet.
 

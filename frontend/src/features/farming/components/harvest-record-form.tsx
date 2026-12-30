@@ -62,17 +62,21 @@ import {
   useRegisterHarvestRecord,
   useUpdateHarvestRecord,
   type HarvestRecord,
+  type HarvestRecordTicket,
   type UpdateHarvestRecordBody,
 } from "../api/harvest-records";
 import { FARMING_PATHS, plantingPath } from "../lib/paths";
+import type { TicketRemainder } from "../lib/ticket-remainder";
 import { useFillFromPlanting, usePresetPlanting } from "../lib/use-preset-planting";
 import {
   discountText,
   harvestRecordFormSchema,
+  type ChosenTicket,
   type HarvestRecordFormInput,
   type HarvestRecordFormValues,
   type WeightUnit,
 } from "../schemas/harvest-record-schema";
+import { GrainMerchantTicketDialog, TICKET_DIALOG_TEXTS, ticketUseText } from "./grain-merchant-ticket-dialog";
 import { HARVEST_NOT_CONFIRMED, useHarvestConfirm } from "./harvest-record-confirm";
 import {
   HARVEST_RECORD_TEXTS,
@@ -112,6 +116,16 @@ export const HARVEST_FORM_TEXTS = {
   noHarvest: "Nenhuma safra encontrada.",
   editTitle: "Colheita",
   removeRecord: "Remover colheita",
+  linkedTicket: "Ticket da cerealista",
+  unlink: "Tirar a ligação com o ticket",
+  unlinked: "Ligação com o ticket retirada. A data, o código e os pesos ficaram como estavam.",
+  ticketFilled: "Ticket escolhido. A data, o código e os pesos foram preenchidos.",
+  ticketPartlyUsed: "Parte deste ticket já está em outra colheita. Preenchemos só o peso que falta.",
+  ticketAllUsed: "Todo o peso deste ticket já está em outra colheita. Confira antes de digitar o peso.",
+  ticketUsedUnknown: "Este ticket já está em outra colheita. Digite só o peso desta carga.",
+  ticketChanged:
+    "A cerealista corrigiu este ticket depois. Nada mudou nesta colheita. Para usar os dados novos, escolha o ticket de novo.",
+  ticketGone: "Este ticket não está mais entre os da fazenda na cerealista. Nada mudou nesta colheita.",
 };
 
 const API_ERRORS: ApiErrorOptions<HarvestRecordFormInput> = {
@@ -141,6 +155,7 @@ function defaultsOf(today: string, preset: Planting | null, safra: string | null
     harvestedOn: today,
     destination: null,
     ticketCode: "",
+    ticket: null,
     netWeight: null,
     netUnit: "kg",
     finalWeight: null,
@@ -156,6 +171,7 @@ function recordDefaults(record: HarvestRecord): HarvestRecordFormInput {
     harvestedOn: record.harvested_on,
     destination: record.destination_id,
     ticketCode: record.ticket_code ?? "",
+    ticket: record.ticket,
     netWeight: record.net_grams,
     netUnit: "kg",
     finalWeight: record.final_grams,
@@ -234,7 +250,111 @@ function WeightFields({ form }: { form: ReturnType<typeof useForm<HarvestRecordF
 
 type HarvestRecordForm = ReturnType<typeof useForm<HarvestRecordFormInput, unknown, HarvestRecordFormValues>>;
 
-function CargoFields({ form }: { form: HarvestRecordForm }) {
+function linkedTicketText(ticket: ChosenTicket): string {
+  return [
+    ticket.grain_merchant_name,
+    `ticket ${ticket.code}`,
+    formatCalendarDate(ticket.weighed_on),
+    `líquido ${formatQuantity(ticket.net_grams, "kg")}`,
+    `final ${formatQuantity(ticket.final_grams, "kg")}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function isSameTicket(one: ChosenTicket | null, other: ChosenTicket | null): boolean {
+  if (one === null || other === null) return one === other;
+  return (
+    one.id === other.id &&
+    one.code === other.code &&
+    one.weighed_on === other.weighed_on &&
+    one.net_grams === other.net_grams &&
+    one.final_grams === other.final_grams
+  );
+}
+
+function remainderNote({ uses, net }: TicketRemainder): string | null {
+  if (uses.length === 0) return net === null ? HARVEST_FORM_TEXTS.ticketUsedUnknown : null;
+  return net === null ? HARVEST_FORM_TEXTS.ticketAllUsed : HARVEST_FORM_TEXTS.ticketPartlyUsed;
+}
+
+function TicketStateAlert({ ticket }: { ticket: HarvestRecordTicket | null }) {
+  if (ticket?.state !== "changed" && ticket?.state !== "gone") return null;
+  return (
+    <Alert variant="warning">
+      <Info aria-hidden="true" />
+      <AlertDescription>
+        {ticket.state === "changed" ? HARVEST_FORM_TEXTS.ticketChanged : HARVEST_FORM_TEXTS.ticketGone}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function TicketLink({ form, record }: { form: HarvestRecordForm; record?: HarvestRecord }) {
+  const saved = record?.ticket ?? null;
+  const [remainder, setRemainder] = useState<TicketRemainder | null>(null);
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState("");
+  const ticket = useWatch({ control: form.control, name: "ticket" });
+
+  const note = remainder ? remainderNote(remainder) : null;
+
+  const choose = (chosen: ChosenTicket, left: TicketRemainder) => {
+    const options = { shouldDirty: true };
+    form.setValue("ticket", chosen, options);
+    form.setValue("harvestedOn", chosen.weighed_on, options);
+    form.setValue("ticketCode", chosen.code, options);
+    form.setValue("netUnit", "kg", options);
+    form.setValue("netWeight", left.net, options);
+    form.setValue("finalUnit", "kg", options);
+    form.setValue("finalWeight", left.final, options);
+    form.clearErrors(["harvestedOn", "ticketCode", "netWeight", "finalWeight"]);
+    setRemainder(left);
+    setStatus(remainderNote(left) ?? HARVEST_FORM_TEXTS.ticketFilled);
+  };
+
+  const unlink = () => {
+    form.setValue("ticket", null, { shouldDirty: true });
+    form.setFocus("ticketCode");
+    setStatus(HARVEST_FORM_TEXTS.unlinked);
+  };
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setOpen(true)}>
+        {TICKET_DIALOG_TEXTS.open}
+      </Button>
+      {ticket ? (
+        <>
+          <p className="text-sm tabular-nums wrap-anywhere">
+            {`${HARVEST_FORM_TEXTS.linkedTicket}: ${linkedTicketText(ticket)}`}
+          </p>
+          {note ? (
+            <Alert variant="warning">
+              <Info aria-hidden="true" />
+              <AlertDescription>
+                <p>{note}</p>
+                {remainder?.uses.map((use) => (
+                  <p key={use.harvest_record_id}>{ticketUseText(use)}</p>
+                ))}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {isSameTicket(ticket, saved) ? <TicketStateAlert ticket={saved} /> : null}
+          <Button type="button" variant="outline" size="sm" onClick={unlink}>
+            {HARVEST_FORM_TEXTS.unlink}
+          </Button>
+        </>
+      ) : null}
+      <p role="status" className="sr-only">
+        {status}
+      </p>
+      <GrainMerchantTicketDialog open={open} recordId={record?.id} onOpenChange={setOpen} onChoose={choose} />
+    </div>
+  );
+}
+
+function CargoFields({ form, record }: { form: HarvestRecordForm; record?: HarvestRecord }) {
   return (
     <>
       <FormField
@@ -247,6 +367,7 @@ function CargoFields({ form }: { form: HarvestRecordForm }) {
           <Input {...controlProps} {...field} type="text" autoComplete="off" inputMode="text" />
         )}
       />
+      <TicketLink form={form} record={record} />
       <WeightFields form={form} />
       <FormField
         control={form.control}
@@ -288,6 +409,10 @@ function PartnerPicker({
       )}
     />
   );
+}
+
+function ticketBody(ticket: ChosenTicket) {
+  return { grain_merchant_id: ticket.grain_merchant_id, id: ticket.id };
 }
 
 function CreateBody() {
@@ -365,6 +490,7 @@ function CreateBody() {
             final_grams: valid.final_grams,
             ...(valid.destination_id ? { destination_id: valid.destination_id } : {}),
             ...(valid.ticket_code ? { ticket_code: valid.ticket_code } : {}),
+            ...(valid.ticket ? { ticket: ticketBody(valid.ticket) } : {}),
             ...(valid.notes ? { notes: valid.notes } : {}),
             ...confirmations,
           }),
@@ -392,7 +518,14 @@ function CreateBody() {
       HARVEST_FORM_TEXTS.done,
       alreadySaved ? ALREADY_SAVED_MESSAGE : HARVEST_FORM_TEXTS.done,
     );
-    form.reset({ ...form.getValues(), ticketCode: "", netWeight: null, finalWeight: null, notes: "" });
+    form.reset({
+      ...form.getValues(),
+      ticketCode: "",
+      ticket: null,
+      netWeight: null,
+      finalWeight: null,
+      notes: "",
+    });
     window.setTimeout(() => form.setFocus("ticketCode"), 0);
   };
 
@@ -590,6 +723,9 @@ function changedBody(record: HarvestRecord, valid: HarvestRecordFormValues): Upd
     ...(valid.harvested_on !== record.harvested_on ? { harvested_on: valid.harvested_on } : {}),
     ...(valid.destination_id !== record.destination_id ? { destination_id: valid.destination_id } : {}),
     ...(valid.ticket_code !== record.ticket_code ? { ticket_code: valid.ticket_code } : {}),
+    ...(isSameTicket(valid.ticket, record.ticket)
+      ? {}
+      : { ticket: valid.ticket ? ticketBody(valid.ticket) : null }),
     ...(valid.net_grams !== record.net_grams ? { net_grams: valid.net_grams } : {}),
     ...(valid.final_grams !== record.final_grams ? { final_grams: valid.final_grams } : {}),
     ...(valid.notes !== record.notes ? { notes: valid.notes } : {}),
@@ -669,7 +805,7 @@ function EditForm({ record, onRefresh }: { record: HarvestRecord; onRefresh: () 
       id: "carga",
       title: HARVEST_FORM_TEXTS.stepLoad,
       fields: ["ticketCode", "netWeight", "finalWeight", "notes"],
-      render: () => <CargoFields form={form} />,
+      render: () => <CargoFields form={form} record={record} />,
     },
   ];
 
@@ -716,6 +852,9 @@ function ReadOnlyView({ record }: { record: HarvestRecord }) {
         <LabeledValue label="Data da colheita" value={formatCalendarDate(record.harvested_on)} />
         <LabeledValue label="Destino" value={record.destination_name} />
         <LabeledValue label={HARVEST_FORM_TEXTS.ticket} value={record.ticket_code} />
+        {record.ticket ? (
+          <LabeledValue label={HARVEST_FORM_TEXTS.linkedTicket} value={linkedTicketText(record.ticket)} />
+        ) : null}
         <LabeledValue label={HARVEST_FORM_TEXTS.net} value={formatQuantity(record.net_grams, "kg")} />
         <LabeledValue
           label={HARVEST_FORM_TEXTS.final}
@@ -723,6 +862,7 @@ function ReadOnlyView({ record }: { record: HarvestRecord }) {
         />
         <LabeledValue label="Observações" value={record.notes} />
       </LabeledValueList>
+      <TicketStateAlert ticket={record.ticket} />
       <div>
         <Button type="button" variant="outline" onClick={() => router.push(FARMING_PATHS.harvestRecords)}>
           {HARVEST_FORM_TEXTS.back}

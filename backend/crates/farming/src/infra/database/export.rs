@@ -221,6 +221,7 @@ struct ApplicationRow {
     stock_status: String,
     stock_rejection: Option<String>,
     created_at: DateTime<Utc>,
+    machine_id: Option<Uuid>,
 }
 
 async fn applications(
@@ -229,7 +230,7 @@ async fn applications(
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<ApplicationRow> = sqlx::query_as(
         "SELECT id, planting_id, started_on, ended_on, applied_area_m2, area_per_pump_m2,
-                operation, notes, stock_status, stock_rejection, created_at
+                operation, notes, stock_status, stock_rejection, created_at, machine_id
          FROM farming.applications WHERE company_id = $1 ORDER BY created_at, id",
     )
     .bind(company_id)
@@ -248,6 +249,7 @@ async fn applications(
         "Situação no estoque",
         "Código da recusa",
         "Criada em",
+        "Id da máquina",
     ]);
     for row in rows {
         csv.row([
@@ -265,6 +267,7 @@ async fn applications(
             CsvField::text(stock_status_label(&row.stock_status)),
             row.stock_rejection.map(CsvField::text).unwrap_or_default(),
             CsvField::date_time(row.created_at),
+            row.machine_id.map(CsvField::uuid).unwrap_or_default(),
         ]);
     }
     csv.finish(APPLICATIONS).map_err(corrupt)
@@ -331,6 +334,7 @@ struct HarvestRecordRow {
     notes: Option<String>,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    ticket_id: Option<Uuid>,
 }
 
 async fn harvest_records(
@@ -339,7 +343,7 @@ async fn harvest_records(
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<HarvestRecordRow> = sqlx::query_as(
         "SELECT id, planting_id, harvested_on, net_grams, final_grams, destination_id,
-                ticket_code, notes, created_at, deleted_at
+                ticket_code, notes, created_at, deleted_at, ticket_id
          FROM farming.harvest_records WHERE company_id = $1 ORDER BY created_at, id",
     )
     .bind(company_id)
@@ -357,6 +361,7 @@ async fn harvest_records(
         "Observação",
         "Criada em",
         "Removida em",
+        "Id do ticket na cerealista",
     ]);
     for row in rows {
         csv.row([
@@ -370,6 +375,7 @@ async fn harvest_records(
             row.notes.map(CsvField::text).unwrap_or_default(),
             CsvField::date_time(row.created_at),
             optional_time(row.deleted_at),
+            row.ticket_id.map(CsvField::uuid).unwrap_or_default(),
         ]);
     }
     csv.finish(HARVEST_RECORDS).map_err(corrupt)

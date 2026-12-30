@@ -2,6 +2,8 @@
 
 **Status:** built in code, not verified · **Track:** Full (money, migration) · **Modules:** `finance`, `mcp`, frontend (`/comercial/compras`) · **Company kinds:** `GrainMerchant` · **Rules:** [finance, Registering a purchase](../../../backend/crates/finance/docs/stock-and-pricing.md#registering-a-purchase), [BoardPrice](../../../backend/crates/finance/docs/board-price-and-settings.md) · **Before:** [lousa-suggested-price](lousa-suggested-price.md) (#97)
 
+**Changed by the user (2026-12-29):** the price takes the last lousa posted or a typed price, whatever the purchase's moment. The moment is still asked and saved. Where this spec says the lousa of the moment or of the end of the day chooses the price (AC-1 to AC-3, AC-7, AC-13, AC-17, the help "Vale a lousa deste horário.", "Sem hora: vale a lousa do fim do dia."), the current rule is in [Free purchase price](../../../backend/crates/finance/docs/purchases-sales-withdrawals.md).
+
 ## Problem
 
 The lousa changes during the day. Whoever registers on Thursday the purchase agreed on Tuesday at 11:00 gets the lousa of the **end** of Tuesday, unless they notice and choose another one. Decided by the user (2026-11-27, B12): the purchase takes its business moment, date and time, and the lousa in effect then.

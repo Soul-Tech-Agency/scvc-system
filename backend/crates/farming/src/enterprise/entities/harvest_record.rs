@@ -6,6 +6,17 @@ use crate::enterprise::entities::field::Field;
 use crate::enterprise::entities::planting::Planting;
 use crate::enterprise::value_objects::text::{NOTES, TICKET_CODE};
 
+/// A ticket of the linked grain merchant, in another company, as it was when a person chose it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedTicket {
+    pub company_id: Uuid,
+    pub id: Uuid,
+    pub code: String,
+    pub weighed_on: NaiveDate,
+    pub net_grams: i64,
+    pub final_grams: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarvestRecord {
     id: Uuid,
@@ -16,6 +27,7 @@ pub struct HarvestRecord {
     final_grams: i64,
     destination_id: Option<Uuid>,
     ticket_code: Option<String>,
+    ticket: Option<LinkedTicket>,
     notes: Option<String>,
     version: i64,
     created_at: DateTime<Utc>,
@@ -31,6 +43,7 @@ pub struct StoredHarvestRecord {
     pub final_grams: i64,
     pub destination_id: Option<Uuid>,
     pub ticket_code: Option<String>,
+    pub ticket: Option<LinkedTicket>,
     pub notes: Option<String>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
@@ -108,6 +121,7 @@ impl HarvestRecord {
             final_grams,
             destination_id: new.destination_id,
             ticket_code: TICKET_CODE.optional(new.ticket_code)?,
+            ticket: None,
             notes: NOTES.optional(new.notes)?,
             version: 0,
             created_at: Utc::now(),
@@ -126,6 +140,7 @@ impl HarvestRecord {
             final_grams,
             destination_id: stored.destination_id,
             ticket_code: stored.ticket_code,
+            ticket: stored.ticket,
             notes: stored.notes,
             version: stored.version,
             created_at: stored.created_at,
@@ -163,6 +178,10 @@ impl HarvestRecord {
 
     pub fn ticket_code(&self) -> Option<&str> {
         self.ticket_code.as_deref()
+    }
+
+    pub fn ticket(&self) -> Option<&LinkedTicket> {
+        self.ticket.as_ref()
     }
 
     pub fn notes(&self) -> Option<&str> {
@@ -217,6 +236,11 @@ impl HarvestRecord {
     pub fn change_ticket_code(&mut self, ticket_code: Option<&str>) -> Result<(), DomainError> {
         self.ticket_code = TICKET_CODE.optional(ticket_code)?;
         Ok(())
+    }
+
+    /// The colheita keeps its own date, code and weights: a load may be split between talhões.
+    pub fn link_ticket(&mut self, ticket: Option<LinkedTicket>) {
+        self.ticket = ticket;
     }
 
     pub fn change_notes(&mut self, notes: Option<&str>) -> Result<(), DomainError> {

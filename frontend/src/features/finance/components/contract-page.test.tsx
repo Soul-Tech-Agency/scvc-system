@@ -114,7 +114,6 @@ describe("ContractPage", () => {
 
     const about = section("O contrato");
     expect(within(about).getByRole("link", { name: "Empresa B" })).toHaveAttribute("href", `/parceiros/${BUYER_ID}`);
-    // An unbroken buyer name must break inside its flex row at 360 px (rel-3 e2e unbroken:46, mobile).
     expect(within(about).getByRole("link", { name: "Empresa B" })).toHaveClass("min-w-0", "wrap-anywhere");
     expect(plain(about)).toContain("10.000,00 sc (600.000 kg)");
     expect(plain(about)).toContain("Cada fixação gera uma cobrança, 10 dias depois dela.");
@@ -197,7 +196,7 @@ describe("ContractPage", () => {
       "href",
       `/comercial/compras/nova?contrato=${CONTRACT_ID}`,
     );
-    expect(plain(section("O contrato"))).toContain("Lousa do momento mais R$ 1,00 / sc");
+    expect(plain(section("O contrato"))).toContain("Última lousa lançada mais R$ 1,00 / sc");
     expect(plain(section("Andamento"))).toContain("Fixado e entregue200,00 de 500,00 sc");
     const table = await within(section("Fixações")).findByRole("table", { name: "Fixações do contrato" });
     const row = within(table).getAllByRole("row")[1];

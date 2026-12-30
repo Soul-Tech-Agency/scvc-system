@@ -26,7 +26,7 @@ vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
 const PRICE_LINE =
-  "O financeiro cobra a lousa em vigor mais R$ 15,00 por saca. Se não houver lousa em vigor, a venda espera até a lousa ser lançada.";
+  "O financeiro cobra a última lousa lançada mais R$ 15,00 por saca. Se não houver nenhuma lousa, a venda fica sem preço: abra a venda e informe o preço.";
 
 const SETTINGS_LINK = "Ver as configurações (abre em outra aba)";
 
@@ -83,7 +83,7 @@ describe("MovementFormPage, the price line of a Venda", () => {
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener");
     expect(buyerBox()).toHaveAccessibleDescription(
-      /^O financeiro cobra a lousa em vigor mais R\$\s15,00 por saca\. .* Ver as configurações \(abre em outra aba\)$/,
+      /^O financeiro cobra a última lousa lançada mais R\$\s15,00 por saca\. .* Ver as configurações \(abre em outra aba\)$/,
     );
     expect(settingsReads).toBe(1);
   });
@@ -150,7 +150,7 @@ describe("MovementFormPage, the price of a Venda of grain", () => {
 
     const price = await priceBox();
     await waitFor(() => expect(price).toHaveDisplayValue(/75,00/));
-    expect(price).toHaveAccessibleDescription(/Lousa em vigor mais R\$\s15,00: R\$\s75,00 por saca\./);
+    expect(price).toHaveAccessibleDescription(/Última lousa mais R\$\s15,00: R\$\s75,00 por saca\./);
     expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
     await submit();
 

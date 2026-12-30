@@ -1,5 +1,5 @@
-//! ADR 0015 Change 1 Delta A.9, S-1: a settlement's register, correction or
-//! removal on a title of origin `employee_payment` states its effect on
+//! ADR 0015 Change 1 Delta A.9, S-1: a settlement's register or removal
+//! on a title of origin `employee_payment` states its effect on
 //! employees' pay; other origins get no line. The API is faked.
 
 use std::sync::Arc;
@@ -15,8 +15,6 @@ use super::{FULL, server_with};
 const MANUAL_TITLE: &str = "0190a8a8-7b1c-7c3e-8f00-000000000012";
 /// The texts of `assistant-texts.md` 15.5 (`build/design-74-salary-on-settlement` @ 8a4e0945), word for word.
 const SALARY_SETTLED: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, com esta baixa a parcela fica paga, e o sistema pode lançar desde já os salários dos próximos meses (até dois).";
-const SALARY_SETTLED_BY_UPDATE: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, com esta correção a parcela fica paga, e o sistema pode lançar desde já os salários dos próximos meses (até dois).";
-const SALARY_REOPENED_BY_UPDATE: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, com esta correção a parcela volta a ter valor em aberto. Os salários dos próximos meses que já foram lançados continuam lançados.";
 const SALARY_REOPENED: &str = "Pagamento a funcionário: se este for um salário lançado automaticamente, ao estornar esta baixa a parcela volta a ter valor em aberto. Se ela ficar sem nenhuma baixa, registrar um pagamento do tipo Salário para o mesmo mês cancela este salário.";
 const ACCOUNT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000020";
 const DUE: &str = "Atenção: a data do pagamento é igual ao vencimento da parcela (10/11/2026). Confira no extrato do banco se o dinheiro entrou ou saiu nesse dia.";
@@ -90,14 +88,6 @@ fn register(title: &str, amount: i64, day: &str) -> Value {
     })
 }
 
-fn correct(id: &str, amount: i64) -> Value {
-    json!({
-        "operation_id": "finance_settlement_update",
-        "path_params": { "id": id },
-        "body": { "amount": amount },
-    })
-}
-
 fn remove(id: &str) -> Value {
     json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": id }, "body": { "reason": "Lançada em duplicidade." } })
 }
@@ -124,7 +114,6 @@ async fn a_full_scope_refuses_settlements_of_a_salary_payable() {
     let (settlement, _) = settlements_of(SALARY_TITLE);
     for item in [
         register(SALARY_TITLE, 1000, "2026-11-10"),
-        correct(settlement, 100),
         remove(settlement),
     ] {
         let (error, text) = server
@@ -227,56 +216,6 @@ async fn the_register_that_completes_the_installment_in_a_batch_carries_the_line
         salary_lines(&answer["items"][1]),
         vec![SALARY_SETTLED],
         "{answer}"
-    );
-}
-
-#[tokio::test]
-#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
-async fn a_salary_correction_states_the_effect_in_both_directions() {
-    let (server, ledger) = server().await;
-    let (first, second) = settlements_of(SALARY_TITLE);
-
-    let answer = preview(&server, json!([correct(first, 1300), correct(second, 100)])).await;
-
-    assert_eq!(answer["items"][0]["detail"]["open_after"], 0, "{answer}");
-    assert_eq!(
-        salary_lines(&answer["items"][0]),
-        vec![SALARY_SETTLED_BY_UPDATE],
-        "{answer}"
-    );
-    assert_eq!(answer["items"][1]["detail"]["open_after"], 100, "{answer}");
-    assert_eq!(
-        salary_lines(&answer["items"][1]),
-        vec![SALARY_REOPENED_BY_UPDATE],
-        "{answer}"
-    );
-    let registered = json!(ledger.lock().unwrap().previews).to_string();
-    assert!(
-        registered.contains(SALARY_SETTLED_BY_UPDATE)
-            && registered.contains(SALARY_REOPENED_BY_UPDATE)
-    );
-}
-
-#[tokio::test]
-#[ignore = "AC-8c (#111): settlements of an employee's pay are refused; restore when AC-8c is reverted"]
-async fn a_correction_on_another_origin_or_that_keeps_the_state_has_no_salary_line() {
-    let (server, _) = server().await;
-    for title in [MANUAL_TITLE, SALE_TITLE] {
-        let (first, second) = settlements_of(title);
-        let answer = preview(&server, json!([correct(first, 1300), correct(second, 100)])).await;
-        for item in answer["items"].as_array().unwrap() {
-            assert!(salary_lines(item).is_empty(), "{title}: {item}");
-        }
-    }
-
-    let (first, _) = settlements_of(SALARY_TITLE);
-    let answer = preview(&server, json!([correct(first, 250)])).await;
-    assert!(salary_lines(&answer["items"][0]).is_empty(), "{answer}");
-
-    let answer = preview(&server, json!([correct(first, 1300)])).await;
-    assert_eq!(
-        salary_lines(&answer["items"][0]),
-        vec![SALARY_SETTLED_BY_UPDATE]
     );
 }
 

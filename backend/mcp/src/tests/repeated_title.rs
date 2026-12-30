@@ -29,6 +29,14 @@ fn listed(description: &str, amounts: &[(&str, i64)], status: &str) -> Value {
     })
 }
 
+/// The bill of another partner, to be reimbursed to the one asked for: the list brings it too.
+fn to_reimburse() -> Value {
+    let amounts = [("2026-04-10", 20_000), ("2026-05-10", 30_000)];
+    let mut title = listed("De outra pessoa", &amounts, "open");
+    title["partner_id"] = json!(CATEGORY);
+    title
+}
+
 async fn titles(Query(query): Query<HashMap<String, String>>) -> Response {
     let day = &query["from"];
     match query["partner_id"].as_str() {
@@ -37,7 +45,8 @@ async fn titles(Query(query): Query<HashMap<String, String>>) -> Response {
             listed("Outro valor", &[("2026-04-10", 20_000)], "open"),
             listed("Parcela no mesmo dia", &[("2026-03-10", 25_000), ("2026-04-10", 25_000)], "open"),
             listed("Estornada", &[("2026-04-10", 50_000)], "reversed"),
-        ], "meta": { "page": 1, "per_page": 100, "total": 4 } }))
+            to_reimburse(),
+        ], "meta": { "page": 1, "per_page": 100, "total": 5 } }))
         .into_response(),
         _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }

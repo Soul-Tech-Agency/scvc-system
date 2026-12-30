@@ -200,38 +200,11 @@ describe("PurchasePage", () => {
     const dialog = await openPriceDialog();
     expect(dialog).toHaveAccessibleDescription(expect.stringMatching(/Magno · 100,00\ssc · 08\/03\/2026 às 11:00/));
     expect(plain(await within(dialog).findByText(/^Lousa usada: R\$/))).toBe(
-      "Lousa usada: R$ 120,00 · em vigor às 11:00 de 08/03/2026",
+      "Lousa usada: R$ 121,50 · desde 14:00 de 08/03/2026",
     );
     expect(within(dialog).queryByRole("combobox", { name: "Lousa usada" })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
-    await waitFor(() => expect(bodies).toEqual([{ spot_price: { board_price_id: "bp2", premium: 0 } }]));
-  });
-
-  it("asks only to post a lousa when none was in effect at the purchase's moment (AC-17)", async () => {
-    serveNoInvoices();
-    servePurchase(() => aPurchase({ ...pending, purchased_at: "2026-03-08T10:00:00Z" }));
-    serveBoardPrices(() => dayPrices);
-    renderPage(<PurchasePage id={PURCHASE_ID} />);
-    const dialog = await openPriceDialog();
-    expect(await within(dialog).findByText("Não há lousa de Soja em vigor nesse momento.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Lançar lousa" })).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
-    expect(await within(dialog).findByText("Lance a lousa.")).toBeInTheDocument();
-    expect(within(dialog).queryByText("Lance a lousa ou mude a data ou a hora.")).not.toBeInTheDocument();
-  });
-
-  it("keeps the choice among the entries of the day for a purchase without a time (AC-16, AC-17)", async () => {
-    serveNoInvoices();
-    servePurchase(() => pending);
-    serveBoardPrices(() => dayPrices);
-    renderPage(<PurchasePage id={PURCHASE_ID} />);
-    expect(await screen.findByText("Magno · 08/03/2026")).toBeInTheDocument();
-    expect(screen.queryByText(/08\/03\/2026 às/)).not.toBeInTheDocument();
-    const dialog = await openPriceDialog();
-    expect(await within(dialog).findByRole("combobox", { name: "Lousa usada" })).toHaveTextContent(/R\$\s121,50/);
-    expect(
-      within(dialog).getByText("Se o preço foi combinado em outro horário do dia, escolha a lousa daquele horário."),
-    ).toBeInTheDocument();
+    await waitFor(() => expect(bodies).toEqual([{ spot_price: { board_price_id: "bp3", premium: 0 } }]));
   });
 
   it("keeps the dialog open with the reason when the purchase was priced meanwhile", async () => {

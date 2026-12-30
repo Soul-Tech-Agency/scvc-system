@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::card_value::{CardState, CardValue, Failure, HarvestLine, Shown, Unavailable};
 use super::reader::SourceReader;
+use crate::application::catalog::reads_payroll;
 use crate::application::ports::finance_figures::Traded;
 use crate::application::ports::harvest_calendar::Harvest;
 use crate::application::ports::product_catalog::{Product, ProductMeasure};
@@ -68,6 +69,7 @@ pub async fn evaluate(
     ids: &[Uuid],
     board: &Board,
 ) -> Vec<CardValue> {
+    reader.set_reads_payroll(reads_payroll(actor));
     let structure = References::new(board, &|_| false);
     let product_ids: BTreeSet<Uuid> = ids
         .iter()
@@ -80,7 +82,7 @@ pub async fn evaluate(
     reader
         .load_products(product_ids.into_iter().collect())
         .await;
-    let cards: Vec<Result<Card, CardValue>> = {
+    let cards: Vec<Result<Card, Box<CardValue>>> = {
         let references = References::new(board, &|card| {
             reader
                 .products()
@@ -88,11 +90,14 @@ pub async fn evaluate(
         });
         ids.iter()
             .map(|id| match without_permission(actor, &references, *id) {
-                Some(hidden) => Err(hidden),
-                None => references.resolve(*id).map_err(|problem| CardValue {
-                    id: *id,
-                    state: problem.into(),
-                    harvests: Vec::new(),
+                Some(hidden) => Err(Box::new(hidden)),
+                None => references.resolve(*id).map_err(|problem| {
+                    Box::new(CardValue {
+                        id: *id,
+                        state: problem.into(),
+                        harvests: Vec::new(),
+                        payroll_hidden: false,
+                    })
                 }),
             })
             .collect()
@@ -125,7 +130,7 @@ pub async fn evaluate(
     for card in cards {
         values.push(match card {
             Ok(card) => card_value(reader, kind, &card).await,
-            Err(answered) => answered,
+            Err(answered) => *answered,
         });
     }
     values
@@ -143,6 +148,7 @@ pub fn without_permission(actor: &Actor, references: &References, id: Uuid) -> O
             id,
             state: CardState::NoPermission,
             harvests: Vec::new(),
+            payroll_hidden: false,
         })
 }
 
@@ -190,12 +196,15 @@ pub fn leaf_unit(leaf: &MetricLeaf, products: &HashMap<Uuid, Product>) -> Option
 }
 
 async fn card_value(reader: &mut SourceReader, kind: CompanyKind, card: &Card) -> CardValue {
+    let leaves = card.formula().metrics();
+    let payroll_hidden =
+        !reader.reads_payroll() && leaves.iter().any(|leaf| leaf.metric().counts_payroll());
     let answer = |state, harvests| CardValue {
         id: card.id(),
         state,
         harvests,
+        payroll_hidden,
     };
-    let leaves = card.formula().metrics();
 
     let single = card.formula().single_metric().is_some();
     let mut readings: HashMap<MetricLeaf, Reading> = HashMap::new();

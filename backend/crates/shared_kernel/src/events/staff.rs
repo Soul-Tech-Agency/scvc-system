@@ -16,7 +16,8 @@ pub struct EmployeeSalaryLaunchRequested {
     pub category_id: Uuid,
 }
 
-/// `staff` asks `finance` to cancel a launch. `reason`: `terminated` or `removed`.
+/// `staff` asks `finance` to cancel a launch. `reason`: `terminated`, `removed`
+/// or `stopped`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EmployeeSalaryLaunchWithdrawn {
     pub company_id: Uuid,

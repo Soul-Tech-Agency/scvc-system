@@ -1103,10 +1103,37 @@ fn a_tolerance_saved_by_an_older_version_is_ignored() {
 
 #[test]
 fn the_exact_final_weight_starts_once_and_never_moves() {
-    let store = Store::open_in_memory().unwrap();
-    assert_eq!(settings::exact_weight_since(&store, now()).unwrap(), now());
+    let mut store = Store::open_in_memory().unwrap();
+    let secrets = MemorySecretStore::new();
+    saved(&mut store, &secrets);
+    let since = |store: &Store, at| {
+        let saved = settings::load(&cfg()).unwrap().unwrap();
+        settings::exact_weight_since(store, &cfg(), &saved, at).unwrap()
+    };
     let later = now() + chrono::Duration::days(3);
-    assert_eq!(settings::exact_weight_since(&store, later).unwrap(), now());
+    assert_eq!(since(&store, now()), now());
+    assert_eq!(since(&store, later), now());
+
+    let mut recreated = Store::open_in_memory().unwrap();
+    assert_eq!(since(&recreated, later), now());
+    assert_eq!(
+        settings::save(&mut recreated, &cfg(), &secrets, &form(), today()).unwrap(),
+        SaveResult::Saved {
+            first_run: false,
+            source_changed: false
+        }
+    );
+    let kept = settings::load(&cfg()).unwrap().unwrap();
+    assert_eq!(kept.exact_weight_since, Some(now()));
+
+    let without = settings::Settings {
+        exact_weight_since: None,
+        ..kept
+    };
+    settings::write(&cfg(), &without).unwrap();
+    assert_eq!(since(&recreated, later), now());
+    let again = settings::load(&cfg()).unwrap().unwrap();
+    assert_eq!(again.exact_weight_since, Some(now()));
 }
 
 #[test]

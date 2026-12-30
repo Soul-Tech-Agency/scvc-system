@@ -148,7 +148,7 @@ export function noBoardPriceText(product: string): string {
 }
 
 export function postBoardPriceLine(product: string): string {
-  return `Se o preço é a lousa, lance a lousa de ${product} para aquele horário: a venda é precificada sozinha.`;
+  return `Informe o preço em "Definir comprador e preço". Uma lousa de ${product} lançada agora não precifica esta venda.`;
 }
 
 export function salePricedSentence(sale: Pick<Sale, "value" | "items" | "buyer_id" | "buyer_name">): string {

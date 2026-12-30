@@ -1742,6 +1742,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn accepting_applies_the_plates_corrected_by_hand_with_the_new_weight() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &member(world.company_id, &["ticket:update"]),
+                UpdateTicketRequest {
+                    tractor_plate: Some(Some("XYZ9A87".to_string())),
+                    trailer_plates: Some(vec!["AAA1A11".to_string()]),
+                    ..UpdateTicketRequest::new(ticket.id(), "Placas digitadas erradas")
+                },
+            )
+            .await
+            .unwrap();
+        let mut request = world.request();
+        request.tractor_plate = Some("DEF4G56".into());
+        request.trailer_plates = vec!["BBB2B22".into(), "CCC3C33".into()];
+        request.gross_weight_kg = 33_100;
+
+        assert_in_stock(usecase(&world).handle(&scale_key(&world), request).await);
+
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .send_scale_change_to_review(&[], Vec::new(), Utc::now())
+                .unwrap();
+        });
+        let accepted = accept_change(&world, &ticket).await;
+        assert_eq!(accepted.tractor_plate().unwrap().as_str(), "DEF4G56");
+        assert_eq!(
+            accepted
+                .trailer_plates()
+                .iter()
+                .map(|plate| plate.as_str())
+                .collect::<Vec<_>>(),
+            ["BBB2B22", "CCC3C33"]
+        );
+        assert_eq!(accepted.gross_weight_kg(), 33_100);
+    }
+
+    #[tokio::test]
     async fn a_resend_of_the_last_version_sent_keeps_a_later_hand_correction() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Rejected).await;

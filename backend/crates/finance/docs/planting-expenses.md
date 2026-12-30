@@ -35,7 +35,7 @@ A product bought as an input purchase enters a plantio's cost when it is applied
 
 - payroll, for everyone;
 - grain purchases, withheld taxes and the inter-company categories, as the expense report does;
-- the payables of input purchases and of their carrier's freight, whose products are in the stock's cost. Of an undone purchase, what was paid counts, since the money left and the products are out of the stock, and what is still open does not (it is in the forecast's `undone`);
+- the payables of input purchases and of their carrier's freight, whose products are in the stock's cost. Of an undone purchase, what was paid counts (never what was forgiven, not charged or reversed), since the money left and the products are out of the stock, and what is still open does not (it is in the forecast's `undone`);
 - payables marked as a partner's personal expense, removed ones, and those reversed by an offset;
 - transfers between accounts.
 
