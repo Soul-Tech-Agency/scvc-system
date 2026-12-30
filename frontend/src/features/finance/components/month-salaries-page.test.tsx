@@ -68,7 +68,7 @@ describe("MonthSalariesPage", () => {
         bodies.push(await request.json());
         if (bodies.length === 1) {
           return response(422).json({
-            error: { code: "salary_deductions_exceed", message: "Os descontos passam em R$ 1,00.", field: null, request_id: "r" },
+            error: { code: "salary_deductions_exceed", message: "Os descontos passam em R$ 1,00.", field: null },
           });
         }
         return response(200).json({ data: withLines });
@@ -102,7 +102,7 @@ describe("MonthSalariesPage", () => {
       http.put("/employee-payments/{id}/salary-lines", async ({ request, response }) => {
         bodies.push(await request.json());
         if (bodies.length === 1) {
-          return response(409).json({ error: { code: "conflict", message: "Mudou.", field: null, request_id: "r" } });
+          return response(409).json({ error: { code: "conflict", message: "Mudou.", field: null } });
         }
         return response(200).json({ data: withLines });
       }),
