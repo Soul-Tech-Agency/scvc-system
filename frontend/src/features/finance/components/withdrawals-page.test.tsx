@@ -224,6 +224,14 @@ describe("WithdrawalsPage on a farm", () => {
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
+  it.each([1280, 320])("shows no amount of a withdrawal that was charged before, at %i px", async (width) => {
+    setViewportWidth(width);
+    serveFarm([aWithdrawal()]);
+    renderPage(<WithdrawalsPage />, { company: farmCompany });
+    expect(await screen.findByText("Registrada")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/taxa|R\$/i);
+  });
+
   it("opens only for who may see the withdrawals", async () => {
     const { withdrawals } = serveFarm();
     renderPage(<WithdrawalsPage />, { company: farmCompany, membership: restrictedTo("sale:read") });
