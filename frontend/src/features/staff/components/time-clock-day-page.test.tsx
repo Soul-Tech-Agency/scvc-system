@@ -74,7 +74,7 @@ describe("TimeClockDayPage", () => {
     expect(rows[3]).toHaveTextContent("Em andamento");
     expect(screen.getByText("3 funcionários · 1 em andamento · 1 sem marcação")).toBeInTheDocument();
     expect(screen.getByText("José da Silva · 13/10/2026 · jornada com mais de 12 horas")).toBeInTheDocument();
-    expect(screen.getByText("Pedro Alves · 09/10/2026 · uma Entrada sem Saída")).toBeInTheDocument();
+    expect(screen.getByText("Pedro Alves · 09/10/2026 · marcação incompleta")).toBeInTheDocument();
     expect(dates[0]).toBe("2026-10-16");
     expect(screen.getByRole("button", { name: "Próximo dia" })).toBeDisabled();
     expect(await screen.findByRole("button", { name: "Mostrar os diaristas sem marcação neste dia (1)" })).toBeInTheDocument();
@@ -157,5 +157,37 @@ describe("TimeClockDayPage", () => {
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Alterar marcação" })).toBeDisabled();
+  });
+
+  it("accepts the role the employee picked, or goes back to the system's with a reason", async () => {
+    const picked = OCT_16_PAIRS[0].entrada.punch_id;
+    serveDay({ employees: [jose] });
+    serveEmployees([]);
+    servePunches([aPunch(picked, "2026-10-16T10:58:00Z", { chosen_role: "entrada" })]);
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/time-punches/{id}/check-role", async ({ request, response }) => {
+        bodies.push(await jsonOf(request));
+        return response(200).json({ data: aPunch(picked, "2026-10-16T10:58:00Z") });
+      }),
+    );
+    renderPage(<TimeClockDayPage />);
+    const user = userEvent.setup();
+    await user.click((await screen.findAllByRole("button", { name: "Ações de José da Silva" }))[0]);
+    await user.click(screen.getByRole("menuitem", { name: "Ver as marcações do dia" }));
+    const sheet = await screen.findByRole("dialog", { name: "Marcações de José da Silva em 16/10/2026" });
+    expect(
+      await within(sheet).findByText("O funcionário escolheu Entrada, diferente da sugestão do sistema. Falta conferir."),
+    ).toBeInTheDocument();
+
+    await user.click(within(sheet).getByRole("button", { name: "Aceitar a escolha da marcação das 07:58" }));
+    await waitFor(() => expect(bodies).toEqual([{ accept: true, version: 1 }]));
+    const back = within(sheet).getByRole("button", { name: "Usar a ordem do sistema na marcação das 07:58" });
+    await waitFor(() => expect(back).toBeEnabled());
+    await user.click(back);
+    const dialog = await screen.findByRole("dialog", { name: "Usar a ordem do sistema na marcação das 07:58?" });
+    await user.type(within(dialog).getByLabelText("Motivo"), "Era a saída");
+    await user.click(within(dialog).getByRole("button", { name: "Usar a ordem do sistema" }));
+    await waitFor(() => expect(bodies[1]).toEqual({ accept: false, reason: "Era a saída", version: 1 }));
   });
 });

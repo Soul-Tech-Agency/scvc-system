@@ -173,6 +173,20 @@ export const terminateSchema = z.object({
 export type TerminateInput = z.input<typeof terminateSchema>;
 export type TerminateValues = z.output<typeof terminateSchema>;
 
+export const changeKindSchema = z
+  .object({
+    kind: z.enum(["registered", "contractor", "day_laborer"]),
+    starts_on: dateSchema({ requiredMessage: "Informe a partir de quando vale o novo tipo." }),
+    salary: salaryShape.salary,
+    pay_day: salaryShape.pay_day,
+    salary_category_id: salaryShape.salary_category_id,
+    previous_month_paid: salaryShape.previous_month_paid,
+  })
+  .transform((values, context) => ({ ...values, ...checkSalary(values.kind, values, context) }));
+
+export type ChangeKindInput = z.input<typeof changeKindSchema>;
+export type ChangeKindValues = z.output<typeof changeKindSchema>;
+
 export function closeSchema(today: () => string, { hasLongDays }: { hasLongDays: boolean }) {
   return z.object({
     signed_on: dateSchema({ requiredMessage: "Informe a data da assinatura." }).superRefine(

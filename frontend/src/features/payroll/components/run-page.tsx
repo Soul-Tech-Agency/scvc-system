@@ -26,7 +26,7 @@ import { useRubrics } from "../api/rubrics";
 import { fetchRunDocument, useRun } from "../api/runs";
 import type { RunData, TotalsData } from "../api/types";
 import { formatCompetence, monthOf } from "../lib/competence";
-import { PAYROLL_PATH, chargesPath, correctRunPath } from "../lib/paths";
+import { PAYROLL_PATH, chargesPath, correctRunPath, reconciliationPath } from "../lib/paths";
 import { PAYROLL_CREATE, PAYROLL_READ } from "../lib/permissions";
 import { RunTypeBadge, ReversedBadge, SourceBadge, TotalsBadge, VersionBadge } from "./payroll-badges";
 import { ReverseRunDialog, type ReverseTarget } from "./reverse-run-dialog";
@@ -45,6 +45,7 @@ export const RUN_TEXTS = {
   menu: (month: string) => `Ações da folha de ${month}`,
   reverse: "Estornar folha",
   charges: "Ver encargos",
+  reconciliation: "Ver conciliação",
   reversed: (date: string) => `Esta folha foi estornada em ${date}. Ela não entra mais nos relatórios; o registro continua aqui.`,
   older: (number: number, current: number) =>
     `Você está vendo a versão ${number}, que foi substituída pela versão ${current}. Os relatórios usam a versão ${current}.`,
@@ -216,6 +217,9 @@ function RunDetail({ id }: { id: string }) {
   const pdf = documents.find((document) => !document.purged && document.media_type === "application/pdf") ?? null;
   const entries: MenuEntry[] = [
     { kind: "link", label: RUN_TEXTS.charges, href: chargesPath(monthOf(detail.competence)) },
+    ...(detail.run_type === "monthly" && !detail.void
+      ? [{ kind: "link" as const, label: RUN_TEXTS.reconciliation, href: reconciliationPath(monthOf(detail.competence)) }]
+      : []),
     ...(editable
       ? [
           {

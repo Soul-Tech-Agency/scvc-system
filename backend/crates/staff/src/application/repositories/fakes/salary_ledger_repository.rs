@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::employee_repository::clashes;
 use super::store::{FakeStore, conflict, paginate};
 use crate::application::repositories::traits::salary_ledger_repository::{
-    LedgerSummary, SalaryLedgerRepository,
+    LedgerSummary, LedgerWrite, SalaryLedgerRepository,
 };
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::SalaryLaunch;
@@ -179,6 +179,56 @@ impl SalaryLedgerRepository for FakeStore {
             }
         } else {
             self.forget_changed_termination(&previous, &saved);
+            self.publish_termination(saved.company_id(), saved.id(), origin, now);
+        }
+        outcome
+    }
+
+    async fn change_kind(
+        &self,
+        ended: LedgerWrite<'_>,
+        started: LedgerWrite<'_>,
+        origin: &Actor,
+        now: DateTime<Utc>,
+    ) -> Result<(LedgerEffects, LedgerEffects), UseCaseError> {
+        let before = self.employees.lock().unwrap().clone();
+        let saved = {
+            let mut employees = self.employees.lock().unwrap();
+            let Some(stored) = employees.iter_mut().find(|stored| {
+                stored.id() == ended.employee.id()
+                    && stored.company_id() == ended.employee.company_id()
+                    && stored.version() == ended.employee.version()
+            }) else {
+                return Err(conflict("staff.employees").into());
+            };
+            *stored = ended.employee.clone();
+            stored.mark_saved();
+            let saved = stored.clone();
+            if employees
+                .iter()
+                .any(|stored| clashes(stored, started.employee))
+            {
+                *employees = before;
+                return Err(conflict("staff.employees").into());
+            }
+            employees.push(started.employee.clone());
+            saved
+        };
+        let outcome = self
+            .run(&saved, ended.actions, ended.command, origin, now)
+            .and_then(|withdrawn| {
+                self.run(
+                    started.employee,
+                    started.actions,
+                    started.command,
+                    origin,
+                    now,
+                )
+                .map(|launched| (withdrawn, launched))
+            });
+        if outcome.is_err() {
+            *self.employees.lock().unwrap() = before;
+        } else {
             self.publish_termination(saved.company_id(), saved.id(), origin, now);
         }
         outcome

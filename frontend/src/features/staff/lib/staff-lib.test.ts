@@ -17,6 +17,10 @@ describe("time helpers", () => {
     expect(pairText(open, { open: "print" })).toBe("13:00 → sem saída");
     const adjusted = aPair("2026-10-16T10:50:00Z", "2026-10-16T20:30:00Z");
     adjusted.entrada.adjusted = true;
+    const loneSaida = aPair("2026-10-16T15:00:00Z", null, { incomplete: true, without_entrada: true });
+    expect(pairText(loneSaida)).toBe("— → 12:00");
+    expect(pairText(loneSaida, { open: "print" })).toBe("sem entrada → 12:00");
+    expect(punchRoles([loneSaida]).get(loneSaida.entrada.punch_id)).toBe("saida");
     expect(pairText(adjusted, { star: true })).toBe("07:50* → 17:30");
   });
 

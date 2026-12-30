@@ -63,7 +63,7 @@ Owner linked: no access line; a warning under the field instead.
 
 The helper under the field is "Admitido em 01/03/2024." ("Início em 05/05/2026." for a diarista). The date may be in the future.
 
-**A diarista** is terminated the same way and with the same effects on his access. For him the description adds "Diarista fica ativo nos dias em que não vem. Desligue só quando ele não voltar.", and the helper continues "Vai ser registrado (CLT)? Desligue na véspera do registro e cadastre-o de novo como Registrado."
+**A diarista** is terminated the same way and with the same effects on his access. For him the description adds "Diarista fica ativo nos dias em que não vem. Desligue só quando ele não voltar.", and the helper continues "Vai ser registrado (CLT)? Use Mudar tipo, na página dele, em vez de desligar."
 
 ## The access line and the owner warning
 

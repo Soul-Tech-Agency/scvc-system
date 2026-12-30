@@ -39,7 +39,7 @@ pub fn failure_message(code: &str) -> &'static str {
             "O financeiro recusou o valor ou a data do salário. Confira o salário no cadastro do funcionário."
         }
         "salary_deductions_exceed" => {
-            "Os descontos que se repetem passam do salário deste mês. Ajuste-os em Salários do mês; o salário é lançado de novo na próxima rotina diária."
+            "Os descontos de todo mês deste funcionário passam do salário deste mês. Ajuste-os; o salário é lançado de novo na próxima rotina diária."
         }
         _ => "Não foi possível lançar este mês. Ele é lançado de novo na próxima rotina diária.",
     }

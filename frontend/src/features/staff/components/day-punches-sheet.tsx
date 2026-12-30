@@ -9,14 +9,15 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage } from "@/lib/api/api-error";
+import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatCalendarDate, formatDuration, formatTime } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 
-import { useDayPunches, type DisregardedPunch, type Pair, type TimePunch } from "../api/time-clock";
+import { useCheckRole, useDayPunches, type DisregardedPunch, type Pair, type TimePunch } from "../api/time-clock";
 import { managerLines } from "../lib/adjustments";
 import { employeeTimeHref } from "../lib/labels";
-import { closedMonthText, dayPunchIds, instantDate, longDate, marksOf, punchRoles, type Mark } from "../lib/time";
+import { ROLE_LABELS, closedMonthText, dayPunchIds, instantDate, longDate, marksOf, punchRoles, type Mark } from "../lib/time";
 import { InfoLine } from "./dialog-parts";
 import { PunchDialog, type PunchAction } from "./punch-dialogs";
 import { MarkBadges } from "./staff-badges";
@@ -44,6 +45,7 @@ function punchMarks(punch: TimePunch, pairs: readonly Pair[]): Mark[] {
   if (pair?.long) marks.push("long");
   if (pair && !pair.saida && pair.incomplete) marks.push("incomplete");
   if (pair && !pair.saida && pair.in_progress) marks.push("in_progress");
+  if (punch.chosen_role && !punch.role_check) marks.push("to_check");
   if (punch.adjusted) marks.push("adjusted");
   return marks;
 }
@@ -58,6 +60,17 @@ function DayContent({
   const canUpdate = useCan("time_punch:update");
   const { day, closed } = target;
   const punches = useDayPunches(target.employeeId, day.date);
+  const checkRole = useCheckRole();
+  const accept = async (punch: TimePunch) => {
+    try {
+      await checkRole.mutateAsync({ id: punch.id, accept: true, version: punch.version });
+      notify.success("Escolha aceita.");
+    } catch (error) {
+      if (isApiError(error) && isHandledByTheShell(error)) return;
+      notify.error(errorMessage(error));
+      void punches.refetch();
+    }
+  };
   const roles = punchRoles(day.pairs);
   const ids = dayPunchIds(day);
   const list = (punches.data?.data ?? [])
@@ -100,7 +113,9 @@ function DayContent({
             <p>
               {long?.saida
                 ? `A jornada de ${shortStamp(long.entrada.at)} até ${shortStamp(long.saida.at)} passou de 12 horas (${formatDuration(long.minutes)}). ${FIX_LINE}`
-                : `A Entrada de ${formatTime(incomplete?.entrada.at)} não tem Saída. ${FIX_LINE}`}
+                : incomplete?.without_entrada
+                  ? `A Saída de ${formatTime(incomplete.entrada.at)} não tem Entrada. Se faltou uma Entrada, inclua a marcação que falta.`
+                  : `A Entrada de ${formatTime(incomplete?.entrada.at)} não tem Saída. ${FIX_LINE}`}
             </p>
           </AlertDescription>
         </Alert>
@@ -121,7 +136,8 @@ function DayContent({
         <>
           <ul className="flex flex-col divide-y">
             {counted.map((punch) => {
-              const role = roles.get(punch.id) === "saida" ? "Saída" : "Entrada";
+              const role = ROLE_LABELS[roles.get(punch.id) ?? "entrada"];
+              const toCheck = punch.chosen_role !== null && punch.role_check === null;
               const time = formatTime(punch.punched_at);
               return (
                 <li key={punch.id}>
@@ -136,6 +152,31 @@ function DayContent({
                         {line}
                       </p>
                     ))}
+                    {canUpdate && toCheck ? (
+                      <span className="flex flex-wrap gap-2 pt-1">
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="max-md:h-11"
+                          disabled={closed === true || checkRole.isPending}
+                          aria-label={`Aceitar a escolha da marcação das ${time}`}
+                          onClick={() => void accept(punch)}
+                        >
+                          Aceitar escolha
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="max-md:h-11"
+                          disabled={closed === true || checkRole.isPending}
+                          aria-label={`Usar a ordem do sistema na marcação das ${time}`}
+                          onClick={() => onAction({ kind: "system_role", punch })}
+                        >
+                          Usar a ordem do sistema
+                        </Button>
+                      </span>
+                    ) : null}
                     {canUpdate ? (
                       <span className="flex gap-2 pt-1">
                         <Button

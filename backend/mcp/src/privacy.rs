@@ -6,14 +6,20 @@ use uuid::Uuid;
 pub const UNAVAILABLE: &str = "Este registro não está disponível para o assistente.";
 pub const EMPLOYEE_DATA: &str = "Dados de funcionários, ponto e folha de pagamento ficam fora do assistente: ele não lê nem altera. Use as telas do sistema.";
 const RUNNING_BALANCE: &str = "balance_after";
-const EMPLOYEE_OPERATIONS: [&str; 3] = ["staff_", "payroll_", "finance_employee_payment_"];
+const EMPLOYEE_OPERATIONS: [&str; 4] = [
+    "staff_",
+    "payroll_",
+    "finance_employee_payment_",
+    "finance_repeating_salary_lines_",
+];
 const WITHOUT_EMPLOYEE_DATA: [&str; 2] =
     ["payroll_charge_profile_list", "payroll_cost_center_list"];
 const EMPLOYEE_ACTIONS: [&str; 3] = ["staff.", "payroll.", "finance.employee_payment."];
-const EMPLOYEE_ROUTES: [&str; 5] = [
+const EMPLOYEE_ROUTES: [&str; 6] = [
     "/employees",
     "/employee-payments",
     "/payroll",
+    "/repeating-salary-lines",
     "/time-punches",
     "/time-sheets",
 ];
@@ -899,6 +905,7 @@ mod tests {
             "payroll_run_get",
             "payroll_charges_get",
             "finance_employee_payment_list",
+            "finance_repeating_salary_lines_get",
         ] {
             assert!(is_employee_operation(id), "{id}");
             let mut body = json!({ "data": [] });
@@ -1142,6 +1149,7 @@ mod tests {
             "payroll_run_get",
             "payroll_charges_get",
             "finance_employee_payment_list",
+            "finance_repeating_salary_lines_get",
         ] {
             assert!(is_employee_operation(id), "{id}");
         }

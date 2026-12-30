@@ -26,7 +26,7 @@ import { EMPLOYEES_PAGE_SIZE, useEmployees, type Employee } from "../api/employe
 import { useTimeSheetDay, type DayEmployee, type DayToCheck } from "../api/time-clock";
 import { NEW_EMPLOYEE_PATH, REMOVED_PERSON, employeeCountText, employeeHref, employeeTimeHref, nameOf } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
-import { addDays, marksOf, pairText, spokenPair, todayIn, weekdayLong } from "../lib/time";
+import { TO_CHECK_MARKS, addDays, marksOf, pairText, spokenPair, todayIn, weekdayLong } from "../lib/time";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { DayPunchesSheet } from "./day-punches-sheet";
 import { CreateLink } from "@/components/shared/list-parts";
@@ -47,7 +47,10 @@ export function checkText(item: DayToCheck): { first: string; second: string | n
   if (item.reasons.includes("long_pair")) {
     return { first: `${head} · jornada com mais de 12 horas`, second: "Confira se faltou uma Saída" };
   }
-  return { first: `${head} · uma Entrada sem Saída`, second: null };
+  if (item.reasons.includes("chosen_role")) {
+    return { first: `${head} · o funcionário escolheu Entrada ou Saída`, second: "Aceite a escolha ou volte à ordem do sistema" };
+  }
+  return { first: `${head} · marcação incompleta`, second: null };
 }
 
 export function summaryText(rows: readonly DayEmployee[], isToday: boolean): string {
@@ -58,7 +61,7 @@ export function summaryText(rows: readonly DayEmployee[], isToday: boolean): str
     parts.push(`${empty} sem marcação`);
   } else {
     parts.push(`${empty} sem marcação`);
-    const toCheck = rows.filter((row) => row.pairs.some((pair) => pair.long || pair.incomplete)).length;
+    const toCheck = rows.filter((row) => marksOf(row).some((mark) => TO_CHECK_MARKS.has(mark))).length;
     if (toCheck > 0) parts.push(`${toCheck} para conferir`);
   }
   return parts.join(" · ");

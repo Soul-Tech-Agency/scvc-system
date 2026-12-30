@@ -16,7 +16,7 @@ The time clock is on paper. The user wants it digital: each employee punches on 
 |---|---|---|
 | Medium | digital, on the employee's own phone; online only (there is signal where they work) | Legal frame |
 | Legal nature | an internal control with the signed monthly sheet as the record, not a REP-P (Portaria 671); to confirm with the accountant or a labor lawyer, doesn't block | Legal frame; staff, To confirm |
-| A punch | just the server's time; paired in order (Entrada, Saída, ...); the employee never chooses | Pairs and hours |
+| A punch | just the server's time; paired in order (Entrada, Saída, ...); the employee may pick the other role, and the office checks it (user, 2026-12-29) | Pairs and hours |
 | Long shifts | shifts over 12 hours happen: a punch closes the open Entrada within 24 hours, the same for every company; a pair over 12 hours is marked for the manager to check (it is also how a forgotten Saída shows up) | Pairs and hours |
 | Night shifts | a pair crossing midnight counts on the day of its Entrada | Pairs and hours |
 | Diaristas | punch like any employee when they have an account; one without an account has his days on his pay (`Diária`) | staff, Diaristas |
@@ -59,6 +59,7 @@ Rules in [staff, time clock](../../../backend/crates/staff/docs/time-clock.md) u
 - **AC-2** Given a member not linked to a current employee of the company, or an integration key, when he punches, then 422 `not_an_employee` ("Você não está cadastrado como funcionário ativo desta companhia."); the same before the admission date and after the termination date ([Errors](../../../backend/crates/staff/docs/time-clock.md#errors)).
 - **AC-3** Given José's punches on 16/10/2026 at 07:58, 11:30, 13:00, and 17:32, then "Meu ponto" shows Entrada 07:58, Saída 11:30, Entrada 13:00, Saída 17:32, and 8h04 worked ([Pairs and hours](../../../backend/crates/staff/docs/time-clock.md#pairs-and-hours)).
 - **AC-4** Given 07:58, 11:30, and 13:00 on 16/10 and nothing else for more than 24 hours, then 16/10 shows "Marcação incompleta" and 3h32 worked.
+- **AC-4b** (user, 2026-12-29) Given an open Entrada and the suggestion "Saída", when José switches to Entrada and punches, then the punch is an Entrada marked "Conferir", the open one becomes incomplete, and the manager accepts the choice or goes back to the system's order with a reason. A Saída with no Entrada counts 0h00 and shows as incomplete. Punches made before this keep their pairs, and a closed month never changes.
 - **AC-4a** Given 07:58, 11:30, and 13:00 on 16/10 and 07:00 on 17/10, then 13:00–07:00 is a pair of 18h00 on 16/10, marked "Jornada com mais de 12 horas" for the manager; when he adds the forgotten Saída at 17:30 on 16/10 with a reason, then 16/10 has 8h02 and 07:00 is an Entrada of 17/10. A real shift of 14h (06:00 to 20:00) counts 14h00 with the same mark.
 - **AC-5** Given an Entrada at 22:00 on 16/10 and a punch at 06:00 on 17/10, then they are a pair of 8h00 counted on 16/10; a night shift crossing the month's end counts in the month of its Entrada.
 - **AC-6** Given José, then he sees only his own punches and sheets; another employee's answers 404.

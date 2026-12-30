@@ -65,6 +65,14 @@ fn origin_label(origin: &str) -> &str {
     }
 }
 
+fn role_label(role: &str) -> &str {
+    match role {
+        "entrada" => "Entrada",
+        "saida" => "Saída",
+        other => other,
+    }
+}
+
 fn adjustment_label(kind: &str) -> &str {
     match kind {
         "add" => "Inclusão",
@@ -180,6 +188,11 @@ struct PunchRow {
     origin: String,
     disregarded: bool,
     created_at: DateTime<Utc>,
+    chosen_role: Option<String>,
+    role_accepted: Option<bool>,
+    role_checked_by: Option<Uuid>,
+    role_checked_at: Option<DateTime<Utc>>,
+    role_reason: Option<String>,
 }
 
 async fn punches(
@@ -187,7 +200,8 @@ async fn punches(
     company_id: Uuid,
 ) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<PunchRow> = sqlx::query_as(
-        "SELECT id, employee_id, punched_at, origin, disregarded, created_at
+        "SELECT id, employee_id, punched_at, origin, disregarded, created_at, chosen_role,
+                role_accepted, role_checked_by, role_checked_at, role_reason
          FROM staff.time_punches
          WHERE company_id = $1
          ORDER BY employee_id, punched_at, id",
@@ -203,6 +217,11 @@ async fn punches(
         "Origem",
         "Desconsiderada",
         "Criada em",
+        "Escolha do funcionário",
+        "Escolha aceita",
+        "Conferida por",
+        "Conferida em",
+        "Motivo da conferência",
     ]);
     for row in rows {
         csv.row([
@@ -212,6 +231,16 @@ async fn punches(
             CsvField::text(origin_label(&row.origin).to_string()),
             CsvField::boolean(row.disregarded),
             CsvField::date_time(row.created_at),
+            row.chosen_role
+                .as_deref()
+                .map(|role| CsvField::text(role_label(role).to_string()))
+                .unwrap_or_default(),
+            row.role_accepted.map(CsvField::boolean).unwrap_or_default(),
+            row.role_checked_by.map(CsvField::uuid).unwrap_or_default(),
+            row.role_checked_at
+                .map(CsvField::date_time)
+                .unwrap_or_default(),
+            row.role_reason.map(CsvField::text).unwrap_or_default(),
         ]);
     }
     csv.finish(PUNCHES).map_err(corrupt)
@@ -471,6 +500,7 @@ mod tests {
     use crate::enterprise::entities::time_punch_adjustment::{Adjustment, TimePunchAdjustment};
     use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosing};
     use crate::enterprise::value_objects::month::Month;
+    use crate::enterprise::value_objects::pairing::PunchRole;
     use crate::enterprise::value_objects::punch_origin::PunchOrigin;
     use crate::infra::database::employee_repository::PgEmployeeRepository;
     use crate::infra::database::testing::{action, migrate};
@@ -617,6 +647,7 @@ mod tests {
             .unwrap()
         };
         let mut formula = manager_punch(&jose, "07:58");
+        formula.choose_role(PunchRole::Entrada);
         let mine = manager_punch(&world.antonio, "07:00");
         let foreign = manager_punch(&other.jose, "07:00");
         for (punch, reason) in [
@@ -647,7 +678,7 @@ mod tests {
         )
         .unwrap();
         punches
-            .save(&formula, &disregard, &[], &action(formula.id()))
+            .save(&formula, Some(&disregard), &[], &action(formula.id()))
             .await
             .unwrap();
         let mut closing = TimeSheetClosing::new(
@@ -697,6 +728,12 @@ mod tests {
             jose.id()
         )));
         assert!(punches_csv.contains(";16/09/2026 07:00:00;Gestor;Não;"));
+        assert!(
+            punches_csv
+                .lines()
+                .any(|line| line.starts_with(&formula.id().to_string())
+                    && line.ends_with(";Entrada;;;;"))
+        );
         assert!(!punches_csv.contains(&foreign.id().to_string()));
         let adjustments_csv = text(&files[2]);
         assert_eq!(adjustments_csv.lines().count(), 4);

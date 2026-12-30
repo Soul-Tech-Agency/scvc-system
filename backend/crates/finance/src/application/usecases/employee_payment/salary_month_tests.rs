@@ -93,6 +93,7 @@ async fn manual_as(
     month: &str,
 ) -> Result<RegisterEmployeePaymentResponse, UseCaseError> {
     RegisterEmployeePaymentUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .confirming_smaller_salary(true)
         .handle(
             &kit.member(granted),
             RegisterEmployeePaymentRequest {

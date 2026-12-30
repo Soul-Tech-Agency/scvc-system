@@ -11,18 +11,20 @@ use super::{check_closed_months, conflict, corrupt, lock_employee};
 use crate::application::repositories::traits::time_punch_repository::{
     OWN_CHANGES_MAX, OwnAdjustment, PUNCHES_CHANGED, PunchFilter, TimePunchRepository, ValidSpan,
 };
-use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
+use crate::enterprise::entities::time_punch::{RoleCheck, RoleChoice, TimePunch, TimePunchRecord};
 use crate::enterprise::entities::time_punch_adjustment::{
     TimePunchAdjustment, TimePunchAdjustmentRecord,
 };
 use crate::enterprise::value_objects::adjustment_kind::AdjustmentKind;
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::pairing::PunchRole;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 
 macro_rules! punch_columns {
     () => {
         "p.id, p.company_id, p.employee_id, p.punched_at, p.origin, p.disregarded, p.version,
-         p.created_at"
+         p.created_at, p.chosen_role, p.role_accepted, p.role_checked_by, p.role_checked_at,
+         p.role_reason"
     };
 }
 
@@ -48,10 +50,32 @@ struct PunchRow {
     disregarded: bool,
     version: i64,
     created_at: DateTime<Utc>,
+    chosen_role: Option<String>,
+    role_accepted: Option<bool>,
+    role_checked_by: Option<Uuid>,
+    role_checked_at: Option<DateTime<Utc>>,
+    role_reason: Option<String>,
 }
 
 impl PunchRow {
     fn into_punch(self) -> Result<TimePunch, RepositoryError> {
+        let check = self
+            .role_accepted
+            .zip(self.role_checked_by)
+            .zip(self.role_checked_at)
+            .map(|((accepted, by), at)| RoleCheck {
+                accepted,
+                by,
+                at,
+                reason: self.role_reason,
+            });
+        let choice = self
+            .chosen_role
+            .as_deref()
+            .map(PunchRole::parse)
+            .transpose()
+            .map_err(corrupt)?
+            .map(|role| RoleChoice { role, check });
         TimePunch::restore(TimePunchRecord {
             id: self.id,
             company_id: self.company_id,
@@ -59,6 +83,7 @@ impl PunchRow {
             punched_at: self.punched_at,
             origin: PunchOrigin::parse(&self.origin).map_err(corrupt)?,
             disregarded: self.disregarded,
+            choice,
             version: self.version,
             created_at: self.created_at,
         })
@@ -181,8 +206,9 @@ impl PgTimePunchRepository {
         }
         sqlx::query(
             "INSERT INTO staff.time_punches
-               (id, company_id, employee_id, punched_at, origin, disregarded, version, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+               (id, company_id, employee_id, punched_at, origin, disregarded, version, created_at,
+                chosen_role)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(punch.id())
         .bind(punch.company_id())
@@ -192,6 +218,7 @@ impl PgTimePunchRepository {
         .bind(punch.disregarded())
         .bind(punch.version())
         .bind(punch.created_at())
+        .bind(punch.choice().map(|choice| choice.role.as_str()))
         .execute(&mut *tx)
         .await?;
         if let Some(adjustment) = adjustment {
@@ -442,7 +469,7 @@ impl TimePunchRepository for PgTimePunchRepository {
     async fn save(
         &self,
         punch: &TimePunch,
-        adjustment: &TimePunchAdjustment,
+        adjustment: Option<&TimePunchAdjustment>,
         closed_months: &[Month],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
@@ -455,9 +482,11 @@ impl TimePunchRepository for PgTimePunchRepository {
             closed_months,
         )
         .await?;
+        let check = punch.choice().and_then(|choice| choice.check.as_ref());
         let updated = sqlx::query(
             "UPDATE staff.time_punches
-             SET punched_at = $3, disregarded = $4, version = version + 1
+             SET punched_at = $3, disregarded = $4, version = version + 1, role_accepted = $6,
+                 role_checked_by = $7, role_checked_at = $8, role_reason = $9
              WHERE id = $1 AND company_id = $2 AND version = $5",
         )
         .bind(punch.id())
@@ -465,12 +494,18 @@ impl TimePunchRepository for PgTimePunchRepository {
         .bind(punch.punched_at())
         .bind(punch.disregarded())
         .bind(punch.version())
+        .bind(check.map(|check| check.accepted))
+        .bind(check.map(|check| check.by))
+        .bind(check.map(|check| check.at))
+        .bind(check.and_then(|check| check.reason.as_deref()))
         .execute(&mut *tx)
         .await?;
         if updated.rows_affected() != 1 {
             return Err(conflict("staff.time_punches"));
         }
-        insert_adjustment(&mut tx, adjustment).await?;
+        if let Some(adjustment) = adjustment {
+            insert_adjustment(&mut tx, adjustment).await?;
+        }
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -529,6 +564,7 @@ mod tests {
                 punched_at: moment,
                 origin: PunchOrigin::Employee,
                 disregarded: false,
+                choice: None,
                 version: 1,
                 created_at: moment,
             })
@@ -607,7 +643,7 @@ mod tests {
         )
         .unwrap();
         pg.punches
-            .save(&changed, &adjustment, &[], &action(changed.id()))
+            .save(&changed, Some(&adjustment), &[], &action(changed.id()))
             .await
             .unwrap();
         let page = PageRequest::new(None, None).unwrap();
@@ -689,7 +725,7 @@ mod tests {
                 TimePunchAdjustment::new(&punch, Adjustment::Disregard, Some("Duplicada"), by)
                     .unwrap();
             pg.punches
-                .save(&punch, &adjustment, &[], &action(punch.id()))
+                .save(&punch, Some(&adjustment), &[], &action(punch.id()))
                 .await
                 .unwrap();
             made.push(adjustment);
@@ -735,15 +771,15 @@ mod tests {
 
         let unseen = pg
             .punches
-            .save(&punch, &adjustment, &[september], &action(punch.id()))
+            .save(&punch, Some(&adjustment), &[september], &action(punch.id()))
             .await;
         pg.punches
-            .save(&punch, &adjustment, &[], &action(punch.id()))
+            .save(&punch, Some(&adjustment), &[], &action(punch.id()))
             .await
             .unwrap();
         let stale = pg
             .punches
-            .save(&punch, &adjustment, &[], &action(punch.id()))
+            .save(&punch, Some(&adjustment), &[], &action(punch.id()))
             .await;
 
         assert!(matches!(unseen, Err(RepositoryError::Conflict(_))));
@@ -763,6 +799,59 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_chosen_role_and_its_check_are_kept(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let at_noon = at(date("2026-10-16"), "12:00");
+        let mut punch =
+            TimePunch::new(&pg.world.jose, PunchOrigin::Employee, None, at_noon).unwrap();
+        punch.choose_role(PunchRole::Saida);
+        pg.punches
+            .register(&punch, None, None, None, &action(punch.id()))
+            .await
+            .unwrap();
+        let find = || pg.punches.find_by_id(pg.world.company_id, punch.id());
+        let picked = find().await.unwrap().unwrap();
+
+        let mut checked = picked.clone();
+        checked
+            .check_role(false, Some("Era o almoço"), pg.world.manager_user, at_noon)
+            .unwrap();
+        pg.punches
+            .save(&checked, None, &[], &action(punch.id()))
+            .await
+            .unwrap();
+        checked.mark_saved();
+
+        assert_eq!(picked, punch);
+        assert_eq!(find().await.unwrap().unwrap(), checked);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_down_of_the_chosen_role_refuses_while_one_exists(pool: PgPool) {
+        const DOWN: &str =
+            include_str!("../../../migrations/20270206110000_add_time_punch_chosen_role.down.sql");
+        let pg = stored(&pool).await;
+        let punch = pg.punch(at(date("2026-10-16"), "12:00")).await;
+        let choose = |role: Option<&'static str>| {
+            sqlx::query("UPDATE staff.time_punches SET chosen_role = $2 WHERE id = $1")
+                .bind(punch.id())
+                .bind(role)
+        };
+        let down = || async {
+            let mut tx = pool.begin().await?;
+            sqlx::raw_sql(DOWN).execute(&mut *tx).await?;
+            tx.commit().await
+        };
+
+        choose(Some("saida")).execute(&pool).await.unwrap();
+        let refused = down().await.unwrap_err();
+        choose(None).execute(&pool).await.unwrap();
+
+        assert!(refused.to_string().contains("has chosen roles"));
+        down().await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_removed_employee_takes_no_punch(pool: PgPool) {
         let pg = stored(&pool).await;
         let employees = PgEmployeeRepository::new(pool.clone());
@@ -776,6 +865,7 @@ mod tests {
             punched_at: Utc::now() - Duration::hours(1),
             origin: PunchOrigin::Manager,
             disregarded: false,
+            choice: None,
             version: 1,
             created_at: Utc::now(),
         })
@@ -846,7 +936,7 @@ mod tests {
         )
         .unwrap();
         pg.punches
-            .save(&bridge, &adjustment, &[], &action(bridge.id()))
+            .save(&bridge, Some(&adjustment), &[], &action(bridge.id()))
             .await
             .unwrap();
         let split = load().await.unwrap();

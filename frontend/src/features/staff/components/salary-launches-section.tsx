@@ -23,7 +23,7 @@ import type { Employee } from "../api/employees";
 import type { SalaryLaunch } from "../api/salary";
 import { editEmployeeHref, nameOf, paymentsHref } from "../lib/labels";
 import { useSalaryAccess } from "../lib/salary-access";
-import { pendingAmountSpoken, pendingAmountText, paymentsOfMonthHref } from "../lib/salary-change";
+import { pendingAmountSpoken, pendingAmountText, paymentsOfMonthHref, repeatingLinesHref } from "../lib/salary-change";
 import { amountCanChange, dueRuleText, editedText, monthText, orderLaunches, overdueSummary, salaryIsSet, situationOf, workedDaysText, type LaunchSituation } from "../lib/salary";
 import { canResume, isStoppedOnwards, stopText } from "../lib/salary-stops";
 import { LaunchAmountDialog } from "./launch-amount-dialog";
@@ -39,7 +39,9 @@ const BADGES: Record<LaunchSituation["kind"], { label: string; variant: StatusBa
   canceled: { label: "Cancelada", variant: "secondary", icon: CircleSlash },
 };
 
-function Situation({ launch, today }: { launch: SalaryLaunch; today: string }) {
+function Situation({ launch, today, partnerId }: { launch: SalaryLaunch; today: string; partnerId: string }) {
+  const canRead = useCan("employee_payment:read");
+  const canWrite = useCan("employee_payment:create");
   const situation = situationOf(launch, today);
   const badge = BADGES[situation.kind];
   return (
@@ -49,6 +51,14 @@ function Situation({ launch, today }: { launch: SalaryLaunch; today: string }) {
         <span className="text-sm text-muted-foreground">{situation.reason}</span>
       ) : null}
       {situation.kind === "failed" ? <span className="text-sm text-muted-foreground">{situation.message}</span> : null}
+      {situation.kind === "failed" && launch.failure_code === "salary_deductions_exceed" && canRead && canWrite ? (
+        <TextLink
+          href={repeatingLinesHref(partnerId, launch.reference_month)}
+          aria-label={`Ajustar os descontos de todo mês a partir de ${monthText(launch.reference_month)}`}
+        >
+          Ajustar os descontos
+        </TextLink>
+      ) : null}
     </span>
   );
 }
@@ -262,7 +272,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
                       <AmountCell launch={launch} />
                     </TableCell>
                     <TableCell>
-                      <Situation launch={launch} today={today} />
+                      <Situation launch={launch} today={today} partnerId={employee.partner_id} />
                     </TableCell>
                     <TableCell>
                       {launch.cancel_reason === "replaced_by_manual" ? (
@@ -286,7 +296,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
               <li key={launch.id} className="flex flex-col gap-1 surface p-3">
                 <div className="flex items-start justify-between gap-2">
                   <span className="font-medium tabular-nums">{monthText(launch.reference_month)}</span>
-                  <Situation launch={launch} today={today} />
+                  <Situation launch={launch} today={today} partnerId={employee.partner_id} />
                 </div>
                 <span className="text-sm text-muted-foreground">{`Vence em ${formatCalendarDate(dueOf(launch))}`}</span>
                 <AmountCell launch={launch} align="start" />

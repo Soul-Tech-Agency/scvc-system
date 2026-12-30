@@ -260,6 +260,7 @@ mod tests {
                 punched_at: closing.created_at(),
                 origin: crate::enterprise::value_objects::punch_origin::PunchOrigin::Employee,
                 disregarded: false,
+                choice: None,
                 version: 1,
                 created_at: closing.created_at(),
             },
@@ -342,7 +343,7 @@ mod tests {
                 .unwrap();
             let adjust_action = action(saida.id());
             let close_action = action(closing.id());
-            let adjust = punches.save(&saida, &adjustment, &[], &adjust_action);
+            let adjust = punches.save(&saida, Some(&adjustment), &[], &adjust_action);
             let close = closings.register(&closing, read, &close_action);
 
             let (first, second) = if closing_first {
@@ -469,6 +470,7 @@ mod tests {
                 punched_at: closing.created_at(),
                 origin: crate::enterprise::value_objects::punch_origin::PunchOrigin::Employee,
                 disregarded: false,
+                choice: None,
                 version: 1,
                 created_at: closing.created_at(),
             },

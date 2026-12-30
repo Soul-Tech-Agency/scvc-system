@@ -109,6 +109,26 @@ describe("EmployeeHome", () => {
     expect(screen.getByText("Entrada", { selector: "[data-slot='alert-description']" })).toBeInTheDocument();
   });
 
+  it("sends the role he picked against the suggestion, and says the manager will check it", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [openPair])] }), "2026-10-16T19:00:00Z");
+    const bodies: unknown[] = [];
+    server.use(
+      rawHttp.post(`${API_URL}/time-punches`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ data: { id: "p9", punched_at: "2026-10-16T19:00:00Z", role: "entrada" } }, { status: 201 });
+      }),
+    );
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Trocar para Entrada" }));
+    expect(screen.getByText("O próximo ponto será uma Entrada, como você escolheu. Seu gestor vai conferir.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+
+    expect(await screen.findByText("Ponto registrado às 16:00.")).toBeInTheDocument();
+    expect(bodies).toEqual([expect.objectContaining({ role: "entrada" })]);
+  });
+
   it("asks before a second punch within 5 minutes", async () => {
     serveOwnEmployee(anEmployee());
     serveSheet(aSheet({ days: [aDay("2026-10-16", [aPair("2026-10-16T18:57:00Z", null, { in_progress: true })])] }), "2026-10-16T19:00:00Z");

@@ -194,6 +194,21 @@ describe("MonthSalariesPage", () => {
     ]);
   });
 
+  it("opens what repeats of an employee whose month was refused, from that month", async () => {
+    serveEmployeePayments(() => []);
+    server.use(
+      http.get("/repeating-salary-lines/{employee_id}", ({ response }) =>
+        response(200).json({ data: { employee_id: EMPLOYEE_ID, version: 0, periods: [] } }),
+      ),
+    );
+    renderPage(<MonthSalariesPage />, { searchParams: `?mes=2026-09&todo_mes=${EMPLOYEE_ID}` });
+
+    const dialog = await screen.findByRole("dialog", { name: "Acréscimos e descontos de todo mês" });
+    expect(await within(dialog).findByRole("textbox", { name: /Vale a partir de/ })).toHaveValue("09/2026");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("only reads a salary with a payment, one recorded by hand, and for who can't write", async () => {
     serveEmployeePayments(() => [
       { ...withLines, title_has_settlements: true },

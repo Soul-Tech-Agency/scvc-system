@@ -6,7 +6,7 @@ import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey, useRegisterKeys } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
-import { addDays } from "../lib/time";
+import { addDays, type PunchRole } from "../lib/time";
 import { staffKeys, timeKeys } from "./keys";
 
 export type TimeSheet = components["schemas"]["TimeSheetData"];
@@ -113,13 +113,14 @@ const PUNCH_TIMEOUT = 15_000;
 
 const REGISTER_PUNCH_PATH = "/time-punches";
 
-type PunchOfTheTap = { companyId: string; lastPunchId: string | null | undefined; sameTap: boolean };
+type PunchOfTheTap = { companyId: string; lastPunchId: string | null | undefined; role?: PunchRole; sameTap: boolean };
 
-async function registerPunch({ companyId, lastPunchId }: PunchOfTheTap, key: string): Promise<RegisteredPunch> {
+async function registerPunch({ companyId, lastPunchId, role }: PunchOfTheTap, key: string): Promise<RegisteredPunch> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PUNCH_TIMEOUT);
   try {
-    const body = lastPunchId === undefined ? undefined : { last_punch_id: lastPunchId };
+    const fields = { ...(lastPunchId === undefined ? {} : { last_punch_id: lastPunchId }), ...(role ? { role } : {}) };
+    const body = Object.keys(fields).length > 0 ? fields : undefined;
     return dataOf(
       await api.POST(REGISTER_PUNCH_PATH, {
         body,
@@ -190,6 +191,13 @@ export function useDisregardPunch() {
   return useTimeMutation(
     async ({ id, reason }: { id: string; reason: string }) =>
       dataOf(await api.POST("/time-punches/{id}/disregard", { params: { path: { id } }, body: { reason } })).data,
+  );
+}
+
+export function useCheckRole() {
+  return useTimeMutation(
+    async ({ id, ...body }: { id: string; accept: boolean; reason?: string; version: number }) =>
+      dataOf(await api.POST("/time-punches/{id}/check-role", { params: { path: { id } }, body })).data,
   );
 }
 
