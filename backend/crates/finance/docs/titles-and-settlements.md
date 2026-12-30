@@ -198,4 +198,8 @@ Not user decisions (ADR 0042 defaults): in one company, the reversal is the owne
 
 ## Who created a title
 
-`created_by_kind` and `created_by` (ADR 0048 D4.1) are written when the title is inserted, from the actor of the commit: a person (`user`, with the member) or an integration key (`integration`). A title written by a subscriber or a job, and every title from before, has none: "Autor desconhecido". Neither they nor `created_at` ever change. Nothing reads them yet.
+`created_by_kind` and `created_by` (ADR 0048 D4.1) are written when the title is inserted, from the commit's first action: a person (`user`, with the member), the assistant at a member's request (`assistant`, with the member; it counts as that member's title) or an integration key (`integration`, which key is not kept). A title written by a subscriber or a job, and every title from before, has none. Neither they nor `created_at` ever change.
+
+`GET /titles/{id}` answers `author` (`kind`, `name`): `name` comes only from the current members of the company (`MemberDirectory::company_names`): it is `null` for a removed member and for the member of the other company on a bill between companies. It is absent, for who lacks `payroll:read`, on a payroll title and on a bill between companies (or its refund) whose payment is, or may be, of payroll. The bill page shows it as "Criada por".
+
+Who settled is not stored on the settlement: the audit answers it, on the bill's "Histórico", for who may read it.

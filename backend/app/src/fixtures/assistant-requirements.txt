@@ -22,6 +22,8 @@ farming_field_update field:update
 farming_harvest_record_register field_harvest:create
 farming_harvest_record_remove field_harvest:delete
 farming_harvest_record_update field_harvest:update
+farming_machine_register field:create
+farming_machine_update field:update
 farming_planting_register field:create
 farming_planting_remove field:delete
 farming_planting_update field:update

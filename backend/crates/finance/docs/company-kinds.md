@@ -17,6 +17,7 @@
 | Sales (`Sale`) | `docs/purchases-sales-withdrawals.md` | yes | yes | an exit from the company's own stock: a farm has them only for grain in its own stock (its own silo) |
 | Harvest position | `docs/harvest-position.md` | read-only farm version | yes | the farm's version is produced × sold by contract; see The farm's harvest position in that file |
 | Harvest closing ("Fechar safra") | `docs/harvest-position.md` | no | yes | it keeps a warehouse's figures and the sobra técnica |
+| The permission "Negociar preço" (`price:negotiate`, #97) | `docs/routes-and-permissions.md` | no | yes | it is about the lousa, in purchases, their fixações, and the harvest closing |
 | Receiving capacity | `docs/receiving-capacity.md` | no | yes | third parties' grain at the lousa |
 | Service contracts (cleaning and drying, #84) | `docs/service-contracts.md` | no | yes | a warehouse cleaning and drying a client's grain; unlike the rows above, enforced in the API too: `app` mounts each `finance` router through its per-router company-kind gate (`company_kind::serving`), and mounts `finance::service_contracts_router` with `finance::SERVICE_COMPANY_KINDS = [GrainMerchant]`, so every service route answers a farm 404 (S15; ADR 0034 D2) |
 | Accounts, lançamentos, payables and receivables, categories and their report, input purchases, freight, commissions, payments to employees | the other topic files | yes | yes | every company's money |

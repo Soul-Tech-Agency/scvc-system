@@ -55,6 +55,7 @@ use crate::enterprise::value_objects::scale_review::{
     EventActor, EventActorKind, RedoMatch, RedoStatus, RemovalEventKind, RemovalOrigin,
     RemovalOutcome, ReviewReason, ScaleChangeStatus, ScaleRemovalStatus,
 };
+use crate::enterprise::value_objects::single_discount::SingleDiscountApproval;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::weights::moment;
 
@@ -88,7 +89,9 @@ macro_rules! select_tickets {
                 k.negative_balance_harvest_id, k.repost_due, k.posted_harvest_id,
                 k.posted_harvest_known, k.not_posted_at, k.not_posted_by_user_id,
                 k.not_posted_reason, k.covered_by, k.covered_by_id,
-                k.covered_quantity_grams, k.posted_anyway_for, k.ever_posted
+                k.covered_quantity_grams, k.posted_anyway_for, k.ever_posted,
+                t.warns_single_discount, t.single_discount_approved_at,
+                t.single_discount_approved_by_user_id, t.single_discount_reason
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
     };
@@ -186,7 +189,12 @@ macro_rules! filter_tickets {
                   SELECT 1 FROM weighing.scales s WHERE s.id = t.scale_id AND s.kind = $25))
             AND ($30::boolean IS NULL OR (k.stock_status = 'rejected'
                   AND k.stock_rejection IS NOT DISTINCT FROM 'possible_duplicate') = $30)
-            AND ($31::boolean IS NULL OR (k.not_posted_at IS NOT NULL) = $31)"
+            AND ($31::boolean IS NULL OR (k.not_posted_at IS NOT NULL) = $31)
+            AND ($32::boolean IS NULL OR (t.warns_single_discount
+                  AND t.direction = 'inbound'
+                  AND t.single_discount_approved_at IS NULL
+                  AND (SELECT count(*) FROM weighing.ticket_discounts d
+                       WHERE d.ticket_id = t.id AND d.weight_grams > 0) = 1) = $32)"
         )
     };
 }
@@ -263,6 +271,10 @@ struct TicketRow {
     covered_quantity_grams: Option<i64>,
     posted_anyway_for: Option<String>,
     ever_posted: Option<bool>,
+    warns_single_discount: bool,
+    single_discount_approved_at: Option<DateTime<Utc>>,
+    single_discount_approved_by_user_id: Option<Uuid>,
+    single_discount_reason: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -743,6 +755,19 @@ impl TicketRow {
             deleted_at: self.deleted_at,
             removal_reason: self.removal_reason,
             removed_by_user_id: self.removed_by_user_id,
+            warns_single_discount: self.warns_single_discount,
+            single_discount_approval: match (
+                self.single_discount_approved_at,
+                self.single_discount_approved_by_user_id,
+                self.single_discount_reason,
+            ) {
+                (Some(at), Some(user_id), Some(reason)) => Some(SingleDiscountApproval {
+                    at,
+                    user_id,
+                    reason,
+                }),
+                _ => None,
+            },
             version: self.version,
         })
         .map_err(corrupt)
@@ -1468,8 +1493,9 @@ async fn insert_ticket(
            (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
             gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
             tractor_plate, trailer_plates, third_party, sent_fingerprint, version, created_at,
-            deleted_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)",
+            deleted_at, warns_single_discount)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+                 $19)",
     )
     .bind(ticket.id())
     .bind(ticket.company_id())
@@ -1489,6 +1515,7 @@ async fn insert_ticket(
     .bind(ticket.version())
     .bind(ticket.created_at())
     .bind(ticket.deleted_at())
+    .bind(ticket.warns_single_discount())
     .execute(&mut *conn)
     .await?;
     let stock = ticket.stock();
@@ -1556,12 +1583,15 @@ async fn update_ticket(
     if compares_load(ticket) {
         hold_load(conn, ticket).await?;
     }
+    let approval = ticket.single_discount_approval();
     let updated = sqlx::query(
         "UPDATE weighing.tickets
          SET scale_code = $3, direction = $4, tare_weight_kg = $5, gross_weight_kg = $6,
              discount_weight_grams = $7, first_weighing_at = $8, second_weighing_at = $9,
              tractor_plate = $10, trailer_plates = $11, third_party = $12, deleted_at = $13,
              last_sent_fingerprint = $15, removal_reason = $16, removed_by_user_id = $17,
+             single_discount_approved_at = $18, single_discount_approved_by_user_id = $19,
+             single_discount_reason = $20,
              version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $14",
     )
@@ -1582,6 +1612,9 @@ async fn update_ticket(
     .bind(ticket.last_sent_fingerprint())
     .bind(ticket.removal_reason())
     .bind(ticket.removed_by_user_id())
+    .bind(approval.map(|approval| approval.at))
+    .bind(approval.map(|approval| approval.user_id))
+    .bind(approval.map(|approval| approval.reason.as_str()))
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {
@@ -1821,7 +1854,7 @@ async fn resolve(
         .execute(&mut *conn)
         .await?;
         resolved.discounts = sqlx::query_as::<_, DiscountAliasRow>(
-            "SELECT id, company_id, scale_id, external_id, name, moisture, created_at
+            "SELECT id, company_id, scale_id, external_id, name, moisture, impurity, created_at
              FROM weighing.discount_aliases
              WHERE scale_id = $1 AND external_id = ANY($2)",
         )
@@ -2103,6 +2136,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(partner_ids)
             .bind(filter.possible_duplicate)
             .bind(filter.do_not_post)
+            .bind(filter.single_discount_waiting)
             .fetch_all(&mut *conn)
             .await?;
         let total: i64 = sqlx::query_scalar(count_sql)
@@ -2137,6 +2171,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(partner_ids)
             .bind(filter.possible_duplicate)
             .bind(filter.do_not_post)
+            .bind(filter.single_discount_waiting)
             .fetch_one(&mut *conn)
             .await?;
         let items = hydrate(&mut conn, company_id, rows).await?;

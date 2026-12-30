@@ -910,6 +910,13 @@ function useBaixaParam(title: TitleDetail, canEdit: boolean) {
   return [baixa, setBaixa] as const;
 }
 
+function authorText(author: NonNullable<TitleWithPaymentAccount["author"]>): string {
+  if (author.kind === "user") return author.name ?? "Alguém que não é membro desta empresa";
+  if (author.kind === "assistant") return `Pelo assistente, a pedido de ${author.name ?? "alguém que não é membro desta empresa"}`;
+  if (author.kind === "integration") return "Por uma chave de integração";
+  return "Autor desconhecido";
+}
+
 function TitleView({
   title,
   kind,
@@ -1063,6 +1070,7 @@ function TitleView({
             />
           ) : null}
           {shareholderMark.row}
+          {title.author ? <LabeledValue label="Criada por" value={authorText(title.author)} /> : null}
           <LabeledValue label="Total" value={<Money value={title.amount} />} />
           <LabeledValue label={texts.settledAmount} value={<Money value={title.settled_amount} />} />
           {notCharged.row}

@@ -396,6 +396,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_key_negotiates_prices_only_when_given_by_who_holds_the_permission() {
+        let catalog: Arc<[&'static str]> = ["purchase:read", "price:negotiate"].as_slice().into();
+        let company_id = Uuid::now_v7();
+        let repository = Arc::new(FakeIntegrationKeyRepository::default());
+        let usecase = RegisterIntegrationKeyUseCase::new(repository.clone(), catalog);
+        let buyer = restricted(company_id, &["integration_key:create", "purchase:read"]);
+
+        let refused = usecase
+            .handle(
+                &buyer,
+                request("ERP", &["purchase:read", "price:negotiate"]),
+            )
+            .await;
+        assert!(matches!(refused, Err(UseCaseError::Forbidden(_))));
+        assert!(repository.all().is_empty());
+
+        let without = usecase
+            .handle(&owner(company_id), request("ERP", &["purchase:read"]))
+            .await
+            .unwrap()
+            .data;
+        let given = usecase
+            .handle(
+                &owner(company_id),
+                request("ERP 2", &["purchase:read", "price:negotiate"]),
+            )
+            .await
+            .unwrap()
+            .data;
+        let negotiates = |key: &IntegrationKey| {
+            key.permissions()
+                .iter()
+                .any(|permission| permission.as_str() == "price:negotiate")
+        };
+        assert!(!negotiates(&without));
+        assert!(negotiates(&given));
+    }
+
+    #[tokio::test]
     async fn registers_a_key_that_reads_partner_payment_accounts() {
         let repository = Arc::new(FakeIntegrationKeyRepository::default());
 

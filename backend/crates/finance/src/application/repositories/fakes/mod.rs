@@ -101,6 +101,10 @@ pub struct State {
     pub period_closes: Vec<FakeClose>,
     /// ADR 0045 R9.3: the live month closes, (company, 1st of the month).
     pub month_closes: Vec<(Uuid, chrono::NaiveDate)>,
+    pub title_authors: std::collections::HashMap<
+        Uuid,
+        crate::application::repositories::traits::title_repository::TitleAuthor,
+    >,
     pub accounts: Vec<Account>,
     pub cards: Vec<Card>,
     /// The marks of ADR 0053 D3, one by transaction.

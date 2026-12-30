@@ -73,6 +73,7 @@ describe("HarvestComparisonPage", () => {
       expect(within(outside).getByText(label).closest("div")).toHaveTextContent(value);
     }
     expect(within(outside).getByText(/não entram no custo por área nem no custo por saca/)).toBeInTheDocument();
+    expect(within(outside).getByText(/a conta dela digitada à parte contam nas duas linhas/)).toBeInTheDocument();
     expect(screen.queryByText(/Sem os gastos com pessoal/)).not.toBeInTheDocument();
     unmount();
 

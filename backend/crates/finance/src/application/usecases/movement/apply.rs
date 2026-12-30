@@ -22,7 +22,7 @@ use crate::application::usecases::reversal::{caused_by_event, reversals_json};
 use crate::application::usecases::sale::sale_json;
 use crate::application::usecases::shortfall_charge::{WaiverDelta, level_contracts, return_waiver};
 use crate::application::usecases::withdrawal::partner_contract_link::link_action;
-use crate::application::usecases::withdrawal::withdrawal_json;
+use crate::application::usecases::withdrawal::{of_the_same_ticket, withdrawal_json};
 use crate::application::usecases::{
     Ports, Repositories, product_name, require_system, rule, system_category, withholding,
 };
@@ -330,7 +330,8 @@ impl ApplyMovementUseCase {
                     && withdrawal.charged_quantity() > 0
                     && let Some(fee) = settings.drying_cleaning_fee_per_sack()
                 {
-                    withdrawal.charge_fee(fee)?;
+                    let others = of_the_same_ticket(&self.repositories, &withdrawal).await?;
+                    withdrawal.charge_load_fee(fee, &others)?;
                     let category = system_category(
                         &self.repositories,
                         actor,
@@ -1086,6 +1087,35 @@ mod tests {
         let title = &kit.store.live_titles()[0];
         assert_eq!(title.amount(), 105_000);
         assert_eq!(title.installments()[0].due_on(), date("2026-03-10"));
+    }
+
+    #[tokio::test]
+    async fn a_load_over_two_harvests_is_charged_as_a_single_withdrawal() {
+        let kit = Kit::new();
+        kit.settings(Some(100));
+        let ticket_id = Uuid::now_v7();
+        let part = |ticket_id| MovementRegistered {
+            source_ticket_id: Some(ticket_id),
+            ..movement(
+                &kit,
+                MovementKind::Exit,
+                None,
+                vec![change(&kit, Some(kit.producer), -30_300)],
+            )
+        };
+
+        apply(&kit, part(ticket_id)).await.unwrap();
+        apply(&kit, part(ticket_id)).await.unwrap();
+        apply(&kit, part(Uuid::now_v7())).await.unwrap();
+
+        let mut amounts: Vec<i64> = kit
+            .store
+            .live_titles()
+            .iter()
+            .map(|title| title.amount())
+            .collect();
+        amounts.sort_unstable();
+        assert_eq!(amounts, [50, 51, 51]);
     }
 
     async fn service_contract(kit: &Kit, measured_sacks: i64) -> Uuid {

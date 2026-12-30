@@ -28,6 +28,7 @@ export type DiscountAlias = components["schemas"]["DiscountAliasData"];
 export type DiscountAliasPage = components["schemas"]["DiscountAliasListBody"];
 export type UpdateParticipantAliasBody = components["schemas"]["UpdateParticipantAliasBody"];
 export type UpdateDiscountAliasBody = components["schemas"]["UpdateDiscountAliasBody"];
+export type DiscountMark = { moisture: boolean } | { impurity: boolean };
 export type UpdateProductAliasBody = components["schemas"]["UpdateProductAliasBody"];
 
 export type { DiscountAliasListParams, ParticipantAliasListParams, ProductAliasListParams };
@@ -166,20 +167,24 @@ export function useUpdateProductAlias() {
   });
 }
 
+function withMarks(page: DiscountAliasPage | undefined, id: string, marks: Partial<Pick<DiscountAlias, "moisture" | "impurity">>) {
+  return page && { ...page, data: page.data.map((row) => (row.id === id ? { ...row, ...marks } : row)) };
+}
+
 export function useUpdateDiscountAlias() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationKey: discountAliasKeys.all,
-    mutationFn: ({ id, body }: { id: string; body: UpdateDiscountAliasBody }) => updateDiscountAlias(id, body),
+    mutationFn: ({ id, body }: { id: string; body: DiscountMark }) => updateDiscountAlias(id, body),
     onMutate: async ({ id, body }) => {
       await queryClient.cancelQueries({ queryKey: discountAliasKeys.lists() });
       queryClient.setQueriesData<DiscountAliasPage>({ queryKey: discountAliasKeys.lists() }, (page) =>
-        page && { ...page, data: page.data.map((row) => (row.id === id && typeof body.moisture === "boolean" ? { ...row, moisture: body.moisture } : row)) },
+        withMarks(page, id, body),
       );
     },
     onError: (_error, { id, body }) => {
       queryClient.setQueriesData<DiscountAliasPage>({ queryKey: discountAliasKeys.lists() }, (page) =>
-        page && { ...page, data: page.data.map((row) => (row.id === id && typeof body.moisture === "boolean" ? { ...row, moisture: !body.moisture } : row)) },
+        withMarks(page, id, "moisture" in body ? { moisture: !body.moisture } : { impurity: !body.impurity }),
       );
     },
     onSuccess: (alias) => {

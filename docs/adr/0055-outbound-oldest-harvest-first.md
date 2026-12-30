@@ -64,12 +64,11 @@ This replaces the optional flag first proposed for the event: a flag would need 
 
 1. The ticket's screen shows one movement, not all (`GET /movements?origin=ticket&origin_id=`).
 2. One fiscal note for the two sales of a truck of own grain split over two harvests (see Consequences).
-3. The two withdrawals of a split ticket adding up to the fee of a single one, to the cent.
-4. A correction of the harvest with a mandatory reason (AC-6). The user's answer of 2026-12-29 keeps the harvest changeable by hand, so removing the choice from the screens needs his word.
+3. A correction of the harvest with a mandatory reason (AC-6). The user's answer of 2026-12-29 keeps the harvest changeable by hand, so removing the choice from the screens needs his word.
 
 ## Consequences
 
-- A producer's withdrawal over two harvests is two withdrawals, and the drying and cleaning fee is computed on each: its rounding can differ by one cent from a single one. Making them add up to what a single withdrawal charges is not built.
+- A producer's withdrawal over two harvests is two withdrawals, and the drying and cleaning fee is computed on each: the later ones take what is left of the value of the whole load at the same fee, so together they charge what a single withdrawal would, to the cent (built; withdrawals already charged keep their value). Undoing the charge of one of them never changes the others.
 - A truck of the company's own grain over two harvests is two sales. `fiscal` issues one note per sale today, so one truck would ask for two notes. One note covering both sales is the Maestro's reading of the user's decision of 2026-12-01, one NF-e per ticket ([ADR 0037](0037-sale-allocations.md) D10); it is not built, and the user is told before the release.
 - The receipts' order of the fee table (#98) is the order of D3.
 - The allocations of #121 and the marks of #123 stay on each sale or withdrawal, one per harvest.

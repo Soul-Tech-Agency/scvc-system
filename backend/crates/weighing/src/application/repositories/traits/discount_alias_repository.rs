@@ -11,6 +11,7 @@ pub struct DiscountAliasFilter {
     pub scale_id: Option<Uuid>,
     pub search: Option<NormalizedName>,
     pub moisture: Option<bool>,
+    pub impurity: Option<bool>,
 }
 
 #[async_trait]

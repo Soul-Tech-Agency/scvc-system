@@ -146,6 +146,9 @@ struct TicketRow {
     posted_anyway_for: Option<String>,
     removal_reason: Option<String>,
     removed_by_user_id: Option<Uuid>,
+    single_discount_approved_at: Option<DateTime<Utc>>,
+    single_discount_approved_by_user_id: Option<Uuid>,
+    single_discount_reason: Option<String>,
 }
 
 const MANUAL_SCALE: &str = "Ticket manual";
@@ -169,7 +172,8 @@ async fn tickets(
                 m.source_document, m.created_by_user_id, k.not_posted_at,
                 k.not_posted_by_user_id, k.not_posted_reason, k.covered_by, k.covered_by_id,
                 k.covered_quantity_grams, k.posted_anyway_for, t.removal_reason,
-                t.removed_by_user_id
+                t.removed_by_user_id, t.single_discount_approved_at,
+                t.single_discount_approved_by_user_id, t.single_discount_reason
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id
          LEFT JOIN weighing.ticket_products p ON p.ticket_id = t.id
@@ -222,6 +226,9 @@ async fn tickets(
         "Lançado mesmo assim para",
         "Motivo da remoção",
         "Removido por",
+        "Desconto único conferido em",
+        "Desconto único conferido por",
+        "Motivo do desconto único",
     ]);
     for row in rows {
         let direction: Direction = row.direction.parse().map_err(corrupt)?;
@@ -305,6 +312,15 @@ async fn tickets(
             row.removal_reason.map(CsvField::text).unwrap_or_default(),
             row.removed_by_user_id
                 .map(CsvField::uuid)
+                .unwrap_or_default(),
+            row.single_discount_approved_at
+                .map(CsvField::date_time)
+                .unwrap_or_default(),
+            row.single_discount_approved_by_user_id
+                .map(CsvField::uuid)
+                .unwrap_or_default(),
+            row.single_discount_reason
+                .map(CsvField::text)
                 .unwrap_or_default(),
         ]);
     }
@@ -747,6 +763,7 @@ struct CodeRow {
     product_id: Option<Uuid>,
     moisture: Option<bool>,
     no_stock: Option<bool>,
+    impurity: Option<bool>,
     created_at: DateTime<Utc>,
     manual: bool,
 }
@@ -755,21 +772,21 @@ async fn codes(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
     let rows: Vec<CodeRow> = sqlx::query_as(
         "SELECT codes.kind, codes.id, codes.scale_id, codes.partner_type, codes.external_id,
                 codes.name, codes.partner_id, codes.own_stock, codes.product_id, codes.moisture,
-                codes.no_stock, codes.created_at, s.kind = 'manual' AS manual
+                codes.no_stock, codes.impurity, codes.created_at, s.kind = 'manual' AS manual
          FROM (
            SELECT 1 AS kind_order, 'participant' AS kind, id, scale_id, partner_type, external_id,
                   name, partner_id, own_stock, NULL::uuid AS product_id, NULL::boolean AS moisture,
-                  NULL::boolean AS no_stock, created_at
+                  NULL::boolean AS no_stock, NULL::boolean AS impurity, created_at
            FROM weighing.participant_aliases
            WHERE company_id = $1
            UNION ALL
            SELECT 2, 'product', id, scale_id, NULL, external_id, name, NULL, NULL, product_id,
-                  NULL, no_stock, created_at
+                  NULL, no_stock, NULL, created_at
            FROM weighing.product_aliases
            WHERE company_id = $1
            UNION ALL
            SELECT 3, 'discount', id, scale_id, NULL, external_id, name, NULL, NULL, NULL,
-                  moisture, NULL, created_at
+                  moisture, NULL, impurity, created_at
            FROM weighing.discount_aliases
            WHERE company_id = $1
          ) codes
@@ -793,6 +810,7 @@ async fn codes(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
         "Criado em",
         "Umidade",
         "Não vai ao estoque",
+        "Impureza",
     ]);
     for row in rows {
         let kind = labels::code_kind(&row.kind).ok_or_else(|| {
@@ -831,6 +849,11 @@ async fn codes(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry,
             },
             if row.no_stock == Some(true) {
                 CsvField::text("Sim")
+            } else {
+                CsvField::default()
+            },
+            if row.impurity == Some(true) {
+                CsvField::text("Impureza")
             } else {
                 CsvField::default()
             },
@@ -1612,36 +1635,38 @@ mod tests {
                  Motivo do ticket manual;Nº do documento de origem;Lançado por;\
                  Marcado «Não lançar» em;Marcado «Não lançar» por;Motivo de não lançar;\
                  Coberto por;Id da saída que cobre;Quantidade coberta (kg);\
-                 Lançado mesmo assim para;Motivo da remoção;Removido por"
+                 Lançado mesmo assim para;Motivo da remoção;Removido por;\
+                 Desconto único conferido em;Desconto único conferido por;\
+                 Motivo do desconto único"
                     .to_string(),
                 format!(
                     "{};{m};1001;48213;Entrada;03/03/2026 08:41;03/03/2026 09:12;32500;14500;\
                      18000;540,5;17459,5;17459,5;ABC1D23;DEF2G34, HIJ3K45;{};SOJA;Não;No estoque;\
-                     {};;{};;Sim;03/03/2026 09:13;;Balança;;;;;;;;;;;;;",
+                     {};;{};;Sim;03/03/2026 09:13;;Balança;;;;;;;;;;;;;;;;",
                     s.posted, s.soy, s.movement, s.harvest
                 ),
                 format!(
                     "{};{m};1002;48214;Saída;04/03/2026 23:10;04/03/2026 23:30;22000;10000;\
                      12000;0;12000;;;;;;Sim;Fora do estoque;;;;;Sim;04/03/2026 23:31;;\
-                     Balança;;;;;;;;;;;;;",
+                     Balança;;;;;;;;;;;;;;;;",
                     s.third
                 ),
                 format!(
                     "{};{m};1003;48215;Saída;06/03/2026 09:00;06/03/2026 09:30;45000;15000;\
                      30000;0;30000;30000;GHI3H45;;{};SOJA;Não;Recusado pelo estoque;;\
-                     Saldo insuficiente;;;Não;06/03/2026 09:31;;Balança;;;;;;;;;;;;;",
+                     Saldo insuficiente;;;Não;06/03/2026 09:31;;Balança;;;;;;;;;;;;;;;;",
                     s.rejected, s.soy
                 ),
                 format!(
                     "{};{m};1004;48216;Entrada;07/03/2026 09:00;07/03/2026 09:20;30000;14000;\
                      16000;0;16000;;;;{};SOJA;Não;Lançamento desfeito;;;;;Não;07/03/2026 09:21;\
-                     08/03/2026 09:00;Balança;;;;;;;;;;;;;",
+                     08/03/2026 09:00;Balança;;;;;;;;;;;;;;;;",
                     s.reverted, s.soy
                 ),
                 format!(
                     "{};{m};1005;48217;Entrada;09/03/2026 09:00;09/03/2026 09:40;40000;12000;\
                      28000;0;28000;;;;{};;Não;Aguardando vínculo;;;;10/03/2026 10:00;Sim;\
-                     09/03/2026 09:41;;Balança;;;;;;;;;;;;;",
+                     09/03/2026 09:41;;Balança;;;;;;;;;;;;;;;;",
                     s.awaiting, s.nameless_product
                 ),
             ])
@@ -1723,6 +1748,11 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        sqlx::query("UPDATE weighing.discount_aliases SET impurity = true WHERE id = $1")
+            .bind(s.nameless_discount)
+            .execute(&pool)
+            .await
+            .unwrap();
 
         let files = export_company(&pool, s.company).await.unwrap();
 
@@ -1731,42 +1761,42 @@ mod tests {
             file(&files, "balanca/codigos_da_balanca.csv"),
             csv(&[
                 "Id;Id da balança;Tipo;Papel;Código;Nome;Id do parceiro;Estoque da companhia;\
-                 Id do produto;Criado em;Umidade;Não vai ao estoque"
+                 Id do produto;Criado em;Umidade;Não vai ao estoque;Impureza"
                     .to_string(),
                 format!(
-                    "{};{m};Participante;Produtor;15;Magno;{};Não;;02/03/2026 09:00;;",
+                    "{};{m};Participante;Produtor;15;Magno;{};Não;;02/03/2026 09:00;;;",
                     s.magno, s.magno_partner
                 ),
                 format!(
-                    "{};{m};Participante;Produtor;1;Armazém próprio;;Sim;;02/03/2026 09:01;;",
+                    "{};{m};Participante;Produtor;1;Armazém próprio;;Sim;;02/03/2026 09:01;;;",
                     s.own
                 ),
                 format!(
-                    "{};{m};Participante;Motorista;41;;;Não;;02/03/2026 09:02;;",
+                    "{};{m};Participante;Motorista;41;;;Não;;02/03/2026 09:02;;;",
                     s.driver
                 ),
                 format!(
-                    "{};{m};Participante;Cliente;7;\"Cerealista; Beta\";{};Não;;02/03/2026 09:03;;",
+                    "{};{m};Participante;Cliente;7;\"Cerealista; Beta\";{};Não;;02/03/2026 09:03;;;",
                     s.buyer, s.buyer_partner
                 ),
                 format!(
-                    "{};{};Produto;;3;'=MILHO;;;{};01/03/2026 10:00;;",
+                    "{};{};Produto;;3;'=MILHO;;;{};01/03/2026 10:00;;;",
                     s.corn, s.old_scale, s.corn_product
                 ),
                 format!(
-                    "{};{m};Produto;;3;SOJA;;;{};02/03/2026 09:04;;",
+                    "{};{m};Produto;;3;SOJA;;;{};02/03/2026 09:04;;;",
                     s.soy, s.soy_product
                 ),
                 format!(
-                    "{};{m};Produto;;9;;;;;02/03/2026 09:05;;Sim",
+                    "{};{m};Produto;;9;;;;;02/03/2026 09:05;;Sim;",
                     s.nameless_product
                 ),
                 format!(
-                    "{};{m};Desconto;;1;Umidade;;;;02/03/2026 08:00;Umidade;",
+                    "{};{m};Desconto;;1;Umidade;;;;02/03/2026 08:00;Umidade;;",
                     s.moisture
                 ),
                 format!(
-                    "{};{m};Desconto;;2;;;;;02/03/2026 09:07;;",
+                    "{};{m};Desconto;;2;;;;;02/03/2026 09:07;;;Impureza",
                     s.nameless_discount
                 ),
             ])
@@ -2040,13 +2070,13 @@ mod tests {
             file(&files, "balanca/codigos_da_balanca.csv"),
             csv(&[
                 "Id;Id da balança;Tipo;Papel;Código;Nome;Id do parceiro;Estoque da companhia;\
-                 Id do produto;Criado em;Umidade;Não vai ao estoque"
+                 Id do produto;Criado em;Umidade;Não vai ao estoque;Impureza"
                     .to_string(),
                 format!(
-                    "{producer};{scale};Participante;Produtor;'+15;'\tMagno;;Não;;02/03/2026 09:00;;"
+                    "{producer};{scale};Participante;Produtor;'+15;'\tMagno;;Não;;02/03/2026 09:00;;;"
                 ),
-                format!("{soy};{scale};Produto;;'-3;'@SOJA;;;;02/03/2026 09:01;;"),
-                format!("{moisture};{scale};Desconto;;'=1;\"'=A1;B1\";;;;02/03/2026 09:02;;"),
+                format!("{soy};{scale};Produto;;'-3;'@SOJA;;;;02/03/2026 09:01;;;"),
+                format!("{moisture};{scale};Desconto;;'=1;\"'=A1;B1\";;;;02/03/2026 09:02;;;"),
             ])
         );
     }

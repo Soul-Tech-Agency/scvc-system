@@ -8610,6 +8610,24 @@ async fn a_shareholders_withdrawal_is_fee_free_listed_by_its_mark_and_by_shareho
     }
 }
 
+async fn seeded_mark(api: &Api, title: &str) -> String {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.shareholder_bill_marks
+           (id, company_id, title_id, partner_id, marked_by, marked_at)
+         VALUES ($1, $2, $3::uuid, $4, $5, now())",
+    )
+    .bind(id)
+    .bind(api.company_id)
+    .bind(title)
+    .bind(api.producer)
+    .bind(api.user_id)
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    id.to_string()
+}
+
 struct ShareholderCase {
     api: Api,
     title: String,
@@ -8665,11 +8683,7 @@ async fn shareholder_case(pool: &PgPool) -> ShareholderCase {
 #[sqlx::test(migrations = false)]
 async fn the_position_uses_the_personnel_description_without_payroll_read(pool: PgPool) {
     let ShareholderCase { api, title } = shareholder_case(&pool).await;
-    api.created(
-        "/shareholder-bill-marks",
-        json!({ "title_id": title, "partner_id": api.producer }),
-    )
-    .await;
+    seeded_mark(&api, &title).await;
     for (category, description, due_on) in [
         ("Energia", "Conta dele", "2026-05-10"),
         ("Impostos", "Guia dele", "2026-05-11"),
@@ -8732,12 +8746,7 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
             json!({ "partner_id": api.producer, "product_id": api.soybean, "price_per_sack": 6_000 }),
         )
         .await;
-    let mark = api
-        .created(
-            "/shareholder-bill-marks",
-            json!({ "title_id": title, "partner_id": api.producer }),
-        )
-        .await;
+    let mark = seeded_mark(&api, &title).await;
     let again = api
         .error(
             Method::POST,
@@ -8757,10 +8766,7 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
     let unmarked = api
         .ok(
             Method::POST,
-            &format!(
-                "/shareholder-bill-marks/{}/unmark",
-                mark["id"].as_str().unwrap()
-            ),
+            &format!("/shareholder-bill-marks/{mark}/unmark"),
             Some(json!({ "reason": "Engano" })),
         )
         .await;
@@ -8775,14 +8781,11 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
 
     assert_eq!(price["price_per_sack"], 6_000);
     assert_eq!(price["set_by_name"], "Lauro");
-    assert_eq!(mark["partner_name"], "João da Silva");
-    assert_eq!(mark["marked_by_name"], "Lauro");
-    assert_eq!(mark["unmarked_at"], Value::Null);
     assert_eq!(
         again,
         (
-            StatusCode::CONFLICT,
-            "shareholder_bill_already_marked".to_string()
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "shareholder_bill_mark_closed".to_string()
         )
     );
     assert_eq!(list["data"].as_array().unwrap().len(), 1);
@@ -8802,7 +8805,7 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
     assert_eq!(owes["grain_debts"]["items"][0]["reference_value"], 18_000);
     assert_eq!(owes["grain_debts"]["total_value"], 18_000);
     assert_eq!(detail["data"]["net"]["amount"], -48_000);
-    assert_eq!(title_detail["data"]["shareholder_mark"]["id"], mark["id"]);
+    assert_eq!(title_detail["data"]["shareholder_mark"]["id"], mark);
     assert_eq!(
         title_detail["data"]["shareholder_mark"]["partner_name"],
         "João da Silva"
@@ -8900,7 +8903,7 @@ async fn the_shareholder_routes_refuse_a_member_without_the_permissions(pool: Pg
             Some(mark_body.clone()),
         )
         .await;
-    let mark_id = marker.1["data"]["id"].as_str().unwrap().to_string();
+    let mark_id = seeded_mark(&api, &title).await;
     let unmark_path = format!("/shareholder-bill-marks/{mark_id}/unmark");
     let unmark_reader = api
         .call(
@@ -8939,7 +8942,7 @@ async fn the_shareholder_routes_refuse_a_member_without_the_permissions(pool: Pg
     assert_eq!(no_title_read.0, StatusCode::FORBIDDEN);
     assert_eq!(no_read.0, StatusCode::FORBIDDEN);
     assert_eq!(title_reader.1["data"]["shareholder_mark"], Value::Null);
-    assert_eq!(marker.0, StatusCode::CREATED, "{}", marker.1);
+    assert_eq!(marker.0, StatusCode::UNPROCESSABLE_ENTITY, "{}", marker.1);
     assert_eq!(unmark_reader.0, StatusCode::FORBIDDEN);
     assert_eq!(reader_title.1["data"]["shareholder_mark"]["id"], mark_id);
     assert_eq!(title_only.1["data"]["shareholder_mark"], Value::Null);
@@ -9012,16 +9015,12 @@ async fn the_shareholder_routes_answer_the_documented_errors(pool: PgPool) {
         (
             post(
                 "/shareholder-bill-marks",
-                json!({ "title_id": title, "partner_id": api.buyer }),
+                json!({ "title_id": title, "partner_id": api.producer }),
             ),
-            (StatusCode::UNPROCESSABLE_ENTITY, "not_a_shareholder"),
-        ),
-        (
-            post(
-                "/shareholder-bill-marks",
-                json!({ "title_id": Uuid::now_v7(), "partner_id": api.producer }),
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "shareholder_bill_mark_closed",
             ),
-            (StatusCode::NOT_FOUND, "not_found"),
         ),
         (
             post(
@@ -9075,12 +9074,7 @@ async fn the_shareholder_routes_answer_the_documented_errors(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_live_mark_refuses_the_title_purge_over_http_and_keeps_the_title(pool: PgPool) {
     let ShareholderCase { api, title } = shareholder_case(&pool).await;
-    let mark = api
-        .created(
-            "/shareholder-bill-marks",
-            json!({ "title_id": title, "partner_id": api.producer }),
-        )
-        .await;
+    let mark = seeded_mark(&api, &title).await;
     let purge = format!("/titles/{title}/purge");
     let listed = api.ok(Method::GET, "/settlements", None).await;
     let settlement = id(&listed["data"][0]);
@@ -9098,10 +9092,7 @@ async fn a_live_mark_refuses_the_title_purge_over_http_and_keeps_the_title(pool:
         .await;
     api.ok(
         Method::POST,
-        &format!(
-            "/shareholder-bill-marks/{}/unmark",
-            mark["id"].as_str().unwrap()
-        ),
+        &format!("/shareholder-bill-marks/{mark}/unmark"),
         Some(json!({ "reason": "Engano" })),
     )
     .await;
@@ -9121,16 +9112,8 @@ async fn a_live_mark_refuses_the_title_purge_over_http_and_keeps_the_title(pool:
 #[sqlx::test(migrations = false)]
 async fn unmarking_over_http_needs_a_reason_and_leaves_the_mark_live(pool: PgPool) {
     let ShareholderCase { api, title } = shareholder_case(&pool).await;
-    let mark = api
-        .created(
-            "/shareholder-bill-marks",
-            json!({ "title_id": title, "partner_id": api.producer }),
-        )
-        .await;
-    let uri = format!(
-        "/shareholder-bill-marks/{}/unmark",
-        mark["id"].as_str().unwrap()
-    );
+    let mark = seeded_mark(&api, &title).await;
+    let uri = format!("/shareholder-bill-marks/{mark}/unmark");
     let too_long = "x".repeat(201);
 
     let blank = api

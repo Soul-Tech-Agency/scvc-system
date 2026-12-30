@@ -49,6 +49,7 @@ pub mod presence;
 pub mod reason;
 pub mod scale_program;
 pub mod scale_review;
+pub mod single_discount;
 pub mod stock_status;
 pub mod text;
 pub mod ticket_import;

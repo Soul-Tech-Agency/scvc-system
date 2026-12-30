@@ -9358,6 +9358,16 @@ async fn a_title_keeps_who_created_it_and_it_never_changes(pool: PgPool) {
     pg.save(changes).await;
     let job = pg.title(TitleKind::Payable, &categories[4], &[("2026-04-10", 1_000)]);
     pg.save_title(&job).await;
+    let assisted = pg.title(TitleKind::Payable, &categories[4], &[("2026-04-10", 1_000)]);
+    let mut changes = Changes::audited(ActionPerformed {
+        assistant_connection_id: Some(Uuid::now_v7()),
+        ..ActionPerformed::new(&owner, "finance.test", "test", assisted.id())
+    });
+    changes.titles.push(Stored::New(assisted.clone()));
+    pg.save(changes).await;
+    let by_assistant = "SELECT count(*) FROM finance.titles
+                        WHERE id = $1 AND created_by_kind = 'assistant' AND created_by IS NOT NULL";
+    assert_eq!(pg.count(by_assistant, assisted.id()).await, 1);
 
     let author = "SELECT count(*) FROM finance.titles
                   WHERE id = $1 AND created_by_kind = 'user' AND created_by IS NOT NULL";

@@ -56,6 +56,8 @@ Opened from the comparison of a safra (the safra is known): the description line
 
 - **The planted area starts as the talhão's and follows it** until the person types in the field: choosing another talhão (from the comparison) refills it. Its limit is the talhão's area; the comparison is on the screen, the API has the last word (`invalid` on `planted_area_m2`).
 - **Crop and type come from the safra** and are not typed. After "Safra" is chosen, a line under it says "Soja" or "Milho · 2ª safra (safrinha)" (`text-muted-foreground`).
+- **Each crop has its own safra.** When adding, the description says "Cada cultura tem a própria safra. Para duas culturas no mesmo talhão, adicione um plantio em cada safra." (a proposal).
+- **More than the talhão's area at the same time** (FAZ-01, 2026-12-29): when the talhão's plantios whose safras share a day add up, with this one, to more than its area, an `Alert` warning (`role="status"`) under "Área plantada" says "As culturas deste talhão somam {200,00 alq. paulista} no mesmo período, mais que a área dele ({100,00 alq. paulista}). Se uma vem depois da outra, pode salvar." (a proposal). It never blocks: one crop may follow the other. The plantios come from `GET /plantings?field_id=`; without `field:read`, or if they cannot be read, there is no warning. A plantio above the talhão's area by itself keeps its error.
 - **In edit** only the area, the date, and the cultivar change; the talhão and the safra cannot (`PATCH` with either answers 400 `bad_request`). The description line says so: "O talhão e a safra não podem ser trocados. Para isso, remova o plantio e adicione outro."
 - Changing the talhão's own area later does not change a plantio's planted area, nor the figures computed from it (AC-8).
 

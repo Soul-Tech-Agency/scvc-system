@@ -272,6 +272,7 @@ pub const PERMISSIONS: &[&str] = &[
     "shareholder_account:post",
     "bank_statement:create",
     "bank_statement:reconcile",
+    "price:negotiate",
 ];
 
 /// ADR 0025 D1.2, ADR 0042 D8.1: only an owner grants these (party's member register and update; integration
@@ -397,6 +398,7 @@ mod tests {
                 "shareholder_account:post",
                 "bank_statement:create",
                 "bank_statement:reconcile",
+                "price:negotiate",
             ]
         );
     }

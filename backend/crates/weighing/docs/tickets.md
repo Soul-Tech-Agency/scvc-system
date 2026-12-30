@@ -69,6 +69,8 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 | discount_percentage | `Option<Decimal>` | the discount rate applied; between 0 and 100; `NUMERIC(6,3)` in the database |
 | weight_kg | `Decimal`, kept in grams (`weight_grams`, `i64`) | required; greater than or equal to 0; the kilograms discounted, with up to 3 decimal places (grams), kept exactly and never rounded: the scale weighs in whole kilograms, but a discount is a percentage of the net weight (2,5% of 34.300 kg = 857,5 kg); more places are `invalid` |
 
+**A single discount (user, 2026-12-29).** An inbound ticket with exactly one kind of discount above 0 kg is warned about until a person with `ticket:update` approves it with a description. It does not hold the ticket: the stock is not touched. `warns_single_discount` is `true` on every ticket registered from the release on and `false` on the older ones, which are never warned about; `single_discount_approval` keeps who, when and why (`weighing.tickets.single_discount_*`). A change to the weight or kind of a discount, by a person or by the scale, clears the approval, and the warning comes back if there is still only one kind. The filter `single_discount_waiting` feeds the list and the bell.
+
 ### Value objects
 
 - `Direction`: `Inbound` (entrada) or `Outbound` (saída). Stored as `inbound` / `outbound`.
@@ -117,6 +119,7 @@ Terms (pt-BR → code, the code names for the Architect): "Ticket manual" (origi
 | repost | owner or `ticket:update` | `RepostTicketUseCase`; only for a `Rejected` or `Reverted` ticket (`DomainError::Rule` with code `ticket_not_repostable`); takes an optional `harvest_id`, which must be a harvest of the company (`HarvestCatalog`, `NotFound` otherwise); see `docs/stock.md` |
 | revert | owner or `ticket:update` | `RevertTicketUseCase`; only for a `Posted` ticket (`DomainError::Rule` with code `ticket_not_posted`); see `docs/stock.md` |
 | update | owner or `ticket:update`, users only | `UpdateTicketUseCase`; see `docs/corrections.md` |
+| approve_single_discount | owner or `ticket:update`, users only | `ApproveSingleDiscountUseCase`, `POST /tickets/{id}/single-discount/approve`; needs a `reason` (at least 3 characters, technical ceiling of 10.000); 422 `single_discount_not_waiting` when there is nothing to approve; closed to the assistant |
 | remove | owner or `ticket:delete` | needs a `reason` (at least 3 characters, technical ceiling of 10.000), kept with who and when; blocked while `Requested`, `Posted`, or `ReversalRequested` (`DomainError::Rule` with code `ticket_in_stock`) |
 | purge | nobody | always 422 `ticket_never_purged` |
 | request_stock | `System` only | `RequestTicketStockUseCase`, run every minute by `app` (see `docs/stock.md`) |

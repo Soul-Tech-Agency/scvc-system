@@ -332,6 +332,47 @@ impl Withdrawal {
         Ok(())
     }
 
+    /// ADR 0055: a load taken from several harvests is one withdrawal per harvest, and their fees
+    /// add up to the fee of a single one. `others` may have withdrawals of other loads.
+    pub fn charge_load_fee(
+        &mut self,
+        fee_per_sack: i64,
+        others: &[Withdrawal],
+    ) -> Result<(), DomainError> {
+        self.charge_fee(fee_per_sack)?;
+        let (mut quantity, mut value) = (self.charged_quantity(), 0);
+        let mut single = true;
+        for other in others.iter().filter(|other| self.shares_load_with(other)) {
+            let Some(charge) = other
+                .charge
+                .filter(|charge| charge.fee_per_sack == fee_per_sack)
+            else {
+                continue;
+            };
+            single = false;
+            quantity += other.charged_quantity();
+            value += charge.value;
+        }
+        if !single {
+            self.charge = Some(WithdrawalCharge {
+                fee_per_sack,
+                value: (value_of(quantity, fee_per_sack)? - value).max(0),
+            });
+        }
+        Ok(())
+    }
+
+    fn shares_load_with(&self, other: &Withdrawal) -> bool {
+        self.ticket_id.is_some()
+            && other.ticket_id == self.ticket_id
+            && other.id != self.id
+            && other.company_id == self.company_id
+            && other.producer_id == self.producer_id
+            && other.product_id == self.product_id
+            && self.charged_quantity() > 0
+            && !other.is_undone()
+    }
+
     fn check_exemption_unwritten(&self) -> Result<(), DomainError> {
         self.check_chargeable()?;
         if !self.waiver.active().is_empty() || self.charge.is_some() || self.fee_exemption.is_some()
@@ -435,6 +476,50 @@ mod tests {
         withdrawal.charge_fee(0).unwrap();
         assert_eq!(withdrawal.charge().unwrap().value(), 0);
         assert!(withdrawal.charge_fee(-1).is_err());
+    }
+
+    #[test]
+    fn the_fees_of_one_load_add_up_to_the_fee_of_a_single_withdrawal() {
+        let of_load = |ticket_id, like: &Withdrawal| {
+            Withdrawal::new(WithdrawalDraft {
+                company_id: like.company_id(),
+                movement_id: Uuid::now_v7(),
+                ticket_id,
+                producer_id: like.producer_id(),
+                product_id: like.product_id(),
+                quantity: 30_300,
+                occurred_at: "2026-03-10T15:00:00Z".parse().unwrap(),
+                harvest_id: None,
+            })
+            .unwrap()
+        };
+        let value = |withdrawal: &Withdrawal| withdrawal.charge().unwrap().value();
+        let ticket = Some(Uuid::now_v7());
+        let like = withdrawal();
+        let mut first = of_load(ticket, &like);
+        let mut second = of_load(ticket, &like);
+        let mut elsewhere = of_load(Some(Uuid::now_v7()), &like);
+        let mut without_ticket = of_load(None, &like);
+
+        first.charge_load_fee(100, &[]).unwrap();
+        let others = [first.clone()];
+        second.charge_load_fee(100, &others).unwrap();
+        elsewhere.charge_load_fee(100, &others).unwrap();
+        without_ticket
+            .charge_load_fee(100, &[of_load(None, &like)])
+            .unwrap();
+
+        assert_eq!((value(&first), value(&second)), (51, 50));
+        assert_eq!((value(&elsewhere), value(&without_ticket)), (51, 51));
+
+        second.charge_load_fee(200, &others).unwrap();
+        assert_eq!(value(&second), 101);
+        second.charge_load_fee(0, &others).unwrap();
+        assert_eq!(value(&second), 0);
+
+        first.undo(false);
+        second.charge_load_fee(100, &[first]).unwrap();
+        assert_eq!(value(&second), 51);
     }
 
     const SACK: i64 = 60_000;

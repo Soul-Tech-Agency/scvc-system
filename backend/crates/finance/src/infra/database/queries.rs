@@ -425,7 +425,8 @@ pub async fn find_planting_expenses(
 
 /// The cents the company spent from `from` to `to` that belong to no plantio (user, 2026-12-29):
 /// the installments due and the manual lançamentos made, less the card refunds. Without payroll,
-/// for everyone, and without the input purchases, whose products are in the stock.
+/// for everyone, and without the input purchases, whose products are in the stock; of an undone
+/// one, only what was paid.
 pub async fn find_general_expenses(
     pool: &PgPool,
     company_id: Uuid,
@@ -435,18 +436,30 @@ pub async fn find_general_expenses(
     Ok(sqlx::query_scalar(concat!(
         "WITH ",
         expense_refunds!(),
-        ", left_out AS (
+        ", input_titles AS (
+           SELECT t.id, n.status = 'registered' AS in_the_stock
+           FROM finance.titles t
+           JOIN finance.input_purchases n ON n.company_id = $1 AND n.id = t.origin_id
+           WHERE t.company_id = $1 AND t.origin = 'input_purchase'
+           UNION ALL
+           SELECT t.id, n.status = 'registered'
+           FROM finance.titles t
+           JOIN finance.input_purchases n ON n.company_id = $1 AND n.freight_id = t.origin_id
+           WHERE t.company_id = $1 AND t.origin = 'freight'
+         ),
+         left_out AS (
            SELECT t.id FROM finance.titles t
            WHERE t.company_id = $1
-             AND (t.origin IN ('employee_payment', 'input_purchase')
-                  OR EXISTS (SELECT 1 FROM finance.input_purchases n
-                             WHERE n.company_id = $1 AND n.freight_id = t.origin_id)
+             AND (t.origin = 'employee_payment'
+                  OR EXISTS (SELECT 1 FROM input_titles n WHERE n.id = t.id AND n.in_the_stock)
                   OR EXISTS (SELECT 1 FROM finance.shareholder_bill_marks m
                              WHERE m.title_id = t.id AND m.unmarked_at IS NULL))
          )
          SELECT COALESCE(SUM(spent.amount), 0)::bigint
          FROM (
-           SELECT t.category_id, i.amount
+           SELECT t.category_id,
+                  CASE WHEN EXISTS (SELECT 1 FROM input_titles n WHERE n.id = t.id)
+                       THEN i.settled ELSE i.amount END AS amount
            FROM finance.titles t
            JOIN finance.installments i ON i.title_id = t.id
            WHERE t.company_id = $1 AND t.kind = 'payable' AND t.planting_id IS NULL

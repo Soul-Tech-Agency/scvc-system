@@ -45,6 +45,7 @@ use crate::application::usecases::scale::remove::RemoveScaleUseCase;
 use crate::application::usecases::scale::set_auto_reversal::SetScaleAutoReversalUseCase;
 use crate::application::usecases::scale::update::UpdateScaleUseCase;
 use crate::application::usecases::scale_program::get::GetScaleProgramUseCase;
+use crate::application::usecases::ticket::approve_single_discount::ApproveSingleDiscountUseCase;
 use crate::application::usecases::ticket::check_duplicates::CheckManualDuplicatesUseCase;
 use crate::application::usecases::ticket::covering_exits::ListCoveringExitsUseCase;
 use crate::application::usecases::ticket::decide_scale_change::{
@@ -94,6 +95,7 @@ struct UseCases {
     list_covering_exits: ListCoveringExitsUseCase,
     mark_do_not_post: MarkDoNotPostUseCase,
     undo_do_not_post: UndoDoNotPostUseCase,
+    approve_single_discount: ApproveSingleDiscountUseCase,
     report_presence: ReportScalePresenceUseCase,
     keep_scale_removal: KeepScaleRemovalUseCase,
     revert_scale_removal: RevertScaleRemovalUseCase,
@@ -173,6 +175,10 @@ pub fn router(
         list_covering_exits: ListCoveringExitsUseCase::new(tickets.clone(), sources.clone()),
         mark_do_not_post: MarkDoNotPostUseCase::new(tickets.clone(), sources.clone()),
         undo_do_not_post: UndoDoNotPostUseCase::new(tickets.clone(), sources.clone()),
+        approve_single_discount: ApproveSingleDiscountUseCase::new(
+            tickets.clone(),
+            sources.clone(),
+        ),
         report_presence: ReportScalePresenceUseCase::new(tickets.clone(), sources.clone()),
         keep_scale_removal: KeepScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
         revert_scale_removal: RevertScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
@@ -251,6 +257,10 @@ pub fn router(
         .route(
             "/tickets/{id}/do-not-post/undo",
             post(ticket::undo_do_not_post),
+        )
+        .route(
+            "/tickets/{id}/single-discount/approve",
+            post(ticket::approve_single_discount),
         )
         .route(
             "/tickets/{id}/scale-removal/keep",
@@ -351,6 +361,7 @@ pub fn manual_ticket_router(
         ticket::covering_exits,
         ticket::mark_do_not_post,
         ticket::undo_do_not_post,
+        ticket::approve_single_discount,
         ticket::report_presence,
         ticket::set_scale_removal_reason,
         ticket::keep_scale_removal,
@@ -411,6 +422,9 @@ pub fn manual_ticket_router(
         ticket::CoveredTicketData,
         ticket::MarkDoNotPostBody,
         ticket::UndoDoNotPostBody,
+        ticket::ApproveSingleDiscountBody,
+        ticket::TicketSingleDiscountData,
+        ticket::TicketSingleDiscountApprovalData,
         ticket::TicketProductData,
         ticket::TicketParticipantData,
         ticket::TicketDiscountData,
@@ -1219,6 +1233,90 @@ mod tests {
         let requested = published::<TicketStockRequested>(&pool).await;
         assert_eq!(requested.len(), 1);
         assert_eq!(requested[0].ticket_id.to_string(), id);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_bill_that_kept_a_ticket_in_the_stock_needs_the_bills_permission(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, sent) = api.send(&scale["id"], api.ticket()).await;
+        let uri = format!("/tickets/{}", sent["data"]["id"].as_str().unwrap());
+        let title_id = Uuid::now_v7();
+        sqlx::query(
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'posted', stock_movement_id = $1, stock_weight_grams = 17460000,
+                 stock_rejection = 'title_has_settlements', stock_rejection_title_id = $1",
+        )
+        .bind(title_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        for (who, shown) in [
+            (As::Member(&["ticket:read"]), json!(null)),
+            (As::Member(&["ticket:read", "title:read"]), json!(title_id)),
+            (As::Owner, json!(title_id)),
+        ] {
+            let (status, read) = api.call(who, Method::GET, &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{read}");
+            assert_eq!(read["data"]["stock_rejection"], "title_has_settlements");
+            assert_eq!(read["data"]["stock_rejection_title_id"], shown);
+        }
+        let (_, listed) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, "/tickets", None)
+            .await;
+        assert!(listed["data"][0]["stock_rejection_title_id"].is_null());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_single_discount_is_shown_filtered_and_approved_only_by_a_person(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, sent) = api.send(&scale["id"], api.ticket()).await;
+        let uri = format!("/tickets/{}", sent["data"]["id"].as_str().unwrap());
+        let approve = format!("{uri}/single-discount/approve");
+        let waiting = "/tickets?single_discount_waiting=true";
+        let reason = json!({ "reason": "Só umidade mesmo" });
+
+        let (_, before) = api.owner(Method::GET, waiting, None).await;
+        let (key, _) = api
+            .call(
+                As::Key(&["ticket:update"]),
+                Method::POST,
+                &approve,
+                Some(reason.clone()),
+            )
+            .await;
+        let (empty, _) = api.owner(Method::POST, &approve, Some(json!({}))).await;
+        let (status, approved) = api
+            .owner(Method::POST, &approve, Some(reason.clone()))
+            .await;
+        let (_, read) = api.owner(Method::GET, &uri, None).await;
+        let (_, after) = api.owner(Method::GET, waiting, None).await;
+        let (_, others) = api
+            .owner(Method::GET, "/tickets?single_discount_waiting=false", None)
+            .await;
+        let (again, body) = api.owner(Method::POST, &approve, Some(reason)).await;
+
+        assert_eq!(before["meta"]["total"], 1);
+        assert_eq!(
+            before["data"][0]["single_discount"],
+            json!({ "approval": null })
+        );
+        assert_eq!(key, StatusCode::FORBIDDEN);
+        assert_eq!(empty, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(status, StatusCode::OK, "{approved}");
+        assert_eq!(
+            approved["data"]["stock_status"],
+            sent["data"]["stock_status"]
+        );
+        let approval = &read["data"]["single_discount"]["approval"];
+        assert_eq!(approval["reason"], "Só umidade mesmo");
+        assert!(approval["user_id"].is_string());
+        assert_eq!(after["meta"]["total"], 0);
+        assert_eq!(others["meta"]["total"], 1);
+        assert_eq!(again, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "single_discount_not_waiting");
     }
 
     #[sqlx::test(migrations = false)]
@@ -2138,7 +2236,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 38);
+        assert_eq!(ids.len(), 39);
     }
 
     #[test]
@@ -2457,6 +2555,25 @@ mod tests {
                 .all(|alias| alias["id"] != json!(seed.discount_alias))
         );
         assert_eq!(unknown, StatusCode::BAD_REQUEST);
+        assert_eq!(marked["data"]["impurity"], false);
+
+        let (both, refusal) = api
+            .owner(Method::PATCH, &uri, Some(json!({ "impurity": true })))
+            .await;
+        let (_, swapped) = api
+            .owner(
+                Method::PATCH,
+                &uri,
+                Some(json!({ "moisture": false, "impurity": true })),
+            )
+            .await;
+        let (_, impurities) = api
+            .owner(Method::GET, "/discount-aliases?impurity=true", None)
+            .await;
+        assert_eq!(both, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(refusal["error"]["code"], "discount_mark_conflict");
+        assert_eq!(swapped["data"]["impurity"], true);
+        assert_eq!(impurities["meta"]["total"], 1);
     }
 
     #[sqlx::test(migrations = false)]

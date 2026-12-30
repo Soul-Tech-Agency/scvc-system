@@ -43,6 +43,7 @@ pub struct ListTicketsRequest {
     pub origin: Option<String>,
     pub possible_duplicate: Option<bool>,
     pub do_not_post: Option<bool>,
+    pub single_discount_waiting: Option<bool>,
     pub removed: Option<bool>,
 }
 
@@ -113,6 +114,7 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
         origin: request.origin.as_deref().map(origin).transpose()?,
         possible_duplicate: request.possible_duplicate,
         do_not_post: request.do_not_post,
+        single_discount_waiting: request.single_discount_waiting,
         removed: request.removed.unwrap_or(false),
     })
 }

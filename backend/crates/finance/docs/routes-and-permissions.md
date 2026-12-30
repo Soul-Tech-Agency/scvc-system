@@ -4,11 +4,15 @@ The module's routes, the shape every route follows, its common errors, and the n
 
 ## Permission notes
 
-Decided, not built: `bank_statement:create` and `bank_statement:reconcile` (`docs/period-close.md`, #129; granted only by an owner, never on integration keys), `price:negotiate` (`docs/stock-and-pricing.md`, #97), `drying_fee_table:update` and `drying_fee_override:update` (`docs/purchases-sales-withdrawals.md`, Withdrawal, #98).
+Decided, not built: `bank_statement:create` and `bank_statement:reconcile` (`docs/period-close.md`, #129; granted only by an owner, never on integration keys), `drying_fee_table:update` and `drying_fee_override:update` (`docs/purchases-sales-withdrawals.md`, Withdrawal, #98).
 
 `service_*` and `contract:*` grant nothing on each other's contracts; `service_statement:delete` is a statement's reverse (see `docs/service-contracts.md`).
 
 `employee_payment:delete` is the cancel of a payment to an employee. `shared_account:use` ("Usar conta de outra companhia") lists the accounts other companies offer (`docs/sharing-links.md`) and, with `settlement:create` or `settlement:delete`, pays with them or reverses such a payment (`docs/intercompany-payments.md`); only an owner grants it (`OWNER_GRANTED_PERMISSIONS`). `shareholder_account:read` ("Ver conta corrente de sócios") and `shareholder_account:post` ("Lançar na conta corrente de sócios") are owner-granted too, with no implication between them (`docs/shareholder-position.md`). `partner_contract:*` grants nothing on company contracts, and `contract:*` nothing on partner contracts; a partner contract's remove follows `partner_contract:update` (see `docs/partner-contracts.md`).
+
+`price:negotiate` ("Negociar preço", #97) is in the catalog and **nothing checks it yet**: the rule it will serve (`docs/stock-and-pricing.md`, a price different from the lousa) is not built. The owner always has it; a member gives it only if they hold it (it is not in `OWNER_GRANTED_PERMISSIONS`); no member and no integration key receives it by itself, and a key may carry it when it is given to that key. No other permission implies it, `purchase:*` and `harvest_closing:create` included. The assistant has it only on a `full` connection of a member who holds it. The screens show it to a grain merchant only (`docs/company-kinds.md`).
+
+**Way back:** once `price:negotiate` was given to a member or a key, the system can go back only as far as the release that tolerates it (the one whose `ACTIONS`, in `shared_kernel`'s `permission.rs`, already has `negotiate`): an older one fails to read that member or key, and with the member, the whole company.
 
 ## Routes
 

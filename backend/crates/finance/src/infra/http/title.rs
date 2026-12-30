@@ -14,10 +14,11 @@ use super::common::{FinanceState, present};
 use super::intercompany_not_charged::{OwnerDirectoryHandle, Owners};
 use super::settlement::SettlementData;
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
+use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::application::usecases::Labels;
 use crate::application::usecases::document::summary::{SettlementBlock, TitleDocumentsSummary};
 use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
-use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
+use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase, NamedAuthor};
 use crate::application::usecases::title::list::{
     ListTitlesRequest, ListTitlesUseCase, TitleTotals,
 };
@@ -595,6 +596,10 @@ pub struct TitleWithPaymentAccountData {
     partner_payment_account: Option<TitlePaymentAccountData>,
     #[schema(required = true)]
     shareholder_mark: Option<TitleShareholderMarkData>,
+    /// Who created the title; absent on a payroll one for who lacks `payroll:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<TitleAuthorData>)]
+    author: Option<TitleAuthorData>,
     /// Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of
     /// the contract's sales still owe, in cents
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -612,6 +617,32 @@ pub struct TitleShareholderMarkData {
     #[schema(required = true, example = "Magno Antônio Moreira Lemos")]
     partner_name: Option<String>,
     marked_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+#[schema(as = TitleAuthor)]
+pub struct TitleAuthorData {
+    /// `user`, `assistant`, `integration`, or `unknown` (written before this, or by the system)
+    #[schema(example = "assistant")]
+    kind: &'static str,
+    /// The member, or who asked the assistant; `null` when not a current member of this company,
+    /// or for the other kinds
+    #[schema(required = true, example = "João")]
+    name: Option<String>,
+}
+
+impl From<NamedAuthor> for TitleAuthorData {
+    fn from(named: NamedAuthor) -> Self {
+        Self {
+            kind: match named.author {
+                Some(TitleAuthor::User(_)) => "user",
+                Some(TitleAuthor::Assistant(_)) => "assistant",
+                Some(TitleAuthor::Integration) => "integration",
+                None => "unknown",
+            },
+            name: named.name,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -868,6 +899,7 @@ pub async fn get(
                     partner_name: named.partner_name,
                     marked_at: named.mark.marked_at(),
                 }),
+            author: response.author.map(TitleAuthorData::from),
         },
     }))
 }

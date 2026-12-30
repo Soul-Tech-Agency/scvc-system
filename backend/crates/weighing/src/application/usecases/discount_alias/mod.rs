@@ -20,6 +20,7 @@ fn alias_json(alias: &DiscountAlias) -> Value {
         "external_id": alias.external_id(),
         "name": alias.name(),
         "moisture": alias.moisture(),
+        "impurity": alias.impurity(),
         "created_at": alias.created_at(),
     })
 }

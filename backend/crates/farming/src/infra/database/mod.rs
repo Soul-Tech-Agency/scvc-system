@@ -4,6 +4,7 @@ pub mod dashboard_queries;
 pub mod export;
 pub mod field_repository;
 pub mod harvest_record_repository;
+pub mod machine_repository;
 pub mod payroll_queries;
 pub mod planting_repository;
 pub mod property_repository;

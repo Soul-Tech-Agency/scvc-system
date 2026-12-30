@@ -894,6 +894,7 @@ mod tests {
                 search: search("md2"),
                 scale_id: Some(Uuid::now_v7()),
                 moisture: None,
+                impurity: None,
             })
             .await,
             (Vec::new(), 0)

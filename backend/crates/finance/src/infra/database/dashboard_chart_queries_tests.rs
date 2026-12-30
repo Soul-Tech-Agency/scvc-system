@@ -1834,6 +1834,17 @@ async fn the_totals_of_the_plantings_equal_their_listed_expenses(pool: PgPool) {
         ),
     )
     .await;
+    let wages = new_category(&pool, kit.company_id, "Salários", CategoryKind::Expense).await;
+    run(
+        &pool,
+        &format!(
+            "UPDATE finance.categories SET is_payroll = true WHERE id = '{wages}';
+             UPDATE finance.transactions SET category_id = '{wages}'
+             WHERE planting_id = '{two}' AND origin = 'manual' AND company_id = '{}'",
+            kit.company_id
+        ),
+    )
+    .await;
     let mut conn = pool.acquire().await.unwrap();
 
     let found = find_totals_of_plantings(&mut conn, kit.company_id, &plantings, true)
@@ -1852,6 +1863,9 @@ async fn the_totals_of_the_plantings_equal_their_listed_expenses(pool: PgPool) {
         .await
         .unwrap()
     {
+        if expense.planting_id == two && expense.kind == "transaction" {
+            assert!(expense.payroll);
+        }
         *listed.entry(expense.planting_id).or_default() += expense.amount;
         if !expense.payroll {
             *readable.entry(expense.planting_id).or_default() += expense.amount;
@@ -1926,6 +1940,9 @@ async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_i
         payable(energy, 30_000).await,
         payable(energy, 1).await,
     );
+    let half_paid = [("2026-01-10", 700, 500), ("2026-05-10", 900, 900)];
+    let undone_freight = title(&pool, company_id, "payable", energy, &half_paid).await;
+    let undone_inputs = title(&pool, company_id, "payable", energy, &half_paid).await;
     run(
         &pool,
         &format!(
@@ -1934,19 +1951,25 @@ async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_i
              UPDATE finance.titles SET origin = 'employee_payment', origin_id = gen_random_uuid()
              WHERE id = '{pay_slip}';
              UPDATE finance.titles SET origin = 'input_purchase', origin_id = gen_random_uuid()
-             WHERE id = '{inputs}';
+             WHERE id IN ('{inputs}', '{undone_inputs}');
              UPDATE finance.titles SET origin = 'freight', origin_id = gen_random_uuid()
-             WHERE id IN ('{freight}', '{own_freight}');
+             WHERE id IN ('{freight}', '{own_freight}', '{undone_freight}');
              INSERT INTO finance.freights
                (id, company_id, carrier_id, terms, company_pays, created_at)
              SELECT origin_id, company_id, gen_random_uuid(), 'fob', true, now()
-             FROM finance.titles WHERE id = '{freight}';
+             FROM finance.titles WHERE id IN ('{freight}', '{undone_freight}');
              INSERT INTO finance.input_purchases
                (id, company_id, supplier_id, purchased_on, category_id, status, created_at,
                 freight_value, freight_id)
              SELECT gen_random_uuid(), company_id, gen_random_uuid(), '2026-01-05', category_id,
-                    'registered', now(), 1, origin_id
-             FROM finance.titles WHERE id = '{freight}';
+                    CASE WHEN id = '{freight}' THEN 'registered' ELSE 'canceled' END, now(), 1,
+                    origin_id
+             FROM finance.titles WHERE id IN ('{freight}', '{undone_freight}');
+             INSERT INTO finance.input_purchases
+               (id, company_id, supplier_id, purchased_on, category_id, status, created_at)
+             SELECT origin_id, company_id, gen_random_uuid(), '2026-01-05', category_id,
+                    CASE WHEN id = '{inputs}' THEN 'registered' ELSE 'reverted' END, now()
+             FROM finance.titles WHERE id IN ('{inputs}', '{undone_inputs}');
              INSERT INTO finance.shareholder_bill_marks
                (id, company_id, title_id, partner_id, marked_by, marked_at)
              VALUES (gen_random_uuid(), '{company_id}', '{marked}', gen_random_uuid(),
@@ -1967,7 +1990,7 @@ async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_i
         .await
         .unwrap();
 
-    assert_eq!(found, 100 + 200 + 4_000 + 30_000 - 1_000);
+    assert_eq!(found, 100 + 200 + 4_000 + 30_000 - 1_000 + 500 + 500);
     assert_eq!(elsewhere, 0);
 }
 

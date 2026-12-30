@@ -14,6 +14,7 @@ pub struct DiscountAlias {
     name: Option<String>,
     normalized_name: NormalizedName,
     moisture: bool,
+    impurity: bool,
     created_at: DateTime<Utc>,
 }
 
@@ -24,6 +25,7 @@ pub struct DiscountAliasRecord {
     pub external_id: String,
     pub name: Option<String>,
     pub moisture: bool,
+    pub impurity: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -43,6 +45,7 @@ impl DiscountAlias {
             normalized_name: NormalizedName::new(name.as_deref().unwrap_or_default()),
             name,
             moisture: false,
+            impurity: false,
             created_at: Utc::now(),
         })
     }
@@ -57,6 +60,7 @@ impl DiscountAlias {
             normalized_name: NormalizedName::new(name.as_deref().unwrap_or_default()),
             name,
             moisture: record.moisture,
+            impurity: record.impurity,
             created_at: record.created_at,
         })
     }
@@ -89,12 +93,24 @@ impl DiscountAlias {
         self.moisture
     }
 
+    pub fn impurity(&self) -> bool {
+        self.impurity
+    }
+
     pub fn created_at(&self) -> DateTime<Utc> {
         self.created_at
     }
 
-    pub fn mark_moisture(&mut self, moisture: bool) {
+    pub fn mark(&mut self, moisture: bool, impurity: bool) -> Result<(), DomainError> {
+        if moisture && impurity {
+            return Err(DomainError::Rule {
+                code: "discount_mark_conflict",
+                message: "Um desconto não pode ser umidade e impureza ao mesmo tempo.".to_string(),
+            });
+        }
         self.moisture = moisture;
+        self.impurity = impurity;
+        Ok(())
     }
 
     #[cfg(test)]
@@ -118,6 +134,24 @@ mod tests {
         assert_eq!(alias.external_id(), "1");
         assert_eq!(alias.normalized_name().as_str(), "umidade n");
         assert!(!alias.moisture());
+        assert!(!alias.impurity());
+    }
+
+    #[test]
+    fn a_code_is_never_moisture_and_impurity_at_once() {
+        let mut alias = DiscountAlias::new(Uuid::now_v7(), Uuid::now_v7(), "2", None).unwrap();
+        alias.mark(false, true).unwrap();
+
+        assert!(matches!(
+            alias.mark(true, true),
+            Err(DomainError::Rule {
+                code: "discount_mark_conflict",
+                ..
+            })
+        ));
+        assert!(alias.impurity() && !alias.moisture());
+        alias.mark(true, false).unwrap();
+        assert!(alias.moisture() && !alias.impurity());
     }
 
     #[test]
