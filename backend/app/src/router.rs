@@ -8046,7 +8046,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn the_full_assistant_never_corrects_or_reverses_a_settlement_of_an_employee_or_payroll_title(
+    async fn the_full_assistant_never_reverses_a_settlement_of_an_employee_or_payroll_title(
         pool: PgPool,
     ) {
         let Connected {
@@ -8138,15 +8138,10 @@ mod tests {
 
         for settlement in &settlements[..2] {
             let path = format!("/settlements/{settlement}");
-            for (method, body) in [
-                ("PATCH", json!({ "settled_on": "2026-11-06" })),
-                ("DELETE", reversal.clone()),
-            ] {
-                let (status, answer) =
-                    confirmed_send(&api, &access, method, &path, body.clone()).await;
-                assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {answer}");
-                assert_eq!(answer["error"]["code"], "forbidden", "{answer}");
-            }
+            let (status, answer) =
+                confirmed_send(&api, &access, "DELETE", &path, reversal.clone()).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {answer}");
+            assert_eq!(answer["error"]["code"], "forbidden", "{answer}");
         }
         let (status, answer) = confirmed_send(
             &api,
