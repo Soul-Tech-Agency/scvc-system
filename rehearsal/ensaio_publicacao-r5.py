@@ -10,6 +10,7 @@ import datetime as dt
 import importlib.util
 import json
 import sys
+import traceback
 import uuid
 from pathlib import Path
 
@@ -53,11 +54,28 @@ ITENS = (
 (PESO, CORRECAO, ACERTO, SAFRAS, DESLIGADOS, V_ABREM, V_PESO, V_ACERTO, V_SOJA, I_PESO, I_ACERTO, I_SOJA) = ITENS
 
 
+class Defeito(Exception):
+    """Erro do proprio script, com o arquivo e a linha."""
+
+
+def com_lugar(passo):
+    def roda(*args, **kwargs):
+        try:
+            return passo(*args, **kwargs)
+        except (Parada, Defeito):
+            raise
+        except Exception as erro:
+            onde = [f"{Path(q.filename).name}:{q.lineno}" for q in traceback.extract_tb(erro.__traceback__)
+                    if Path(q.filename).name.startswith("ensaio_publicacao")]
+            raise Defeito(f"{type(erro).__name__}: {erro}, em {' > '.join(onde[-4:])}") from erro
+    return roda
+
+
 class R5(r4.Estado):
     """Usa as pecas da 4 (encontro, abertos, evidencia), e nao as provas dela: a 4 aqui e a versao antiga."""
 
     def prepara(self):
-        self.recusadas = set()
+        self.recusadas, self.sem_data = set(), set()
         EstadoR1.prepara(self)
         for passo, _, _ in self.passos:
             self.planeja(self.item(f"{passo}: totais de dinheiro e estoque iguais antes e depois da troca"))
@@ -65,9 +83,37 @@ class R5(r4.Estado):
             self.planeja(self.item(nome))
         self.escreve()
 
+    def tenta(self, nomes, passo):
+        return super().tenta(nomes, com_lugar(passo))
+
+    def api(self, metodo, caminho, corpo=None, empresa=None, aceita=(200, 201), inteiro=False):
+        """A de sempre; uma resposta aceita sem "data" para com a rota, o codigo e o corpo."""
+        try:
+            codigo, cabeca, veio = super().api(metodo, caminho, corpo, empresa, aceita, True)
+        except json.JSONDecodeError as erro:
+            raise Parada(f"{metodo} {caminho} respondeu um de {aceita}, mas não JSON: {erro.doc[:300]!r}")
+        if inteiro:
+            return codigo, cabeca, veio
+        if not isinstance(veio, dict) or "data" not in veio:
+            raise Parada(f"{metodo} {caminho} respondeu {codigo} sem data: {json.dumps(veio)[:300]}")
+        return veio["data"]
+
+    def abre_tudo(self):
+        """Anota uma vez cada resposta sem "data", por rota, codigo e erro: so as abertas sao comparadas."""
+        vieram = super().abre_tudo()
+        for (_, endereco), (codigo, corpo) in vieram.items():
+            if isinstance(corpo, dict) and "data" not in corpo:
+                texto = json.dumps(corpo, ensure_ascii=False)[:300]
+                if (chave := (self.modelos[endereco], codigo, texto)) not in self.sem_data:
+                    self.sem_data.add(chave)
+                    self.nota(f"sem data: GET {chave[0]} respondeu {codigo}: {texto}")
+        return vieram
+
     def sem_o_explicado(self, rota, corpo):
         """So a conta paga por outra pessoa: a r4 nao oferece o encontro dela (LEIA-r5.md)."""
-        if not isinstance(corpo, dict) or rota not in ("/titles/{id}", "/titles/{id}/encontro-candidates"):
+        if rota not in ("/titles/{id}", "/titles/{id}/encontro-candidates"):
+            return corpo
+        if not isinstance(corpo, dict) or "data" not in corpo:  # o 422 de uma conta que nao se acerta
             return corpo
         paga = self.contas[1]
         corpo = json.loads(json.dumps(corpo))
@@ -442,6 +488,10 @@ class Estado(r3_nova.CompraDesfeita, R5):
 
 
 r1.Estado = Estado
+for dono, passos in ((r1.Montagem, ("prepara", "escolhe_versoes", "extrai", "confere_fontes", "constroi",
+                                    "confere_imagens", "limpa")), (Estado, ("prepara", "ciclo", "limpa"))):
+    for nome in passos:
+        setattr(dono, nome, com_lugar(getattr(dono, nome)))
 
 if __name__ == "__main__":
     sys.exit(r1.principal())
