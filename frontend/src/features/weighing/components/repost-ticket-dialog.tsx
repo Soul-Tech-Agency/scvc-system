@@ -9,6 +9,7 @@ import {
   HARVEST_PAGE_SIZE,
   HarvestSelect,
   LET_STOCK_CHOOSE_LABEL,
+  WITHOUT_HARVEST_LABEL,
 } from "@/components/shared/harvest-select";
 import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -40,6 +41,7 @@ import { kilos, movementWord } from "./stock-dialogs";
 import { isGrainTicket, participantOf, refusedBeforeText } from "../lib/ticket-view";
 
 export const LET_STOCK_CHOOSE = "estoque-escolhe";
+const KEEP_WITHOUT_HARVEST = "sem-safra";
 export const HARVEST_HELP =
   "Sem escolher: na entrada, o estoque usa a safra do período do ticket; na saída, usa primeiro o grão sem safra e depois a safra mais antiga, dividindo a carga quando uma não basta.";
 export const HARVEST_NOT_FOUND = "Safra não encontrada.";
@@ -64,6 +66,7 @@ export function repostToast(ticket: SituationTicket): string {
 }
 
 function defaultHarvest(ticket: Ticket): string {
+  if (ticket.without_harvest) return KEEP_WITHOUT_HARVEST;
   return ticket.harvest_id !== null && ticket.harvest_name !== null ? ticket.harvest_id : LET_STOCK_CHOOSE;
 }
 
@@ -158,7 +161,7 @@ export function RepostTicketDialog({
 
   const body = (): RepostTicketBody => {
     return {
-      ...(showsHarvest ? { harvest_id: harvest === LET_STOCK_CHOOSE ? null : harvest } : {}),
+      ...(showsHarvest && harvest !== KEEP_WITHOUT_HARVEST ? { harvest_id: harvest === LET_STOCK_CHOOSE ? null : harvest } : {}),
       ...(anyway ? { post_anyway: true } : {}),
     };
   };
@@ -204,7 +207,7 @@ export function RepostTicketDialog({
   const duplicates = duplicate !== null ? [duplicate] : anyway ? duplicateLines(ticket).map((line) => line.text) : [];
 
   const optionNote = (value: string) => {
-    if (value === LET_STOCK_CHOOSE) return null;
+    if (value === LET_STOCK_CHOOSE || value === KEEP_WITHOUT_HARVEST) return null;
     const lines: string[] = [];
     if (value === newestId) lines.push(NEWEST_HARVEST);
     const balance = balances.get(value);
@@ -290,7 +293,10 @@ export function RepostTicketDialog({
                   id={fieldId}
                   value={harvest}
                   crop={crop}
-                  leadingOptions={[{ value: LET_STOCK_CHOOSE, label: LET_STOCK_CHOOSE_LABEL }]}
+                  leadingOptions={[
+                    ...(ticket.without_harvest ? [{ value: KEEP_WITHOUT_HARVEST, label: WITHOUT_HARVEST_LABEL }] : []),
+                    { value: LET_STOCK_CHOOSE, label: LET_STOCK_CHOOSE_LABEL },
+                  ]}
                   optionNote={optionNote}
                   onChange={(next) => {
                     setHarvestError(false);

@@ -15,6 +15,7 @@ mod privacy;
 mod repeated_title;
 mod shutdown;
 mod stock;
+mod ticket_weight;
 mod tools;
 mod writes;
 

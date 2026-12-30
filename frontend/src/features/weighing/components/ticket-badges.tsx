@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { WITHOUT_HARVEST_LABEL } from "@/components/shared/harvest-select";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/shared/status-badge";
 
 import { isManualTicket } from "../lib/manual-ticket";
@@ -32,6 +33,8 @@ import {
 } from "../lib/labels";
 import { RedoMarks, ScaleChangeBadge } from "./scale-change-parts";
 import { ScaleRemovalMarks } from "./scale-removal-parts";
+
+export const WEIGHT_TO_CHECK = "Peso para conferir";
 
 export const SITUATION_LOOK: Readonly<Record<Situation, { variant: StatusBadgeVariant; icon: LucideIcon }>> = {
   skipped: { variant: "outline", icon: CircleSlash },
@@ -69,7 +72,10 @@ export function TicketMarks({
   ticket,
   manual = false,
 }: {
-  ticket: Pick<Ticket, "corrected" | "third_party" | "origin" | "manual" | "single_discount">;
+  ticket: Pick<
+    Ticket,
+    "corrected" | "third_party" | "origin" | "manual" | "single_discount" | "without_harvest" | "weight_check"
+  >;
   manual?: boolean;
 }) {
   return (
@@ -77,6 +83,10 @@ export function TicketMarks({
       {manual ? <ManualBadge /> : null}
       {ticket.corrected ? <StatusBadge variant="outline" icon={PencilLine} label="Corrigido" /> : null}
       {ticket.third_party && !isManualTicket(ticket) ? <StatusBadge variant="outline" icon={Truck} label="Avulsa" /> : null}
+      {ticket.without_harvest ? <StatusBadge variant="outline" icon={CircleSlash} label={WITHOUT_HARVEST_LABEL} /> : null}
+      {ticket.weight_check && !ticket.weight_check.checked ? (
+        <StatusBadge variant="warning" icon={TriangleAlert} label={WEIGHT_TO_CHECK} />
+      ) : null}
       {ticket.single_discount && !ticket.single_discount.approval ? (
         <StatusBadge variant="warning" icon={TriangleAlert} label="Um só desconto" />
       ) : null}
@@ -90,7 +100,17 @@ export function SituationWithMarks({
 }: {
   manual?: boolean;
   ticket: SituationTicket &
-    Pick<Ticket, "corrected" | "third_party" | "corrections" | "origin" | "manual" | "single_discount"> &
+    Pick<
+      Ticket,
+      | "corrected"
+      | "third_party"
+      | "corrections"
+      | "origin"
+      | "manual"
+      | "single_discount"
+      | "without_harvest"
+      | "weight_check"
+    > &
     Partial<Pick<Ticket, "scale_removal">>;
 }) {
   return (

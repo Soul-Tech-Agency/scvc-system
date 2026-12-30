@@ -3,6 +3,7 @@ pub mod apply_stock_result;
 pub mod approve_single_discount;
 pub mod awaiting_alert;
 pub mod check_duplicates;
+pub mod check_weight;
 pub mod covering_exits;
 pub mod decide_scale_change;
 pub mod dispatch_awaiting_alerts;
@@ -36,6 +37,7 @@ pub mod set_scale_removal_reason;
 pub mod summarize_auto_reversals;
 pub mod undo_do_not_post;
 pub mod update;
+pub mod without_harvest;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -437,6 +439,12 @@ impl TicketLabels {
                     tickets
                         .iter()
                         .filter_map(|ticket| ticket.removed_by_user_id()),
+                )
+                .chain(
+                    tickets
+                        .iter()
+                        .filter_map(|ticket| ticket.weight_check())
+                        .map(|check| check.user_id),
                 )
                 .chain(
                     tickets
@@ -943,6 +951,7 @@ pub fn stock_json(ticket: &Ticket) -> Value {
         "stock_movement_id": stock.movement_id(),
         "stock_rejection": stock.rejection(),
         "harvest_id": stock.harvest_id(),
+        "without_harvest": stock.without_harvest(),
         "stock_weight_kg": stock.weight_kg().map(|kg| kg.to_string()),
         "alerted_at": stock.alerted_at(),
         "negative_balance": stock.negative_balance().is_some(),
@@ -1025,6 +1034,7 @@ pub fn stock_requested(actor: &Actor, ticket: &Ticket, request: StockRequest) ->
         actor,
         &TicketStockRequested {
             impurity_grams: None,
+            without_harvest: ticket.stock().without_harvest(),
             ticket_id: ticket.id(),
             company_id: ticket.company_id(),
             kind: request.kind,
@@ -1867,6 +1877,7 @@ mod tests {
             "stock_rejection",
             "stock_status",
             "stock_weight_kg",
+            "without_harvest",
         ]
         .into_iter()
         .collect();

@@ -7239,6 +7239,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tickets/without-harvest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_without_harvest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tickets/{id}": {
         parameters: {
             query?: never;
@@ -7458,6 +7474,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["weighing_ticket_single_discount_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tickets/{id}/weight-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_weight_check"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9974,6 +10006,13 @@ export interface components {
             reason?: string | null;
             /** Format: int64 */
             version?: number | null;
+        };
+        CheckTicketWeightBody: {
+            /**
+             * Format: int32
+             * @example 62000
+             */
+            gross_weight_kg: number;
         };
         ChoiceData: {
             /**
@@ -22632,6 +22671,18 @@ export interface components {
         TicketBody: {
             data: components["schemas"]["TicketData"];
         };
+        TicketChoiceData: {
+            /** @example ticket_in_stock */
+            code: string | null;
+            message: string | null;
+            ok: boolean;
+            scale_code: string | null;
+            /** Format: uuid */
+            ticket_id: string;
+        };
+        TicketChoicesBody: {
+            data: components["schemas"]["TicketChoiceData"][];
+        };
         TicketCorrectionData: {
             changes: components["schemas"]["FieldChangeData"][] | null;
             /** Format: date-time */
@@ -22743,6 +22794,10 @@ export interface components {
             /** @example ABC1D23 */
             tractor_plate: string | null;
             trailer_plates: string[];
+            /** @description Only on a scale ticket of 60.000 kg gross or more: without `checked` it waits for a check */
+            weight_check?: components["schemas"]["TicketWeightCheckData"];
+            /** @description `true` when a person left the ticket "Sem safra"; absent otherwise. With `harvest_id` null and this absent, the stock picks the harvest */
+            without_harvest?: boolean;
         };
         TicketDiscountData: {
             /** Format: uuid */
@@ -22966,6 +23021,17 @@ export interface components {
             scale_code: string;
             /** Format: date-time */
             second_weighing_at: string;
+        };
+        TicketWeightCheckData: {
+            checked: components["schemas"]["TicketWeightCheckedData"] | null;
+        };
+        TicketWeightCheckedData: {
+            /** Format: date-time */
+            checked_at: string;
+            /** Format: uuid */
+            user_id: string;
+            /** @example Ana Souza */
+            user_name: string | null;
         };
         TimePunchBody: {
             data: components["schemas"]["TimePunchData"];
@@ -25266,6 +25332,10 @@ export interface components {
              * @example 2
              */
             months_recalculated: number;
+        };
+        WithoutHarvestBody: {
+            ticket_ids: string[];
+            without_harvest: boolean;
         };
         XmlPreviewBody: {
             data: components["schemas"]["XmlPreviewData"];
@@ -78795,6 +78865,8 @@ export interface operations {
                 do_not_post?: boolean;
                 /** @description `true`: only the tickets with a single kind of discount that nobody approved yet */
                 single_discount_waiting?: boolean;
+                /** @description `true`: only the scale tickets of 60.000 kg gross or more that nobody checked yet */
+                weight_check_waiting?: boolean;
                 /** @description `true`: only the removed tickets; otherwise they are left out */
                 removed?: boolean;
             };
@@ -78947,6 +79019,80 @@ export interface operations {
                 };
             };
             /** @description Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places, or `event_id` blank, with a control character, or above 200 characters), also on a resend, which then changes nothing */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_without_harvest: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Up to 100 tickets. `without_harvest`: `true` leaves them "Sem safra", `false` lets the stock pick again */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithoutHarvestBody"];
+            };
+        };
+        responses: {
+            /** @description One result per ticket, in the order sent. A ticket with `ok` false was not changed: `ticket_in_stock`, `ticket_removed_at_scale`, `manual_ticket_harvest_closed`, `conflict` or `not_found` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketChoicesBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No ticket or more than 100 (`invalid`), or not available yet (`without_harvest_unavailable`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -79146,7 +79292,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400 */
+        /** @description A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), and at most 5 trailer plates. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateTicketBody"];
@@ -79207,7 +79353,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket that waits for its closed month and may redo one deleted at the scale and still in review (`old_ticket_in_review`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
+            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); the gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket that waits for its closed month and may redo one deleted at the scale and still in review (`old_ticket_in_review`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -80365,6 +80511,101 @@ export interface operations {
                 };
             };
             /** @description Invalid `reason` (`invalid`, with `field`), or nothing to approve (`single_discount_not_waiting`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_weight_check: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `gross_weight_kg`: the gross weight the person saw and says is right */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckTicketWeightBody"];
+            };
+        };
+        responses: {
+            /** @description The ticket with its gross weight checked; the stock does not change. A new gross weight of 60.000 kg or more waits again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The gross weight is another now (`weight_changed`), or nothing to check (`weight_check_not_waiting`) */
             422: {
                 headers: {
                     [name: string]: unknown;

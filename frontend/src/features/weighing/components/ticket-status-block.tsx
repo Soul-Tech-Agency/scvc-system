@@ -296,7 +296,9 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
   const preposition = ticket.direction === "inbound" ? "para" : "de";
   const harvest =
     ticket.harvest_id === null
-      ? "Safra: escolhida pelo estoque"
+      ? ticket.without_harvest
+        ? "Safra: sem safra (escolhida)"
+        : "Safra: escolhida pelo estoque"
       : ticket.harvest_name === null
         ? "Safra: não encontrada (escolhida)"
         : `Safra: ${ticket.harvest_name} (escolhida)`;

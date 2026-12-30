@@ -269,6 +269,8 @@ The "Sacas" column exists only when the ticket's product is linked to a grain pr
 
 **A single discount** (2026-12-29, texts proposed). Above the section, a `warning` alert "Este ticket tem só um tipo de desconto. Confira se não faltou outro." with "Está certo" (`ticket:update`), which opens a dialog that asks for the reason. After it, the alert is neutral: "Desconto único conferido por {nome} em {data}. Motivo: {motivo}". While it waits, the badge "Um só desconto" (`warning`, `TriangleAlert`) sits beside the situation here and in the list. Only when the API sends `single_discount`.
 
+**A very heavy gross weight** (#117, texts proposed). Above "Pesos", a `warning` alert "O peso bruto é de 60.000 kg ou mais. Confira com o papel da balança." (above 100.000 kg: "O peso bruto passa de 100.000 kg. ...") with "O peso está certo" (`ticket:update`). It opens a `ConfirmDialog` "O peso bruto de {62.000 kg} do ticket {código} está certo?": "O ticket e o estoque continuam como estão. Se o peso estiver errado, cancele e corrija o ticket." When the weight changed meanwhile, the dialog shows the error and the new weight. After it, the toast "Peso do ticket {código} conferido.", and the alert is neutral, with the focus: "Peso conferido por {nome} em {data}." While it waits, the badge "Peso para conferir" (`warning`) shows here and in the list. Correcting a scale ticket to 60.000 kg or more asks "Confirmar o peso bruto de {peso}?" as on a manual ticket; above 100.000 kg it is refused (`ticket-correction.md`).
+
 Shown only when the ticket has discounts. One row per discount:
 
 | Column | Content | API field |

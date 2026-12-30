@@ -1,0 +1,459 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use uuid::Uuid;
+
+use super::{TicketAliasMap, TicketSources, ensure_harvest_open, rule};
+use crate::application::repositories::traits::ticket_repository::TicketRepository;
+use crate::enterprise::entities::ticket::Ticket;
+
+/// Off in the release that teaches `inventory` to read `TicketStockRequested.without_harvest`: a
+/// version before it ignores the field and picks a harvest. On only in a later release.
+pub const WITHOUT_HARVEST_ACTIVE: bool = false;
+pub const MAX_TICKETS: usize = 100;
+
+pub struct ChooseWithoutHarvestRequest {
+    pub ticket_ids: Vec<Uuid>,
+    pub without_harvest: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketRefusal {
+    pub code: &'static str,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketChoice {
+    pub ticket_id: Uuid,
+    /// `None` when no such ticket is in the company.
+    pub scale_code: Option<String>,
+    pub refusal: Option<TicketRefusal>,
+}
+
+pub struct ChooseWithoutHarvestUseCase {
+    ticket_repository: Arc<dyn TicketRepository>,
+    sources: TicketSources,
+    active: bool,
+}
+
+fn choice_json(ticket: &Ticket) -> Value {
+    json!({
+        "harvest_id": ticket.stock().harvest_id(),
+        "without_harvest": ticket.stock().without_harvest(),
+    })
+}
+
+/// The refusals that belong to one ticket; any other error ends the request.
+fn refusal(error: UseCaseError) -> Result<TicketRefusal, UseCaseError> {
+    match error {
+        UseCaseError::Domain(DomainError::Rule { code, message })
+        | UseCaseError::Refused { code, message, .. } => Ok(TicketRefusal { code, message }),
+        UseCaseError::Repository(RepositoryError::Conflict(_)) => Ok(TicketRefusal {
+            code: "conflict",
+            message: "Este ticket foi alterado por outra pessoa. Atualize e tente novamente."
+                .to_string(),
+        }),
+        other => Err(other),
+    }
+}
+
+impl ChooseWithoutHarvestUseCase {
+    pub fn new(ticket_repository: Arc<dyn TicketRepository>, sources: TicketSources) -> Self {
+        Self {
+            ticket_repository,
+            sources,
+            active: WITHOUT_HARVEST_ACTIVE,
+        }
+    }
+
+    /// Each ticket is saved by itself, so one refused never holds the others.
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: ChooseWithoutHarvestRequest,
+    ) -> Result<Vec<TicketChoice>, UseCaseError> {
+        actor.require("ticket:update")?;
+        if actor.user_id().is_none() {
+            return Err(UseCaseError::Forbidden("user"));
+        }
+        if !self.active {
+            return Err(rule(
+                "without_harvest_unavailable",
+                "Ainda não dá para deixar tickets sem safra.",
+            ));
+        }
+        let mut seen = HashSet::new();
+        let ids: Vec<Uuid> = request
+            .ticket_ids
+            .into_iter()
+            .filter(|id| seen.insert(*id))
+            .collect();
+        if ids.is_empty() || ids.len() > MAX_TICKETS {
+            return Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "ticket_ids",
+                message: format!("Escolha de 1 a {MAX_TICKETS} tickets."),
+            }));
+        }
+        let mut choices = Vec::with_capacity(ids.len());
+        for ticket_id in ids {
+            let Some(ticket) = self
+                .ticket_repository
+                .find_by_id(actor.company_id(), ticket_id)
+                .await?
+            else {
+                choices.push(TicketChoice {
+                    ticket_id,
+                    scale_code: None,
+                    refusal: Some(TicketRefusal {
+                        code: "not_found",
+                        message: "Esse ticket não existe mais.".to_string(),
+                    }),
+                });
+                continue;
+            };
+            let scale_code = Some(ticket.scale_code().to_string());
+            let refusal = match self.choose(actor, ticket, request.without_harvest).await {
+                Ok(()) => None,
+                Err(error) => Some(refusal(error)?),
+            };
+            choices.push(TicketChoice {
+                ticket_id,
+                scale_code,
+                refusal,
+            });
+        }
+        Ok(choices)
+    }
+
+    async fn choose(
+        &self,
+        actor: &Actor,
+        mut ticket: Ticket,
+        without_harvest: bool,
+    ) -> Result<(), UseCaseError> {
+        let chosen_harvest = ticket.stock().harvest_id();
+        let before = choice_json(&ticket);
+        if !ticket.choose_without_harvest(without_harvest)? {
+            return Ok(());
+        }
+        let aliases =
+            TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
+        if let Some(product_id) = aliases.links(&ticket).product_id {
+            ensure_harvest_open(
+                self.sources.closed_harvests.as_ref(),
+                actor.company_id(),
+                product_id,
+                chosen_harvest,
+                ticket.second_weighing_at(),
+            )
+            .await?;
+        }
+        let action = ActionPerformed::new(
+            actor,
+            "weighing.ticket.without_harvest",
+            "ticket",
+            ticket.id(),
+        )
+        .before(before)
+        .after(choice_json(&ticket));
+        self.ticket_repository.save(&ticket, &action, &[]).await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use async_trait::async_trait;
+    use chrono::NaiveDate;
+
+    use super::*;
+    use crate::application::ports::closed_harvests::{ClosedHarvests, HarvestRef};
+    use crate::application::ports::fakes::closed_harvests::FakeClosedHarvests;
+    use crate::application::repositories::fakes::store::FakeStore;
+    use crate::application::usecases::fixtures::{World, integration, member, owner};
+    use crate::enterprise::value_objects::stock_status::StockStatus;
+
+    async fn choose(
+        world: &World,
+        sources: TicketSources,
+        actor: &Actor,
+        ticket_ids: Vec<Uuid>,
+        without_harvest: bool,
+    ) -> Result<Vec<TicketChoice>, UseCaseError> {
+        ChooseWithoutHarvestUseCase {
+            active: true,
+            ..ChooseWithoutHarvestUseCase::new(world.store.clone(), sources)
+        }
+        .handle(
+            actor,
+            ChooseWithoutHarvestRequest {
+                ticket_ids,
+                without_harvest,
+            },
+        )
+        .await
+    }
+
+    fn codes(choices: &[TicketChoice]) -> Vec<Option<&'static str>> {
+        choices
+            .iter()
+            .map(|choice| choice.refusal.as_ref().map(|refusal| refusal.code))
+            .collect()
+    }
+
+    /// A second ticket of the same truck codes, refused by the stock.
+    async fn another_refused(world: &World) -> Ticket {
+        let mut request = world.request();
+        request.external_id = "9002".to_string();
+        request.scale_code = "48214".to_string();
+        let ticket = world.import_request(request).await;
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_rejected("insufficient_stock");
+        });
+        world.store.forget_writes();
+        ticket
+    }
+
+    #[tokio::test]
+    async fn while_it_is_off_nothing_is_written() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+
+        let answer = ChooseWithoutHarvestUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &owner(world.company_id),
+                ChooseWithoutHarvestRequest {
+                    ticket_ids: vec![ticket.id()],
+                    without_harvest: true,
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            answer,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "without_harvest_unavailable",
+                ..
+            }))
+        ));
+        assert!(world.store.actions().is_empty());
+        assert_eq!(world.store.ticket(ticket.id()), Some(ticket));
+    }
+
+    #[tokio::test]
+    async fn several_tickets_get_one_result_each_and_a_refused_one_does_not_hold_the_others() {
+        let world = World::new().linked();
+        let posted = world.ticket_in(StockStatus::Posted).await;
+        let refused = another_refused(&world).await;
+        let missing = Uuid::now_v7();
+
+        let choices = choose(
+            &world,
+            world.sources(),
+            &member(world.company_id, &["ticket:update"]),
+            vec![posted.id(), missing, refused.id(), refused.id()],
+            true,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            codes(&choices),
+            [Some("ticket_in_stock"), Some("not_found"), None]
+        );
+        assert_eq!(choices[0].scale_code.as_deref(), Some("48213"));
+        assert_eq!(choices[1].scale_code, None);
+        assert_eq!(choices[2].scale_code.as_deref(), Some("48214"));
+        let stored = world.store.ticket(refused.id()).unwrap();
+        assert!(stored.stock().without_harvest());
+        assert_eq!(stored.stock().status(), StockStatus::Rejected);
+        assert!(
+            !world
+                .store
+                .ticket(posted.id())
+                .unwrap()
+                .stock()
+                .without_harvest()
+        );
+        let actions = world.store.actions();
+        assert_eq!(actions.len(), 1);
+        assert_eq!(actions[0].action, "weighing.ticket.without_harvest");
+        assert_eq!(
+            actions[0].before.as_ref().unwrap()["without_harvest"],
+            false
+        );
+        assert_eq!(actions[0].after.as_ref().unwrap()["without_harvest"], true);
+        assert!(world.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_choice_is_undone_and_asking_twice_writes_once() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+        let actor = owner(world.company_id);
+
+        for without_harvest in [true, true, false, false] {
+            let choices = choose(
+                &world,
+                world.sources(),
+                &actor,
+                vec![ticket.id()],
+                without_harvest,
+            )
+            .await
+            .unwrap();
+            assert_eq!(codes(&choices), [None]);
+            assert_eq!(
+                world
+                    .store
+                    .ticket(ticket.id())
+                    .unwrap()
+                    .stock()
+                    .without_harvest(),
+                without_harvest
+            );
+        }
+
+        assert_eq!(world.store.actions().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_closed_harvest_refuses_only_its_own_tickets() {
+        let world = World::new().linked();
+        let inside = world.ticket_in(StockStatus::Rejected).await;
+        let outside = another_refused(&world).await;
+        world.store.update_ticket(outside.id(), |ticket| {
+            let links = crate::enterprise::entities::ticket::TicketLinks::default();
+            ticket.repost(Some(world.harvest), &links).unwrap();
+        });
+        let day = NaiveDate::from_ymd_opt(2026, 10, 13).unwrap();
+        let closed = FakeClosedHarvests::default().with(
+            world.company_id,
+            world.soybean,
+            (day, day),
+            HarvestRef {
+                id: Uuid::now_v7(),
+                name: "Soja 2024/25".to_string(),
+            },
+        );
+        let sources = TicketSources {
+            closed_harvests: Arc::new(closed),
+            ..world.sources()
+        };
+
+        let choices = choose(
+            &world,
+            sources,
+            &owner(world.company_id),
+            vec![inside.id(), outside.id()],
+            true,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            codes(&choices),
+            [Some("manual_ticket_harvest_closed"), None]
+        );
+        let message = &choices[0].refusal.as_ref().unwrap().message;
+        assert!(message.contains("Soja 2024/25"), "{message}");
+        assert!(
+            !world
+                .store
+                .ticket(inside.id())
+                .unwrap()
+                .stock()
+                .without_harvest()
+        );
+    }
+
+    /// Another person changes the ticket between its reading and its saving.
+    struct ChangedMeanwhile {
+        store: Arc<FakeStore>,
+        ticket_id: Uuid,
+    }
+
+    #[async_trait]
+    impl ClosedHarvests for ChangedMeanwhile {
+        async fn closed(
+            &self,
+            _company_id: Uuid,
+            _product_id: Uuid,
+            _harvest_id: Option<Uuid>,
+            _on: NaiveDate,
+        ) -> Result<Option<HarvestRef>, UseCaseError> {
+            self.store.update_ticket(self.ticket_id, |ticket| {
+                *ticket = ticket.with_next_version();
+            });
+            Ok(None)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_ticket_changed_by_two_people_at_once_answers_a_conflict_of_its_own() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        let sources = TicketSources {
+            closed_harvests: Arc::new(ChangedMeanwhile {
+                store: world.store.clone(),
+                ticket_id: ticket.id(),
+            }),
+            ..world.sources()
+        };
+
+        let choices = choose(
+            &world,
+            sources,
+            &owner(world.company_id),
+            vec![ticket.id()],
+            true,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(codes(&choices), [Some("conflict")]);
+        let stored = world.store.ticket(ticket.id()).unwrap();
+        assert!(!stored.stock().without_harvest());
+        assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn needs_the_permission_a_person_the_same_company_and_1_to_100_tickets() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        let ids = vec![ticket.id()];
+        for actor in [
+            member(world.company_id, &["ticket:read"]),
+            integration(world.company_id, &["ticket:update"]),
+        ] {
+            assert!(matches!(
+                choose(&world, world.sources(), &actor, ids.clone(), true).await,
+                Err(UseCaseError::Forbidden(_))
+            ));
+        }
+        let stranger = choose(
+            &world,
+            world.sources(),
+            &owner(Uuid::now_v7()),
+            ids.clone(),
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(codes(&stranger), [Some("not_found")]);
+        let many = (0..=MAX_TICKETS).map(|_| Uuid::now_v7()).collect();
+        for ids in [Vec::new(), many] {
+            assert!(matches!(
+                choose(&world, world.sources(), &owner(world.company_id), ids, true).await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "ticket_ids",
+                    ..
+                }))
+            ));
+        }
+    }
+}
