@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use shared_kernel::{PageRequest, RepositoryError};
@@ -133,6 +133,14 @@ impl CommissionRepository for FakeFinance {
             })
             .cloned()
             .collect())
+    }
+
+    async fn not_charged(
+        &self,
+        _company_id: Uuid,
+        _brokerage_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        Ok(HashSet::new())
     }
 
     async fn list(

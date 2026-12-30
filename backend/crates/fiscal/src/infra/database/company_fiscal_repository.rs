@@ -75,6 +75,8 @@ impl CompanyFiscalRepository for PgCompanyFiscalRepository {
                DELETE FROM fiscal.invoice_import_idempotency WHERE company_id = $1),
              keys AS (
                DELETE FROM fiscal.write_idempotency WHERE company_id = $1),
+             voidings AS (
+               DELETE FROM fiscal.number_voidings WHERE company_id = $1),
              tombstones AS (
                DELETE FROM fiscal.pending_object_deletions WHERE company_id = $1)
              DELETE FROM fiscal.invoice_imports WHERE company_id = $1",

@@ -474,8 +474,16 @@ impl Working<'_> {
                         .map_or(row.last_requested_at(), |at| {
                             at.max(row.last_requested_at())
                         });
-                    row.rejection_code() != Some(PERIOD_CLOSED)
-                        && older_than(asked_at, now, REJECTED_RETRY_AFTER_HOURS)
+                    older_than(asked_at, now, REJECTED_RETRY_AFTER_HOURS)
+                }
+                SalaryLaunchStatus::Launched if row.rejection_code() == Some(PERIOD_CLOSED) => {
+                    if let (Some(amount), Some(change_id)) =
+                        (row.pending_amount(), row.amount_change_id())
+                    {
+                        self.publish_amount(index, change_id, amount);
+                        self.effects.retried += 1;
+                    }
+                    false
                 }
                 _ => false,
             };

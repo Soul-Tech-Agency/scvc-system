@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -47,6 +49,13 @@ pub trait CommissionRepository: Send + Sync {
         company_id: Uuid,
         origins: &[CommissionOrigin],
     ) -> Result<Vec<Commission>, RepositoryError>;
+
+    /// The commissions of these brokerages that a "Não cobrar" took back, by id.
+    async fn not_charged(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError>;
 
     async fn list(
         &self,

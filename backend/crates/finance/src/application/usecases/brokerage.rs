@@ -1015,6 +1015,10 @@ async fn contract_deliveries(
     })
 }
 
+/// The contract's deliveries another brokerage doesn't cover. A delivery still active whose own
+/// commission was reversed had it taken back by a "Não cobrar", for good: it earns no other. The
+/// commission of a load older than its parts is under the load, so there only a "Não cobrar"
+/// counts: a load split again has the one of the load reversed too, and owes its part's.
 async fn uncovered_deliveries(
     repositories: &Repositories,
     contract: &Contract,
@@ -1025,22 +1029,42 @@ async fn uncovered_deliveries(
         .brokerages
         .of_contract(company_id, contract.id())
         .await?;
-    let others: Vec<&Brokerage> = brokerages
-        .iter()
-        .filter(|other| other.id() != brokerage_id)
-        .collect();
-    let commissions = if others.is_empty() {
+    let ids: Vec<Uuid> = brokerages.iter().map(Brokerage::id).collect();
+    let commissions = if ids.is_empty() {
         Vec::new()
     } else {
-        let ids: Vec<Uuid> = others.iter().map(|other| other.id()).collect();
         repositories
             .commissions
             .of_brokerages(company_id, &ids)
             .await?
     };
+    let reversed: HashSet<CommissionOrigin> = commissions
+        .iter()
+        .filter(|commission| commission.status() == CommissionStatus::Reversed)
+        .map(Commission::origin)
+        .collect();
+    let not_charged: HashSet<CommissionOrigin> = if reversed.is_empty() {
+        HashSet::new()
+    } else {
+        let taken_back = repositories
+            .commissions
+            .not_charged(company_id, &ids)
+            .await?;
+        commissions
+            .iter()
+            .filter(|commission| taken_back.contains(&commission.id()))
+            .map(Commission::origin)
+            .collect()
+    };
+    let others: Vec<&Brokerage> = brokerages
+        .iter()
+        .filter(|other| other.id() != brokerage_id)
+        .collect();
     let active: Vec<&Commission> = commissions
         .iter()
-        .filter(|commission| commission.status().is_active())
+        .filter(|commission| {
+            commission.brokerage_id() != brokerage_id && commission.status().is_active()
+        })
         .collect();
     let covered: HashSet<CommissionOrigin> = active
         .iter()
@@ -1064,9 +1088,10 @@ async fn uncovered_deliveries(
             *stands
                 && fixed_until.is_none_or(|until| delivery.date > until)
                 && !covered.contains(&delivery.origin)
-                && delivery
-                    .alternate
-                    .is_none_or(|origin| !covered.contains(&origin))
+                && !reversed.contains(&delivery.origin)
+                && delivery.alternate.is_none_or(|origin| {
+                    !covered.contains(&origin) && !not_charged.contains(&origin)
+                })
         })
         .map(|(delivery, _)| delivery)
         .collect())
