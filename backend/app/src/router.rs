@@ -818,6 +818,7 @@ mod tests {
     mod farm_balance_at_grain_merchant;
     mod fix_invoice_detail_matching;
     mod int84_flags;
+    mod linked_ticket_permission;
     mod partner_incomplete;
     mod partner_purge_blocks;
     mod printable_forms_qa;
