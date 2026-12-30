@@ -176,6 +176,8 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `finance.settlement.remove` | Estorno de baixa |
 | `finance.account.transfer` | Transferência entre contas |
 | `finance.contract.close` | Encerramento de contrato |
+| `finance.contract_advance.register` | Registro de adiantamento de contrato (the entity is the contract) |
+| `finance.contract_advance.reverse` | Estorno de adiantamento de contrato (the same) |
 | `finance.sale.cancel` | Cancelamento de venda |
 | `finance.withdrawal.cancel` | Não cobrança de retirada |
 | `finance.settings.update` | Alteração das configurações do financeiro (when it changes the sócios or the terms, the record names the sócios before and after as subjects) |
@@ -198,6 +200,7 @@ An action is `<module>.<entity>.<usecase>`. Its label is "{noun of the usecase} 
 | `monitoring.company_removed` | Remoção das câmeras da companhia |
 | `monitoring.company_purged` | Apagamento dos dados das câmeras |
 | `tasks.task.change_status` | Mudança de status de tarefa |
+| `tasks.task.seen` | Tarefa marcada como vista |
 | `tasks.daily_report.send` | Envio do relatório do dia |
 | `staff.employee.register` | Cadastro de funcionário |
 | `staff.employee.update` | Alteração de funcionário |

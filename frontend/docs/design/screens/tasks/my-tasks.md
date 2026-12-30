@@ -66,7 +66,9 @@ Plural: "1 dia", "2 dias". Dates `dd/MM/yyyy`. A removed member in "Quem pediu" 
 
 ## The notice (#147, S4)
 
-On top of the page, the attention strip (6.16) with one line per count above 0: "{n} tarefa nova para você", "{n} tarefa sua vence hoje", "{n} tarefa sua está atrasada" (plurals in `task-with-quotes.md`). Its title, "Tarefas que precisam de você", is the one of `tasks.md` (**proposal**). It has no buttons: the tasks are below. It loads and fails on its own; when it can't be read, nothing is drawn. No sound.
+On top of the page, the attention strip (6.16) with one line per count above 0: "{n} tarefa sua vence hoje", "{n} tarefa sua está atrasada" (plurals in `task-with-quotes.md`). Its title, "Tarefas que precisam de você", is the one of `tasks.md` (**proposal**). It has no buttons: the tasks are below. It loads and fails on its own; when it can't be read, nothing is drawn. No sound.
+
+What is new is told in the bell, with a toast and the sound (row 14 of "Notices and order" in `../../system/app-shell.md`; BAL-52, user, 2026-12-29), so it has no line here: each new task has the badge "Nova". Neither the bell nor this page marks a task as seen; opening the task does.
 
 ## Actions
 

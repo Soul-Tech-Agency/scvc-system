@@ -78,6 +78,15 @@ describe("the preview of a chart in the gallery", () => {
     expect(await seriousAxeViolations()).toEqual([]);
   });
 
+  it("says of the cost per hectare that the discounts of the bills are already out", async () => {
+    const { user } = await openGallery();
+    const name = "Custo por hectare por talhão";
+    await user.click(inGallery(new RegExp(`^${name}`)));
+    expect(within(gallery()).getByRole("heading", { name })).toHaveAccessibleDescription(
+      "Quanto custou cada hectare na safra, por talhão, já sem os descontos das contas.",
+    );
+  });
+
   it.each(["Voltar", "Esc"])("goes back with %s to the line it came from, with the search and nothing added", async (way) => {
     const { user } = await openGallery();
     await user.type(within(gallery()).getByRole("textbox"), "sobra{Enter}");

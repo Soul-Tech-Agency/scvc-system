@@ -7,6 +7,7 @@ import { usePurchaseNotices } from "@/components/shared/purchase-notices";
 import { useChangedMonthNotices } from "@/components/shared/changed-month-notices";
 import { useReopenNotices } from "@/components/shared/reopen-notices";
 import { useStockChangeNotices } from "@/components/shared/stock-change-notices";
+import { useTaskNotices } from "@/components/shared/task-notices";
 import { useTimeClockNotices } from "@/components/shared/time-clock-notices";
 import { useWeighingNotices } from "@/components/shared/weighing-notices";
 import { useWithholdingNotices } from "@/components/shared/withholding-notices";
@@ -28,5 +29,6 @@ export function useNoticeSources(kind: CompanyKind, membership: Membership): Not
     useTimeClockNotices(membership),
     useStockChangeNotices(membership),
     usePaymentAccountNotices(membership),
+    useTaskNotices(),
   ];
 }

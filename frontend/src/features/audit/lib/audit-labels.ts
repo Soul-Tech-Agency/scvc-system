@@ -96,6 +96,8 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "finance.contract.reopen": "Reabertura de contrato",
   "finance.contract.tolerate": "Diferença do contrato tolerada",
   "finance.contract.tolerance_remove": "Tolerância do contrato retirada",
+  "finance.contract_advance.register": "Registro de adiantamento de contrato",
+  "finance.contract_advance.reverse": "Estorno de adiantamento de contrato",
   "finance.sale.cancel": "Cancelamento de venda",
   "finance.withdrawal.cancel": "Não cobrança de retirada",
   "finance.partner_contract_attachment.create": "Envio de anexo do contrato de sócio",
@@ -106,9 +108,12 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "monitoring.camera_stream_event.prune": "Limpeza dos eventos da transmissão das câmeras",
   "monitoring.company_removed": "Remoção das câmeras da companhia",
   "monitoring.company_purged": "Apagamento dos dados das câmeras",
+  "tasks.task.seen": "Tarefa marcada como vista",
 };
 
 const ACTION_ENTITIES: Readonly<Record<string, readonly string[]>> = {
+  "finance.contract_advance.register": ["contract"],
+  "finance.contract_advance.reverse": ["contract"],
   "audit.records.anonymize": ["user", "partner", "company"],
 };
 
@@ -156,6 +161,7 @@ const KNOWN_ACTIONS: readonly (readonly [string, string, readonly string[]])[] =
   ["finance", "title", ["register", "update", "remove", "purge"]],
   ["finance", "settlement", ["register", "update", "remove"]],
   ["finance", "contract", ["register", "update", "close", "remove"]],
+  ["finance", "contract_advance", ["register", "reverse"]],
   ["finance", "fixation", ["register", "remove"]],
   ["finance", "contract_link", ["register", "update", "remove"]],
   ["finance", "purchase", ["register", "update"]],

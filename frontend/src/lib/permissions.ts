@@ -173,6 +173,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   employee: "Funcionários",
   time_punch: "Ponto",
   payroll: "Folha",
+  payroll_summary: "Custos de pessoal (totais)",
   purchase_request: "Pedidos de compra",
   quote: "Cotações e compra",
   purchase_approval: "Aprovação de compras",
@@ -205,6 +206,7 @@ export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
   purchase_request: "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços.",
   quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
   purchase_approval: "Criar aprova ou não aprova a compra.",
+  payroll_summary: "Numa empresa pequena, o total pode ser o salário de uma pessoa.",
   camera: "Editar também gera uma nova chave para a câmera.",
   printable_form:
     "Ver modelos e formulários emitidos, inclusive os dados de parceiros e os valores de contratos impressos neles. Ver: todos os formulários emitidos. Preencher e emitir: só os que você emitiu.",
@@ -432,6 +434,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   employee: "staff",
   time_punch: "staff",
   payroll: "staff",
+  payroll_summary: "staff",
   purchase_request: "procurement",
   quote: "procurement",
   purchase_approval: "procurement",

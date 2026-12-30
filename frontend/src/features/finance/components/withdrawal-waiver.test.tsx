@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -45,6 +45,7 @@ const partly = aWithdrawal({
   waived_quantity: sacks(100),
   charged_quantity: sacks(200),
   charge: { fee_per_sack: 300, value: 60_000 },
+  title_amount: 60_000,
   waiver_allocations: [{ id: "a1", service_contract_id: CONTRACT_A, number: "001/2026", position: 1, quantity: sacks(100) }],
 });
 
@@ -66,7 +67,7 @@ const neverHis = aWithdrawal({
   title_id: null,
 });
 
-const charged = aWithdrawal({ ...neverHis, charge: { fee_per_sack: 250, value: 25_000 }, title_id: TITLE_ID });
+const charged = aWithdrawal({ ...neverHis, charge: { fee_per_sack: 250, value: 25_000 }, title_id: TITLE_ID, title_amount: 25_000 });
 
 describe("A retirada isenta pelo contrato de serviço", () => {
   it("shows the fully waived status with one line per contract and no Definir taxa", async () => {
@@ -122,6 +123,7 @@ describe("A retirada isenta pelo contrato de serviço", () => {
     expect(plain(screen.getByText(/saíram com isenção e não entram no valor/).textContent)).toBe(
       "100,00 sc saíram com isenção e não entram no valor.",
     );
+    expect(screen.queryByText(/^A conta a receber (muda|de) /)).not.toBeInTheDocument();
   });
 
   it("marks the list rows waived whole or in part", async () => {
@@ -156,6 +158,44 @@ describe("A retirada maior que o saldo do produtor", () => {
     expect(plain(line?.textContent ?? null)).toBe("Valor: 400,00 sc × R$ 2,00 = R$ 800,00.");
     expect(plain(screen.getByText(/são grão a comprar/).textContent)).toBe(
       "100,00 sc são grão a comprar e não entram no valor.",
+    );
+  });
+
+  it.each([
+    ["changes", { ...beyond, charge: { fee_per_sack: 250, value: 125_000 }, title_amount: 125_000 }, "A conta a receber muda de R$ 1.250,00 para R$ 1.000,00."],
+    ["is removed", charged, "A conta a receber de R$ 250,00 será removida."],
+  ])("says in Definir taxa that the conta %s, even with the fee it already has", async (_what, withdrawal, text) => {
+    const user = userEvent.setup();
+    serveSettings();
+    serveWithdrawal(() => withdrawal);
+    renderPage(<WithdrawalPage id={withdrawal.id} />);
+    const [define] = await screen.findAllByRole("button", { name: "Definir taxa" });
+    await user.click(define as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    const line = within(dialog).getByText(/^A conta a receber/, { ignore: "[role=status]" });
+    expect(plain(line.textContent)).toBe(text);
+    expect(plain(within(dialog).getByRole("status").textContent)).toContain(text);
+  });
+
+  it("follows the fee that is typed, down to zero", async () => {
+    const user = userEvent.setup();
+    serveSettings();
+    serveWithdrawal(() => beyond);
+    renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />);
+    const [define] = await screen.findAllByRole("button", { name: "Definir taxa" });
+    await user.click(define as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    const fee = within(dialog).getByRole("textbox", { name: "Taxa de secagem e limpeza" });
+    const line = () => plain(within(dialog).getByText(/^A conta a receber/, { ignore: "[role=status]" }).textContent);
+    await user.clear(fee);
+    await user.type(fee, "150");
+    expect(line()).toBe("A conta a receber muda de R$ 800,00 para R$ 600,00.");
+    await user.clear(fee);
+    await user.type(fee, "0");
+    expect(line()).toBe("A conta a receber de R$ 800,00 será removida.");
+    await waitFor(
+      () => expect(plain(within(dialog).getByRole("status").textContent)).toMatch(/será removida\.$/),
+      { timeout: 5_000 },
     );
   });
 

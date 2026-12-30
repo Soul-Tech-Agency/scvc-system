@@ -66,7 +66,7 @@ Desktop, step 1:
 | (o) Entrada   ( ) Saída                                                          |
 | Produto                                       Produtor                           |
 | [ Soja                              v ]       [ João da Silva                 v ] |
-| Só aparecem produtos medidos em quilos.       O cliente, dono do grão.           |
+| Só aparecem produtos medidos em quilos.       O dono do grão que entra.          |
 | Placa do cavalo                                                                  |
 | [ ABC1D23___ ]                                                                   |
 | Letras e números, sem espaço ou hífen. Exemplo: ABC1D23.                         |
@@ -93,7 +93,7 @@ Desktop, step 2 (the live line is the only calculation), with the group closed:
 | A data e a hora em que a balança fechou o ticket.                                |
 |                                                                                  |
 | > Mais dados (opcional)                                                          |
-|   Descontos, safra, 1ª pesagem, motivo, documento e transporte.                  |
+|   Descontos, safra, 1ª pesagem, motivo, documento, cliente e transporte.         |
 |                                                                                  |
 |                                              [ Voltar ] [ Continuar ]            |
 ```
@@ -175,8 +175,8 @@ Phone (360 px, and down to 320 px), step 2: the progress bar and "Etapa 2 de 3",
 | [15/12/2026 ][cal] [ 09:12 ]   |
 | > Mais dados (opcional)        |
 |   Descontos, safra, 1ª pesagem,|
-|   motivo, documento e          |
-|   transporte.                  |
+|   motivo, documento, cliente   |
+|   e transporte.                |
 |--------------------------------|
 | [ Voltar ]    [ Continuar ]    |
 +--------------------------------+
@@ -196,7 +196,7 @@ On `Conferir` on a phone the groups stack, the duplicate `Alert` is the first th
 |---|---|---|---|---|---|---|
 | 1 | Sentido | `RadioGroup`: Entrada, Saída | yes | none (a person chooses; "adicionar outro" keeps it) | "Escolha o sentido." | `direction` (`inbound`, `outbound`) |
 | 1 | Produto | `ProductCombobox`, placeholder "Escolha o produto". Lists only products measured in kilograms: the picker asks for 100 and drops the others on the screen, as `excludeCategories` does (6.12), and says under it "Só aparecem produtos medidos em quilos." | yes | none | "Escolha o produto." · the API's `product_not_in_kilograms`: "O ticket só aceita produto medido em quilos." under the field | `product_id` |
-| 1 | Produtor | `PartnerCombobox`, placeholder "Escolha o produtor", `typeFirst="producer"` (lists the producers, and "Digite para buscar em todos os parceiros."), with the special first option "Estoque da companhia" (no partner; the spec writes "Estoque próprio", Q-M3). The roles `broker`, `employee`, and `supplier` do not exist in this API (Q-M4). Help: "O cliente, dono do grão." (Entrada), "O dono do grão que sai." (Saída), none before the direction is chosen | yes | none | "Escolha o produtor ou o estoque da companhia." (the API says "…o estoque próprio.", under the field the screen's own text wins) | `partners.producer` (a partner id) or `own_stock: true`, never both |
+| 1 | Produtor | `PartnerCombobox`, placeholder "Escolha o produtor", `typeFirst="producer"` (lists the producers, and "Digite para buscar em todos os parceiros."), with the special first option "Estoque da companhia" (no partner; the spec writes "Estoque próprio", Q-M3). The roles `broker`, `employee`, and `supplier` do not exist in this API (Q-M4). Help: "O dono do grão que entra." (Entrada; "O cliente, dono do grão." until 2026-12-30: Cliente is another field here), "O dono do grão que sai." (Saída), none before the direction is chosen | yes | none | "Escolha o produtor ou o estoque da companhia." (the API says "…o estoque próprio.", under the field the screen's own text wins) | `partners.producer` (a partner id) or `own_stock: true`, never both |
 | 1 on a Saída, + on an Entrada | Cliente (opcional) | `PartnerCombobox`, `typeFirst="customer"`, clearable. On a Saída, right after Produtor, with the help "Quem recebe o grão."; choosing or leaving Saída is announced ("Campo do cliente mostrado" / "Campo do cliente oculto"), and what was chosen goes along | no | none | none | `partners.customer` |
 | 1 | Placa do cavalo | as in `ticket-correction.md`: uppercase, every character that is not a letter or a digit dropped as typed or pasted, `autocapitalize="characters"`, `autocomplete="off"`; helper "Letras e números, sem espaço ou hífen. Exemplo: ABC1D23." | yes (BAL-43) | empty | "Informe a placa do cavalo." (also with no letter or digit in it) | `tractor_plate` |
 | 2 | Peso bruto | `QuantityInput` `base="kg"`, whole kilos, `inputMode="numeric"`, thousands point as typed, suffix "kg" | yes | none | "Informe o peso bruto." · "Use um número inteiro de quilos." · "O peso bruto não pode ser menor que a tara." · "O peso bruto não pode passar de 100.000 kg." | `gross_weight_kg` |
@@ -212,7 +212,7 @@ On `Conferir` on a phone the groups stack, the duplicate `Alert` is the first th
 | + | Motorista (opcional) | `PartnerCombobox`, `typeFirst="driver"`, clearable | no | none | none | `partners.driver` |
 | + | Cerealista (opcional) | `PartnerCombobox`, `typeFirst="grain_merchant"`, clearable | no | none | none | `partners.grain_merchant` |
 
-**Mais dados (opcional) (step 2; user, 2026-12-29, BAL-43).** A `Collapsible` (6.3) whose button is the whole row: the chevron, the name, and, while closed, one line with what is inside ("Descontos, safra, 1ª pesagem, motivo, documento e transporte."; without "safra" when the field is absent, and only "1ª pesagem, motivo, documento e transporte." on a Saída). It starts closed. **It opens by itself** when something in it already has a value (coming back to the step, a restored draft, the Motivo kept by "adicionar outro") and when a field in it has an error, of the screen or of the API: the focus goes to that field, and the group can't be closed until the error is gone. After that it closes only by hand. Nothing in it is ever lost or left out by closing it, and `Conferir` always shows all of it.
+**Mais dados (opcional) (step 2; user, 2026-12-29, BAL-43).** A `Collapsible` (6.3) whose button is the whole row: the chevron, the name, and, while closed, one line with what is inside ("Descontos, safra, 1ª pesagem, motivo, documento, cliente e transporte."; without "safra" when the field is absent, and only "1ª pesagem, motivo, documento e transporte." on a Saída). It starts closed. **It opens by itself** when something in it already has a value (coming back to the step, a restored draft, the Motivo kept by "adicionar outro"), when a restored draft left out a trailer plate, when the date of the 2ª pesagem falls in more than one safra of the crop (so the help of Safra is read; the person may close it, and it opens again at another such date), and when a field in it has an error, of the screen or of the API: the focus goes to that field, and the group can't be closed until the error is gone. After that it closes only by hand. Nothing in it is ever lost or left out by closing it, and `Conferir` always shows all of it.
 
 **Live line (step 2).** "Peso líquido {x} kg" under the tara, worked out from the two fields (display only), with the sacas in parentheses when the chosen product is grain ("18.000 kg (300 sc)": category from the picked product's own data, no second read). With a net weight of 0 (gross equal to tara) an `Alert` `info` (`role="status"`) says "O peso líquido fica em 0 kg: o ticket não vai para o estoque." (the ticket is registered "Fora do estoque", AC-1).
 

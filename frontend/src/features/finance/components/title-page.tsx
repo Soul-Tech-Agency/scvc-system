@@ -94,7 +94,7 @@ import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
-import { REVERSAL_LABEL, TITLE_REVERSAL, movesNoMoney, reversalText } from "../lib/settlement-lines";
+import { TITLE_REVERSAL, movesNoMoney, reversalLabel, reversalText } from "../lib/settlement-lines";
 import { REDO_TEXTS, canRedoSettlement, closesWhenReversed, settlementActionName } from "../lib/settlement-redo";
 import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
@@ -585,10 +585,12 @@ function AccountName({
   settlement,
   kind,
   total,
+  titleStatus,
 }: {
   settlement: TitleDetail["settlements"][number];
   kind: TitleKind;
   total: number;
+  titleStatus: string;
 }) {
   const canRead = useCan("transaction:read");
   const canReadContracts = useCan("contract:read");
@@ -606,7 +608,7 @@ function AccountName({
   if (settlement.offset_purpose === TITLE_REVERSAL) {
     return (
       <span className="flex flex-col wrap-anywhere">
-        <span>{REVERSAL_LABEL}</span>
+        <span>{reversalLabel(titleStatus)}</span>
         {settlement.reversal ? (
           <span className="text-sm text-muted-foreground">{reversalText(settlement.reversal)}</span>
         ) : null}
@@ -825,7 +827,7 @@ function SettlementsSection({
                   </TableCell>
                   <TableCell className="px-2 text-right tabular-nums">{settlement.installment_number}</TableCell>
                   <TableCell className="min-w-24 px-2 whitespace-normal">
-                    <AccountName settlement={settlement} kind={kind} total={title.amount} />
+                    <AccountName settlement={settlement} kind={kind} total={title.amount} titleStatus={title.status} />
                   </TableCell>
                   <TableCell className="px-2 text-right">
                     <Money value={settlement.amount} />
@@ -889,7 +891,7 @@ function SettlementsSection({
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">Conta</dt>
                 <dd className="text-right">
-                  <AccountName settlement={settlement} kind={kind} total={title.amount} />
+                  <AccountName settlement={settlement} kind={kind} total={title.amount} titleStatus={title.status} />
                 </dd>
                 <dt className="text-muted-foreground">Valor</dt>
                 <dd className="text-right">

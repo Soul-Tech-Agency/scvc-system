@@ -481,11 +481,15 @@ describe("ManualTicketPage QA", () => {
         }),
       });
       renderManual(<ManualTicketPage />);
-      await reachReview({ plate: "ABC1D23" });
+      await toMoreData();
+      await userEvent.click(screen.getByRole("button", { name: "Adicionar placa da carreta" }));
+      await userEvent.type(screen.getByRole("textbox", { name: "Placa 1 da carreta" }), "DEF2G34");
+      await next("Conferir");
       await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
       await stepHeading("As pesagens");
       expect(await screen.findByText("Informe no máximo 5 placas da carreta.")).toBeInTheDocument();
-      for (const call of error.mock.calls) expect(String(call[0])).not.toContain("ABC1D23");
+      await waitFor(() => expect(screen.getByRole("textbox", { name: "Placa 1 da carreta" })).toHaveFocus());
+      for (const call of error.mock.calls) expect(String(call[0])).not.toMatch(/ABC1D23|DEF2G34/);
     });
 
     it("keeps the review and the typed values after a 500, and says the answer was lost", async () => {

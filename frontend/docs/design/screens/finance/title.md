@@ -164,7 +164,7 @@ One row per baixa not removed, in the order the API sends (`settlements` of `GET
 |---|---|---|---|
 | Data | `settled_on` | right | `settled_on` |
 | Parcela | the number | right | `installment_number` |
-| Conta | the account's name (a link to `/financeiro/lancamentos?conta={account_id}` with `transaction:read`); an account removed since reads "Conta removida". The line that undid the conta (`offset_purpose` `reversal`) reads "Estorno da conta" and, below it in `text-muted-foreground`, why and who: "Venda cancelada, por Maria", only the reason when no person did it | left | `account_id`, `account_name`, `offset_purpose`, `reversal` |
+| Conta | the account's name (a link to `/financeiro/lancamentos?conta={account_id}` with `transaction:read`); an account removed since reads "Conta removida". The line that undid the conta (`offset_purpose` `reversal`) reads "Estorno da conta", or "Estorno de parte da conta" while the conta is not `reversed` (a sale that left a fixação takes only its share), and, below it in `text-muted-foreground`, why and who: "Venda cancelada, por Maria", only the reason when no person did it | left | `account_id`, `account_name`, `offset_purpose`, `reversal` |
 | Valor | what it took off the parcela | right | `amount` |
 | Juros e multa | `Money`; "R$ 0,00" when none | right | `interest` |
 | Desconto | `Money` | right | `discount` |
