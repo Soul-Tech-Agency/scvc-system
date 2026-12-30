@@ -6,8 +6,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, apply_scale_change, scale_change_action,
-    stock_json,
+    TicketAliasMap, TicketLabels, TicketSources, apply_scale_change, ensure_old_one_reviewed,
+    month_closed, scale_change_action, stock_json,
 };
 use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
@@ -75,6 +75,15 @@ impl DecideScaleChangeUseCase {
                 ticket.decline_scale_change(user_id, &reason, now)?;
             }
             ScaleChangeDecision::Apply => {
+                if let Some(month) = before
+                    .as_ref()
+                    .and_then(|change| aliases.closed_for_change(&ticket, change))
+                {
+                    return Err(month_closed(month));
+                }
+                if ticket.awaits_open_month() {
+                    ensure_old_one_reviewed(self.ticket_repository.as_ref(), &ticket).await?;
+                }
                 if let Some(movement_id) =
                     ticket.apply_scale_change_in_review(user_id, &reason, now)?
                 {

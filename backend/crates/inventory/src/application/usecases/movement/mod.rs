@@ -17,14 +17,14 @@ use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, BalanceChange, EventEnvelope, MovementRegistered, ORIGIN_GRAIN_DEBT,
 };
-use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, PeriodScope, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::undo_check::UndoneOperations;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    NegativeBalance, Registration,
+    ClosedMonth, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::{LabelIds, Labels, load_labels, rule};
@@ -40,6 +40,7 @@ pub const INSUFFICIENT_STOCK: &str = "insufficient_stock";
 pub const NEGATIVE_BALANCE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 pub const INVALID: &str = "invalid";
 pub const APPLICATION_REQUIRED: &str = "application_required";
+pub const PERIOD_CLOSED: &str = "period_closed";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -263,9 +264,36 @@ fn registered(
         }
         Registration::Overflow(_, line) => Err(balance_overflow(line)),
         Registration::Unavailable(entity) => Err(UseCaseError::NotFound(entity)),
+        Registration::PeriodClosed(closed) => Err(period_closed(closed, None)),
         Registration::AlreadyProcessed => Err(unexpected(
             "a movement without an inbox entry was reported as already processed",
         )),
+    }
+}
+
+/// `other_company`: the name of the company whose month is closed, when it isn't the actor's.
+pub(crate) fn period_closed(closed: ClosedMonth, other_company: Option<&str>) -> UseCaseError {
+    let month = closed.month.format("%m/%Y");
+    let (message, scope) = if let Some(name) = other_company {
+        (
+            format!(
+                "O mês {month} está fechado na empresa {name}. Lançamentos entre empresas precisam do mês aberto nas duas."
+            ),
+            PeriodScope::Intercompany,
+        )
+    } else {
+        (
+            format!(
+                "O mês {month} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês."
+            ),
+            PeriodScope::Month,
+        )
+    };
+    UseCaseError::PeriodClosed {
+        message,
+        scope,
+        month: closed.month,
+        account_id: None,
     }
 }
 

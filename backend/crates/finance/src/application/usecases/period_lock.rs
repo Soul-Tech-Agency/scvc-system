@@ -53,7 +53,7 @@ pub fn refusal_of(
         }
         ClosedPeriod::Month { month } => refused(
             format!(
-                "O mês {} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.",
+                "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
                 format_month(month)
             ),
             PeriodScope::Month,
@@ -313,6 +313,18 @@ pub async fn check_month(
         .first()
     {
         Some(month) => Err(refusal_of(ClosedPeriod::Month { month: *month }, None, false).into()),
+        None => Ok(()),
+    }
+}
+
+/// `check_month` for a write that moves the stock: nothing is refused while the stock lock is off.
+pub async fn check_stock_month(
+    repositories: &Repositories,
+    company_id: Uuid,
+    date: NaiveDate,
+) -> Result<(), UseCaseError> {
+    match PeriodTouch::stock(company_id, date) {
+        Some(_) => check_month(repositories, company_id, date).await,
         None => Ok(()),
     }
 }

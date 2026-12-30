@@ -599,6 +599,7 @@ function MonthView({ month }: { month: string }) {
           closedAt={target.close?.closed_at ?? null}
           closedByName={target.close?.closed_by_name ?? null}
           preview={target.reopen_preview}
+          stockLocked={detail.locks.stock}
           ownerCount={detail.owner_count}
           onReopened={() => afterWrite("")}
           onRefresh={refresh}

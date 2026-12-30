@@ -600,6 +600,7 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     scale_responsible_name: null,
     scale_responsible_user_id: null,
     second_weighing_at: "2026-10-14T13:00:00Z",
+    closed_month: null,
     stock_movement_id: null,
     stock_rejection: null,
     stock_rejection_title_id: null,

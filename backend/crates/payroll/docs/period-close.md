@@ -17,5 +17,5 @@ While month M is closed in the financeiro:
 | The employee time sheet | not this lock: `staff` keeps its own "mês fechado" (`crates/staff/docs/time-clock.md`) |
 | The company purge and the PDFs' retention purge | keep running, audited (Q-19) |
 
-- **Message:** "O mês {mm/aaaa} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês." (*proposed*). Screens say "fechado no financeiro" so it is never confused with the time sheet's close.
+- **Message:** "O mês {mm/aaaa} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês." (*proposed*). Screens say "fechado no financeiro" so it is never confused with the time sheet's close.
 - A run of M is corrected after the close only through a reopen ("Reabrir mês" or an account's reopen, owner, with a reason), then the month is closed again.

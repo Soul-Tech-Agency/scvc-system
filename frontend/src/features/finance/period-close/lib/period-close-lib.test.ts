@@ -157,11 +157,12 @@ describe("alsoReopens", () => {
         accountName: "Sicredi Principal",
         month: "2026-11",
         preview: { account_months: ["2026-11", "2026-12"], company_months: ["2026-11", "2026-12"] },
+        stockLocked: true,
       }),
     ).toEqual([
       "Sicredi Principal em 12/2026",
-      "O mês 11/2026 (valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias)",
-      "O mês 12/2026 (valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias)",
+      "O mês 11/2026 (valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e estoque)",
+      "O mês 12/2026 (valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e estoque)",
     ]);
   });
 
@@ -171,6 +172,7 @@ describe("alsoReopens", () => {
         accountName: "Caixa",
         month: "2026-11",
         preview: { account_months: ["2026-11"], company_months: [] },
+        stockLocked: true,
       }),
     ).toEqual([]);
   });
@@ -183,7 +185,7 @@ describe("texts", () => {
   });
 
   it("lists what a reopened month frees (T-73, T-112)", () => {
-    expect(DIALOG_TEXTS.alsoMonth("2026-11", DIALOG_TEXTS.alsoMonthDetail())).toBe("O mês 11/2026 (valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias)");
+    expect(DIALOG_TEXTS.alsoMonth("2026-11", DIALOG_TEXTS.alsoMonthDetail(false))).toBe("O mês 11/2026 (valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias)");
     expect(DIALOG_TEXTS.reopenMonthBody(false)).toBe(
       "Só o mês reabre: valores não cobrados, contas pagas por outra pessoa e pagamentos entre companhias deste mês voltam a aceitar alterações. As contas continuam fechadas.",
     );
@@ -205,7 +207,7 @@ describe("texts", () => {
   });
 
   it("says what the month does not lock yet for each kind of company", () => {
-    expect(DIALOG_TEXTS.notLockedYet(true, false)).toBe("O mês fechado ainda não trava notas fiscais, Funrural, folha, compensações da troca por insumos nem estoque.");
+    expect(DIALOG_TEXTS.notLockedYet(true, false)).toBe("O mês fechado ainda não trava notas fiscais, preço das compras de grão, Funrural, folha, compensações da troca por insumos nem estoque.");
     expect(DIALOG_TEXTS.notLockedYet(false, false)).toBe(
       "O mês fechado ainda não trava notas fiscais, folha, compensações da troca por insumos nem estoque.",
     );

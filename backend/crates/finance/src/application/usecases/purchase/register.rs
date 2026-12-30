@@ -18,6 +18,7 @@ use crate::application::usecases::commercial::{
     check_over_purchase_contract, price_purchase, purchase_title,
 };
 use crate::application::usecases::contract::register::check_harvest;
+use crate::application::usecases::period_lock;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
     added, choose_taxes, month_changes, months_json, name_paths, payees,
@@ -28,6 +29,7 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft};
 use crate::enterprise::value_objects::calendar::start_of;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
@@ -201,6 +203,12 @@ impl RegisterPurchaseUseCase {
             ));
         }
         require_partner(&self.ports, actor.company_id(), request.producer_id).await?;
+        period_lock::check_stock_month(
+            &self.repositories,
+            actor.company_id(),
+            request.purchased_on,
+        )
+        .await?;
         let product = find_product(&self.ports, actor.company_id(), request.product_id).await?;
         if !product.is_grain() {
             return Err(rule("product_not_grain", PRODUCT_NOT_GRAIN));
@@ -327,6 +335,10 @@ impl RegisterPurchaseUseCase {
         let mut changes = Changes::audited(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), purchase.id()));
         changes.monthly_withholdings = months;
+        changes.periods.extend(PeriodTouch::stock(
+            actor.company_id(),
+            purchase.purchased_on(),
+        ));
         changes.events.push(EventEnvelope::new(
             actor,
             &PurchaseRegistered {
@@ -347,7 +359,7 @@ impl RegisterPurchaseUseCase {
             changes.touched_contracts.push(contract);
         }
         write_books(&books, &mut changes);
-        self.repositories.unit_of_work.commit(changes).await?;
+        period_lock::commit(&self.repositories, changes).await?;
 
         self.respond(actor, purchase, negative_balances, false)
             .await
@@ -2473,5 +2485,33 @@ mod tests {
             assert!(action.subject_ids.contains(&kit.broker));
             assert!(action.subject_ids.contains(&kit.producer));
         }
+    }
+
+    #[tokio::test]
+    async fn a_purchase_dated_in_a_closed_month_is_refused_and_writes_nothing() {
+        let kit = Kit::new();
+        with_stock(&kit, 1_000);
+        kit.store.close_month(kit.company_id, date("2026-02-01"));
+        kit.store.close_month(Uuid::now_v7(), date("2026-03-01"));
+        let usecase = RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let on = |day: &str| {
+            let mut request = request(&kit, 100, "2026-03-10");
+            request.purchased_on = date(day);
+            request
+        };
+
+        let refused = usecase.handle(&kit.owner(), on("2026-02-28")).await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-02-01")
+        ));
+        assert_eq!(kit.store.commits(), 0);
+        assert!(kit.store.events().is_empty());
+        usecase
+            .handle(&kit.owner(), on("2026-03-01"))
+            .await
+            .unwrap();
+        assert_eq!(kit.store.commits(), 1);
     }
 }

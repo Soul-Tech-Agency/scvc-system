@@ -18,6 +18,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::board_price_directory::BoardPriceDirectory;
+use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
@@ -112,6 +113,7 @@ pub fn router(
     harvest_closings: Arc<dyn HarvestClosingDirectory>,
     covered_tickets: Arc<dyn CoveredTickets>,
     undo_guard: Arc<dyn UndoGuard>,
+    closed_months: Arc<dyn ClosedMonths>,
     limits: BatchLimits,
     grain_debts: GrainDebtDirectories,
     stock_changes: Arc<dyn StockChangeDirectory>,
@@ -119,13 +121,14 @@ pub fn router(
     let products: Arc<dyn ProductRepository> = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests: Arc<dyn HarvestRepository> = Arc::new(PgHarvestRepository::new(pool.clone()));
     let movements: Arc<dyn MovementRepository> = Arc::new(
-        PgMovementRepository::new(pool.clone())
+        PgMovementRepository::new(pool.clone(), closed_months.clone())
             .with_covered_tickets(covered_tickets)
             .with_undo_guard(undo_guard.clone()),
     );
     let balances: Arc<dyn StockBalanceRepository> =
         Arc::new(PgStockBalanceRepository::new(pool.clone()));
-    let debts: Arc<dyn GrainDebtRepository> = Arc::new(PgGrainDebtRepository::new(pool));
+    let debts: Arc<dyn GrainDebtRepository> =
+        Arc::new(PgGrainDebtRepository::new(pool, closed_months));
 
     let usecases = UseCases {
         register_product: RegisterProductUseCase::new(products.clone()),
@@ -403,6 +406,7 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::board_price_directory::FakeBoardPriceDirectory;
+    use crate::application::ports::fakes::closed_months::FakeClosedMonths;
     use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
@@ -432,6 +436,10 @@ mod tests {
     }
 
     async fn api(pool: &PgPool) -> Api {
+        api_with(pool, Arc::new(FakeClosedMonths::default())).await
+    }
+
+    async fn api_with(pool: &PgPool, closed_months: Arc<dyn ClosedMonths>) -> Api {
         migrate(pool).await;
         let company_id = Uuid::now_v7();
         let joao = Uuid::now_v7();
@@ -444,6 +452,7 @@ mod tests {
                 Arc::new(FakeHarvestClosingDirectory::default()),
                 Arc::new(FakeCoveredTickets::default()),
                 Arc::new(FakeUndoCheck::default()),
+                closed_months,
                 BatchLimits::default(),
                 grain_debt_directories(),
                 Arc::new(FakeStockChangeDirectory::default()),
@@ -1252,6 +1261,7 @@ mod tests {
             Arc::new(FakeHarvestClosingDirectory::default()),
             Arc::new(FakeCoveredTickets::default()),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeClosedMonths::default()),
             BatchLimits::default(),
             grain_debt_directories(),
             Arc::new(FakeStockChangeDirectory::default()),
@@ -1409,6 +1419,7 @@ mod tests {
             Arc::new(FakeHarvestClosingDirectory::default()),
             Arc::new(FakeCoveredTickets::default()),
             Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeClosedMonths::default()),
             BatchLimits::default(),
             grain_debt_directories(),
             Arc::new(FakeStockChangeDirectory::default()),
@@ -1664,7 +1675,7 @@ mod tests {
             actions: Vec::new(),
             events: Vec::new(),
         };
-        PgMovementRepository::new(pool.clone())
+        PgMovementRepository::with_open_months(pool.clone())
             .register(&[entry], None, &records)
             .await
             .unwrap();
@@ -2527,6 +2538,7 @@ mod tests {
                 Arc::new(FakeHarvestClosingDirectory::default()),
                 Arc::new(FakeCoveredTickets::default()),
                 Arc::new(FakeUndoCheck::default()),
+                Arc::new(FakeClosedMonths::default()),
                 BatchLimits::default(),
                 grain_debt_directories(),
                 Arc::new(FakeStockChangeDirectory::default()),
@@ -2556,5 +2568,242 @@ mod tests {
         .unwrap();
 
         assert_eq!(marks, [None, None, Some(true)]);
+    }
+
+    fn october() -> chrono::NaiveDate {
+        "2026-10-01".parse().unwrap()
+    }
+
+    fn assert_closed(answer: &(StatusCode, Value), index: Option<u64>) {
+        let (status, body) = answer;
+        assert_eq!(*status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "period_closed", "{body}");
+        assert_eq!(body["error"]["index"].as_u64(), index, "{body}");
+        assert_eq!(
+            body["error"]["message"],
+            "O mês 10/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês."
+        );
+    }
+
+    async fn movements(pool: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM inventory.movements")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_manual_movement_of_a_closed_month_is_refused_alone_in_a_batch_and_in_its_preview(
+        pool: PgPool,
+    ) {
+        let months: Arc<FakeClosedMonths> = Arc::default();
+        let api = api_with(&pool, months.clone()).await;
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        let entry = |occurred_at: &str| {
+            json!({
+                "kind": "entry",
+                "occurred_at": occurred_at,
+                "lines": [{ "product_id": diesel["id"], "quantity": 1_000, "cost": 600 }]
+            })
+        };
+        let (inside, outside) = ("2026-10-31T23:59:59-03:00", "2026-11-01T00:00:00-03:00");
+        months.close(api.company_id, october());
+
+        let alone = api
+            .owner(Method::POST, "/movements", Some(entry(inside)))
+            .await;
+        assert_closed(&alone, None);
+        for items in [[inside, outside], [outside, inside]] {
+            let index = items.iter().position(|at| *at == inside).unwrap() as u64;
+            let body = json!({ "movements": items.map(entry) });
+            for uri in ["/movements/batch/preview", "/movements/batch"] {
+                let answer = api.owner(Method::POST, uri, Some(body.clone())).await;
+                assert_closed(&answer, Some(index));
+            }
+        }
+        assert_eq!(movements(&pool).await, 0);
+
+        api.created("/movements", entry(outside)).await;
+        months.reopen(api.company_id, october());
+        api.created("/movements", entry(inside)).await;
+        assert_eq!(movements(&pool).await, 2);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_reversal_of_a_movement_in_a_closed_month_is_refused_until_it_is_reopened(
+        pool: PgPool,
+    ) {
+        let months: Arc<FakeClosedMonths> = Arc::default();
+        let api = api_with(&pool, months.clone()).await;
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        api.created(
+            "/movements",
+            json!({
+                "kind": "entry",
+                "occurred_at": "2026-10-15T12:00:00-03:00",
+                "lines": [{ "product_id": diesel["id"], "quantity": 1_000, "cost": 600 }]
+            }),
+        )
+        .await;
+        let transfer = api
+            .created(
+                "/movements",
+                json!({
+                    "kind": "transfer",
+                    "occurred_at": "2026-10-16T12:00:00-03:00",
+                    "transfer_purpose": "sale",
+                    "lines": [
+                        { "product_id": diesel["id"], "quantity": 400 },
+                        { "product_id": diesel["id"], "owner_id": api.joao, "quantity": 400 }
+                    ]
+                }),
+            )
+            .await;
+        months.close(api.company_id, october());
+
+        let undo = async || {
+            api.owner(
+                Method::POST,
+                &format!("/movements/{}/reverse", transfer["id"].as_str().unwrap()),
+                Some(json!({ "reason": "Lançado errado" })),
+            )
+            .await
+        };
+
+        assert_closed(&undo().await, None);
+        assert_eq!(movements(&pool).await, 2);
+
+        months.reopen(api.company_id, october());
+        let (status, body) = undo().await;
+
+        assert!(status.is_success(), "{body}");
+        assert_eq!(movements(&pool).await, 3);
+        let on_the_original_day: bool = sqlx::query_scalar(
+            "SELECT occurred_at = '2026-10-16T12:00:00-03:00' FROM inventory.movements WHERE kind = 'reversal'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(on_the_original_day);
+    }
+
+    #[derive(Default)]
+    struct UnansweredOnce(std::sync::atomic::AtomicBool);
+
+    #[async_trait::async_trait]
+    impl ClosedMonths for UnansweredOnce {
+        async fn closed(
+            &self,
+            _: Uuid,
+            _: &[chrono::NaiveDate],
+        ) -> Result<std::collections::BTreeSet<chrono::NaiveDate>, shared_kernel::RepositoryError>
+        {
+            if self.0.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return Ok(Default::default());
+            }
+            Err(sqlx::Error::PoolTimedOut.into())
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn an_unanswered_month_check_writes_nothing_and_trying_again_works(pool: PgPool) {
+        let api = api_with(&pool, Arc::new(UnansweredOnce::default())).await;
+        let diesel = api
+            .created("/products", json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" }))
+            .await;
+        let entry = json!({
+            "kind": "entry",
+            "occurred_at": "2026-10-15T12:00:00-03:00",
+            "lines": [{ "product_id": diesel["id"], "quantity": 1_000, "cost": 600 }]
+        });
+
+        let (status, _) = api
+            .owner(Method::POST, "/movements", Some(entry.clone()))
+            .await;
+
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(movements(&pool).await, 0);
+        api.created("/movements", entry).await;
+        assert_eq!(movements(&pool).await, 1);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_transfer_between_companies_needs_the_month_open_in_both(pool: PgPool) {
+        migrate(&pool).await;
+        let (matriz, filial) = (Uuid::now_v7(), Uuid::now_v7());
+        let user_id = Uuid::now_v7();
+        let months: Arc<FakeClosedMonths> = Arc::default();
+        let router = router(
+            pool.clone(),
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeMembershipDirectory::default().allowing(
+                filial,
+                user_id,
+                "stock_entry_exit:create",
+            )),
+            Arc::new(
+                FakeCompanyDirectory::default()
+                    .with(matriz, "11222333000181")
+                    .with(filial, "11222333000262"),
+            ),
+            Arc::new(FakeHarvestClosingDirectory::default()),
+            Arc::new(FakeCoveredTickets::default()),
+            Arc::new(FakeUndoCheck::default()),
+            months.clone(),
+            BatchLimits::default(),
+            grain_debt_directories(),
+            Arc::new(FakeStockChangeDirectory::default()),
+        );
+        let api = |company_id| Api {
+            router: router.clone(),
+            company_id,
+            user_id,
+            joao: Uuid::now_v7(),
+        };
+        let diesel = json!({ "name": "Diesel S10", "category": "fuel", "subcategory": "diesel_s10", "unit": "liter" });
+        let here = api(matriz).created("/products", diesel.clone()).await;
+        let there = api(filial).created("/products", diesel).await;
+        api(matriz)
+            .created(
+                "/movements",
+                json!({
+                    "kind": "entry",
+                    "occurred_at": "2026-10-01T00:00:00-03:00",
+                    "lines": [{ "product_id": here["id"], "quantity": 1_000, "cost": 600 }]
+                }),
+            )
+            .await;
+        let transfer = json!({
+            "kind": "transfer",
+            "occurred_at": "2026-10-20T12:00:00-03:00",
+            "lines": [
+                { "product_id": here["id"], "quantity": 400 },
+                { "company_id": filial, "product_id": there["id"], "quantity": 400 }
+            ]
+        });
+        let send = || {
+            let api = api(matriz);
+            let transfer = transfer.clone();
+            async move { api.owner(Method::POST, "/movements", Some(transfer)).await }
+        };
+
+        months.close(matriz, october());
+        assert_closed(&send().await, None);
+        months.reopen(matriz, october());
+        months.close(filial, october());
+        let (status, body) = send().await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["code"], "period_closed");
+        assert_eq!(
+            body["error"]["message"],
+            "O mês 10/2026 está fechado na empresa Empresa 11222333000262. Lançamentos entre empresas precisam do mês aberto nas duas."
+        );
+        assert_eq!(movements(&pool).await, 1);
+        months.reopen(filial, october());
+        assert_eq!(send().await.0, StatusCode::CREATED);
     }
 }

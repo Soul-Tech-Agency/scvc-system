@@ -164,6 +164,7 @@ struct RefusedExitRow {
     quantity_grams: i64,
     customer_id: Option<Uuid>,
     second_weighing_at: DateTime<Utc>,
+    old_one_in_review: bool,
 }
 
 pub async fn find_refused_own_stock_exits(
@@ -174,9 +175,12 @@ pub async fn find_refused_own_stock_exits(
     from: DateTime<Utc>,
     to: DateTime<Utc>,
 ) -> Result<Vec<RefusedExitSummary>, RepositoryError> {
-    let rows: Vec<RefusedExitRow> = sqlx::query_as(
+    let rows: Vec<RefusedExitRow> = sqlx::query_as(concat!(
         "SELECT t.id, t.scale_code, pa.product_id, t.final_weight_grams AS quantity_grams,
-                ca.partner_id AS customer_id, t.second_weighing_at
+                ca.partner_id AS customer_id, t.second_weighing_at,
+                k.stock_rejection = 'period_closed' AND EXISTS (SELECT 1",
+        old_one_in_review!(),
+        ") AS old_one_in_review
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id
          JOIN weighing.ticket_products p ON p.ticket_id = t.id
@@ -189,11 +193,12 @@ pub async fn find_refused_own_stock_exits(
          LEFT JOIN weighing.participant_aliases ca ON ca.id = cp.alias_id
          WHERE t.company_id = $1 AND t.direction = 'outbound' AND t.deleted_at IS NULL
            AND NOT t.third_party AND pra.own_stock AND pa.product_id = ANY($2)
-           AND k.stock_status = 'rejected' AND k.stock_rejection = 'insufficient_stock'
+           AND k.stock_status = 'rejected'
+           AND k.stock_rejection IN ('insufficient_stock', 'period_closed')
            AND (k.harvest_id = $3 OR k.harvest_id IS NULL)
            AND t.second_weighing_at BETWEEN $4 AND $5
-         ORDER BY t.second_weighing_at, t.id",
-    )
+         ORDER BY t.second_weighing_at, t.id"
+    ))
     .bind(company_id)
     .bind(product_ids)
     .bind(harvest_id)
@@ -211,6 +216,7 @@ pub async fn find_refused_own_stock_exits(
             quantity_grams: row.quantity_grams,
             customer_id: row.customer_id,
             second_weighing_at: row.second_weighing_at,
+            old_one_in_review: row.old_one_in_review,
         })
         .collect())
 }
@@ -848,6 +854,7 @@ mod tests {
                     quantity_grams: 18_000_000,
                     customer_id: Some(r.buyer),
                     second_weighing_at: "2026-02-01T00:00:00-03:00".parse().unwrap(),
+                    old_one_in_review: false,
                 },
                 RefusedExitSummary {
                     id: last,
@@ -856,9 +863,65 @@ mod tests {
                     quantity_grams: 18_000_000,
                     customer_id: None,
                     second_weighing_at: "2026-07-01T10:00:00-03:00".parse().unwrap(),
+                    old_one_in_review: false,
                 },
             ]
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn flags_the_redo_of_an_exit_deleted_at_the_scale_until_a_person_reviews_it(
+        pool: PgPool,
+    ) {
+        migrate(&pool).await;
+        let r = Refusals::new(&pool).await;
+        let old = r.s.exit(r.exit("2026-03-01T12:00:00-03:00")).await;
+        let new =
+            r.s.exit(Exit {
+                rejection: "period_closed",
+                ..r.exit("2026-03-01T12:20:00-03:00")
+            })
+            .await;
+        sqlx::query(
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'posted', stock_rejection = NULL, stock_movement_id = $2
+             WHERE ticket_id = $1",
+        )
+        .bind(old)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let found = async || {
+            let exits = r.find().await;
+            exits
+                .iter()
+                .map(|exit| (exit.id, exit.old_one_in_review))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(found().await, [(new, false)]);
+
+        sqlx::query(
+            "INSERT INTO weighing.ticket_scale_removals
+               (id, ticket_id, status, outcome, detected_at, created_at)
+             VALUES ($1, $2, 'in_review', 'pending', now(), now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(old)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(found().await, [(new, true)]);
+
+        sqlx::query(
+            "UPDATE weighing.ticket_scale_removals
+             SET status = 'kept', outcome = 'kept', kept_at = now(), kept_by_user_id = $1",
+        )
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(found().await, [(new, false)]);
     }
 
     type Excluded = fn(&Refusals<'_>, Uuid, Uuid) -> Exit;

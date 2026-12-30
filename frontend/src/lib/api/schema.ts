@@ -12758,6 +12758,11 @@ export interface components {
             partial: boolean;
             products: components["schemas"]["PreviewProductData"][];
             /**
+             * @description The refused tickets left out: each may redo one deleted at the scale and not reviewed yet
+             * @example 0
+             */
+            tickets_in_review: number;
+            /**
              * Format: int64
              * @example 6059800
              */
@@ -19149,6 +19154,12 @@ export interface components {
             changed_at_scale_at: string | null;
             changes: components["schemas"]["FieldChangeData"][];
             /**
+             * @description The month (`yyyy-MM`) closed in the financeiro that keeps the change from being applied
+             *     until it is reopened.
+             * @example 2026-11
+             */
+            closed_month: string | null;
+            /**
              * @description Why the person accepted or kept; null on a change decided before the reason was asked.
              * @example Conferi com o ticket de papel
              */
@@ -19302,7 +19313,7 @@ export interface components {
         /** @enum {string} */
         ScaleRemovalStatusData: "open" | "reverting" | "in_review" | "excluded" | "kept" | "returned";
         /** @enum {string} */
-        ScaleReviewReasonData: "auto_off" | "backlog" | "insufficient_stock" | "stock_rejected" | "linked" | "daily_cap" | "linked_after_reversal" | "producer_change" | "product_change" | "customer_change" | "direction_change" | "third_party_change" | "date_other_harvest" | "harvest_unknown";
+        ScaleReviewReasonData: "auto_off" | "backlog" | "insufficient_stock" | "stock_rejected" | "linked" | "daily_cap" | "linked_after_reversal" | "producer_change" | "product_change" | "customer_change" | "direction_change" | "third_party_change" | "date_other_harvest" | "harvest_unknown" | "month_closed";
         ScaleReviewSummaryBody: {
             data: components["schemas"]["ScaleReviewSummaryData"];
         };
@@ -19318,6 +19329,11 @@ export interface components {
              * @example 0
              */
             changes: number;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            months_closed: number;
             /**
              * Format: int64
              * @example 1
@@ -20859,6 +20875,12 @@ export interface components {
         TicketData: {
             /** Format: date-time */
             alerted_at: string | null;
+            /**
+             * @description The ticket's month (`yyyy-MM`, second weighing in Brasília) while it is closed in the
+             *     financeiro. A ticket refused with `period_closed` is posted by itself once it reopens.
+             * @example 2026-11
+             */
+            closed_month: string | null;
             corrected: boolean;
             corrections: components["schemas"]["TicketCorrectionData"][];
             /** Format: date-time */
@@ -41972,7 +41994,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written */
+            /** @description `invalid` (with `field`); `grain_debt_charge_unconfirmed` without `confirmed: true`; `grain_debt_charge_value_too_small` when quantity × price is under R$ 0,01; `residue_debt_grain_only` for a residue product; `grain_debt_charge_not_grain`; `shareholder_debt_in_account` for a sócio; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro; the `Idempotency-Key` already saved a charge with another body (`idempotency_key_reused`), or that charge was reversed since (`idempotency_record_removed`). Nothing is written */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -42314,7 +42336,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents */
+            /** @description What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -49118,7 +49140,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity and line cost, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every partner balance the reversal left below zero, which only a confirmed manual reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements` */
+            /** @description The movement, now with `reversed_by_id`. The reversal mirrors it (origin `reversal`; the same product, owner, line `harvest_id`, quantity, line cost and `occurred_at`, opposite sign); the original never changes. Reversible: a `purchase` or `sale` transfer, an entry of an input purchase (every entry of the purchase together), and (ADR 0032) a manual exit, loss or adjustment. A manual entry, a manual transfer, a reversal and the origins `ticket`, `field_application` and `harvest_closing` are not. `negative_balances` lists every partner balance the reversal left below zero, which only a confirmed manual reversal can do (empty otherwise), with `quantity` null without `stock_balance:read`, as on `POST /movements` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -49172,7 +49194,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
+            /** @description `grain_debt_charge_reversal_unavailable` for a grain-debt charge (not reversible yet, nothing written); `period_closed`, with the month, when the original's month is closed in the financeiro (nothing written; an owner reopens it first); `movement_not_reversible` with `error.reason` (`already_reversed`, `is_reversal` or `not_reversible`); `harvest_closing_in_force` with `error.harvest_id` (manual reversals only: a closing in force, partial included, on the original's `used_in_harvest_id` or a line's `harvest_id`); `exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details` (a manual exit that covers a ticket marked "Não lançar"; undo the mark first); `title_has_settlements` when the purchase, input purchase, sale or withdrawal it undoes still has a payment, receipt or other baixa (reverse it first), with the account's name in the message and `title_id` and `title_kind` (`payable` or `receivable`) in `error.details` for who has `title:read`; `negative_balance_unconfirmed` with `error.balance` (a manual reversal taking a partner's balance below zero without `confirm_negative_balance`); `insufficient_stock` (with `error.balance` on a manual reversal of the company's own stock, flag or not; as today on the other reversals); `invalid` on `reason`, or with `field` `lines.<index>.quantity` when a balance would pass the largest quantity or value it holds */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -65837,7 +65859,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the possible duplicates (`stock_status=rejected&possible_duplicate=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning of the reviews is shown only to them */
+            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the ones in `months_closed` and the possible duplicates (`stock_status=rejected&possible_duplicate=false&awaiting_month=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning of the reviews is shown only to them */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -73958,6 +73980,7 @@ export interface operations {
                 /** @example manual */
                 origin?: string;
                 possible_duplicate?: boolean;
+                awaiting_month?: boolean;
                 do_not_post?: boolean;
                 /** @description `true`: only the removed tickets; otherwise they are left out */
                 removed?: boolean;
@@ -73971,7 +73994,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked "Não lançar", or is in the stock and one of the two was typed by hand (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked "Não lançar", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
+            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked "Não lançar", or is in the stock and one of the two was typed by hand (`rejected` with `possible_duplicate`), `false` the others. `awaiting_month=true` keeps the tickets refused because their month is closed (`rejected` with `period_closed`), `false` the others. `do_not_post=true` keeps the tickets marked "Não lançar", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -74371,7 +74394,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
+            /** @description Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket that waits for its closed month and may redo one deleted at the scale and still in review (`old_ticket_in_review`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -74642,7 +74665,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid `reason` (`invalid`, with `field`), or the ticket isn't marked (`ticket_not_marked`) */
+            /** @description Invalid `reason` (`invalid`, with `field`), the ticket isn't marked (`ticket_not_marked`), or it may redo one deleted at the scale, still in the stock and not reviewed yet (`old_ticket_in_review`, naming the old one) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -74791,7 +74814,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked "Não lançar", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it) */
+            /** @description The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket refused because its month is closed that may redo one deleted at the scale, still in the stock and not reviewed yet (`old_ticket_in_review`, naming the old one); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked "Não lançar", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -74976,7 +74999,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is "Excluído na balança" (`ticket_removed_at_scale`); or `reason` or the stored version is invalid (`invalid`, with `field`) */
+            /** @description The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is "Excluído na balança" (`ticket_removed_at_scale`); it waits for its month and may redo a ticket deleted at the scale and not reviewed yet (`old_ticket_in_review`); or `reason` or the stored version is invalid (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

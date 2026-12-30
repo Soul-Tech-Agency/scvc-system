@@ -70,6 +70,7 @@ impl finance::TicketDirectory for WeighingTicketDirectory {
             quantity_grams: exit.quantity_grams,
             customer_id: exit.customer_id,
             second_weighing_at: exit.second_weighing_at,
+            old_one_in_review: exit.old_one_in_review,
         })
         .collect())
     }
@@ -489,6 +490,7 @@ mod tests {
                 quantity_grams: 18_000_000,
                 customer_id: None,
                 second_weighing_at: "2026-03-01T12:00:00-03:00".parse().unwrap(),
+                old_one_in_review: false,
             }]
         );
     }

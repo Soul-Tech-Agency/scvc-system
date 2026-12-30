@@ -153,7 +153,7 @@ Two steps, nothing marked until the stock undoes the posting.
 
 The warning follows the ticket while the dialog is open. If it changes (the ticket came back to the scale, or was deleted there), the checkbox "Entendi e quero continuar" appears below it, unticked, and the undo needs it. While the ticket is being read again, the button is disabled. The undo reads the ticket again before sending: if the read fails, the error shows in an `Alert` and nothing is sent; if the warning changed, the new one shows and nothing is sent. Closing the dialog during that read sends nothing.
 
-Buttons "Cancelar" (initial focus stays on "Motivo") and `destructive` "Desfazer o não lançar"; pending "Desfazendo…". `POST /tickets/{id}/do-not-post/undo` `{ reason }`. Toast by the answer: "Ticket enviado ao estoque." · "O ticket está aguardando vínculo." · "Marca desfeita." (other cases, also "Conferir duplicado"). 409, 403, 404 as in section 2; `ticket_not_marked`: the API's message and "Atualizar".
+Buttons "Cancelar" (initial focus stays on "Motivo") and `destructive` "Desfazer o não lançar"; pending "Desfazendo…". `POST /tickets/{id}/do-not-post/undo` `{ reason }`. Toast by the answer: "Ticket enviado ao estoque." · "O ticket está aguardando vínculo." · "Marca desfeita." (other cases, also "Conferir duplicado"). 409, 403, 404 as in section 2; `ticket_not_marked`: the API's message and "Atualizar". `old_ticket_in_review` (the ticket may redo one deleted at the scale and not reviewed): the API's message, which names the ticket to review first; the mark stays.
 
 ## 6. List
 

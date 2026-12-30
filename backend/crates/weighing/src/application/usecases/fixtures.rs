@@ -10,6 +10,7 @@ use shared_kernel::{Actor, Caller};
 use uuid::Uuid;
 
 use crate::application::ports::fakes::closed_harvests::FakeClosedHarvests;
+use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::membership_directory::FakeMembershipDirectory;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
@@ -138,6 +139,7 @@ pub struct World {
     pub soybean: Uuid,
     pub diesel: Uuid,
     pub harvest: Uuid,
+    pub closed_months: Arc<FakeClosedMonths>,
 }
 
 impl World {
@@ -153,6 +155,7 @@ impl World {
             soybean: Uuid::now_v7(),
             diesel: Uuid::now_v7(),
             harvest: Uuid::now_v7(),
+            closed_months: Arc::default(),
         }
     }
 
@@ -236,6 +239,7 @@ impl World {
             products: self.store.clone(),
             participants: self.store.clone(),
             discounts: self.store.clone(),
+            closed_months: self.closed_months.clone(),
         }
     }
 

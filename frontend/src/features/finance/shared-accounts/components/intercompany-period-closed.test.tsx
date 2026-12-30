@@ -141,7 +141,7 @@ describe("intercompany payment refused by a closed month (AC-27)", () => {
   });
 
   it("shows a refusal of a settlement from the company's own account in the form, not in a toast", async () => {
-    const own = "O mês 11/2026 está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.";
+    const own = "O mês 11/2026 está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.";
     serveAccounts([anAccount()]);
     serveOffered([CARD_OFFER]);
     server.use(

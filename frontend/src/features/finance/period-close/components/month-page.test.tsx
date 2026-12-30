@@ -71,7 +71,7 @@ describe("MonthPage", () => {
     expect(within(table).getByRole("link", { name: "Ver Caixa da balança em 07/2026" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "O que este mês trava" })).toBeInTheDocument();
     expect(screen.getByText("Funrural")).toBeInTheDocument();
-    expect(screen.getByText("O mês fechado ainda não trava notas fiscais, Funrural, folha, compensações da troca por insumos nem estoque.")).toBeInTheDocument();
+    expect(screen.getByText("O mês fechado ainda não trava notas fiscais, preço das compras de grão, Funrural, folha, compensações da troca por insumos nem estoque.")).toBeInTheDocument();
     expect(screen.getByText("Conta Caixa da balança reaberta")).toBeInTheDocument();
     expect(screen.getByText("Motivo: “Nota de julho chegou depois.”")).toBeInTheDocument();
     expect(await seriousAxeViolations()).toEqual([]);
@@ -465,12 +465,13 @@ describe("MonthPage", () => {
     const notYet = "Ainda não trava, mesmo com o mês fechado";
     const closed = state === "closed";
     const stockLine = closed
-      ? "Travado: movimentos, tickets e aplicações deste mês"
+      ? "Travado: entradas e saídas com data neste mês, inclusive de ticket, compra e aplicação"
       : "Aberto: Trava quando o mês fecha";
     expect(within(list).getAllByRole("listitem").map(text)).toEqual([
       `Dinheiro das contas · ${closed ? "Travado: lançamentos, baixas e transferências de cada conta fechada" : "Aberto: Trava conta por conta, quando a conta fecha"}`,
       `Valores não cobrados e contas pagas por outra pessoa · ${closed ? "Travado: com data neste mês" : "Aberto: Trava quando o mês fecha"}`,
       `Notas fiscais recebidas · ${notYet}`,
+      `Preço das compras de grão · ${notYet}`,
       `Funrural · ${notYet}`,
       `Folha de pagamento · ${notYet}`,
       `Compensações da troca por insumos · ${notYet}`,
@@ -493,7 +494,7 @@ describe("MonthPage", () => {
     expect(await screen.findByRole("link", { name: "20/08/2026 · Nota 1234 cancelada na SEFAZ" })).toHaveAttribute("href", "/fiscal/notas/inv-1");
     expect(screen.getAllByText("Alterado após o fechamento").length).toBeGreaterThan(0);
     expect(
-      screen.getByText("O mês fechado ainda não trava notas fiscais, Funrural, folha nem compensações da troca por insumos."),
+      screen.getByText("O mês fechado ainda não trava notas fiscais, preço das compras de grão, Funrural, folha nem compensações da troca por insumos."),
     ).toBeInTheDocument();
   });
 

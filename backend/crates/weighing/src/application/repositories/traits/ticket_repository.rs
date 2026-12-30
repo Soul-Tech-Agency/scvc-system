@@ -180,6 +180,7 @@ pub struct ScaleReviewSummary {
     pub removals: i64,
     pub changes: i64,
     pub reasons_pending: i64,
+    pub months_closed: i64,
     pub awaiting_links: i64,
     pub rejected: i64,
     pub possible_duplicates: i64,
@@ -383,6 +384,9 @@ pub struct TicketFilter {
     pub scale_redo_target: Option<bool>,
     pub origin: Option<OriginFilter>,
     pub possible_duplicate: Option<bool>,
+    /// `Some(true)`: only the tickets refused because their month is closed; `Some(false)`: only
+    /// the others.
+    pub awaiting_month: Option<bool>,
     pub do_not_post: Option<bool>,
     /// `false` hides the removed tickets; `true` shows only them.
     pub removed: bool,
@@ -719,6 +723,28 @@ pub trait TicketRepository: Send + Sync {
 
     /// Clears the rollout flag of a ticket the rollout no longer reposts.
     async fn clear_repost_due(&self, company_id: Uuid, id: Uuid) -> Result<(), RepositoryError>;
+
+    /// The (company, month) of the tickets refused with `period_closed`, the month as its first
+    /// day in Brasília; tickets removed or held by a deletion at the scale are left out, and so are
+    /// those that redo one deleted there, still in the stock and waiting for a person's review.
+    async fn months_awaited(&self) -> Result<Vec<(Uuid, NaiveDate)>, RepositoryError>;
+
+    /// The tickets of `months_awaited` in these months that come after `after`, oldest
+    /// `second_weighing_at` first, at most `limit`.
+    async fn awaiting_months(
+        &self,
+        months: &[(Uuid, NaiveDate)],
+        after: Option<&TicketKey>,
+        limit: i64,
+    ) -> Result<Vec<TicketKey>, RepositoryError>;
+
+    /// Which of these tickets, refused with `period_closed` or marked "Não lançar" (the mark
+    /// forgets the refusal), may redo one deleted at the scale, still in the stock and waiting for a person's review, each with the old ticket's code.
+    async fn old_ones_in_review(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<(Uuid, String)>, RepositoryError>;
 
     async fn awaiting_alerts(
         &self,

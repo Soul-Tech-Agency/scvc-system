@@ -32,6 +32,7 @@ use crate::enterprise::entities::title::InstallmentDraft;
 use crate::enterprise::value_objects::calendar::{format_date, start_of};
 use crate::enterprise::value_objects::freight_method::FreightMethod;
 use crate::enterprise::value_objects::freight_terms::FreightTerms;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -233,6 +234,12 @@ impl RegisterInputPurchaseUseCase {
         if let Some(freight) = &freight {
             require_partner(&self.ports, actor.company_id(), freight.carrier_id()).await?;
         }
+        period_lock::check_stock_month(
+            &self.repositories,
+            actor.company_id(),
+            purchase.purchased_on(),
+        )
+        .await?;
         let category = self
             .repositories
             .categories
@@ -349,6 +356,10 @@ impl RegisterInputPurchaseUseCase {
             changes.freights.push(Stored::New(freight));
         }
         changes.input_purchases.push(Stored::New(purchase.clone()));
+        changes.periods.extend(PeriodTouch::stock(
+            actor.company_id(),
+            purchase.purchased_on(),
+        ));
         changes.titles.push(Stored::New(title));
         period_lock::commit(&self.repositories, changes)
             .await
@@ -749,5 +760,33 @@ mod tests {
             "4521"
         );
         assert_eq!(action.subject_ids, [kit.supplier]);
+    }
+
+    #[tokio::test]
+    async fn an_input_purchase_dated_in_a_closed_month_is_refused_and_writes_nothing() {
+        let kit = Kit::new();
+        kit.store.close_month(kit.company_id, date("2026-02-01"));
+        kit.store.close_month(Uuid::now_v7(), date("2026-03-01"));
+        let usecase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let on = |day: &str| {
+            let mut request = request(&kit);
+            request.purchased_on = date(day);
+            request
+        };
+
+        let refused = usecase.handle(&kit.owner(), on("2026-02-28")).await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-02-01")
+        ));
+        assert_eq!(kit.store.commits(), 0);
+        assert!(kit.store.events().is_empty());
+        usecase
+            .handle(&kit.owner(), on("2026-03-01"))
+            .await
+            .unwrap();
+        assert_eq!(kit.store.commits(), 1);
     }
 }

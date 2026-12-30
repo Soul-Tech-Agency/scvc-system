@@ -1,6 +1,6 @@
 # Balança: para revisar
 
-**Route:** `/balanca/revisao` (the tab and filters in the address: `?aba=exclusoes|alteracoes`, `balanca={id}`, `mostrar=revisar|sem-motivo`, `busca`, `pagina`) · **Layout:** App · **Users:** the office clerk (decides each ticket), the owner or manager (follows what the scale deleted or changed and decides what the system did not), the scale operator (reads; phone) · **Permission to open:** owner or `ticket:read`; the decisions and the reason need `ticket:update` · **Company kind:** grain merchant only (a farm gets the "not available" state, 6.7) · **Sidebar:** Balança > "Para revisar" (`navigation.md`)
+**Route:** `/balanca/revisao` (the tab and filters in the address: `?aba=exclusoes|alteracoes|mes-fechado`, `balanca={id}`, `mostrar=revisar|sem-motivo`, `busca`, `pagina`) · **Layout:** App · **Users:** the office clerk (decides each ticket), the owner or manager (follows what the scale deleted or changed and decides what the system did not), the scale operator (reads; phone) · **Permission to open:** owner or `ticket:read`; the decisions and the reason need `ticket:update` · **Company kind:** grain merchant only (a farm gets the "not available" state, 6.7) · **Sidebar:** Balança > "Para revisar" (`navigation.md`)
 
 Rules: `docs/product/features/scale-app.md` (AC-58 to AC-90, decisions of 2026-12-03), `docs/product/features/ticket-correction.md` (AC-16 to AC-30), `docs/adr/0008-ticket-removed-at-scale.md` (Delta 1 §2 to §4, §8; Revisions 1 to 3; §R10). Module: `backend/crates/weighing/docs/` (stock, tickets, corrections). Patterns: `design-system.md` 3.3 (the bell that leads here), 6.1, 6.5, 6.6, 6.7, 6.9, 6.22 (the phone rules this screen follows where they fit), 6.26, 6.27, 7.2, 7.4, 8, 9. Related specs: `scale-removal-reason.md` (the reason, used here), `scale-review-banner.md` (the warning that leads here), `ticket-scale-status.md` (the same status on the ticket).
 
@@ -90,6 +90,14 @@ The "Alterações" tab, same frame, item:
 
 Phone (360 px): one column, the same items, the facts stacked; the two decision buttons full width at 44 px, stacked (the one that changes the stock on top, `outline`; the other under it); "Mais ações" (`outline`, 44 px, icon `MoreHorizontal` and the word) under them. The tabs share the width (two items at 44 px), counts inside the label. The filters: the search inline, "Balança" and "Mostrar" in the "Filtros" sheet of 6.26 when the company has two scales or more; with one scale there is no "Balança" filter, and "Mostrar" is a `ToggleGroup` below the search (two 44 px buttons). The items read top to bottom as the desktop block, with "Por que está aqui" always before the buttons.
 
+### The "Mês fechado" tab (user, 2026-12-26)
+
+"Mês fechado ({n})" lists, oldest weighing first, the tickets the stock refused because their month is closed (`scale_review=month_closed`, count `months_closed`). They ask for no decision: "Este ticket é de {mm/aaaa}, que está fechado. Nada foi lançado no estoque nem na venda. Quando o mês for reaberto, ele entra sozinho.", then "Reabra o mês para lançar." for an owner and "Só um dono pode reabrir o mês." for anyone else. The same notice shows on the ticket's page. Once the month no longer holds it and until the ticket enters: "Este ticket entra no estoque em instantes. Se ele pode ser o refeito de um ticket excluído na balança, entra depois que o antigo for revisado."
+
+In "Alterações", a correction held by a closed month reads "A balança corrigiu o peso deste ticket de {antes} para {depois}, mas o mês {mm/aaaa} está fechado. Nada mudou no estoque nem na venda." (net weights; "A balança corrigiu este ticket, mas…" when the weight is the same), with "Reabra o mês para aplicar a correção." or "Um dono precisa reabrir o mês para aplicar a correção."; "Aceitar" is not offered while the month is closed. After it: "Já dá para aplicar a correção."
+
+The undo dialogs warn first: "O mês {mm/aaaa} está fechado. O estorno leva a data do lançamento, então um dono precisa reabrir o mês antes." (*proposed*; user, 2026-12-29: an undo takes the original day). The stock refuses it while the month is closed, and the ticket stays in the stock with "O mês deste lançamento está fechado no financeiro. Peça a um dono para reabrir o mês e tente de novo."
+
 ## Components
 
 `PageHeader`, `Tabs` (the two panels share the page; one URL parameter, `aba`; arrow keys move between tabs), `FilterBar` (`SearchInput`, `Select` "Balança"; 6.26), `ToggleGroup` (type single, "Mostrar"), `ReviewItem` (local to `features/weighing`: the bordered block, a `section` with the ticket code as its heading), `StatusBadge`, `Badge` (link chips, outline), `LabeledValue`, `Quantity`, `DateTime`, `Button`, `DropdownMenu`, `Dialog` (the three decisions that carry a field: estornar, manter), `ConfirmDialog` (`simple`: aplicar alteração, manter versão), `ScaleRemovalReasonFields` and the `ScaleRemovalReasonDialog` of `scale-removal-reason.md`, `Alert`, `Empty`, `Skeleton`, `Pagination`, `RequirePermission`.
@@ -117,6 +125,7 @@ The reasons the system stopped (`reasons[]`) as one sentence per reason, in `tex
 | `backlog` | "Exclusão antiga: espera a decisão de uma pessoa." | none |
 | `auto_off` | "O sistema não estorna sozinho: uma pessoa precisa decidir." (user, 2026-12-29; the link "Ligar em Balanças" is gone with the switch) | none |
 | `daily_cap` | "Limite diário de estornos automáticos atingido." (old tickets only) | none |
+| `month_closed` | Exclusões: "O mês deste ticket estava fechado, então o sistema não desfez nada sozinho." Alterações: the notice of "Mês fechado", below | none |
 | `insufficient_stock` | "Grão já consumido: vendido, comprado ou retirado." | none |
 | `stock_rejected` | "O estoque recusou o estorno: {motivo}." (`{motivo}` is the API's code message) | none |
 | `linked_after_reversal` | "Lançamento ligado depois do estorno. O estoque já foi estornado." | the chips |

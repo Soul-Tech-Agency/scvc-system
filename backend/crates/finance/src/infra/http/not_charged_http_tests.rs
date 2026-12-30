@@ -836,7 +836,7 @@ fn assert_month_closed((status, body): (StatusCode, Value)) {
     assert_eq!(
         body["error"]["message"],
         format!(
-            "O mês {} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.",
+            "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
             format_month(today())
         )
     );

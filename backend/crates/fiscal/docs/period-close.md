@@ -15,5 +15,5 @@ A month M is closed when every required account of the company is closed for M, 
 | The mandatory purges (retention, partner's LGPD purge, company purge) | keep running, audited (Q-19) |
 
 - **A late note of a closed month** (decision 3): the owner reopens the month ("Reabrir mês", with a reason) or one of its accounts, the note is attached, and the month is closed again; so the Funrural competence of M stays right.
-- **Message:** "O mês {mm/aaaa} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês." (*proposed*, the designer drafts, the user approves).
+- **Message:** "O mês {mm/aaaa} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês." (*proposed*, the designer drafts, the user approves).
 - **The assistant:** its preview of a write into a closed month shows the refusal.

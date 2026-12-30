@@ -810,7 +810,7 @@ mod tests {
         world.detect_open_removal(ticket.id());
         world.store.update_ticket(ticket.id(), |ticket| {
             ticket
-                .resolve_scale_removal(Vec::new(), None, chrono::Utc::now())
+                .resolve_scale_removal(Vec::new(), &[], chrono::Utc::now())
                 .unwrap();
             let report = crate::enterprise::value_objects::presence::PresenceReport::new(
                 Some(true),

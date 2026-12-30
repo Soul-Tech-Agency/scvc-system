@@ -7,9 +7,11 @@ use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
-use super::{Outcome, insufficient_stock, movement_action, movement_registered, not_after_now};
+use super::{
+    Outcome, insufficient_stock, movement_action, movement_registered, not_after_now, period_closed,
+};
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, NegativeBalance, Registration,
+    AcceptedByFinance, MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::require_system;
@@ -138,7 +140,12 @@ impl RegisterInputPurchaseEntriesUseCase {
         Ok(RegisterInputPurchaseEntriesResponse {
             data: match self
                 .movement_repository
-                .register(&entries, Some(&request.inbox), &records)
+                .register_accepted(
+                    AcceptedByFinance::InputPurchase,
+                    &entries,
+                    &request.inbox,
+                    &records,
+                )
                 .await?
             {
                 Registration::Registered(saved, _) => Outcome::Registered(saved),
@@ -148,6 +155,7 @@ impl RegisterInputPurchaseEntriesUseCase {
                 }
                 Registration::Overflow(..) => return Err(invalid_items()),
                 Registration::Unavailable(entity) => return Err(UseCaseError::NotFound(entity)),
+                Registration::PeriodClosed(closed) => return Err(period_closed(closed, None)),
             },
         })
     }

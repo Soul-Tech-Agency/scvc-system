@@ -93,9 +93,13 @@ impl Bench {
         request.external_id = external_id.to_string();
         let ticket = self.pg.import(request).await;
         self.pg.link().await;
-        crate::infra::jobs::request_ticket_stock(self.pg.pool.clone(), None)
-            .await
-            .unwrap();
+        crate::infra::jobs::request_ticket_stock(
+            self.pg.pool.clone(),
+            crate::infra::database::testing::open_months(),
+            None,
+        )
+        .await
+        .unwrap();
         self.answer(
             ticket.id(),
             StockResult::PostedIn {
@@ -124,6 +128,7 @@ impl Bench {
         crate::infra::jobs::resolve_scale_removals(
             self.pg.pool.clone(),
             Arc::new(FakeTicketLinkDirectory::default()),
+            crate::infra::database::testing::open_months(),
             None,
         )
         .await
@@ -333,6 +338,7 @@ async fn the_routes_list_and_count_a_change_in_review_alike(pool: PgPool) {
         )),
         Arc::new(FakeClosedHarvests::default()),
         Arc::new(FakeManualExits::default()),
+        crate::infra::database::testing::open_months(),
     );
     let get = async |uri: &str| -> Value {
         let mut request = Request::get(uri).body(Body::empty()).unwrap();
@@ -355,7 +361,7 @@ async fn the_routes_list_and_count_a_change_in_review_alike(pool: PgPool) {
     let summary = get("/scale-reviews/summary").await;
     assert_eq!(
         summary["data"],
-        json!({ "removals": 0, "changes": 1, "reasons_pending": 0,
+        json!({ "removals": 0, "changes": 1, "reasons_pending": 0, "months_closed": 0,
                 "awaiting_links": 0, "rejected": 0,
                 "possible_duplicates": 0, "can_decide": true })
     );

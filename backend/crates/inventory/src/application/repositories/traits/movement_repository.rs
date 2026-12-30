@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::value_objects::MovementKind;
@@ -65,6 +66,14 @@ pub struct Shortfall {
     pub resulting: i64,
 }
 
+/// The movement, by its place in the registration, dated in a month its company closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClosedMonth {
+    pub index: usize,
+    pub company_id: Uuid,
+    pub month: NaiveDate,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Registration {
     Registered(Vec<Movement>, Vec<NegativeBalance>),
@@ -72,6 +81,7 @@ pub enum Registration {
     NegativeUnconfirmed(Shortfall),
     Overflow(usize, usize),
     Unavailable(&'static str),
+    PeriodClosed(ClosedMonth),
     AlreadyProcessed,
 }
 
@@ -98,6 +108,26 @@ impl Default for BatchLimits {
             lock_timeout: std::time::Duration::from_secs(3),
             deadline: std::time::Duration::from_secs(10),
         }
+    }
+}
+
+/// What `finance` recorded in the transaction that held its month's key and checked the month,
+/// named by the usecase of that event. Every other movement has its month checked here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AcceptedByFinance {
+    Purchase,
+    InputPurchase,
+    HarvestClosing,
+}
+
+impl AcceptedByFinance {
+    pub fn covers(self, movement: &Movement) -> bool {
+        movement.origin().kind()
+            == match self {
+                AcceptedByFinance::Purchase => OriginKind::Purchase,
+                AcceptedByFinance::InputPurchase => OriginKind::InputPurchase,
+                AcceptedByFinance::HarvestClosing => OriginKind::HarvestClosing,
+            }
     }
 }
 
@@ -138,6 +168,8 @@ pub struct UsedItem {
     pub cost: i64,
 }
 
+/// Every write refuses, with nothing written, a movement of a month its company closed
+/// (`Registration::PeriodClosed`), read under the month's shared period key (ADR 0045 D7.7).
 #[async_trait]
 pub trait MovementRepository: Send + Sync {
     async fn find_by_id(
@@ -193,6 +225,16 @@ pub trait MovementRepository: Send + Sync {
         records: RecordMovements<'_>,
         accounts: &UndoAccounts,
     ) -> Result<ExitReversal, RepositoryError>;
+
+    /// `register` of what the financeiro accepted with the month open: the month of these
+    /// movements is not checked again.
+    async fn register_accepted(
+        &self,
+        accepted: AcceptedByFinance,
+        movements: &[Movement],
+        inbox: &InboxEntry,
+        records: RecordMovements<'_>,
+    ) -> Result<Registration, RepositoryError>;
 
     /// `register` of one movement, claiming the attempt first.
     async fn register_attempt(

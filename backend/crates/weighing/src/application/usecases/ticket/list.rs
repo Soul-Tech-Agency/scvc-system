@@ -42,6 +42,7 @@ pub struct ListTicketsRequest {
     pub scale_redo_target: Option<bool>,
     pub origin: Option<String>,
     pub possible_duplicate: Option<bool>,
+    pub awaiting_month: Option<bool>,
     pub do_not_post: Option<bool>,
     pub removed: Option<bool>,
 }
@@ -112,6 +113,7 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
         scale_redo_target: request.scale_redo_target,
         origin: request.origin.as_deref().map(origin).transpose()?,
         possible_duplicate: request.possible_duplicate,
+        awaiting_month: request.awaiting_month,
         do_not_post: request.do_not_post,
         removed: request.removed.unwrap_or(false),
     })

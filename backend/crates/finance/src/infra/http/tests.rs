@@ -6234,11 +6234,13 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
             quantity_grams: 15_000_000,
             customer_id: Some(api.buyer),
             second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
+            old_one_in_review: false,
         },
     );
     let preview_path = format!("/harvest-closings/preview?harvest_id={}", api.harvest);
 
     let preview = api.ok(Method::GET, &preview_path, None).await;
+    assert_eq!(preview["data"]["tickets_in_review"], 0);
     let product = &preview["data"]["products"][0];
     assert_eq!(product["surplus_quantity"], 15_000_000);
     assert_eq!(product["price_per_sack"], Value::Null);

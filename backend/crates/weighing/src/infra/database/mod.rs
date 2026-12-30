@@ -5,6 +5,65 @@ macro_rules! normalized_code {
     };
 }
 
+/// Whether the ticket `n` may be the redo of `o`, deleted at the scale; the 48 hours around the
+/// deletion are the caller's.
+macro_rules! may_redo {
+    () => {
+        "n.scale_id = o.scale_id AND n.direction = o.direction AND n.id <> o.id
+               AND (SELECT p.alias_id FROM weighing.ticket_participants p
+                    WHERE p.ticket_id = n.id AND p.partner_type = 'producer')
+                   IS NOT DISTINCT FROM
+                   (SELECT p.alias_id FROM weighing.ticket_participants p
+                    WHERE p.ticket_id = o.id AND p.partner_type = 'producer')
+               AND (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = n.id)
+                   IS NOT DISTINCT FROM
+                   (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = o.id)
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.new_ticket_id = n.id AND d.status <> 'rejected')
+               AND NOT EXISTS (
+                 SELECT 1 FROM weighing.ticket_scale_redos d
+                 WHERE d.old_ticket_id = o.id AND d.new_ticket_id = n.id)"
+    };
+}
+
+/// The tickets `o` deleted at the scale that a person has yet to review, still in the stock, that
+/// the ticket `t` may redo: the two would count the same load.
+macro_rules! old_one_in_review {
+    () => {
+        concat!(
+            " FROM weighing.tickets n
+               JOIN weighing.tickets o ON o.company_id = n.company_id AND o.deleted_at IS NULL
+               JOIN weighing.ticket_stock ok ON ok.ticket_id = o.id
+                AND ok.stock_status IN ('requested', 'posted', 'reversal_requested')
+               JOIN weighing.ticket_scale_removals r ON r.ticket_id = o.id
+                AND r.status IN ('open', 'reverting', 'in_review')
+               WHERE n.id = t.id
+                 AND (EXISTS (
+                        SELECT 1 FROM weighing.ticket_scale_redos d
+                        WHERE d.old_ticket_id = o.id AND d.new_ticket_id = n.id
+                          AND d.status <> 'rejected')
+                      OR (NOT EXISTS (
+                            SELECT 1 FROM weighing.ticket_scale_redos d
+                            WHERE d.old_ticket_id = o.id AND d.status <> 'rejected')
+                          AND n.created_at
+                              BETWEEN coalesce(r.removed_at_scale_at, r.detected_at)
+                                      - interval '48 hours'
+                                  AND coalesce(r.removed_at_scale_at, r.detected_at)
+                                      + interval '48 hours'
+                          AND ",
+            may_redo!(),
+            "))"
+        )
+    };
+}
+
+macro_rules! no_old_one_in_review {
+    () => {
+        concat!(" AND NOT EXISTS (SELECT 1", old_one_in_review!(), ")")
+    };
+}
+
 #[cfg(test)]
 mod auto_reversal_tests;
 pub mod company_data_repository;
@@ -82,6 +141,7 @@ pub(crate) mod testing {
     use sqlx::PgPool;
     use uuid::Uuid;
 
+    use crate::application::ports::fakes::closed_months::FakeClosedMonths;
     use crate::application::repositories::traits::scale_repository::ScaleRepository;
     use crate::application::repositories::traits::ticket_repository::{
         Admission, Admit, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice, Decide,
@@ -111,6 +171,10 @@ pub(crate) mod testing {
         outbox.create_schema("outbox");
         outbox.run(pool).await.unwrap();
         crate::migrate(pool).await.unwrap();
+    }
+
+    pub fn open_months() -> Arc<FakeClosedMonths> {
+        Arc::default()
     }
 
     pub async fn outbox_types(pool: &PgPool) -> Vec<String> {
@@ -157,6 +221,7 @@ pub(crate) mod testing {
     pub struct PgWorld {
         pub pool: PgPool,
         pub world: World,
+        pub closed_months: Arc<FakeClosedMonths>,
     }
 
     impl PgWorld {
@@ -167,7 +232,11 @@ pub(crate) mod testing {
                 .register(&world.scale, &action(world.scale.id()))
                 .await
                 .unwrap();
-            Self { pool, world }
+            Self {
+                pool,
+                world,
+                closed_months: Arc::default(),
+            }
         }
 
         pub fn sources(&self) -> TicketSources {
@@ -181,6 +250,7 @@ pub(crate) mod testing {
                     crate::application::ports::fakes::closed_harvests::FakeClosedHarvests::default(
                     ),
                 ),
+                self.closed_months.clone(),
             )
         }
 
@@ -613,6 +683,27 @@ pub(crate) mod testing {
             id: Uuid,
         ) -> Result<(), RepositoryError> {
             self.inner.clear_repost_due(company_id, id).await
+        }
+
+        async fn months_awaited(&self) -> Result<Vec<(Uuid, NaiveDate)>, RepositoryError> {
+            self.inner.months_awaited().await
+        }
+
+        async fn awaiting_months(
+            &self,
+            months: &[(Uuid, NaiveDate)],
+            after: Option<&TicketKey>,
+            limit: i64,
+        ) -> Result<Vec<TicketKey>, RepositoryError> {
+            self.inner.awaiting_months(months, after, limit).await
+        }
+
+        async fn old_ones_in_review(
+            &self,
+            company_id: Uuid,
+            ids: &[Uuid],
+        ) -> Result<Vec<(Uuid, String)>, RepositoryError> {
+            self.inner.old_ones_in_review(company_id, ids).await
         }
 
         async fn awaiting_alerts(

@@ -34,6 +34,7 @@ function serveCounting() {
           removals: calls,
           changes: 0,
           reasons_pending: 0,
+          months_closed: 0,
           awaiting_links: 0,
           rejected: 0,
           possible_duplicates: 0,
@@ -57,6 +58,7 @@ describe("scale review summary rules", () => {
 
   it("sums removals and changes and caps the label at 99+", () => {
     expect(scaleReviewCount(undefined)).toBe(0);
+    expect(scaleReviewCount({ removals: 2, changes: 3, months_closed: 4 })).toBe(9);
     expect(scaleReviewCount({ removals: 2, changes: 3 })).toBe(5);
     expect(scaleReviewCountLabel(99)).toBe("99");
     expect(scaleReviewCountLabel(100)).toBe("99+");
@@ -173,6 +175,7 @@ describe("scale review summary refresh", () => {
                   removals: 1,
                   changes: 0,
                   reasons_pending: 0,
+                  months_closed: 0,
                   awaiting_links: 0,
                   rejected: 0,
                   possible_duplicates: 0,

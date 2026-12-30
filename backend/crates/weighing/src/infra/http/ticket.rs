@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, error_response};
@@ -635,11 +635,34 @@ pub struct ScaleChangeData {
     /// Why the person accepted or kept; null on a change decided before the reason was asked.
     #[schema(required = true, example = "Conferi com o ticket de papel")]
     decision_reason: Option<String>,
+    /// The month (`yyyy-MM`) closed in the financeiro that keeps the change from being applied
+    /// until it is reopened.
+    #[schema(required = true, example = "2026-11")]
+    closed_month: Option<String>,
+}
+
+fn month_text(month: NaiveDate) -> String {
+    month.format("%Y-%m").to_string()
 }
 
 impl ScaleChangeData {
-    fn new(change: &ScaleChange, labels: &TicketLabels, amounts_visible: bool) -> Self {
+    fn new(
+        ticket: &Ticket,
+        change: &ScaleChange,
+        labels: &TicketLabels,
+        amounts_visible: bool,
+    ) -> Self {
         Self {
+            closed_month: labels
+                .aliases()
+                .closed_for_change(ticket, change)
+                .filter(|_| {
+                    matches!(
+                        change.status(),
+                        ScaleChangeStatus::Open | ScaleChangeStatus::InReview
+                    )
+                })
+                .map(month_text),
             id: change.id(),
             status: change.status().into(),
             detected_at: change.detected_at(),
@@ -852,6 +875,7 @@ data_enum!(ScaleReviewReasonData, ReviewReason, {
     ThirdPartyChange,
     DateOtherHarvest,
     HarvestUnknown,
+    MonthClosed,
 });
 
 data_enum!(RemovalOriginData, RemovalOrigin, { AppReport, Reconciliation });
@@ -1284,6 +1308,10 @@ pub struct TicketData {
     /// With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`
     #[schema(required = true)]
     stock_rejection_title_id: Option<Uuid>,
+    /// The ticket's month (`yyyy-MM`, second weighing in Brasília) while it is closed in the
+    /// financeiro. A ticket refused with `period_closed` is posted by itself once it reopens.
+    #[schema(required = true, example = "2026-11")]
+    closed_month: Option<String>,
     #[schema(required = true)]
     harvest_id: Option<Uuid>,
     #[schema(required = true, example = "Soja 2025/26")]
@@ -1443,6 +1471,7 @@ impl TicketData {
             stock_movement_id: stock.movement_id(),
             stock_rejection: stock.rejection().map(str::to_string),
             stock_rejection_title_id: stock.rejection_title_id(),
+            closed_month: aliases.closed_month(ticket).map(month_text),
             harvest_id: stock.harvest_id(),
             harvest_name: stock
                 .harvest_id()
@@ -1474,12 +1503,12 @@ impl TicketData {
             }),
             scale_change: ticket
                 .latest_scale_change()
-                .map(|change| ScaleChangeData::new(change, labels, amounts_visible)),
+                .map(|change| ScaleChangeData::new(ticket, change, labels, amounts_visible)),
             scale_changes: with_history.then(|| {
                 ticket
                     .scale_changes()
                     .iter()
-                    .map(|change| ScaleChangeData::new(change, labels, amounts_visible))
+                    .map(|change| ScaleChangeData::new(ticket, change, labels, amounts_visible))
                     .collect()
             }),
             scale_redos: None,
@@ -1601,6 +1630,7 @@ pub struct TicketListQuery {
     #[param(example = "manual")]
     origin: Option<String>,
     possible_duplicate: Option<bool>,
+    awaiting_month: Option<bool>,
     do_not_post: Option<bool>,
     /// `true`: only the removed tickets; otherwise they are left out
     removed: Option<bool>,
@@ -1756,7 +1786,7 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(TicketListQuery),
     responses(
-        (status = 200, description = "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked \"Não lançar\", or is in the stock and one of the two was typed by hand (`rejected` with `possible_duplicate`), `false` the others. `do_not_post=true` keeps the tickets marked \"Não lançar\", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark \"Não lançar\", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket", body = TicketListBody),
+        (status = 200, description = "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked \"Não lançar\", or is in the stock and one of the two was typed by hand (`rejected` with `possible_duplicate`), `false` the others. `awaiting_month=true` keeps the tickets refused because their month is closed (`rejected` with `period_closed`), `false` the others. `do_not_post=true` keeps the tickets marked \"Não lançar\", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark \"Não lançar\", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket", body = TicketListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -1797,6 +1827,7 @@ pub async fn list(
                 scale_redo_target: query.scale_redo_target,
                 origin: query.origin,
                 possible_duplicate: query.possible_duplicate,
+                awaiting_month: query.awaiting_month,
                 do_not_post: query.do_not_post,
                 removed: query.removed,
             },
@@ -1891,7 +1922,7 @@ pub async fn get(
         (status = 403, description = "Missing `ticket:update`, or not a user: an integration key never corrects a ticket (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role; for a manual ticket, a product or partner not in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
+        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket that waits for its closed month and may redo one deleted at the scale and still in review (`old_ticket_in_review`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -2018,7 +2049,7 @@ pub async fn purge(_actor: Actor, ApiPath(_id): ApiPath<Uuid>) -> UseCaseError {
         (status = 403, description = "Missing `ticket:update`, or `post_anyway` by an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed; or no such harvest in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked \"Não lançar\", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it)", body = ErrorBody),
+        (status = 422, description = "The ticket is not `rejected` or `reverted` (`ticket_not_repostable`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket refused because its month is closed that may redo one deleted at the scale, still in the stock and not reviewed yet (`old_ticket_in_review`, naming the old one); a ticket of the same load (tractor plate, direction and Brasília day of the second weighing) is marked \"Não lançar\", or is in the stock and one of the two was typed by hand, and `post_anyway` didn't come (`possible_duplicate`, naming it)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -2177,7 +2208,7 @@ pub async fn mark_do_not_post(
         (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid `reason` (`invalid`, with `field`), or the ticket isn't marked (`ticket_not_marked`)", body = ErrorBody),
+        (status = 422, description = "Invalid `reason` (`invalid`, with `field`), the ticket isn't marked (`ticket_not_marked`), or it may redo one deleted at the scale, still in the stock and not reviewed yet (`old_ticket_in_review`, naming the old one)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -2393,7 +2424,7 @@ pub struct ScaleChangeDecisionBody {
         (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is \"Excluído na balança\" (`ticket_removed_at_scale`); or `reason` or the stored version is invalid (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "The ticket has no change in review (`scale_change_not_in_review`); it is `requested` (`ticket_not_posted`); it is \"Excluído na balança\" (`ticket_removed_at_scale`); it waits for its month and may redo a ticket deleted at the scale and not reviewed yet (`old_ticket_in_review`); or `reason` or the stored version is invalid (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -2601,6 +2632,8 @@ pub struct ScaleReviewSummaryData {
     changes: i64,
     #[schema(example = 5)]
     reasons_pending: i64,
+    #[schema(example = 1)]
+    months_closed: i64,
     #[schema(example = 2)]
     awaiting_links: i64,
     #[schema(example = 1)]
@@ -2622,6 +2655,7 @@ impl ScaleReviewSummaryBody {
                 removals: summary.removals,
                 changes: summary.changes,
                 reasons_pending: summary.reasons_pending,
+                months_closed: summary.months_closed,
                 awaiting_links: summary.awaiting_links,
                 rejected: summary.rejected,
                 possible_duplicates: summary.possible_duplicates,
@@ -2638,7 +2672,7 @@ impl ScaleReviewSummaryBody {
     tag = "weighing",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the possible duplicates (`stock_status=rejected&possible_duplicate=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning of the reviews is shown only to them", body = ScaleReviewSummaryBody),
+        (status = 200, description = "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the ones in `months_closed` and the possible duplicates (`stock_status=rejected&possible_duplicate=false&awaiting_month=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning of the reviews is shown only to them", body = ScaleReviewSummaryBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),

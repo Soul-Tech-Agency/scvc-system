@@ -91,6 +91,7 @@ describe("ticket view", () => {
       text: "A conta da venda ou da retirada deste ticket tem baixa. Estorne a baixa na conta e desfaça o lançamento de novo.",
       code: null,
     });
+    expect(reversalRejection("period_closed").text).toContain("reabrir o mês");
     expect(reversalRejection("x")).toEqual({ text: "O estoque recusou desfazer o lançamento.", code: "x" });
   });
 

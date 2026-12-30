@@ -1085,16 +1085,14 @@ describe("TicketPage relaunch dialog", () => {
     release();
   });
 
-  it("shows the API's refusal inside the dialog with a refresh, and disables the confirm", async () => {
+  it.each([
+    ["ticket_not_repostable", "Só um ticket recusado pelo estoque ou com o lançamento desfeito pode ser relançado."],
+    ["old_ticket_in_review", "Este ticket pode ser o refeito do ticket 900. Revise o ticket 900 antes de relançar."],
+  ])("shows the API's refusal %s inside the dialog with a refresh, and disables the confirm", async (code, message) => {
     show(aTicket({ stock_status: "reverted" }), { membership: restrictedTo("ticket:read", "ticket:update") });
     server.use(
       http.post("/tickets/{id}/repost", ({ response }) =>
-        response(422).json(
-          errorBody(
-            "ticket_not_repostable",
-            "Só um ticket recusado pelo estoque ou com o lançamento desfeito pode ser relançado.",
-          ),
-        ),
+        response(422).json(errorBody(code, message)),
       ),
     );
 
@@ -1102,9 +1100,7 @@ describe("TicketPage relaunch dialog", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Relançar no estoque" }));
 
-    expect(
-      await within(dialog).findByText("Só um ticket recusado pelo estoque ou com o lançamento desfeito pode ser relançado."),
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Relançar no estoque" })).toBeDisabled();
   });

@@ -112,6 +112,14 @@ pub struct DetectedChange<'a> {
 }
 
 impl ScaleChange {
+    /// The new date of the second weighing, when the change moves it.
+    pub fn weighing(&self) -> Option<DateTime<Utc>> {
+        self.changes.iter().find_map(|change| match change.after {
+            FieldValue::Moment(at) if change.field == "second_weighing_at" => Some(at),
+            _ => None,
+        })
+    }
+
     pub fn detected(detected: DetectedChange<'_>) -> Self {
         let at = moment(detected.at);
         let reasons = field_reasons(&detected.changes);

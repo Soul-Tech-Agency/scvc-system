@@ -1563,7 +1563,7 @@ impl Ticket {
     pub fn resolve_scale_removal(
         &mut self,
         links: Vec<TicketLink>,
-        gate: Option<ReviewReason>,
+        gates: &[ReviewReason],
         at: DateTime<Utc>,
     ) -> Result<Option<RemovalReversal>, DomainError> {
         let open = self
@@ -1573,14 +1573,13 @@ impl Ticket {
             return Ok(None);
         }
         let mut movement_id = None;
-        let change = if !links.is_empty() {
+        let mut reasons = gates.to_vec();
+        if !links.is_empty() {
+            reasons.push(ReviewReason::Linked);
+        }
+        let change = if !reasons.is_empty() {
             self.change_removal(not_open, |removal| {
-                removal.send_to_review(&[ReviewReason::Linked], links, at);
-                Ok(())
-            })?
-        } else if let Some(reason) = gate {
-            self.change_removal(not_open, |removal| {
-                removal.send_to_review(&[reason], Vec::new(), at);
+                removal.send_to_review(&reasons, links, at);
                 Ok(())
             })?
         } else {
@@ -1888,6 +1887,13 @@ impl Ticket {
     #[cfg(test)]
     pub fn mark_repost_due(&mut self) {
         self.stock.repost_due = true;
+    }
+
+    /// Whether it waits for its month to be reopened in the financeiro, and is not removed.
+    pub fn awaits_open_month(&self) -> bool {
+        !self.is_removed()
+            && self.stock.status == StockStatus::Rejected
+            && self.stock.rejection.as_deref() == Some("period_closed")
     }
 
     /// Whether the rollout of ADR 0013 still owes this ticket its one repost:

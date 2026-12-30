@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { formatWeightKg } from "@/lib/units";
 import { notify } from "@/lib/notify";
 
+import { revertWarning } from "../lib/closed-month";
 import { isManualTicket } from "../lib/manual-ticket";
 import { isHeldAtScale } from "../api/scale-removals";
 import { useRemoveTicket, useRevertTicket, type Ticket } from "../api/tickets";
@@ -90,6 +91,7 @@ export function RevertTicketDialog({
               {ticket.direction === "outbound" ? OUTBOUND_FINANCE : INBOUND_FINANCE}
             </span>
             <span className="mt-3 block">Se o grão já saiu do estoque, o estoque pode recusar.</span>
+            {ticket.closed_month ? <span className="mt-3 block">{revertWarning(ticket.closed_month)}</span> : null}
           </>
         }
         confirmLabel="Desfazer lançamento"

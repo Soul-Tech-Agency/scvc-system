@@ -22,7 +22,7 @@ export const LOCK_TEXTS = {
   account: (account: string, month: string) =>
     `A conta ${account} está fechada em ${formatYearMonth(month)}. Para lançar ou corrigir nesse mês, o dono precisa reabrir a conta.`,
   month: (month: string) =>
-    `O mês ${formatYearMonth(month)} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.`,
+    `O mês ${formatYearMonth(month)} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.`,
   inlineMonth: "Mês fechado",
   inlineAccount: "Conta fechada",
   goToClose: "Ir para o fechamento",
@@ -119,6 +119,7 @@ export function lockLines(stockLocked: boolean): readonly LockLine[] {
       open: "Trava quando o mês fecha",
     },
     { key: "invoices", name: "Notas fiscais recebidas", closed: null, open: NOT_LOCKED_YET },
+    { key: "purchases", name: "Preço das compras de grão", closed: null, open: NOT_LOCKED_YET, grainMerchantOnly: true },
     { key: "funrural", name: "Funrural", closed: null, open: NOT_LOCKED_YET, grainMerchantOnly: true },
     { key: "payroll", name: "Folha de pagamento", closed: null, open: NOT_LOCKED_YET },
     { key: "barter", name: "Compensações da troca por insumos", closed: null, open: NOT_LOCKED_YET },
@@ -132,7 +133,7 @@ export function lockLines(stockLocked: boolean): readonly LockLine[] {
       ? {
           key: "stock",
           name: "Estoque",
-          closed: "Travado: movimentos, tickets e aplicações deste mês",
+          closed: "Travado: entradas e saídas com data neste mês, inclusive de ticket, compra e aplicação",
           open: "Trava quando o mês fecha",
         }
       : { key: "stock", name: "Estoque", closed: null, open: NOT_LOCKED_YET },
@@ -340,7 +341,7 @@ export const DIALOG_TEXTS = {
   alsoAccount: (account: string, month: string) => `${account} em ${formatYearMonth(month)}`,
   alsoMonth: (month: string, detail: string | null) =>
     `O mês ${formatYearMonth(month)}${detail ? ` (${detail})` : ""}`,
-  alsoMonthDetail: () => lockedList(false),
+  alsoMonthDetail: (withStock: boolean) => lockedList(withStock),
   ownersTold: "Os outros donos serão avisados aqui no sistema, com o seu nome e o motivo.",
   onlyOwner: "Fica registrado quem reabriu e o motivo.",
   reopenAccount: "Reabrir conta",
@@ -391,7 +392,7 @@ function lockedList(withStock: boolean): string {
 function notLockedText(withFunrural: boolean, withStock: boolean): string {
   const items = [
     "notas fiscais",
-    ...(withFunrural ? ["Funrural"] : []),
+    ...(withFunrural ? ["preço das compras de grão", "Funrural"] : []),
     "folha",
     "compensações da troca por insumos",
     ...(withStock ? [] : ["estoque"]),

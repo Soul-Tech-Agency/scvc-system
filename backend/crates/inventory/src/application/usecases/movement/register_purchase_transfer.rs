@@ -7,13 +7,13 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, INVALID, OWNER_NOT_FOUND, Outcome, PRODUCT_NOT_FOUND,
-    movement_action, movement_registered, not_after_now, unavailable_code,
+    HARVEST_NOT_FOUND, INSUFFICIENT_STOCK, INVALID, OWNER_NOT_FOUND, Outcome, PERIOD_CLOSED,
+    PRODUCT_NOT_FOUND, movement_action, movement_registered, not_after_now, unavailable_code,
 };
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, MovementRepository, NegativeBalance, Registration,
+    AcceptedByFinance, MovementRecords, MovementRepository, NegativeBalance, Registration,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::require_system;
@@ -149,9 +149,10 @@ impl RegisterPurchaseTransferUseCase {
         };
         match self
             .movement_repository
-            .register(
+            .register_accepted(
+                AcceptedByFinance::Purchase,
                 std::slice::from_ref(&movement),
-                Some(&request.inbox),
+                &request.inbox,
                 &records,
             )
             .await?
@@ -166,6 +167,7 @@ impl RegisterPurchaseTransferUseCase {
                 self.reject(actor, &request, INSUFFICIENT_STOCK).await
             }
             Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,
+            Registration::PeriodClosed(_) => self.reject(actor, &request, PERIOD_CLOSED).await,
             Registration::AlreadyProcessed => Ok(RegisterPurchaseTransferResponse {
                 data: Outcome::Duplicate,
             }),

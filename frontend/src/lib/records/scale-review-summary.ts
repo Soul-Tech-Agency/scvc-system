@@ -12,7 +12,8 @@ export const SCALE_REVIEW_HREF = "/balanca/revisao";
 export const SCALE_REVIEW_SUMMARY_KEY = ["weighing", "scale-reviews", "summary"] as const;
 export const SUMMARY_REFRESH_MS = 60_000;
 
-const NEWER_COUNTS: Pick<ScaleReviewSummary, "awaiting_links" | "rejected" | "possible_duplicates"> = {
+const NEWER_COUNTS: Pick<ScaleReviewSummary, "months_closed" | "awaiting_links" | "rejected" | "possible_duplicates"> = {
+  months_closed: 0,
   awaiting_links: 0,
   rejected: 0,
   possible_duplicates: 0,
@@ -48,9 +49,11 @@ export function canSeeScaleReviewCounter(kind: CompanyKind, membership: Membersh
   return isWeighingCompany(kind) && hasPermission(membership, "ticket:read");
 }
 
-export function scaleReviewCount(summary: Pick<ScaleReviewSummary, "removals" | "changes"> | undefined): number {
+type ReviewCounts = Pick<ScaleReviewSummary, "removals" | "changes"> & Partial<Pick<ScaleReviewSummary, "months_closed">>;
+
+export function scaleReviewCount(summary: ReviewCounts | undefined): number {
   if (!summary) return 0;
-  return summary.removals + summary.changes;
+  return summary.removals + summary.changes + (summary.months_closed ?? 0);
 }
 
 export function scaleReviewCountLabel(count: number): string {

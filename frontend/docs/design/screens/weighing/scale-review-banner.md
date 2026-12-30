@@ -1,6 +1,6 @@
 # Avisos da balança e dos tickets (avisos no sino e contador do menu)
 
-**Route:** none. Four notices in the bell of the header (3.3) and a counter on the sidebar entry "Para revisar" · **Layout:** App · **Users:** the people who can correct tickets: the clerk and the owner (decide); a user with only `ticket:read` (the scale operator) does **not** see the two notices of the reviews (decided 2026-12-03) but sees the two of the tickets, as on the Tickets page before, and the farm-side roles never (a farm has no scale) · **Permission to see the notices:** owner or `ticket:update` for the reviews, `ticket:read` for the tickets; the sidebar counter and the review page stay readable with `ticket:read` · **Company kind:** grain merchant only
+**Route:** none. Five notices in the bell of the header (3.3) and a counter on the sidebar entry "Para revisar" · **Layout:** App · **Users:** the people who can correct tickets: the clerk and the owner (decide); a user with only `ticket:read` (the scale operator) does **not** see the two notices of the reviews (decided 2026-12-03) but sees the three of the tickets, as on the Tickets page before, and the farm-side roles never (a farm has no scale) · **Permission to see the notices:** owner or `ticket:update` for the reviews, `ticket:read` for the tickets; the sidebar counter and the review page stay readable with `ticket:read` · **Company kind:** grain merchant only
 
 Rules: `docs/product/features/scale-app.md` (AC-67, AC-68, AC-85), `docs/adr/0008-ticket-removed-at-scale.md` (§8 and §R6: `GET /scale-reviews/summary`). Patterns: `design-system.md` 3.2 (sidebar), 3.3 (the bell), 6.8, 8. Destination: `scale-review.md`.
 
@@ -14,15 +14,16 @@ While something waits for a person, everyone who can act on it or follow it sees
 
 ## The summary
 
-`GET /scale-reviews/summary` (`ticket:read`) answers `{ removals, changes, reasons_pending, awaiting_links, rejected, can_decide }`:
+`GET /scale-reviews/summary` (`ticket:read`) answers `{ removals, changes, reasons_pending, months_closed, awaiting_links, rejected, can_decide }`:
 
 | Field | Counts |
 |---|---|
 | `removals` | tickets deleted at the scale that wait in "Exclusões" |
 | `changes` | tickets changed at the scale that wait in "Alterações" |
 | `reasons_pending` | tickets deleted at the scale, in any state, without a reason ("Motivo pendente") |
+| `months_closed` | tickets that wait for their closed month to be reopened (`scale-review.md`, "Mês fechado") |
 | `awaiting_links` | tickets of the whole company, in any period, waiting for a link |
-| `rejected` | tickets of the whole company, in any period, refused by the stock, without the possible duplicates: those wait for a check, not for a correction, and are a line of the Tickets page and a notice of their own (3.3) |
+| `rejected` | tickets of the whole company, in any period, refused by the stock, without the possible duplicates: those wait for a check, not for a correction, and are a line of the Tickets page and a notice of their own (3.3); and without the ones in `months_closed`: those need no correction |
 | `can_decide` | not a count: whether the person can decide the reviews (owner or `ticket:update`) |
 
 The shell asks for it when the App layout loads (grain merchant companies only, with `ticket:read`; the bell and the sidebar counter share the one request), when the window gets focus, every 60 seconds (in a hidden tab only with "Som dos avisos" on, so that it can sound: user, 2026-12-27; once the session has ended it stops), and after anything saved that changes a ticket, a review, or the link of a code. A failed read is said inside the bell, with "Tentar de novo" (3.3), so an open bell never says "Nenhum aviso." without knowing it; a 403 or a 404 draws nothing.
@@ -37,6 +38,7 @@ Each is a card of the list in the bell (3.3) and counts as one in the number of 
 | Reasons (Balança) | `can_decide`, and `reasons_pending` above 0 | "Excluído sem motivo", "Excluídos sem motivo" | "1 ticket espera o motivo", "{n} tickets esperam o motivo" | the count | `/balanca/revisao?aba=exclusoes&mostrar=sem-motivo` |
 | Links (Tickets) | `awaiting_links` above 0 | "Aguardando vínculo" | "Ainda não entrou no estoque", "Ainda não entraram no estoque" | the count | `/balanca/tickets?situacao=awaiting_links&periodo=todos` |
 | Rejected (Tickets) | `rejected` above 0 | "Recusado pelo estoque", "Recusados pelo estoque" | "Precisa de correção", "Precisam de correção" | the count | `/balanca/tickets?situacao=rejected&periodo=todos` |
+| Closed month (Tickets) | `months_closed` above 0 | "Esperando o mês reabrir" | "1 ticket entra sozinho depois", "{n} tickets entram sozinhos depois" | the count | `/balanca/revisao?aba=mes-fechado` |
 
 "Aguardando vínculo" has a second link, "Vincular códigos": to `/balanca/codigos/participantes` with `participant_alias:read`, else to `/balanca/codigos/produtos` with `product_alias:read`, else absent.
 
@@ -45,7 +47,7 @@ The notices stay in the bell on `/balanca/revisao` and `/balanca/tickets` too, w
 ```
 +------------------------------------------------+
 | Avisos                                         |
-| (Todos 4) (Balança 2) (Tickets 2)              |
+| (Todos 5) (Balança 2) (Tickets 3)              |
 | [balança] Exclusões e alterações      ( 4 )  > |
 |           para revisar                         |
 |           3 exclusões e 1 alteração            |
@@ -56,6 +58,8 @@ The notices stay in the bell on `/balanca/revisao` and `/balanca/tickets` too, w
 |           Vincular códigos                     |
 | [ticket]  Recusados pelo estoque      ( 3 )  > |
 |           Precisam de correção                 |
+| [ticket]  Esperando o mês reabrir     ( 3 )  > |
+|           3 tickets entram sozinhos depois     |
 +------------------------------------------------+
 ```
 
@@ -63,7 +67,7 @@ On a phone the same list is a sheet from the bottom, with "Fechar".
 
 ## The sidebar counter
 
-The entry "Para revisar" of the group Balança (`navigation.md`: `/balanca/revisao`, icon `ListChecks`, visible with `ticket:read`) carries an `outline` `Badge` at the right with `removals + changes` while it is above 0 (99 at most, "99+" above). The hidden text after the entry's name is "{n} para revisar". The count of reasons is not in the entry (it is not a review). On the collapsed rail the badge becomes a small dot with the entry's hidden text.
+The entry "Para revisar" of the group Balança (`navigation.md`: `/balanca/revisao`, icon `ListChecks`, visible with `ticket:read`) carries an `outline` `Badge` at the right with `removals + changes + months_closed` while it is above 0 (99 at most, "99+" above). The hidden text after the entry's name is "{n} para revisar". The count of reasons is not in the entry (it is not a review). On the collapsed rail the badge becomes a small dot with the entry's hidden text.
 
 ## Components
 

@@ -209,7 +209,7 @@ pub(super) async fn journey_in(
     ] {
         patch(path, body).await;
     }
-    weighing::request_ticket_stock(api.pool.clone(), None)
+    weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
         .await
         .unwrap();
     api.dispatcher.deliver_pending().await;
@@ -261,7 +261,7 @@ pub(super) async fn journey_in(
     ] {
         patch(path, body).await;
     }
-    weighing::request_ticket_stock(api.pool.clone(), None)
+    weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
         .await
         .unwrap();
     api.dispatcher.deliver_pending().await;
