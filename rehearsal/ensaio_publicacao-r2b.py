@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""Ensaio da publicacao 2b: r2a -> junta-52, volta e ida de novo. SO NA NUVEM.
+
+Na raiz do repositorio, com ensaio_publicacao.py e ensaio_publicacao-r1.py na mesma pasta deste arquivo:
+  python3 ensaio_publicacao-r2b.py --pasta PASTA_NOVA
+Reusa o ensaio da r1 e troca so o que muda. Ver LEIA-r2b.md.
+"""
+import datetime as dt
+import importlib.util
+import json
+import sys
+import threading
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_spec = importlib.util.spec_from_file_location("r1", Path(__file__).resolve().parent / "ensaio_publicacao-r1.py")
+r1 = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(r1)
+base, Parada = r1.base, r1.Parada
+
+r1.ANTIGA = "4c3deb7df96e6640ce764a5dd50712c64f375510"
+r1.NOVA = "45d17c58356c5c79a694e949a4ab463b868482f2"
+r1.VOLTA = "67a52e7ceb53a80309522c0df472053d9ac9b791"
+r1.QUANTAS = 56
+r1.TOCADAS += ("finance.contracts", "finance.purchases", "finance.brokerages", "weighing.tickets",
+               "weighing.ticket_stock")
+r1.PADROES.update({
+    ("finance.brokerages", "on_net"): False,
+    ("weighing.tickets", "warns_single_discount"): False,
+})
+r1.ESCRITAS = {
+    "antiga": r1.ESCRITAS["antiga"] + [("post", "/employees"), ("put", "/sales/{id}/allocations")],
+    "nova": [("put", "/sales/{id}/allocations"), ("post", "/intercompany-settlements/both-sides"),
+             ("post", "/employees/{id}/salary-launches/stop")],
+}
+CONTAS = ("SELECT count(*) FROM finance.titles t WHERE t.deleted_at IS NULL AND t.reversed_by_offset_id IS NULL "
+          "AND ((t.origin = 'sale' AND t.origin_id = '{v}') OR (t.origin = 'sale_allocation' AND t.origin_id IN "
+          "(SELECT id FROM finance.sale_allocations WHERE sale_id = '{v}')))")
+ITENS = (
+    "nova: baixa nos dois lados recusada",
+    "volta: ticket dividido aparece e conta uma vez",
+    "volta: conta estornada continua visível",
+    "volta: o que ela não lê se comporta como o documentado",
+    "ida de novo: ticket dividido aparece e conta uma vez",
+)
+
+
+class Montagem(r1.Montagem):
+    def monta_volta(self):
+        """A volta e um commit pronto: aqui so se prova que as tres versoes combinam nas migrations."""
+        def migrations(ref):
+            linhas = (linha.split("\t") for linha in self.git("ls-tree", "-r", ref, "--", "backend").splitlines())
+            return {caminho: meta.split()[2] for meta, caminho in linhas if "/migrations/" in caminho}
+
+        antiga, nova, volta = (migrations(ref) for ref in (r1.ANTIGA, r1.NOVA, r1.VOLTA))
+        faltam = sorted(c for c, blob in antiga.items() if nova.get(c) != blob or volta.get(c) != blob)
+        if faltam:
+            raise Parada(f"DEFEITO DE LANÇAMENTO: migration da r2a ausente ou mudada: {', '.join(faltam[:5])}")
+        if nova != volta:
+            fora = sorted(c for c in {*nova, *volta} if nova.get(c) != volta.get(c))
+            raise Parada(f"DEFEITO DE LANÇAMENTO: a volta não leva as migrations da nova: {', '.join(fora[:5])}")
+        return r1.VOLTA
+
+    def escreve(self, fim=None):
+        super().escreve(fim)
+        if self.pasta and (relatorio := self.pasta / "relatorio.md").is_file():
+            texto = relatorio.read_text(encoding="utf-8")
+            relatorio.write_text(texto.replace("Volta = código de 0198102c com as migrations da nova.",
+                                               f"Volta = {r1.VOLTA[:9]}."), encoding="utf-8")
+
+
+class Estado(r1.Estado):
+    def prepara(self):
+        super().prepara()
+        for nome in ITENS:
+            self.planeja(self.item(nome))
+        self.escreve()
+
+    def foto(self):
+        """Tambem as areas que o ensaio comum nao olha e que esta publicacao muda."""
+        foto = super().foto()
+        for tabela, in self.sql("SELECT schemaname || '.' || tablename FROM pg_tables WHERE schemaname IN "
+                                "('staff', 'procurement', 'farming') AND tablename NOT IN ('_sqlx_migrations', "
+                                "'inbox') ORDER BY 1"):
+            chave = [c for c, in self.sql(
+                "SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid "
+                f"AND a.attnum = ANY (i.indkey) WHERE i.indisprimary AND i.indrelid = '{tabela}'::regclass")]
+            linhas = json.loads(self.sql(f"SELECT coalesce(jsonb_agg(to_jsonb(t)), '[]')::text FROM {tabela} t")[0][0])
+            foto[tabela] = {json.dumps([linha[c] for c in chave] or linha, sort_keys=True): linha for linha in linhas}
+        return foto
+
+    def funcionario_com_salario(self, empresa, nome):
+        parceiro = self.api("POST", "/partners", {"name": nome, "types": ["employee"], "person_kind": "individual"},
+                            empresa=empresa)["id"]
+        return self.api("POST", "/employees", {"partner_id": parceiro, "salary": 200_000, "pay_day": 5,
+                                               "admitted_on": self.hoje.isoformat()}, empresa=empresa)["id"]
+
+    def cria_dados(self):
+        mes = super().cria_dados()
+        self.parado = self.funcionario_com_salario(self.empresas[0], "Funcionário Inventado Um")
+        return mes
+
+    def venda_nova(self, placa, kg):
+        """Ticket de saida digitado e a venda que nasce dele."""
+        e = self.empresas[0]
+        a, (produto, safra) = self.alvos[e], self.produto2[e]
+        ticket = self.api("POST", "/manual-tickets", {
+            "direction": "outbound", "product_id": produto, "own_stock": True, "harvest_id": safra,
+            "partners": {"customer": a["comprador"]}, "gross_weight_kg": 15_000 + kg, "tare_weight_kg": 15_000,
+            "tractor_plate": placa, "reason": "paper_ticket",
+            "second_weighing_at": (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=2)).isoformat()},
+            empresa=e)["id"]
+        self.espera(120, "o ticket de saída no estoque", lambda: self.ticket_lancado(e, ticket))
+        return self.espera(90, "a venda do ticket", lambda: self.api(
+            "GET", f"/sales?ticket_id={ticket}", empresa=e))[0]["id"]
+
+    def contrato(self, **troca):
+        e = self.empresas[0]
+        a = self.alvos[e]
+        return self.api("POST", "/contracts", {
+            **a["comum"], "kind": "sale", "partner_id": a["comprador"], "pricing": "fixed", "price_per_sack": 13_000,
+            "payment_modality": "term", "payment_term_days": 30, **troca}, empresa=e)["id"]
+
+    def grava_na_nova(self):
+        """Uma linha, pela API da nova, de cada coisa que a volta precisa ler ou tem de recusar."""
+        e = self.empresas[0]
+        a, (produto, safra) = self.alvos[e], self.produto2[e]
+
+        # Ticket dividido em dois contratos; ligar antes ao primeiro faz a divisao estornar a conta inteira.
+        self.partes = {self.contrato(): 6_000_000, self.contrato(): 4_000_000}
+        self.venda = self.venda_nova("MNO1P23", 10_000)
+        self.api("PATCH", f"/sales/{self.venda}", {"contract_id": next(iter(self.partes))}, empresa=e)
+        versao = self.api("GET", f"/sales/{self.venda}", empresa=e)["version"]
+        self.api("PUT", f"/sales/{self.venda}/allocations", {"version": versao, "allocations": [
+            {"contract_id": c, "quantity": q} for c, q in self.partes.items()]}, empresa=e)
+        estornadas = self.sql(
+            "SELECT t.id FROM finance.titles t WHERE t.reversed_by_offset_id IS NOT NULL AND t.origin_id IN "
+            f"(SELECT id FROM finance.sale_allocations WHERE sale_id = '{self.venda}' UNION SELECT '{self.venda}')")
+        if not estornadas:
+            raise Parada("a divisão não estornou nenhuma conta: não há o que provar sobre contas estornadas")
+        self.estornada = estornadas[0][0]
+
+        # Baixa nos dois lados: desligada de proposito.
+        caixa = self.api("POST", "/accounts", {"name": "Caixa 2b", "kind": "cash", "opening_balance": 1_000_000,
+                                               "opening_on": self.hoje.isoformat()}, empresa=e)["id"]
+        outra = self.sql(f"SELECT id FROM finance.accounts WHERE company_id = '{self.empresas[1]}' LIMIT 1")[0][0]
+        baixas = "SELECT count(*) FROM finance.settlements"
+        antes = self.sql(baixas)
+        codigo, corpo = self.pede(e, "POST", "/intercompany-settlements/both-sides", {
+            "title_id": self.deve, "version": self.api("GET", f"/titles/{self.deve}", empresa=e)["version"],
+            "account_id": caixa, "other_account_id": outra, "amount": 1_000, "settled_on": self.hoje.isoformat()})
+        self.marca(self.item("nova: baixa nos dois lados recusada"),
+                   400 <= codigo < 500 and "both_sides_payment_off" in json.dumps(corpo) and self.sql(baixas) == antes,
+                   f"respondeu {codigo}; baixas antes e depois iguais: {self.sql(baixas) == antes}")
+
+        # Salario parado: o do funcionario da antiga e o de um que a volta vai apagar.
+        self.apagado = self.funcionario_com_salario(e, "Funcionário Inventado Dois")
+        for funcionario in (self.parado, self.apagado):
+            self.api("POST", f"/employees/{funcionario}/salary-launches/stop",
+                     {"month": self.hoje.strftime("%Y-%m"), "reason": "Parada inventada do ensaio."}, empresa=e)
+
+        # Corretagem sobre o liquido, que a volta nao calcula.
+        corretor = self.api("POST", "/partners", {"name": "Corretor Inventado", "types": ["broker"],
+                                                  "person_kind": "individual"}, empresa=e)["id"]
+        produtor = self.api("POST", "/partners", {"name": "Produtor Inventado", "types": ["producer"],
+                                                  "person_kind": "individual"}, empresa=e)["id"]
+        self.liquido = self.contrato(kind="purchase", partner_id=produtor, brokerage={
+            "broker_id": corretor, "rate": {"kind": "percentage", "value": "0.50"}, "on_net": True,
+            "due_on": (self.hoje + dt.timedelta(days=60)).isoformat()})
+        self.compra = {"producer_id": produtor, "product_id": produto, "harvest_id": safra, "quantity": 600_000,
+                       "purchased_on": self.hoje.isoformat(), "confirm_negative_balance": True}
+
+        # Cotacao guardada como referencia de uma compra com preco digitado.
+        self.cotacao = self.api("POST", "/board-prices", {"product_id": produto, "price_per_sack": 12_700},
+                                empresa=e)["id"]
+        self.api("POST", "/purchases", {**self.compra, "price_per_sack": 12_000}, empresa=e)
+        referencias = self.sql("SELECT count(*) FROM finance.purchase_lousa_references "
+                               f"WHERE board_price_id = '{self.cotacao}'")[0][0]
+        if referencias != "1":
+            raise Parada(f"a cotação ficou com {referencias} referência(s) de compra, e não 1")
+        self.lancamentos = self.salarios()
+
+        for modelo, endereco in (("/sales/{id}", f"/sales/{self.venda}"), ("/titles/{id}", f"/titles/{self.estornada}"),
+                                 ("/board-prices/{id}", f"/board-prices/{self.cotacao}"),
+                                 ("/contracts/{id}", f"/contracts/{self.liquido}"),
+                                 ("/employees/{id}/salary-launches", f"/employees/{self.parado}/salary-launches")):
+            self.extras.append((modelo, endereco))
+        for contrato in self.partes:
+            self.extras += [("/contracts/{id}", f"/contracts/{contrato}"),
+                            ("/sales?contract_id=", f"/sales?contract_id={contrato}")]
+
+    def salarios(self):
+        return self.sql("SELECT count(*), count(*) FILTER (WHERE stopped) FROM staff.salary_launches "
+                        f"WHERE employee_id = '{self.parado}'")
+
+    def divisao(self, quando):
+        e = self.empresas[0]
+        erros = []
+        venda = self.api("GET", f"/sales/{self.venda}", empresa=e)
+        vieram = {p["contract_id"]: p["quantity"] for p in venda["allocations"]}
+        if vieram != self.partes:
+            erros.append(f"a venda mostra {sorted(vieram.values())}")
+        for contrato, quantidade in self.partes.items():
+            entregue = self.api("GET", f"/contracts/{contrato}", empresa=e)["delivered"]
+            lista = [v["id"] for v in self.api("GET", f"/sales?contract_id={contrato}", empresa=e)]
+            if entregue != quantidade or lista != [self.venda]:
+                erros.append(f"contrato de {quantidade}: entregue {entregue}, {len(lista)} venda(s) na lista")
+        contas = self.sql(CONTAS.format(v=self.venda))[0][0]
+        repetidas = self.sql(
+            "SELECT origin_id FROM finance.titles WHERE deleted_at IS NULL AND reversed_by_offset_id IS NULL "
+            "AND origin IN ('sale', 'sale_allocation') GROUP BY origin, origin_id HAVING count(*) > 1")
+        if contas != str(len(self.partes)) or repetidas:
+            erros.append(f"{contas} contas vivas para {len(self.partes)} partes; origens repetidas: {len(repetidas)}")
+        self.marca(self.item(f"{quando}: ticket dividido aparece e conta uma vez"), not erros,
+                   "; ".join(erros) or f"{len(self.partes)} partes, {contas} contas vivas")
+
+    def confere_volta(self):
+        e = self.empresas[0]
+        self.divisao("volta")
+        conta = self.api("GET", f"/titles/{self.estornada}", empresa=e)
+        self.marca(self.item("volta: conta estornada continua visível"),
+                   conta["status"] == "reversed" and conta["reversed_amount"] > 0,
+                   f"situação {conta['status']}, estornado {conta['reversed_amount']}")
+
+        erros = []
+        if self.salarios() != self.lancamentos:
+            erros.append(f"lançamentos do salário parado: {self.lancamentos} -> {self.salarios()}")
+        paradas = f"SELECT count(*) FROM staff.salary_stops WHERE employee_id = '{self.apagado}'"
+        codigo = self.pede(e, "DELETE", f"/employees/{self.apagado}")[0]
+        if not 200 <= codigo < 300 or self.sql(paradas)[0][0] != "0":
+            erros.append(f"apagar o funcionário parado: {codigo}, sobram {self.sql(paradas)[0][0]} parada(s)")
+        compras = "SELECT count(*) FROM finance.purchases"
+        antes = self.sql(compras)
+        codigo, corpo = self.pede(e, "POST", "/purchases", {**self.compra, "contract": {"contract_id": self.liquido}})
+        if not 400 <= codigo < 500 or "brokerage_on_net_unavailable" not in json.dumps(corpo) or self.sql(
+                compras) != antes:
+            erros.append(f"compra em contrato com corretagem sobre o líquido: {codigo}")
+        codigo = self.pede(e, "DELETE", f"/board-prices/{self.cotacao}")[0]
+        if not 400 <= codigo < 500 or self.pede(e, "GET", f"/board-prices/{self.cotacao}")[0] != 200:
+            erros.append(f"apagar a cotação usada como referência: {codigo}")
+        self.marca(self.item("volta: o que ela não lê se comporta como o documentado"), not erros,
+                   "; ".join(erros) or "salário parado, corretagem sobre o líquido e cotação em uso")
+
+    def duas_vezes(self):
+        """Antes, o que a volta le; depois, o mesmo PATCH oito vezes juntas e mais uma."""
+        self.confere_volta()
+        e = self.empresas[0]
+        casos = {"preço digitado": {"price_per_sack": 13_000},
+                 "ligada a contrato de preço fixo": {"contract_id": self.contrato()}}
+        erros, vieram = [], []
+        for k, (nome, corpo) in enumerate(casos.items()):
+            venda = self.venda_nova(f"KLM{k}N12", 10_000 + 100 * k)
+            largada, codigos = threading.Barrier(8), []
+
+            def pede():
+                largada.wait(timeout=30)
+                codigos.append(self.pede(e, "PATCH", f"/sales/{venda}", corpo)[0])
+
+            preso = threading.Thread(target=self.sql, args=(
+                f"BEGIN; SELECT 1 FROM finance.sales WHERE id = '{venda}' FOR UPDATE; SELECT pg_sleep(5); COMMIT;",))
+            preso.start()
+            self.espera(30, "a venda presa no banco", lambda: self.sql(
+                "SELECT 1 FROM pg_stat_activity WHERE wait_event = 'PgSleep'"), passo=0.2)
+            pedidos = [threading.Thread(target=pede) for _ in range(8)]
+            for pedido in pedidos:
+                pedido.start()
+            for pedido in pedidos:
+                pedido.join()
+            preso.join()
+            juntos = sorted(codigos)
+            codigos.append(self.pede(e, "PATCH", f"/sales/{venda}", corpo)[0])
+            contas = self.sql(CONTAS.format(v=venda))[0][0]
+            vieram.append(f"{nome}: respostas {sorted(codigos)}, contas da venda {contas}")
+            if contas != "1":
+                erros.append(f"{nome}: {contas} contas")
+            if len(codigos) != 9 or juntos != [200] + [409] * 7 or not 400 <= codigos[-1] < 500 or codigos[-1] == 429:
+                erros.append(f"{nome}: resposta fora do esperado")
+        self.marca(self.item("volta: o mesmo pedido repetido não cria duas contas da venda"), not erros,
+                   "; ".join(erros + vieram))
+
+    def prova_recusa(self):
+        # O ciclo chama isto com a nova no ar outra vez: e a hora de olhar a divisao de novo.
+        self.divisao("ida de novo")
+        super().prova_recusa()
+
+
+r1.Montagem, r1.Estado = Montagem, Estado
+
+if __name__ == "__main__":
+    sys.exit(r1.principal())
