@@ -106,7 +106,7 @@ function PriceForm({
     mode: "onTouched",
     defaultValues: { ...EMPTY_PRICE, pricing: "spot" },
   });
-  const [pricing, boardPrice, boardPricePrice, premium, contract, contractPricing, contractPrice, contractPremium, price] =
+  const [pricing, boardPrice, boardPricePrice, premium, contract, contractPricing, contractPrice, contractPremium, typedPrice] =
     useWatch({
       control: form.control,
       name: [
@@ -131,7 +131,7 @@ function PriceForm({
     boardPricePrice,
     boardPriceSince: null,
     premium,
-    price,
+    price: typedPrice,
     contract,
     contractPricing,
     contractPrice,
