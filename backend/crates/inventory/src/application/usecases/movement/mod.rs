@@ -259,12 +259,12 @@ pub(super) fn movement_registered_payload(
     };
 
     MovementRegistered {
-        reverses_transfer_purpose: None,
+        reverses_transfer_purpose: reversed.and_then(Movement::transfer_purpose),
         origin: matches!(movement.origin(), MovementOrigin::GrainDebtAction(_))
             .then(|| ORIGIN_GRAIN_DEBT.to_string()),
         price_per_sack: movement.price_per_sack(),
         residue_of_ticket_id,
-        actor_user_id: None,
+        actor_user_id: movement.reversed_by_user(),
         covered_quantity: None,
         due_on: None,
         grain_debt_action_id,
@@ -412,9 +412,12 @@ async fn movement_labels(
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
+    use shared_kernel::value_objects::TransferPurpose;
 
     use super::*;
-    use crate::application::usecases::fixtures::{decode, diesel, entry, member};
+    use crate::application::usecases::fixtures::{decode, diesel, entry, member, soybean};
+    use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
+    use crate::enterprise::value_objects::movement::line_cost::LineCost;
 
     #[test]
     fn the_grain_debt_origin_is_the_stored_origin_text() {
@@ -455,6 +458,46 @@ mod tests {
         assert!(json["origin_id"].is_null());
         assert_eq!(json["lines"][0]["quantity"], 2_000_000);
         assert_eq!(json["lines"][0]["cost"], 1_200_000);
+    }
+
+    #[test]
+    fn the_undo_of_a_waiver_says_what_it_undoes_and_who_did_it() {
+        let product = soybean(Uuid::now_v7());
+        let company_id = product.company_id();
+        let line = |owner_id, quantity| {
+            MovementLine::new(
+                company_id,
+                product.id(),
+                owner_id,
+                None,
+                quantity,
+                LineCost::Known(0),
+            )
+        };
+        let waiver = Movement::new(MovementDraft {
+            company_id,
+            kind: MovementKind::Transfer,
+            origin: MovementOrigin::GrainDebtAction(Uuid::now_v7()),
+            transfer_purpose: Some(TransferPurpose::DebtWaived),
+            reason: None,
+            counterparty_id: None,
+            used_in_harvest_id: None,
+            occurred_at: Utc::now(),
+            lines: vec![line(None, -600), line(Some(Uuid::now_v7()), 600)],
+        })
+        .unwrap();
+        let user = Uuid::now_v7();
+        let reversal = Movement::reversal(&waiver, Utc::now())
+            .unwrap()
+            .reversing_as(Some(user));
+
+        let event = movement_registered_payload(&reversal, "grain", Some(&waiver));
+
+        assert_eq!(
+            event.reverses_transfer_purpose,
+            Some(TransferPurpose::DebtWaived)
+        );
+        assert_eq!(event.actor_user_id, Some(user));
     }
 
     #[test]

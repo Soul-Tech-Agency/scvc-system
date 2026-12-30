@@ -21,6 +21,7 @@ use crate::application::repositories::traits::movement_repository::{
     MovementRecords, NegativeBalance, Shortfall,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
+use crate::application::usecases::movement::reverse::GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE;
 use crate::application::usecases::movement::{
     balance_overflow, brasilia_date, movement_json, movement_registered_payload,
     negative_balances_json, period_closed,
@@ -37,8 +38,11 @@ use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
 pub const GRAIN_DEBT: &str = "grain_debt";
 
-pub const CONFIRMATION_REQUIRED: &str =
-    "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço.";
+pub const CONFIRMATION_REQUIRED: &str = if GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE {
+    "Confira quantidade e preço antes de cobrar."
+} else {
+    "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço."
+};
 
 pub struct ChargeGrainDebtRequest {
     pub owner_id: Uuid,

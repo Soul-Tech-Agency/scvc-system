@@ -57,6 +57,7 @@ import {
 } from "../api/grain-debts";
 import { balanceIn, useOwnerBalances } from "../api/stock-balances";
 import { debtLine, harvestName, partnerName, sacks } from "../lib/grain-debts";
+import { GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE } from "../lib/grain-debt-charge-reversal";
 import { COMPANY_OWNER, balanceQuery } from "../lib/stock-params";
 import {
   chargeFormSchema,
@@ -76,6 +77,7 @@ export const CHARGE_TEXTS = {
   review: "Conferir",
   confirmTitle: "Confira antes de cobrar",
   noReversal: "Por enquanto esta cobrança não pode ser estornada. Confira quantidade e preço.",
+  checkBefore: "Confira quantidade e preço antes de cobrar.",
   back: "Voltar",
   submit: "Cobrar",
   pending: "Cobrando…",
@@ -507,7 +509,7 @@ function ChargeReview({
         <TriangleAlert aria-hidden="true" />
         <AlertDescription>
           {belowZero ? <p>{belowZero}</p> : null}
-          <p>{CHARGE_TEXTS.noReversal}</p>
+          <p>{GRAIN_DEBT_CHARGE_REVERSAL_ACTIVE ? CHARGE_TEXTS.checkBefore : CHARGE_TEXTS.noReversal}</p>
         </AlertDescription>
       </Alert>
       <DialogFooter>

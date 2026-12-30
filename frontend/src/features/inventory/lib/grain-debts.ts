@@ -84,6 +84,15 @@ export const WAIVE_TEXTS = {
   undoDone: "«Não cobrar» estornado. A dívida reabriu.",
 };
 
+export const CHARGE_UNDO_TEXTS = {
+  undo: "Estornar",
+  title: "Estornar a cobrança",
+  reason: "Motivo",
+  reasonRequired: "Escreva o motivo do estorno (pelo menos 10 caracteres).",
+  done: "Cobrança estornada. A dívida em sacas reabriu.",
+  receivedHint: "Estorne primeiro o recebimento na conta, com o comprovante da devolução do dinheiro.",
+};
+
 export const HISTORY_ACTION_OPTIONS: readonly { value: GrainDebtHistoryAction; label: string }[] = [
   { value: "charged", label: "Cobrada" },
   { value: "waived", label: "Não cobrado" },
