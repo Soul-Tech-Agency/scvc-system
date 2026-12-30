@@ -187,7 +187,7 @@ export const changeKindSchema = z
 export type ChangeKindInput = z.input<typeof changeKindSchema>;
 export type ChangeKindValues = z.output<typeof changeKindSchema>;
 
-export function closeSchema(today: () => string, { hasLongDays }: { hasLongDays: boolean }) {
+export function closeSchema(today: () => string, { hasLongDays, hasRolesToCheck }: { hasLongDays: boolean; hasRolesToCheck: boolean }) {
   return z.object({
     signed_on: dateSchema({ requiredMessage: "Informe a data da assinatura." }).superRefine(
       notFuture(today, "A data não pode ser no futuro."),
@@ -195,6 +195,9 @@ export function closeSchema(today: () => string, { hasLongDays }: { hasLongDays:
     confirm_long_days: z
       .boolean()
       .refine((confirmed) => confirmed || !hasLongDays, "Confira essas jornadas e marque para fechar o mês."),
+    confirm_roles_to_check: z
+      .boolean()
+      .refine((confirmed) => confirmed || !hasRolesToCheck, "Confira as escolhas ou marque para fechar assim mesmo."),
     long_nights: z.array(z.object({ punch_id: z.string(), reason: reasonSchema("Informe o motivo da jornada.") })),
   });
 }

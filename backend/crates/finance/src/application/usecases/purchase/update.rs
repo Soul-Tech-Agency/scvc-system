@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::{ContractInput, SpotPriceInput, label_ids, purchase_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    books_json, brokers, earn, purchase_delivery, restate, settle_books, write_books,
+    bill_months, books_json, brokers, earn, purchase_delivery, restate, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
     check_negotiation, check_net_total, check_over_purchase_contract, price_purchase,
@@ -32,6 +32,7 @@ use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
 #[derive(Default)]
 pub struct UpdatePurchaseRequest {
@@ -188,6 +189,7 @@ impl UpdatePurchaseUseCase {
         let mut expected: Vec<(Uuid, String)> = stored
             .withholdings()
             .iter()
+            .filter(|withholding| withholding.status() != WithholdingStatus::Reverted)
             .map(|withholding| (withholding.tax_id(), withholding.name().to_string()))
             .collect();
         if gains_note && request.withholding_tax_ids.is_some() {
@@ -241,6 +243,10 @@ impl UpdatePurchaseUseCase {
         }
         let installments = request.installments.as_deref().map(drafts);
         let unchanged = purchase == stored && installments.is_none();
+        if !unchanged {
+            let month = PeriodTouch::month(actor.company_id(), stored.competence().month());
+            period_lock::refuse_closed(&self.repositories, &[month]).await?;
+        }
         if !unchanged
             && let Some(settled) = payable.as_ref().filter(|title| title.has_settlements())
         {
@@ -279,7 +285,7 @@ impl UpdatePurchaseUseCase {
                 .await?;
             (title.map(Stored::New), added(&purchase))
         } else {
-            let deltas = changed(&self.repositories, &stored, &purchase).await?;
+            let deltas = changed(&self.repositories, &stored, &mut purchase).await?;
             let title = match (payable, purchase.net_value()) {
                 (Some(payable), Some(net)) => {
                     revalued(payable, net, installments)?.map(Stored::Changed)
@@ -347,6 +353,7 @@ impl UpdatePurchaseUseCase {
                 [stored.competence().month(), purchase.competence().month()]
                     .map(|month| PeriodTouch::month(actor.company_id(), month)),
             );
+            changes.periods.extend(bill_months(&books));
             period_lock::commit(&self.repositories, changes).await?;
         }
 
@@ -395,7 +402,6 @@ mod tests {
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
     use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
-    use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
     fn pending(kit: &Kit, harvest_id: Option<Uuid>) -> Purchase {
         let purchase = Purchase::new(PurchaseDraft {
@@ -480,6 +486,57 @@ mod tests {
         assert_eq!(kit.store.commits(), commits);
         assert_eq!(kit.store.state().purchases[0], priced);
         assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 3_000);
+    }
+
+    #[tokio::test]
+    async fn the_closed_month_answers_before_the_paid_purchase() {
+        let kit = Kit::new();
+        let purchase = pending(&kit, Some(kit.harvest.id));
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            500,
+            Pricing::Fixed(6_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let usecase = || UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let priced = usecase()
+            .handle(
+                &kit.owner(),
+                UpdatePurchaseRequest {
+                    id: purchase.id(),
+                    contract: Some(ContractInput {
+                        contract_id: contract.id(),
+                        board_price_id: None,
+                    }),
+                    ..UpdatePurchaseRequest::default()
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+        kit.pay(&kit.payable_of(purchase.id()), 1_000);
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        kit.store
+            .close_month(kit.company_id, priced.competence().month());
+
+        let refused = usecase()
+            .handle(
+                &kit.owner(),
+                UpdatePurchaseRequest {
+                    id: purchase.id(),
+                    withholding_tax_ids: Some(vec![funrural.id()]),
+                    ..UpdatePurchaseRequest::default()
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == priced.competence().month()
+        ));
+        assert_eq!(kit.store.state().purchases[0], priced);
     }
 
     #[tokio::test]
@@ -1513,6 +1570,35 @@ mod tests {
             }
             other => panic!("expected withholding_month_settled, got {:?}", other.err()),
         }
+    }
+
+    #[tokio::test]
+    async fn turning_the_funrural_off_never_shrinks_a_guide_paid_in_part() {
+        let kit = withholding_kit();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        registered(&kit, "2026-03-10", None, None).await;
+        let second = registered(&kit, "2026-03-25", None, None).await;
+        settle(&kit, kit.month_payables()[0].clone(), 1_000);
+
+        let without = update(&kit, taxes(&second, vec![])).await.unwrap();
+
+        assert_eq!(
+            without.withholdings()[0].status(),
+            WithholdingStatus::Reverted
+        );
+        assert_eq!(without.net_value(), Some(3_000_000));
+        assert_eq!(kit.payable_of(second.id()).amount(), 3_000_000);
+        let guide = kit.month_payables()[0].clone();
+        assert_eq!((guide.amount(), guide.settled()), (97_800, 1_000));
+
+        let back = update(&kit, taxes(&second, vec![funrural.id()]))
+            .await
+            .unwrap();
+
+        assert_eq!(back.withholdings()[0].status(), WithholdingStatus::Withheld);
+        assert_eq!(back.withholding_reason(), None);
+        assert_eq!(kit.payable_of(second.id()).amount(), 2_951_100);
+        assert_eq!(kit.month_payables()[0].amount(), 97_800);
     }
 
     #[tokio::test]

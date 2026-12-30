@@ -42,7 +42,7 @@ use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, PERIOD_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE,
     RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange,
     Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
-    closed_period_of, period_closed_conflict,
+    closed_period_of, launches_salary, period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
@@ -1866,7 +1866,8 @@ pub(super) async fn withheld_total(
 
 /// ADR 0028 Delta 4 §2, option (a) (user, F-7): under the month-row lock, each month's payable
 /// is set to `max(W, S)`, `W` read after this transaction's own purchase writes. A shrink the
-/// last installment can't take is a conflict, unless `forced` (the owner's forced move), which
+/// last installment can't take, or of a guide with anything paid (user, 2026-12-28), is a conflict,
+/// so the write is read again, unless `forced` (the owner's forced move), which
 /// takes it off the installments' open parts (`force_shrink`).
 pub(super) async fn apply_months(
     conn: &mut PgConnection,
@@ -1970,6 +1971,10 @@ pub(super) async fn apply_months(
                 let delta = withheld.max(title.settled()) - title.amount();
                 if delta == 0 {
                     continue;
+                }
+                let leaving = of_month.iter().map(|change| change.delta).sum::<i64>() < 0;
+                if leaving && !forced && title.settled() > 0 {
+                    return Err(conflict("titles"));
                 }
                 if title.can_adjust(delta) {
                     title.adjust(delta).map_err(|_| conflict("titles"))?;
@@ -3455,7 +3460,8 @@ async fn lock_repeating_lines(
 
 /// ADR 0015 Delta A.1: first statement after the inbox. Takes the month's lock, re-reads what the
 /// use case decided on and locks the scheduled payments, then their payables (O1). A payment this
-/// commit cancels must still have no settlement at all (O2).
+/// commit cancels must still have no settlement at all (O2), nor any other automatic salary of the
+/// month when it launches one.
 async fn lock_salary_month(
     conn: &mut PgConnection,
     guard: &SalaryMonthGuard,
@@ -3528,17 +3534,23 @@ async fn lock_salary_month(
     .bind(&ids)
     .execute(&mut *conn)
     .await?;
-    let canceled: Vec<Uuid> = changes
-        .employee_payments
-        .iter()
-        .filter_map(|change| match change {
-            Stored::Changed(payment) if payment.is_canceled() && ids.contains(&payment.id()) => {
-                Some(payment.id())
-            }
-            _ => None,
-        })
-        .collect();
-    if canceled.is_empty() {
+    let unpaid: Vec<Uuid> = if launches_salary(changes) {
+        ids
+    } else {
+        changes
+            .employee_payments
+            .iter()
+            .filter_map(|change| match change {
+                Stored::Changed(payment)
+                    if payment.is_canceled() && ids.contains(&payment.id()) =>
+                {
+                    Some(payment.id())
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    if unpaid.is_empty() {
         return Ok(());
     }
     let settled: bool = sqlx::query_scalar(
@@ -3550,7 +3562,7 @@ async fn lock_salary_month(
          )",
     )
     .bind(guard.company_id)
-    .bind(&canceled)
+    .bind(&unpaid)
     .fetch_one(&mut *conn)
     .await?;
     if settled {

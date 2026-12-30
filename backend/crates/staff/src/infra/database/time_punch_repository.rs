@@ -142,6 +142,19 @@ async fn last_valid_punch(
     .await?)
 }
 
+/// The lock of the punch's employee. One that counts after his last day is a conflict: he was
+/// dismissed, or moved to another record, since the punch was decided.
+async fn lock_employee_of(
+    conn: &mut PgConnection,
+    punch: &TimePunch,
+) -> Result<(), RepositoryError> {
+    let last_day = lock_employee(conn, punch.company_id(), punch.employee_id()).await?;
+    if punch.counts_after(last_day) {
+        return Err(conflict("staff.employees"));
+    }
+    Ok(())
+}
+
 async fn insert_adjustment(
     conn: &mut PgConnection,
     adjustment: &TimePunchAdjustment,
@@ -194,7 +207,7 @@ impl PgTimePunchRepository {
         if let Some(attempt) = attempt {
             idempotency::claim(&mut tx, WRITE_IDEMPOTENCY, attempt, punch.id()).await?;
         }
-        lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
+        lock_employee_of(&mut tx, punch).await?;
         if let Some(months) = closed_months {
             check_closed_months(&mut tx, punch.company_id(), punch.employee_id(), months).await?;
         }
@@ -289,6 +302,20 @@ impl TimePunchRepository for PgTimePunchRepository {
         employee_id: Uuid,
     ) -> Result<Option<Uuid>, RepositoryError> {
         last_valid_punch(&self.pool, company_id, employee_id).await
+    }
+
+    async fn oldest_role_to_check(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT min(punched_at) FROM staff.time_punches
+             WHERE company_id = $1 AND NOT disregarded
+               AND chosen_role IS NOT NULL AND role_accepted IS NULL",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     async fn for_pairing(
@@ -474,7 +501,7 @@ impl TimePunchRepository for PgTimePunchRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        lock_employee(&mut tx, punch.company_id(), punch.employee_id()).await?;
+        lock_employee_of(&mut tx, punch).await?;
         check_closed_months(
             &mut tx,
             punch.company_id(),
@@ -619,6 +646,46 @@ mod tests {
         assert!(!ids(&loaded).contains(&old.id()));
         assert!(!ids(&loaded).contains(&after.id()));
         assert!(fresh.is_empty());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_punch_and_a_dismissal_at_the_same_instant_never_both_stay(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let employees = PgEmployeeRepository::new(pool.clone());
+        let company_id = pg.world.company_id;
+        let late = at(date("2026-10-17"), "07:58");
+        let ended = |mut employee: crate::enterprise::entities::employee::Employee| {
+            employee.terminate(Some(date("2026-10-16")), None).unwrap();
+            employee
+        };
+        let jose = ended(pg.world.jose.clone());
+        let maria = ended(pg.world.maria.clone());
+
+        pg.punch_of(maria.id(), late).await;
+        let dismissal = employees.save(&maria, &action(maria.id())).await;
+        employees.save(&jose, &action(jose.id())).await.unwrap();
+        let punch = TimePunch::restore(TimePunchRecord {
+            id: Uuid::now_v7(),
+            company_id,
+            employee_id: jose.id(),
+            punched_at: late,
+            origin: PunchOrigin::Employee,
+            disregarded: false,
+            choice: None,
+            version: 1,
+            created_at: late,
+        })
+        .unwrap();
+        let refused = pg
+            .punches
+            .register(&punch, None, None, None, &action(punch.id()))
+            .await;
+
+        assert!(matches!(dismissal, Err(RepositoryError::Conflict(_))));
+        assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
+        assert!(!pg.punches.has_punches(company_id, jose.id()).await.unwrap());
+        let last_day = at(date("2026-10-16"), "07:58");
+        pg.punch_of(jose.id(), last_day).await;
     }
 
     #[sqlx::test(migrations = false)]

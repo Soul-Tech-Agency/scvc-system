@@ -130,6 +130,19 @@ impl TimePunchRepository for FakeStore {
             .map(TimePunch::id))
     }
 
+    async fn oldest_role_to_check(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
+        Ok(self
+            .punches()
+            .iter()
+            .filter(|punch| punch.company_id() == company_id && !punch.disregarded())
+            .filter(|punch| punch.role_to_check())
+            .map(TimePunch::punched_at)
+            .min())
+    }
+
     async fn for_pairing(
         &self,
         company_id: Uuid,

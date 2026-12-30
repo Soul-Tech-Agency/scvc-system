@@ -435,6 +435,32 @@ async fn a_settlement_while_the_manual_registration_waits_turns_it_into_a_warnin
     assert!(!pg.title_removed(title_id).await);
 }
 
+/// The other automatic salary of the month is paid while a launch waits: the launch decides again
+/// and is refused.
+#[sqlx::test(migrations = false)]
+async fn a_settlement_while_another_launch_waits_refuses_the_launch(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let (_, title_id) = pg.launched().await;
+    let held = pg.hold().await;
+    let racer = pg.clone();
+    let second = tokio::spawn(async move { racer.launch().await });
+    pg.wait_for_waiters(1).await;
+
+    tokio::time::timeout(WAIT, pg.settle(title_id))
+        .await
+        .expect("the settlement waited on the launch")
+        .unwrap();
+    held.commit().await.unwrap();
+
+    assert_eq!(
+        finish(second).await.unwrap(),
+        RegisterScheduledSalaryOutcome::Rejected {
+            code: "another_salary_paid".to_string()
+        }
+    );
+    assert!(pg.unsettled_registered().await.is_empty());
+}
+
 /// (c), the other order: the manual registration cancels first, then the settlement finds the
 /// payable removed.
 #[sqlx::test(migrations = false)]

@@ -129,7 +129,7 @@ export function FunruralRecompute({ month }: { month: string }) {
         onOpenChange={setConfirming}
         variant="default"
         title={FUNRURAL_TEXTS.confirmTitle}
-        description={FUNRURAL_TEXTS.confirmBody(preview?.changed.length ?? 0)}
+        description={FUNRURAL_TEXTS.confirmBody(preview?.changed ?? [], month)}
         confirmLabel={FUNRURAL_TEXTS.apply}
         pendingLabel={FUNRURAL_TEXTS.applying}
         codes={CODES}

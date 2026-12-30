@@ -112,7 +112,7 @@ const API_ERRORS: ApiErrorOptions<PurchaseWithholdingFormInput> = {
 type Lock = { kind: "settled" | "closed" | "info"; text: string };
 
 function activeWithholdings(purchase: Purchase) {
-  return purchase.withholdings.filter((withholding) => withholding.status !== "canceled");
+  return purchase.withholdings.filter((withholding) => withholding.status === "withheld");
 }
 
 export function withholdingOptions(purchase: Purchase, taxes: ProducerWithholdings): WithholdingOption[] {

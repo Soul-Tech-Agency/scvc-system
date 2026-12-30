@@ -568,6 +568,7 @@ mod tests {
                 .send_scale_change_to_review(&[], Vec::new(), Utc::now())
                 .unwrap();
         });
+        let id = new.id();
         let accept = || {
             let usecase = DecideScaleChangeUseCase::new(
                 world.store.clone(),
@@ -580,7 +581,7 @@ mod tests {
                     .handle(
                         &actor,
                         DecideScaleChangeRequest {
-                            id: new.id(),
+                            id,
                             reason: "Conferido no papel".to_string(),
                         },
                     )

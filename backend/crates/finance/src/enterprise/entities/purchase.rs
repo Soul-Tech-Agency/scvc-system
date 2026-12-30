@@ -473,11 +473,14 @@ impl Purchase {
         self.withholding_reason = Some(reason.as_str().to_string());
     }
 
+    /// A tax taken off a live purchase and kept as `Reverted` is no longer taken from the producer.
     pub fn withheld_value(&self) -> Option<i64> {
         self.value()?;
+        let canceled = self.status == CommercialStatus::Canceled;
         Some(
             self.withholdings
                 .iter()
+                .filter(|withholding| canceled || withholding.status != WithholdingStatus::Reverted)
                 .filter_map(PurchaseWithholding::amount)
                 .sum(),
         )
@@ -502,7 +505,8 @@ impl Purchase {
     pub fn answer_note(&mut self, note: ProducerNote) -> Result<(), DomainError> {
         self.check_open()?;
         if note == ProducerNote::WithoutNote {
-            self.withholdings.clear();
+            self.withholdings
+                .retain(|withholding| withholding.status == WithholdingStatus::Reverted);
             self.withholding_reason = None;
         }
         self.producer_note = Some(note);
@@ -531,11 +535,14 @@ impl Purchase {
                 .iter()
                 .find(|withholding| withholding.tax_id == tax.id() && withholding.counts());
             match kept {
-                Some(kept) => withholdings.push(PurchaseWithholding {
-                    amount: None,
-                    status: WithholdingStatus::Withheld,
-                    ..kept.clone()
-                }),
+                Some(kept) => {
+                    gained |= kept.status == WithholdingStatus::Reverted;
+                    withholdings.push(PurchaseWithholding {
+                        amount: None,
+                        status: WithholdingStatus::Withheld,
+                        ..kept.clone()
+                    });
+                }
                 None => {
                     tax.check_withholdable()?;
                     withholdings.push(PurchaseWithholding::of(tax));
@@ -552,12 +559,32 @@ impl Purchase {
                 "Os impostos retidos somam 100% ou mais do valor da compra.",
             ));
         }
+        withholdings.extend(
+            self.withholdings
+                .iter()
+                .filter(|withholding| {
+                    withholding.status == WithholdingStatus::Reverted
+                        && !ids.contains(&withholding.tax_id)
+                })
+                .cloned(),
+        );
         withholdings.sort_by(|a, b| (&a.name, a.tax_id).cmp(&(&b.name, b.tax_id)));
         self.withholdings = withholdings;
         if gained {
             self.withholding_reason = None;
         }
         self.compute_withholdings()
+    }
+
+    /// The tax left the purchase, but its month's guide has something paid: the amount stays on that
+    /// guide, in sight, as `Reverted`.
+    pub fn keep_reverted(&mut self, withholding: &PurchaseWithholding) {
+        self.withholdings.push(PurchaseWithholding {
+            status: WithholdingStatus::Reverted,
+            ..withholding.clone()
+        });
+        self.withholdings
+            .sort_by(|a, b| (&a.name, a.tax_id).cmp(&(&b.name, b.tax_id)));
     }
 
     fn compute_withholdings(&mut self) -> Result<(), DomainError> {
@@ -1276,6 +1303,7 @@ mod tests {
         let mut purchase = priced_at_60(500);
         purchase.withhold(&[funrural.clone(), senar]).unwrap();
 
+        purchase.undo(false, None);
         purchase.cancel_withholdings(&[funrural.id()]);
 
         let statuses: Vec<WithholdingStatus> = purchase
@@ -1288,6 +1316,45 @@ mod tests {
             [WithholdingStatus::Reverted, WithholdingStatus::Canceled]
         );
         assert_eq!(purchase.withheld_value(), Some(54_900));
+    }
+
+    #[test]
+    fn a_tax_kept_as_reverted_stays_through_the_changes_and_never_counts_in_the_net() {
+        let funrural = tax("Funrural", 163);
+        let senar = tax("Senar", 20);
+        let mut purchase = priced_at_60(500);
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        let taken_off = purchase.withholdings()[0].clone();
+        purchase.withhold(&[]).unwrap();
+
+        purchase.keep_reverted(&taken_off);
+        purchase.withhold(&[senar]).unwrap();
+
+        let rows: Vec<_> = purchase
+            .withholdings()
+            .iter()
+            .map(|withholding| (withholding.name(), withholding.status()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Funrural", WithholdingStatus::Reverted),
+                ("Senar", WithholdingStatus::Withheld)
+            ]
+        );
+        assert_eq!(purchase.withheld_value(), Some(6_000));
+
+        purchase.answer_note(ProducerNote::WithoutNote).unwrap();
+        assert_eq!(purchase.withholdings().len(), 1);
+        assert_eq!(purchase.net_value(), Some(3_000_000));
+
+        purchase.answer_note(ProducerNote::WithNote).unwrap();
+        purchase.withhold(&[funrural]).unwrap();
+        assert_eq!(
+            purchase.withholdings()[0].status(),
+            WithholdingStatus::Withheld
+        );
+        assert_eq!(purchase.withheld_value(), Some(48_900));
     }
 
     #[test]

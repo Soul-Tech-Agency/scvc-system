@@ -6,7 +6,8 @@ use uuid::Uuid;
 use super::fixation_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    Book, books_json, brokers, contract_sale_delivery, move_deliveries, settle_books, write_books,
+    Book, bill_months, books_json, brokers, contract_sale_delivery, move_deliveries, settle_books,
+    write_books,
 };
 use crate::application::usecases::commercial::title_of;
 use crate::application::usecases::not_charged::origin_guard::settled_refusal;
@@ -80,6 +81,15 @@ impl RemoveFixationUseCase {
         .await?;
         let mut months = vec![PeriodTouch::month(actor.company_id(), fixation.fixed_on())];
         refuse_closed(&self.repositories, &months).await?;
+        let contract = self
+            .repositories
+            .contracts
+            .find(actor.company_id(), fixation.contract_id())
+            .await?;
+        let (sales, books) = match &contract {
+            Some(contract) if used > 0 => self.release_loads(actor, contract, &fixation).await?,
+            _ => (Vec::new(), Vec::new()),
+        };
         let title_ids: Vec<Uuid> = title.iter().map(|title| title.id()).collect();
         let reversed: i64 = self
             .repositories
@@ -112,17 +122,8 @@ impl RemoveFixationUseCase {
             return Err(crate::application::usecases::title::purge::title_has_offset_history());
         }
         let keeps_title = used > 0 || history;
-        let contract = self
-            .repositories
-            .contracts
-            .find(actor.company_id(), fixation.contract_id())
-            .await?;
-
-        let (sales, books) = match &contract {
-            Some(contract) if used > 0 => self.release_loads(actor, contract, &fixation).await?,
-            _ => (Vec::new(), Vec::new()),
-        };
         months.extend(load_months(&sales));
+        months.extend(bill_months(&books));
         let mut after = json!({ "reason": reason.as_ref().map(ReopenReason::as_str) });
         if let Some(object) = after.as_object_mut() {
             if !sales.is_empty() {
@@ -254,6 +255,7 @@ impl RemoveFixationUseCase {
             }
         }
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
+        refuse_closed(&self.repositories, &bill_months(&books)).await?;
         Ok((released, books))
     }
 }

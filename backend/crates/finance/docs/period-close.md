@@ -215,7 +215,16 @@ Only the writes that carry a `PeriodTouch::month`, or that the unit of work or a
 
 Also built: the stock (slice 2b, The stock, below), the payroll (`crates/payroll/docs/period-close.md`), the received notes (`crates/fiscal/docs/period-close.md`), the Funrural competence (Funrural, below), the barter offset, the payments of purchases, freights and Funrural guides (FEC-13: registering, correcting or removing one dated in a closed month is `period_closed`, whatever account it leaves), and, since 2026-12-29 (user: "tudo relacionado ao financeiro daquele mês precisa ficar travado"), each by its own month, with `PeriodTouch::month` checked in the write's transaction:
 
-**The order of an undo:** the month first (`period_lock::refuse_closed`), then a bill already paid (`title_has_settlements`), and only then the unpaid bill becomes "Estornada", dated on the day of the undo, whose month must be open too. It is never deleted.
+**The order of an undo:** the month first (`period_lock::refuse_closed`), then a bill already paid (`title_has_settlements`), and only then the unpaid bill becomes "Estornada", dated on the day of the undo, whose month must be open too. It is never deleted, except (today):
+
+- the receivable of a fixation that priced nothing and has no offset history, deleted for good with the fixation (`docs/contracts.md`);
+- the broker's bill whose commissions all left it, and the fee's bill of a withdrawal changed to zero: both are removed, not reversed, until the second release of R5 (`docs/brokerage.md`).
+
+One step does not follow the order yet: splitting or changing a sale whose own receivable was paid answers `title_has_settlements` before the closed month of the broker's bill.
+
+**The broker's bill of a delivery** (`brokerage::bill_months`, the only place of this rule): an act that lowers it, moves it or takes it away is refused while it is due in a closed month and has no payment, even when the delivery's own month is open. **Open with the user:** a new sale, purchase or fixation that only raises it is still accepted; the proposal is a separate bill, in the current month, with just the difference.
+
+**An undo that arrives as an event** (the stock's reversal or refusal) can't be refused; the stock asks first (`check_undo`), which refuses it, so this is left for a month closed in between. The operation's own bill, and a sale's commission, then keep "(mês fechado: lançado em dd/mm/aaaa)" in the reversal's reason, by the month of the delivery. A purchase's canceled commission and the change of the broker's bill stay only in the audit: neither has where to keep a remark, and a row in `finance.commission_reversals` would need a migration, whose `commission_reversals_reason_check` has no purchase reason. Not built.
 
 | Write | Month | Test |
 |---|---|---|
@@ -224,6 +233,7 @@ Also built: the stock (slice 2b, The stock, below), the payroll (`crates/payroll
 | Board price `register`, `remove` | the day of `effective_at` | `a_lousa_of_a_closed_month_is_not_posted`, `a_lousa_of_a_closed_month_is_not_deleted` |
 | Fixation `register` | `fixed_on`, and `sold_on` of each sale it prices | `neither_a_fixation_of_a_closed_month_nor_one_pricing_its_sales_is_registered` |
 | Fixation `remove` | `fixed_on`, and `sold_on` of each load it had priced | `a_fixation_of_a_closed_month_is_not_deleted`, `a_fixation_that_priced_a_load_of_a_closed_month_is_not_deleted` |
+| Sale `cancel`, `update`, `set_allocations`, fixation `remove`, purchase `update`, "Não cobrar" with the commission, and the stock's undo of a purchase or sale (`check_undo`), when they lower the broker's bill | the due date of that bill | `a_canceled_sale_does_not_lower_a_broker_s_bill_of_a_closed_month`, `a_load_split_again_does_not_lower_a_broker_s_bill_of_a_closed_month`, `a_removed_fixation_does_not_lower_a_broker_s_bill_of_a_closed_month`, `a_broker_s_bill_due_in_a_closed_month_keeps_its_commission`, `the_stock_does_not_undo_a_delivery_whose_broker_s_bill_is_of_a_closed_month`, `a_delivery_that_only_raises_the_bill_of_a_closed_month_still_enters` |
 | Freight `register`, `update`, `remove` | the due dates of its bill, old and new; a freight without a bill is free | `a_freight_due_in_a_closed_month_is_not_registered`, `a_freight_does_not_leave_or_enter_a_closed_month`, `a_freight_due_in_a_closed_month_is_not_removed` |
 | Service statement `register`, `reverse` | `issued_on` | `a_statement_of_a_closed_month_is_not_registered`, `a_statement_of_a_closed_month_is_not_reversed` |
 | Withdrawal `update` (its fee) and `cancel` | `withdrawn_on`, and the due dates of its bill | `the_fee_of_a_withdrawal_of_a_closed_month_does_not_change`, `a_withdrawal_of_a_closed_month_is_not_canceled` |
@@ -265,7 +275,7 @@ Built. While M is closed:
 
 - a purchase `register`, or the `update` that prices one, whose competence is M: `period_closed`;
 - a purchase `update` that changes its taxes when its competence is M: `period_closed`;
-- the undo of a purchase whose competence is M: `period_closed`; reopen first. `check_undo` refuses it and `hold_undo` asks again under the month's key inside the stock's transaction, whatever day the grain has. A month closed after that commit and before the stock's event is processed: the event is never refused, the purchase is undone and its Funrural stays in M, in sight, with `competence_pending` = M and `held_period_closed`. After the reopen the owner's recompute takes it out, or, when the guide was already paid, the forced one marks it `Reverted` (`docs/withholdings.md`). The same when the stock refuses a purchase (`PurchaseRejected`);
+- the undo of a purchase whose competence is M: `period_closed`; reopen first. `check_undo` refuses it and `hold_undo` asks again under the month's key inside the stock's transaction, whatever day the grain has. A month closed after that commit and before the stock's event is processed: the event is never refused, the purchase is undone and its Funrural stays in M, in sight, with `competence_pending` = M and `held_period_closed`. After the reopen the owner's recompute takes it out, or, when the guide was already paid, even in part, the forced one marks it `Reverted` (`docs/withholdings.md`). The same when the stock refuses a purchase (`PurchaseRejected`);
 - a competence move into or out of M, from a live trigger, the startup replay, or the owner's recompute (forced or not), is never applied: the purchase is held with `competence_pending_reason` `held_period_closed`, "Mês fechado" (*proposed*). After the reopen it is applied only when the owner runs the recompute; a reopen never recomputes by itself.
 
 A late NF of a closed month enters without a reopen (`crates/fiscal/docs/period-close.md`). **Open with the user (FEC-Q1):** the month of its Funrural. Until the answer nothing is moved: linked to a purchase, its move is held as above.

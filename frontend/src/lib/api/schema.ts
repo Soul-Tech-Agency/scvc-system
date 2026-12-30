@@ -9969,6 +9969,8 @@ export interface components {
         CloseTimeSheetBody: {
             /** @description `true` once the caller checked the pairs over 12 hours that end on their own day */
             confirm_long_days?: boolean | null;
+            /** @description `true` to close with roles the employee picked still to check */
+            confirm_roles_to_check?: boolean | null;
             /** @description One reason for each pair over 12 hours that crosses midnight */
             long_nights?: components["schemas"]["LongNightBody"][] | null;
             /**
@@ -17774,6 +17776,8 @@ export interface components {
             warnings: components["schemas"]["CompetenceWarningData"][];
         };
         RecomputeMonthData: {
+            /** Format: int64 */
+            held_difference: number;
             /**
              * Format: date
              * @example 2026-09-01
@@ -20159,7 +20163,7 @@ export interface components {
             /** Format: uuid */
             employee_payment_id: string | null;
             /**
-             * @description While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`. While `canceling`:
+             * @description While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`. While `canceling`:
              *     `period_closed` when the cancellation waits for the reopen of a closed month.
              */
             failure_code: string | null;
@@ -41005,7 +41009,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`) */
+            /** @description The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), a role the employee picked is still to check and not confirmed (`roles_to_check_unconfirmed`, its message has the count), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -67919,7 +67923,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled after its month was paid with it) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source`, `competence_pending` and `competence_pending_reason`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id`, `title_status`, and `due_on`, the payable's earliest open installment's date or its last one's when all are settled; null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted` */
+            /** @description The amounts withheld (`withheld`) or reverted (`reverted`: its purchase was canceled, or stopped withholding the tax, after its month's payable was paid, even in part, so the amount stays there) of the priced purchases in the period (both dates required; by default on the purchase's `competence` month, from the month of `from` to `to`; with `period=purchased_on`, on `purchased_on`), each with its `competence`, `competence_source`, `competence_pending` and `competence_pending_reason`, latest first (`purchased_on`, the purchase's `created_at`, then `id`), each with its month's payable (`title_id`, `title_status`, and `due_on`, the payable's earliest open installment's date or its last one's when all are settled; null while the month has none); canceled ones are left out. `meta.totals` has one line per tax over the whole filtered set: `amount` (withheld and reverted) and `reverted` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -68002,7 +68006,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move); `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending */
+            /** @description The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move), and `held_difference`, what the held purchases would change in it if they moved (shown, never applied); without `force`, a month with anything paid never changes and the purchases that would change it are held; `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -79955,7 +79959,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The punch has no picked role to check (`role_not_to_check`), was disregarded (`punch_disregarded`), touches a closed month (`month_closed`), or has no reason to go back to the system's role (`invalid`, with `field` `reason`) */
+            /** @description The punch has no picked role to check (`role_not_to_check`), was disregarded (`punch_disregarded`), goes back to the order in a closed month (`month_closed`), or has no reason to go back to the system's role (`invalid`, with `field` `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;

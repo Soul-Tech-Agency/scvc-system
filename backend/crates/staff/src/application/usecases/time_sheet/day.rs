@@ -81,6 +81,12 @@ impl GetTimeSheetDayUseCase {
         let date = request.date.unwrap_or(today);
         let check_from = today - Duration::days(DAYS_TO_CHECK - 1);
         let company_id = actor.company_id();
+        let oldest_role = self
+            .sources
+            .punches
+            .oldest_role_to_check(company_id)
+            .await?
+            .map_or(check_from, date_of);
 
         let employees = self.employee_repository.all(company_id).await?;
         let ids: Vec<Uuid> = employees.iter().map(Employee::id).collect();
@@ -92,7 +98,7 @@ impl GetTimeSheetDayUseCase {
                 .for_pairing(
                     company_id,
                     &ids,
-                    start_of(date.min(check_from)),
+                    start_of(date.min(check_from).min(oldest_role)),
                     Some(end_of(date.max(today)) + Duration::hours(24)),
                 )
                 .await?
@@ -130,16 +136,19 @@ impl GetTimeSheetDayUseCase {
                 &months,
                 now,
             );
-            for (day, line) in book.range(check_from..=today) {
-                let wrong = line.has_long_pair() || line.incomplete() || line.has_role_to_check();
-                if wrong && !months.contains(Month::of(*day)) {
+            for (day, line) in book.range(..=today) {
+                let adjustable = *day >= check_from && !months.contains(Month::of(*day));
+                let long_pair = adjustable && line.has_long_pair();
+                let incomplete = adjustable && line.incomplete();
+                let chosen_role = line.has_role_to_check();
+                if long_pair || incomplete || chosen_role {
                     to_check.push(DayToCheck {
                         employee_id: employee.id(),
                         employee_name: name.clone(),
                         date: *day,
-                        long_pair: line.has_long_pair(),
-                        incomplete: line.incomplete(),
-                        chosen_role: line.has_role_to_check(),
+                        long_pair,
+                        incomplete,
+                        chosen_role,
                     });
                 }
             }
@@ -379,6 +388,32 @@ mod tests {
         assert_eq!(view.to_check.len(), 1);
         assert!(view.to_check[0].chosen_role);
         assert!(!view.to_check[0].incomplete);
+    }
+
+    #[tokio::test]
+    async fn a_picked_role_stays_to_check_in_a_closed_month_and_past_the_thirty_days() {
+        let world = World::new();
+        for day in [days_ago(2), days_ago(70)] {
+            world.punch_choosing(&world.jose, at(day, "07:00"), PunchRole::Entrada);
+            closed_on(&world, &world.jose, Month::of(day));
+        }
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: None },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(
+            view.to_check
+                .iter()
+                .map(|check| (check.date, check.chosen_role, check.incomplete))
+                .collect::<Vec<_>>(),
+            [(days_ago(2), true, false), (days_ago(70), true, false)]
+        );
     }
 
     #[tokio::test]

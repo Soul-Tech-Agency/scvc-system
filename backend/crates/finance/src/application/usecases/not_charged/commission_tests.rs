@@ -272,6 +272,24 @@ async fn yes_takes_the_whole_unpaid_commission_back_even_on_a_part_of_the_bill()
 }
 
 #[tokio::test]
+async fn a_broker_s_bill_due_in_a_closed_month_keeps_its_commission() {
+    let sold = sold().await;
+    sold.kit
+        .store
+        .close_month(sold.kit.company_id, date("2026-06-01"));
+
+    let refused = preview(&sold.kit, &sold.owner, input(&sold.bill(), 6_000_000, true)).await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-06-01")
+    ));
+    sold.not_charge(6_000_000, false).await;
+    assert_eq!(sold.kit.commissions()[0].status(), CommissionStatus::Earned);
+    assert_eq!(sold.payable().unwrap().amount(), 5_000);
+}
+
+#[tokio::test]
 async fn yes_on_a_paid_commission_keeps_what_was_paid_and_only_proposes_the_debit() {
     let sold = sold().await;
     sold.kit.pay(&sold.payable().unwrap(), 3_000);

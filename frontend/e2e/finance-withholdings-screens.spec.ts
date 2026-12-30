@@ -44,7 +44,7 @@ test.describe("Impostos retidos: the withheld amounts of the period", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Impostos retidos" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Pedro" }).first()).toBeVisible();
     await expect(page.getByText("Revertido", { exact: true }).first()).toBeVisible();
-    await expect(page.getByText(/^Revertido: a compra foi desfeita depois de o imposto do mês/)).toBeVisible();
+    await expect(page.getByText(/^Revertido: a compra foi desfeita, ou deixou de reter o imposto/)).toBeVisible();
     await expect(
       page.getByText("Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês."),
     ).toBeVisible();

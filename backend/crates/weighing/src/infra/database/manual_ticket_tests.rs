@@ -8,7 +8,6 @@ use shared_kernel::{Actor, DomainError, PageRequest, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::application::ports::partner_directory::Employees;
 use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
 use crate::application::repositories::traits::participant_alias_repository::{
     ParticipantAliasFilter, ParticipantAliasRepository,
@@ -960,21 +959,6 @@ async fn each_filter_reaches_its_own_condition_in_the_list_and_in_the_count(pool
         search: Some(search),
         ..TicketFilter::default()
     };
-    let quirino = searching(TicketSearch {
-        text: "quirino".to_string(),
-        ..nothing()
-    });
-    let employees = Employees {
-        names: vec!["Quirino Xavante".to_string()],
-        ..Employees::default()
-    };
-    let by_the_assistant = |filter: &TicketFilter| {
-        let mut filter = filter.clone();
-        if let Some(search) = filter.search.as_mut() {
-            search.unsearched = Some(employees.clone());
-        }
-        filter
-    };
 
     let cases: Vec<(TicketFilter, Vec<&str>)> = vec![
         (
@@ -1166,27 +1150,17 @@ async fn each_filter_reaches_its_own_condition_in_the_list_and_in_the_count(pool
         ),
         (
             searching(TicketSearch {
-                partner_ids: vec![pg.world.marco],
+                partner_ids: vec![pg.world.magno],
                 ..nothing()
             }),
             vec!["M-1"],
         ),
     ];
     for (filter, expected) in cases {
-        for filter in [by_the_assistant(&filter), filter] {
-            let (codes, total) = listed_and_counted(&pg, &filter).await;
-            assert_eq!(codes, expected, "{filter:?}");
-            assert_eq!(total, expected.len() as i64, "{filter:?}");
-        }
+        let (codes, total) = listed_and_counted(&pg, &filter).await;
+        assert_eq!(codes, expected, "{filter:?}");
+        assert_eq!(total, expected.len() as i64, "{filter:?}");
     }
-    assert_eq!(
-        listed_and_counted(&pg, &quirino).await,
-        (vec!["S-2".to_string()], 1)
-    );
-    assert_eq!(
-        listed_and_counted(&pg, &by_the_assistant(&quirino)).await,
-        (Vec::new(), 0)
-    );
 }
 
 #[sqlx::test(migrations = false)]

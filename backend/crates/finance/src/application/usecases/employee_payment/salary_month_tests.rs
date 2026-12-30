@@ -279,8 +279,8 @@ async fn canceled_wins_when_the_month_has_a_settled_and_an_unsettled_launch() {
     let kit = Kit::new();
     let jose = kit.employee("José");
     let settled = launched(&kit, jose, "2026-10-01").await;
-    settle(&kit, settled.title_id, 250_000).await;
     let open = launched(&kit, jose, "2026-10-01").await;
+    settle(&kit, settled.title_id, 250_000).await;
 
     let response = manual(&kit, jose, "salary", "2026-10").await.unwrap();
 
@@ -327,6 +327,35 @@ async fn a_second_manual_salary_finds_nothing_left_to_replace() {
 
     assert_eq!(second.salary_duplicate, None);
     assert_eq!(replaced_events(&kit).len(), 1);
+}
+
+#[tokio::test]
+async fn a_launch_is_refused_while_another_automatic_salary_of_its_month_has_a_payment() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    let old = launched(&kit, jose, "2026-10-01").await;
+    settle(&kit, old.title_id, 1_000).await;
+    let payments = kit.store.state().employee_payments.len();
+
+    let refused = launch(&kit, jose, "2026-10-01").await.unwrap();
+
+    assert_eq!(
+        refused,
+        RegisterScheduledSalaryOutcome::Rejected {
+            code: "another_salary_paid".to_string()
+        }
+    );
+    assert_eq!(kit.store.state().employee_payments.len(), payments);
+    kit.store.close_month(kit.company_id, date("2026-10-01"));
+    assert_eq!(
+        launch(&kit, jose, "2026-10-01").await.unwrap(),
+        RegisterScheduledSalaryOutcome::Rejected {
+            code: "period_closed".to_string()
+        }
+    );
+    kit.store.seed(|state| state.month_closes.clear());
+    launched(&kit, jose, "2026-11-01").await;
+    launched(&kit, kit.employee("Maria"), "2026-10-01").await;
 }
 
 #[tokio::test]

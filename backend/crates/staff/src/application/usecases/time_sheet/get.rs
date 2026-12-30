@@ -397,6 +397,7 @@ mod tests {
                     month: "2025-10".to_string(),
                     signed_on: Some(date("2025-11-03")),
                     confirm_long_days: false,
+                    confirm_roles_to_check: false,
                     long_nights: Vec::new(),
                 },
             )
