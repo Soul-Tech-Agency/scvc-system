@@ -430,7 +430,7 @@ describe("InvoicePage: the partner form and back (11.4)", () => {
             note_total: 2196000,
             description: "NF-e 4821 – Agro Insumos Ltda",
             note_mark: "verified",
-            warnings: { total_differs: false, past_due: null },
+            warnings: { total_differs: false, past_due: null, registered: [], from_producer: false, file_unread: false },
             existing_title: null,
             draft_sha256: "abc",
           },
