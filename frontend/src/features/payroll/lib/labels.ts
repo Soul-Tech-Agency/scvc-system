@@ -164,3 +164,14 @@ export const RUN_TYPE_LABELS: Record<RunType, string> = {
 export function payrollRunCountText(count: number): string {
   return count === 1 ? "1 folha" : `${count} folhas`;
 }
+
+export const COST_CENTER_KIND_LABELS: Record<string, string> = {
+  field: "Talhão",
+  machine: "Máquina",
+  silo: "Silo",
+  administrative: "Administrativo",
+};
+
+export function sectorCountText(count: number): string {
+  return count === 1 ? "1 setor" : `${count} setores`;
+}

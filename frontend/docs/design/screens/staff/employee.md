@@ -58,6 +58,7 @@ His pay is not here. A manager with `employee_payment:read` has the link "Ver pa
 | Admissão (a diarista: **Início**) | `DateTime` (date only) | `admitted_on` |
 | Desligamento (a diarista: **Fim**) | the date, or "—" | `terminated_on` |
 | Ponto do dia | "Aparece mesmo sem marcação" or "Aparece só quando bate o ponto" | `expected_to_punch`; `null` follows the kind |
+| Setor (not a diarista) | the cost center's name, "—", or "Setor removido" | `cost_center_id`, named by `GET /payroll/cost-centers` |
 | Observações | the text, or "—" | `notes` |
 
 A diarista stays Ativo between the days he works: the page says so in a line under the header, for a diarista who is Ativo: "Diarista: continua ativo nos dias em que não vem. Desligue só quando ele não voltar." (`text-muted-foreground`).

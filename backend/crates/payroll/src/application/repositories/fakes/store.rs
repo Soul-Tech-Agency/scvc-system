@@ -383,6 +383,20 @@ impl CostCenterRepository for FakeStore {
         Ok(centers)
     }
 
+    async fn list_with_removed(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<CostCenter>, RepositoryError> {
+        Ok(self
+            .cost_centers
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|center| center.company_id() == company_id)
+            .cloned()
+            .collect())
+    }
+
     async fn find(
         &self,
         company_id: Uuid,

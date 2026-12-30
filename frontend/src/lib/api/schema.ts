@@ -4869,6 +4869,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payroll/reports/cost-centers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["payroll_cost_center_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/payroll/revenue-codes": {
         parameters: {
             query?: never;
@@ -12550,6 +12566,11 @@ export interface components {
              *     started (`null` without `employee_payment:read`).
              */
             canceled_months?: string[] | null;
+            /**
+             * Format: uuid
+             * @description His sector, a cost center of payroll; `null` without one.
+             */
+            cost_center_id: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -18644,6 +18665,11 @@ export interface components {
              */
             admitted_on?: string | null;
             /**
+             * Format: uuid
+             * @description His sector: a cost center of payroll, where his cost goes from the next month recorded.
+             */
+            cost_center_id?: string | null;
+            /**
              * @description Whether he appears on the day view even without a punch; absent or `null` follows his
              *     kind (only `registered` appears).
              */
@@ -21082,6 +21108,44 @@ export interface components {
         };
         SectorBody: {
             data: components["schemas"]["SectorData"];
+        };
+        SectorCostBody: {
+            data: components["schemas"]["SectorCostData"][];
+            meta: components["schemas"]["SectorCostMeta"];
+        };
+        /** @description The employer cost of one sector (cost center) in the month. */
+        SectorCostData: {
+            /**
+             * Format: int64
+             * @description Cents; `null` when the whole cost is one person's and the caller lacks `payroll:read`.
+             * @example 520000
+             */
+            amount: number | null;
+            /** Format: uuid */
+            cost_center_id: string;
+            /** @example silo */
+            kind: string;
+            /** @example Silo 3 */
+            name: string;
+            /** @description Someone here has no sector nor division yet. */
+            pending: boolean;
+            /** @description The sector was removed after it had a cost. */
+            removed: boolean;
+            /** @description The whole cost is one person's. */
+            single_person: boolean;
+        };
+        SectorCostMeta: {
+            /** Format: date */
+            competence: string;
+            /** @description Some charge of the month still has no guide. */
+            estimated: boolean;
+            /** @description How many sectors have their amount hidden. */
+            hidden: number;
+            /**
+             * Format: int64
+             * @description The sum of the amounts shown, never the hidden ones.
+             */
+            total: number;
         };
         SectorData: {
             area: components["schemas"]["RefData"];
@@ -24181,6 +24245,11 @@ export interface components {
         UpdateEmployeeBody: {
             /** Format: date */
             admitted_on?: string | null;
+            /**
+             * Format: uuid
+             * @description As in the register; `null` leaves him without a sector.
+             */
+            cost_center_id?: string | null;
             /** @description As in the register; `null` follows his kind again. */
             expected_to_punch?: boolean | null;
             job_title?: string | null;
@@ -40156,7 +40225,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such partner in the company, or removed, or a `user_id` that is no account (`not_found`) */
+            /** @description No such partner or cost center in the company, or removed, or a `user_id` that is no account (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -40674,7 +40743,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary or an earlier `admitted_on`), `expected_to_punch` (`null` follows the kind), and the `version` read; any other field, `kind` included, answers 400 */
+        /** @description Only the fields that change: `job_title`, `admitted_on`, `notes`, `user_id` (`null` unlinks), `terminated_on` (`null` undoes a termination), `salary`, `salary_starts_reference_month` (with a new amount), `pay_day`, `salary_category_id` (a first salary needs the whole group), `previous_month_paid` (with a first salary or an earlier `admitted_on`), `expected_to_punch` (`null` follows the kind), `cost_center_id` (`null` leaves no sector), and the `version` read; any other field, `kind` included, answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateEmployeeBody"];
@@ -40717,7 +40786,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such employee in the company, or removed, or a `user_id` that is no account (`not_found`) */
+            /** @description No such employee or cost center in the company, or removed, or a `user_id` that is no account (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -47728,7 +47797,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back, or `refund_proof_is_payment_proof` */
+            /** @description `invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back, or `refund_proof_is_payment_proof` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54752,7 +54821,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason` (10 to 200 characters, no control or invisible character) or on `title_id` (missing for an encontro, or not one of the offset's titles); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed) */
+            /** @description `invalid` on `reason` (10 to 200 characters, no control or invisible character) or on `title_id` (missing for an encontro, or not one of the offset's titles); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -60702,6 +60771,81 @@ export interface operations {
                 };
             };
             /** @description Invalid competência or run type (termination is not reconciled) (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    payroll_cost_center_report: {
+        parameters: {
+            query: {
+                /**
+                 * @description The first day of the month.
+                 * @example 2026-10-01
+                 */
+                competence: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The month's employer cost (earnings, charges and provisions) of each sector with one, by name; no employee is named */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectorCostBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `payroll_summary:read` and `payroll:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the first day of a month (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;

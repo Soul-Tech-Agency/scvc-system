@@ -128,6 +128,7 @@ impl ChangeEmployeeKindUseCase {
             notes: current.notes(),
         })?;
         started.change_expected_to_punch(current.expected_to_punch());
+        started.change_cost_center(current.cost_center_id());
         started.set_salary(SalaryTerms::apply(
             started.kind(),
             None,
@@ -399,6 +400,7 @@ mod tests {
                 salary_category_id: Some(world.salary_category),
                 previous_month_paid: None,
                 expected_to_punch: None,
+                cost_center_id: None,
             },
         )
         .await

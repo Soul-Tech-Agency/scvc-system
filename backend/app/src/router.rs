@@ -27,9 +27,9 @@ use crate::adapters::{
     InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
     PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
     PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
-    ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
-    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, fiscal_ports,
-    partner_purge_guard, printable_forms_ports,
+    PayrollCostCenterDirectory, ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory,
+    StaffPayrollEmployeeDirectory, TasksTaskDirectory, WeighingCoveredTickets,
+    WeighingTicketDirectory, fiscal_ports, partner_purge_guard, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -547,6 +547,7 @@ fn api_routes(
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(FinanceSalaryDirectory::new(pool.clone())),
+                Arc::new(PayrollCostCenterDirectory::new(pool.clone())),
             ),
             staff::COMPANY_KINDS,
         ))

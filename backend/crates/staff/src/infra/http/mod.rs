@@ -14,6 +14,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::cost_center_directory::CostCenterDirectory;
 use crate::application::ports::finance_directory::FinanceDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
@@ -102,6 +103,7 @@ pub fn router_with_finance(
     memberships: Arc<dyn MembershipDirectory>,
     companies: Arc<dyn CompanyDirectory>,
     finance: Arc<dyn FinanceDirectory>,
+    cost_centers: Arc<dyn CostCenterDirectory>,
 ) -> Router {
     let ledger: Arc<dyn SalaryLedgerRepository> =
         Arc::new(PgSalaryLedgerRepository::new(pool.clone()));
@@ -128,7 +130,8 @@ pub fn router_with_finance(
             partners.clone(),
             memberships.clone(),
             salary.clone(),
-        ),
+        )
+        .with_cost_centers(cost_centers.clone()),
         list_employees: ListEmployeesUseCase::new(
             employees.clone(),
             partners.clone(),
@@ -152,7 +155,8 @@ pub fn router_with_finance(
             partners.clone(),
             memberships.clone(),
             salary.clone(),
-        ),
+        )
+        .with_cost_centers(cost_centers),
         terminate_employee: TerminateEmployeeUseCase::new(
             employees.clone(),
             punches.clone(),

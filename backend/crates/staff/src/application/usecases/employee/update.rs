@@ -8,8 +8,9 @@ use uuid::Uuid;
 
 use super::{
     EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, check_account, check_account_free,
-    employee_exists, employee_json, punch_span,
+    check_cost_center, employee_exists, employee_json, punch_span,
 };
+use crate::application::ports::cost_center_directory::CostCenterDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
@@ -49,6 +50,8 @@ pub struct UpdateEmployeeRequest {
     /// As in the register, when the salary is first set or the admission moves back.
     pub previous_month_paid: Option<bool>,
     pub expected_to_punch: Field<bool>,
+    /// His sector, a payroll cost center; `Some(None)` leaves him without one.
+    pub cost_center_id: Field<Uuid>,
     pub version: Option<i64>,
 }
 
@@ -68,6 +71,7 @@ impl UpdateEmployeeRequest {
             salary_starts_reference_month: None,
             previous_month_paid: None,
             expected_to_punch: None,
+            cost_center_id: None,
             version: None,
         }
     }
@@ -91,6 +95,7 @@ pub struct UpdateEmployeeUseCase {
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
     salary: SalaryPorts,
+    cost_centers: Option<Arc<dyn CostCenterDirectory>>,
 }
 
 impl UpdateEmployeeUseCase {
@@ -107,7 +112,13 @@ impl UpdateEmployeeUseCase {
             partner_directory,
             membership_directory,
             salary,
+            cost_centers: None,
         }
+    }
+
+    pub fn with_cost_centers(mut self, cost_centers: Arc<dyn CostCenterDirectory>) -> Self {
+        self.cost_centers = Some(cost_centers);
+        self
     }
 
     pub async fn handle(
@@ -147,6 +158,20 @@ impl UpdateEmployeeUseCase {
         }
         if let Some(expected) = request.expected_to_punch {
             employee.change_expected_to_punch(expected);
+        }
+        if let Some(cost_center_id) = request.cost_center_id {
+            employee.change_cost_center(cost_center_id);
+        }
+        if let Some(cost_center_id) = employee
+            .cost_center_id()
+            .filter(|_| employee.cost_center_id() != before.cost_center_id())
+        {
+            check_cost_center(
+                self.cost_centers.as_deref(),
+                actor.company_id(),
+                cost_center_id,
+            )
+            .await?;
         }
         if let Some(admitted_on) = request.admitted_on {
             employee.change_admission(admitted_on);
@@ -441,6 +466,7 @@ fn raise_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
     use crate::application::usecases::fixtures::{
         World, at, conflict_code, date, invalid_field, member, owner, rule_code, user,
     };
@@ -453,6 +479,37 @@ mod tests {
             Arc::new(world.memberships()),
             world.salary_ports_now(),
         )
+    }
+
+    #[tokio::test]
+    async fn sets_and_clears_the_sector_checking_only_a_new_one() {
+        let world = World::new();
+        let sector = Uuid::now_v7();
+        let actor = member(world.company_id, &["employee:update"]);
+        let change = |cost_center_id| UpdateEmployeeRequest {
+            cost_center_id: Some(cost_center_id),
+            ..UpdateEmployeeRequest::new(world.jose.id())
+        };
+        let known = usecase(&world).with_cost_centers(Arc::new(FakeCostCenterDirectory(vec![(
+            world.company_id,
+            sector,
+        )])));
+
+        let set = known.handle(&actor, change(Some(sector))).await.unwrap();
+        let unknown = known.handle(&actor, change(Some(Uuid::now_v7()))).await;
+        let kept_after_its_removal = usecase(&world)
+            .handle(&actor, change(Some(sector)))
+            .await
+            .unwrap();
+        let cleared = usecase(&world).handle(&actor, change(None)).await.unwrap();
+
+        assert_eq!(set.data.cost_center_id(), Some(sector));
+        assert!(matches!(
+            unknown.err(),
+            Some(UseCaseError::NotFound("cost_center"))
+        ));
+        assert_eq!(kept_after_its_removal.data.cost_center_id(), Some(sector));
+        assert_eq!(cleared.data.cost_center_id(), None);
     }
 
     #[tokio::test]

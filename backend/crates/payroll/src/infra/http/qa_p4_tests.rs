@@ -17,9 +17,12 @@ use super::qa_http_tests::{
 };
 use crate::application::ports::fakes::FakeDirectories;
 use crate::application::ports::finance_directory::FinanceTitle;
+use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
 use crate::application::usecases::charges::ChargeSources;
 use crate::application::usecases::costs::{CostSources, EmployerCostsUseCase};
+use crate::enterprise::entities::cost_center::CostCenter;
 use crate::enterprise::value_objects::competence::Competence;
+use crate::enterprise::value_objects::kinds::CostCenterKind;
 use crate::farm_2026_10 as brief;
 use crate::infra::database::allocation_repository::PgAllocationRepository;
 use crate::infra::database::charge_profile_repository::PgChargeProfileRepository;
@@ -28,7 +31,7 @@ use crate::infra::database::guide_repository::PgGuideRepository;
 use crate::infra::database::revenue_code_repository::PgRevenueCodeRepository;
 use crate::infra::database::rubric_repository::PgRubricRepository;
 use crate::infra::database::run_repository::PgRunRepository;
-use crate::infra::database::testing::migrate;
+use crate::infra::database::testing::{action, migrate};
 
 /// (total, category_is_payroll, belongs_to_company_a)
 type TitleSpec = (i64, bool, bool);
@@ -737,6 +740,126 @@ async fn qa_p4_employer_cost_uses_the_guide_and_excludes_employee_withholdings(p
             .is_err(),
         "per-employee cost needs payroll:read"
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_p4_the_cost_by_sector_hides_one_person_s_and_names_nobody(pool: PgPool) {
+    let (env, _) = env_with(pool, &[]).await;
+    let router = env.router_at(T0);
+    record_october(&env, &router, env.a).await;
+    let silo = center(&router, &env, "Silo 3").await;
+    let split = put_split(
+        &router,
+        &env,
+        env.employees_a[0],
+        "month",
+        "2026-10-01",
+        &[(silo, 10_000)],
+    )
+    .await;
+    assert!(split.status.is_success(), "{}", split.text());
+    let path = "/payroll/reports/cost-centers?competence=2026-10-01";
+    let row = |body: &Value| {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["cost_center_id"] == json!(silo))
+            .cloned()
+            .unwrap()
+    };
+
+    let pay = get_json(&router, full(env.a), path).await;
+    let totals = get_json(&router, user(env.a, &["payroll_summary:read"]), path).await;
+    let refused = get_json(&router, user(env.a, &["employee:read"]), path).await;
+    let malformed = get_json(
+        &router,
+        full(env.a),
+        "/payroll/reports/cost-centers?competence=2026-10-02",
+    )
+    .await;
+
+    assert_eq!(pay.status, StatusCode::OK, "{}", pay.text());
+    let (pay, totals) = (pay.json(), totals.json());
+    assert!(row(&pay)["amount"].as_i64().unwrap() > 0);
+    assert_eq!(row(&totals)["amount"], Value::Null);
+    assert_eq!(row(&totals)["single_person"], true);
+    assert_eq!(totals["meta"]["hidden"], 1);
+    assert!(totals["meta"]["total"].as_i64() < pay["meta"]["total"].as_i64());
+    assert!(!totals.to_string().contains(&env.employees_a[0].to_string()));
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(malformed.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[sqlx::test(migrations = false)]
+async fn qa_p4_field_costs_are_the_company_s_and_outlive_a_removed_center(pool: PgPool) {
+    let (env, _) = env_with(pool, &[]).await;
+    let router = env.router_at(T0);
+    record_october(&env, &router, env.a).await;
+    let field = Uuid::now_v7();
+    let mut center = CostCenter::new(
+        env.a,
+        CostCenterKind::Field,
+        "Talhão Norte",
+        Some(field),
+        Utc::now(),
+    )
+    .unwrap();
+    let centers = PgCostCenterRepository::new(env.pool.clone());
+    centers
+        .register(&center, &action(center.id()))
+        .await
+        .unwrap();
+    let split = put_split(
+        &router,
+        &env,
+        env.employees_a[0],
+        "month",
+        "2026-10-01",
+        &[(center.id(), 10_000)],
+    )
+    .await;
+    assert!(split.status.is_success(), "{}", split.text());
+    let expected = cost_use_case(&env)
+        .month(env.a, Competence::of(2026, 10).unwrap())
+        .await
+        .unwrap()
+        .employees
+        .iter()
+        .find(|row| row.cost.employee_id == env.employees_a[0])
+        .unwrap()
+        .cost
+        .cost;
+    let read = async |company_id| {
+        crate::find_field_costs(
+            &env.pool,
+            env.directories.clone(),
+            env.directories.clone(),
+            company_id,
+            "2026-09-01".parse().unwrap(),
+            "2026-11-01".parse().unwrap(),
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|cost| {
+            (
+                cost.field_id,
+                cost.month.to_string(),
+                cost.amount,
+                cost.single_person,
+            )
+        })
+        .collect::<Vec<_>>()
+    };
+    let october = vec![(field, "2026-10-01".to_string(), expected, true)];
+
+    assert_eq!(read(env.a).await, october);
+    assert!(read(env.b).await.is_empty());
+
+    center.remove(Utc::now());
+    centers.remove(&center, &action(center.id())).await.unwrap();
+    assert_eq!(read(env.a).await, october);
 }
 
 // -------------------------------------------------------------- provisions

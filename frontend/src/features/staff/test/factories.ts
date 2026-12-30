@@ -38,6 +38,7 @@ export function anEmployee(
     salary_starts_month: null,
     salary_informed_paid_month: null,
     expected_to_punch: null,
+    cost_center_id: null,
     ...overrides,
   };
 }

@@ -92,6 +92,21 @@ impl CostCenterRepository for PgCostCenterRepository {
             .collect()
     }
 
+    async fn list_with_removed(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<CostCenter>, RepositoryError> {
+        let rows: Vec<CostCenterRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "{SELECT} WHERE company_id = $1 ORDER BY name_key, id"
+        )))
+        .bind(company_id)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|row| row.into_cost_center().map_err(corrupt))
+            .collect()
+    }
+
     async fn find(
         &self,
         company_id: Uuid,

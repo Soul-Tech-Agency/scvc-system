@@ -10,6 +10,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::*;
+use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
 use crate::application::ports::finance_directory::{
     DirectoryCategory, DirectorySalaryPayment, FinanceDirectory,
 };
@@ -80,6 +81,7 @@ fn router(
         memberships,
         companies,
         Arc::new(UnwiredFinanceDirectory),
+        Arc::new(FakeCostCenterDirectory::default()),
     )
 }
 
@@ -1613,6 +1615,7 @@ fn always_present_nullable_fields_are_required_and_nullable() {
                 "user_rehired",
                 "notes",
                 "expected_to_punch",
+                "cost_center_id",
                 "deleted_at",
             ],
         ),
@@ -1680,6 +1683,8 @@ fn own_routes_adjustments_and_closings_need_a_session() {
     }
 }
 
+const SECTOR: Uuid = Uuid::from_u128(0x5ec7);
+
 async fn salary_api(pool: &PgPool) -> Api {
     let mut api = api(pool).await;
     api.router = router_with_finance(
@@ -1688,6 +1693,10 @@ async fn salary_api(pool: &PgPool) -> Api {
         Arc::new(api.world.memberships()),
         Arc::new(api.world.companies()),
         Arc::new(api.world.finance()),
+        Arc::new(FakeCostCenterDirectory(vec![(
+            api.world.company_id,
+            SECTOR,
+        )])),
     );
     api
 }
@@ -1958,6 +1967,27 @@ async fn the_choice_of_showing_without_punches_is_set_and_cleared(pool: PgPool) 
     );
     assert_eq!(kept["data"]["expected_to_punch"], true);
     assert_eq!(cleared["data"]["expected_to_punch"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_sector_is_set_kept_and_cleared_and_an_unknown_one_is_404(pool: PgPool) {
+    let api = salary_api(&pool).await;
+    let path = format!("/employees/{}", api.world.antonio.id());
+    let patch = async |body: Value| api.owner(Method::PATCH, &path, Some(body)).await;
+
+    let (_, before) = api.owner(Method::GET, &path, None).await;
+    let (status, chosen) = patch(json!({ "cost_center_id": SECTOR })).await;
+    let (_, kept) = patch(json!({ "job_title": "Colheita" })).await;
+    let (unknown, body) = patch(json!({ "cost_center_id": Uuid::now_v7() })).await;
+    let (_, cleared) = patch(json!({ "cost_center_id": null })).await;
+
+    assert_eq!(before["data"]["cost_center_id"], Value::Null);
+    assert_eq!(status, StatusCode::OK, "{chosen}");
+    assert_eq!(chosen["data"]["cost_center_id"], json!(SECTOR));
+    assert_eq!(kept["data"]["cost_center_id"], json!(SECTOR));
+    assert_eq!(unknown, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"]["code"], "not_found");
+    assert_eq!(cleared["data"]["cost_center_id"], Value::Null);
 }
 
 #[sqlx::test(migrations = false)]
@@ -2579,6 +2609,7 @@ async fn the_preview_with_a_partner_shows_the_salary_already_paid(pool: PgPool) 
             api.world.carlos_partner,
             reference.first_day(),
         )),
+        Arc::new(FakeCostCenterDirectory::default()),
     );
 
     let (status, preview) = api

@@ -6,6 +6,7 @@ use shared_kernel::value_objects::CompanyKind;
 use sqlx::{Acquire, Postgres};
 
 pub use application::ports::company_directory::{CompanyDirectory, DirectoryCompany};
+pub use application::ports::cost_center_directory::CostCenterDirectory;
 pub use application::ports::finance_directory::{
     DirectoryCategory, DirectoryCategoryKind, DirectoryPaidSalary, DirectorySalaryPayment,
     FinanceDirectory,
@@ -16,7 +17,9 @@ pub use application::usecases::employee::publish_terminations::TerminationRunCou
 pub use application::usecases::salary::access::FINANCE_PERMISSIONS;
 pub use application::usecases::salary::run::LaunchRunCounts;
 pub use infra::database::export::export_company;
-pub use infra::database::payroll_queries::{PayrollEmployee, find_payroll_employees};
+pub use infra::database::payroll_queries::{
+    PayrollEmployee, count_employees_with_cost_center, find_payroll_employees,
+};
 pub use infra::database::queries::{
     EmployeePartners, EmployeePerson, find_employee_partner_ids, find_employee_people,
     find_employee_salary_flags,
