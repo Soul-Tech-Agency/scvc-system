@@ -2,6 +2,7 @@ mod commission_reversals;
 mod contract_attachments;
 mod credit_cards;
 mod documents;
+mod intercompany_settlements;
 mod labels;
 mod paid_by_other;
 mod partner_attachments;
@@ -175,6 +176,7 @@ pub async fn export_company(
         credit_cards::carries(&mut tx, company_id).await?,
         credit_cards::refunds(&mut tx, company_id).await?,
         credit_cards::intercompany_refunds(&mut tx, company_id).await?,
+        intercompany_settlements::settlements(&mut tx, company_id).await?,
         paid_by_other::labels(&mut tx, company_id).await?,
         paid_by_other::uses(&mut tx, company_id).await?,
         paid_by_other::reimbursements(&mut tx, company_id).await?,
