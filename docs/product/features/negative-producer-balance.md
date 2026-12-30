@@ -27,7 +27,7 @@ It comes in two releases, so that going back one release always finds a version 
 
 **[confirmed]** (user, 2026-12-29 and 2026-12-30). A partner who withdraws more than his balance pays the withdrawal fee only on the grain that was his. The rest is a grain debt: he has to buy it, and it pays no fee. Withdrawals already stored do not change.
 
-`inventory` says in `MovementRegistered.covered_quantity` how much of the exit the balance covered (built). `finance` charges on it (not built: until then the fee is still on the whole quantity).
+`inventory` says in `MovementRegistered.covered_quantity` how much of the exit the balance covered (built). `finance` charges on it and shows the rest as "Grão a comprar" (built).
 
 - **AC-T1.** Given a balance of 400 sc and a fee of R$ 2,00, when he withdraws 500 sc, then the receivable is R$ 800,00 and 100 sc are left as a grain debt.
 - **AC-T2.** Given a balance at or below zero, when he withdraws, then no fee is charged and the whole quantity is a grain debt.
@@ -35,7 +35,7 @@ It comes in two releases, so that going back one release always finds a version 
 - **AC-T4.** Given a service contract that waives the fee, then its waiver is used only by the covered sacks.
 - **AC-T5.** Given an event written before the field, then the whole quantity is charged, as before.
 
-**[pending, the user]** When a later delivery covers the grain debt, is the fee charged then? Until he answers, it is not charged and the quantity is shown.
+**[pending, the user]** When the grain debt is covered later (by a delivery, by "Abater com o saldo", or because a ticket is corrected and posted again), is the fee charged then? Until he answers, it is not charged and the quantity is shown.
 
 ## Problem
 

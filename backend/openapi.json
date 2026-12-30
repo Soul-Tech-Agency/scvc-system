@@ -133629,6 +133629,7 @@
               "waived_by_service_contract",
               "waived_quantity",
               "charged_quantity",
+              "uncovered_quantity",
               "waiver_allocations",
               "fee_exemption",
               "created_at"
@@ -133647,7 +133648,7 @@
               "charged_quantity": {
                 "type": "integer",
                 "format": "int64",
-                "description": "Grams that pay the withdrawal fee: `quantity − waived_quantity`"
+                "description": "Grams that pay the withdrawal fee: `quantity − uncovered_quantity − waived_quantity`"
               },
               "created_at": {
                 "type": "string",
@@ -133747,6 +133748,11 @@
                   "null"
                 ],
                 "example": "000123"
+              },
+              "uncovered_quantity": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Grams the producer did not have: grain he has to buy, which pays no fee. 0 when it was all\nhis or was not recorded"
               },
               "waived_by_service_contract": {
                 "oneOf": [

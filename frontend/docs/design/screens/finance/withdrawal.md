@@ -83,7 +83,9 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Taxa definida, value above zero | "A retirada está registrada: {valor} a receber de {produtor}, com a taxa de {taxa} por saca." and the link "Ver a conta a receber" | "Definir taxa" (`outline`; unless the conta has a baixa) |
 | Taxa definida, value zero | "A taxa é R$ 0,00, então não há cobrança." | "Definir taxa" (`outline`) |
 | Não cobrada | "Esta retirada não é cobrada. A conta a receber foi desfeita." | none |
-| Isenta pelo contrato de serviço (`charged_quantity` 0, #84 W1) | "A taxa de secagem e limpeza não foi cobrada: as {x} sc saíram dentro do saldo de isenção do contrato de serviço {número}." ("…de um contrato de serviço." without `service_contract:read`) and the link "Ver o contrato". A partly waived retirada keeps its Sem taxa or Taxa definida sentence, on the charged sacas, plus "{isenta} sc saíram com isenção do contrato de serviço {número}." (`service-contract-waiver.md`, section 4) | none (the allocations never change) |
+| Isenta pelo contrato de serviço (`charged_quantity` 0 with `waived_quantity` above 0, #84 W1) | "A taxa de secagem e limpeza não foi cobrada: as {x} sc saíram dentro do saldo de isenção do contrato de serviço {número}." ("…de um contrato de serviço." without `service_contract:read`) and the link "Ver o contrato". A partly waived retirada keeps its Sem taxa or Taxa definida sentence, on the charged sacas, plus "{isenta} sc saíram com isenção do contrato de serviço {número}." (`service-contract-waiver.md`, section 4) | none (the allocations never change) |
+| Larger than the producer's balance (`uncovered_quantity` above 0, EST-18, user 2026-12-30) | the sentence of its situation, the fee "sobre {cobrada} sc", then "{x} sc passaram do saldo do produtor: é grão que ele precisa comprar e não paga a taxa. A dívida fica em Dívidas de grão." | as its situation |
+| Grão a comprar (none of the grain was his) | `info`, title "Grão a comprar", with the sentence above only | none |
 | Desfeita | `warning`: "O estoque desfez o movimento desta retirada, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a receber" | none |
 
 ## Content below the block
@@ -97,7 +99,8 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
 | Isenta (#84 W1) | only when `waived_quantity` is above 0: the sacas that left within a service contract's waiver balance, with " · contrato de serviço {número}" (a link) per allocation for a caller with `service_contract:read` (one line per contract, in `position` order); "por contrato de serviço" without it. Details in `service-contract-waiver.md`, section 4 | `waived_quantity`, `waiver_allocations[]`, `waived_by_service_contract` |
-| Cobrada (#84 W1) | only when `waived_quantity` is above 0: the sacas the fee applies to ("0,00 sc" when all were waived) | `charged_quantity` |
+| Grão a comprar (EST-18) | only while Sem taxa or Taxa definida and `uncovered_quantity` is above 0: the sacas that passed his balance | `uncovered_quantity` |
+| Cobrada (#84 W1) | only when "Isenta" or "Grão a comprar" shows: the sacas the fee applies to ("0,00 sc" when there are none) | `charged_quantity` |
 | Data | `withdrawn_on` | `withdrawn_on` |
 | Taxa | `Money` with `per="sc"`; "—" while Sem taxa | `charge.fee_per_sack` |
 | Valor | `Money` | `charge.value` |
@@ -107,7 +110,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 
 | Label | Content | API field |
 |---|---|---|
-| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{title_id}`, "vence em {title_next_due_on}", and the situation badge. "Ainda não há: ela nasce quando a taxa for definida." while Sem taxa; "Não há: a taxa é R$ 0,00." for a zero fee; "Removida." when Não cobrada | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_has_settlements` |
+| Conta a receber | the description as a link to `/financeiro/contas-a-receber/{title_id}`, "vence em {title_next_due_on}", and the situation badge. "Ainda não há: ela nasce quando a taxa for definida." while Sem taxa; "Não há: a taxa é R$ 0,00." for a zero fee; "Não há: o grão a comprar não paga a taxa." when none of the grain was his; "Removida." when Não cobrada | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_has_settlements` |
 | Movimento | "Ver o movimento" (a link to `/estoque/movimentos/{movement_id}` with `movement:read`) | `movement_id` |
 | Ticket | "Ver o ticket {ticket_scale_code}" (a link to `/balanca/tickets/{ticket_id}` with `ticket:read`; a grain merchant only) | `ticket_id`, `ticket_scale_code` |
 
@@ -118,6 +121,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Sem taxa | "Defina a taxa para gerar a conta a receber, ou diga que esta retirada não é cobrada." | "Definir taxa", "Não cobrar" |
 | Taxa definida | "Você pode mudar a taxa ou deixar de cobrar enquanto a conta não tem baixa." | "Definir taxa", "Não cobrar" |
 | Taxa definida, and the conta has a baixa | "A conta a receber já tem baixa. Para mudar a taxa, estorne a baixa antes." | the link "Ver a conta a receber" |
+| Nothing to charge (`charged_quantity` 0) | only the row of its origin, below | none: "Definir taxa" and "Não cobrar" are hidden, in the menus too |
 | From a ticket | "Esta retirada veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a retirada e estorna a conta a receber." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
 | From a manual exit | "Esta saída foi registrada à mão e não pode ser estornada. Para corrigir o estoque, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
 | Não cobrada | "Nada a corrigir." | none |
@@ -148,7 +152,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 |---|---|---|---|---|---|
 | Taxa de secagem e limpeza | `MoneyInput` with the addon "por saca", zero allowed | yes | the retirada's current fee, else the company's default, else empty | "Informe a taxa. Use R$ 0,00 para não cobrar." | `fee_per_sack` (cents) |
 
-- **The line under the field** is the value (`valueOf`, 7.1) and the due date, which is the retirada's date. With R$ 0,00: "Com taxa de R$ 0,00 não há conta a receber." (the module makes no conta for a value of zero). It is a preview; the API values the retirada and makes or updates the conta.
+- **The line under the field** is the value (`valueOf`, 7.1) and the due date, which is the retirada's date. When only part is charged: "Valor: {cobrada} sc × {taxa} = {valor}.", then "{x} sc são grão a comprar e não entram no valor." for the part that passed his balance (the waived part: `service-contract-waiver.md`, section 4). With R$ 0,00: "Com taxa de R$ 0,00 não há conta a receber." (the module makes no conta for a value of zero). It is a preview; the API values the retirada and makes or updates the conta.
 - **The default** is read from the settings (any member can read them). The filled fee is selected when the dialog opens, when the default arrives and on the first click or tap, so what is typed replaces it (2026-12-24); a fee typed, or cleared, before the default arrives stays. When the company has none, the helper says "A companhia ainda não definiu a taxa padrão. Você pode defini-la em Configurações." (a link for an owner).
 - **Zero and "Não cobrar" both end with no conta,** but they read differently in the list: a fee of R$ 0,00 keeps the retirada as "Taxa definida", and "Não cobrar" marks it "Não cobrada".
 - Autofocus: the fee. Enter submits.
@@ -194,7 +198,7 @@ As built (flat names; Q34 answered):
 
 | Part | Fields |
 |---|---|
-| Retirada | `id`, `movement_id`, `ticket_id`, `ticket_scale_code`, `producer_id`, `producer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name`, `quantity`, `withdrawn_on`, `status`, `charge: { fee_per_sack, value }` or `null`, `created_at` |
+| Retirada | `id`, `movement_id`, `ticket_id`, `ticket_scale_code`, `producer_id`, `producer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name`, `quantity`, `waived_quantity`, `uncovered_quantity`, `charged_quantity`, `withdrawn_on`, `status`, `charge: { fee_per_sack, value }` or `null`, `created_at` |
 | Conta | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without one) |
 
 ## States and texts

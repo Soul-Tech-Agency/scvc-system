@@ -25768,7 +25768,7 @@ export interface components {
             charge: components["schemas"]["WithdrawalChargeData"] | null;
             /**
              * Format: int64
-             * @description Grams that pay the withdrawal fee: `quantity − waived_quantity`
+             * @description Grams that pay the withdrawal fee: `quantity − uncovered_quantity − waived_quantity`
              */
             charged_quantity: number;
             /** Format: date-time */
@@ -25807,6 +25807,12 @@ export interface components {
             ticket_id: string | null;
             /** @example 000123 */
             ticket_scale_code: string | null;
+            /**
+             * Format: int64
+             * @description Grams the producer did not have: grain he has to buy, which pays no fee. 0 when it was all
+             *     his or was not recorded
+             */
+            uncovered_quantity: number;
             waived_by_service_contract: components["schemas"]["WithdrawalWaiverData"] | null;
             /**
              * Format: int64

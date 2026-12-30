@@ -2425,8 +2425,10 @@ async fn write_withdrawal(
                 "INSERT INTO finance.withdrawals
                    (id, company_id, movement_id, ticket_id, producer_id, product_id, quantity,
                     withdrawn_on, harvest_id, status, version, created_at,
-                    waived_by_service_contract_id, waived_quantity, fee_exemption)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+                    waived_by_service_contract_id, waived_quantity, fee_exemption,
+                    covered_quantity)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                         $16)",
             )
             .bind(withdrawal.id())
             .bind(withdrawal.company_id())
@@ -2447,6 +2449,7 @@ async fn write_withdrawal(
                     .fee_exemption()
                     .map(|exemption| exemption.as_str()),
             )
+            .bind(withdrawal.covered_quantity())
             .execute(&mut *conn)
             .await?;
             allocations::write(
