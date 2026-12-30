@@ -38,7 +38,7 @@ A purchase typed wrong is undone by reversing any of its entries (see Reversing 
 
 ## A harvest's sobra técnica
 
-The sobra técnica is the grain that went out beyond what the ledger held: exits of the company's own stock the stock refused for lack of balance, because the company's own stock is never negative (only a partner's balance may be; see Negative balances in `docs/stock-balances.md`). `finance` finds it when the owner closes the harvest (see `crates/finance/docs/harvest-position.md`) and publishes `HarvestClosed`. `RegisterHarvestSurplusUseCase` (`Actor::system(event.request_id, company_id)`):
+The sobra técnica is the grain that went out beyond what the ledger held: exits of the company's own stock the stock refused for lack of balance, because the company's own stock does not go negative yet (EST-10 turns that on in a later release; see Negative balances in `docs/stock-balances.md`). `finance` finds it when the owner closes the harvest (see `crates/finance/docs/harvest-position.md`) and publishes `HarvestClosed`. `RegisterHarvestSurplusUseCase` (`Actor::system(event.request_id, company_id)`):
 
 1. If the closing already has adjustments, it answers `HarvestSurplusRecorded` with them and writes nothing else.
 2. It checks, in this order, and at the first failure answers `HarvestSurplusRejected` with the code: no quantity is negative (`invalid`); each product with a quantity above 0 exists in the company, isn't removed, and is `Grain` (`product_not_found`); the harvest exists in the company, isn't removed, and is of each product's crop (`harvest_not_found`).

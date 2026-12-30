@@ -1137,6 +1137,34 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn exports_the_companys_grain_below_zero_with_its_sign_and_no_value(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed { pool: &pool };
+        let company = Uuid::now_v7();
+        let corn = seed
+            .product(
+                company,
+                "Milho",
+                ("grain", Some("corn"), "kilogram"),
+                "2026-03-01T12:00:00Z",
+                None,
+            )
+            .await;
+        seed.balance(company, corn, None, None, -1_500, 0).await;
+
+        let files = export_company(&pool, company).await.unwrap();
+
+        assert_eq!(
+            file(&files, "estoque/saldos.csv"),
+            csv(&[
+                "Id do produto;Id do dono;Id da safra;Unidade;Quantidade;Valor;Custo médio"
+                    .to_string(),
+                format!("{corn};;;kg;-1,5;;"),
+            ])
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn never_exports_another_company_data(pool: PgPool) {
         let s = scenario(&pool).await;
 

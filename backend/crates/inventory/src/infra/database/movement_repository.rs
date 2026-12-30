@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -515,8 +515,8 @@ async fn lock_products(
         return Ok(HashMap::new());
     }
     let (companies, ids): (Vec<Uuid>, Vec<Uuid>) = keys.into_iter().unzip();
-    let rows: Vec<(Uuid, Uuid, bool)> = sqlx::query_as(
-        "SELECT p.company_id, p.id, p.deleted_at IS NULL
+    let rows: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT p.company_id, p.id, p.deleted_at IS NULL, p.category = 'grain'
          FROM inventory.products p
          WHERE (p.company_id, p.id) IN (SELECT * FROM unnest($1::uuid[], $2::uuid[]))
          ORDER BY p.id FOR SHARE",
@@ -527,16 +527,23 @@ async fn lock_products(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(company_id, id, active)| ((company_id, id), active))
+        .map(|(company_id, id, active, grain)| ((company_id, id), LockedProduct { active, grain }))
         .collect())
 }
 
-type ProductLocks = HashMap<(Uuid, Uuid), bool>;
+struct LockedProduct {
+    active: bool,
+    grain: bool,
+}
+
+type ProductLocks = HashMap<(Uuid, Uuid), LockedProduct>;
+/// The `grain` products of the movements, by company and id.
+pub(super) type Grains = HashSet<(Uuid, Uuid)>;
 
 pub(super) async fn lock_references(
     conn: &mut PgConnection,
     movements: &[Movement],
-) -> Result<Result<(), &'static str>, RepositoryError> {
+) -> Result<Result<Grains, &'static str>, RepositoryError> {
     let lines = || movements.iter().flat_map(|movement| movement.lines());
     let products = lock_products(
         conn,
@@ -561,7 +568,7 @@ pub(super) async fn lock_references(
         if movement.lines().iter().any(|line| {
             !products
                 .get(&(line.company_id(), line.product_id()))
-                .is_some_and(|active| *active || !needs_active)
+                .is_some_and(|product| product.active || !needs_active)
         }) {
             return Ok(Err("product"));
         }
@@ -575,7 +582,10 @@ pub(super) async fn lock_references(
             return Ok(Err("harvest"));
         }
     }
-    Ok(Ok(()))
+    Ok(Ok(products
+        .into_iter()
+        .filter_map(|(key, product)| product.grain.then_some(key))
+        .collect()))
 }
 
 async fn shortfall(
@@ -639,6 +649,7 @@ async fn was_below_zero(
 async fn apply_lines(
     conn: &mut PgConnection,
     movements: &[Movement],
+    grains: &Grains,
     confirmation: Confirmation,
 ) -> Result<Result<Applied, Registration>, RepositoryError> {
     let mut order: Vec<(Key, usize, usize)> = movements
@@ -664,7 +675,8 @@ async fn apply_lines(
     for (key, index, number) in order {
         let movement = &movements[index];
         let line = &movement.lines()[number];
-        let policy = stock_policy::negative_policy(movement, number);
+        let grain = grains.contains(&(key.0, key.1));
+        let policy = stock_policy::negative_policy(movement, number, grain);
         let confirmed =
             movement.negative_balance_confirmed() || confirmation == Confirmation::Assume;
         let below_zero = policy == NegativePolicy::Always
@@ -833,11 +845,13 @@ pub(super) async fn stage(
     if let Some(closed) = closed_month(conn, movements, closed_months, accepted).await? {
         return Ok(Err(Registration::PeriodClosed(closed)));
     }
-    if let Err(entity) = lock_references(conn, movements).await? {
-        return Ok(Err(Registration::Unavailable(entity)));
-    }
+    let grains = match lock_references(conn, movements).await? {
+        Ok(grains) => grains,
+        Err(entity) => return Ok(Err(Registration::Unavailable(entity))),
+    };
     insert_headers(conn, movements).await?;
-    let (costs, negatives, balances) = match apply_lines(conn, movements, confirmation).await? {
+    let applied = apply_lines(conn, movements, &grains, confirmation).await?;
+    let (costs, negatives, balances) = match applied {
         Ok(applied) => applied,
         Err(refused) => return Ok(Err(refused)),
     };
@@ -4548,7 +4562,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn the_database_keeps_the_company_stock_and_valued_balances_from_going_negative(
+    async fn the_database_keeps_an_unknown_product_and_valued_balances_from_going_negative(
         pool: PgPool,
     ) {
         migrate(&pool).await;
@@ -4619,6 +4633,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(indexes, before_indexes);
+        migrator.undo(&pool, 20261104100000).await.unwrap();
         let check: String = sqlx::query_scalar(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint
              WHERE conrelid = 'inventory.stock_balances'::regclass

@@ -50,7 +50,7 @@ No production data and no production call is used in this spec or its tests.
 
 ## Principles (binding on every slice)
 
-1. **The company's own stock is never negative.** No flag, screen or assistant changes this. It is still the source of the harvest's sobra técnica. *[confirmed]*
+1. *(Replaced for grain by EST-10, user, 2026-12-30: see the amendment in [negative-producer-balance](negative-producer-balance.md); still in force until its second release.)* **The company's own stock is never negative.** No flag, screen or assistant changes this. It is still the source of the harvest's sobra técnica. *[confirmed]*
 2. **A partner goes below zero only by an explicit confirmation**, on the screen or through the assistant's preview, never by default. *[confirmed]*
 3. **The ledger stays append-only.** A mistake is fixed by a new movement, never by an edit or SQL. *[confirmed]*
 4. **A logical operation on stock is written whole or not at all.** *[confirmed preference: atomic by default for stock movements]*

@@ -160,6 +160,14 @@ impl FakeMovementRepository {
         confirmation: Confirmation,
     ) -> Result<Result<Staged, Registration>, RepositoryError> {
         let mut balances = self.balances.lock().unwrap().clone();
+        let grains: HashSet<Uuid> = self
+            .products
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|product| product.is_grain())
+            .map(Product::id)
+            .collect();
         let mut settled = Vec::new();
         let mut negatives = Vec::new();
         let mut lines = Vec::new();
@@ -176,6 +184,7 @@ impl FakeMovementRepository {
             }
             let costs = match Self::apply(
                 &mut balances,
+                &grains,
                 index,
                 movement,
                 &mut negatives,
@@ -204,6 +213,7 @@ impl FakeMovementRepository {
 
     fn apply(
         balances: &mut HashMap<BalanceKey, (i64, i64)>,
+        grains: &HashSet<Uuid>,
         index: usize,
         movement: &Movement,
         negatives: &mut Vec<NegativeBalance>,
@@ -214,7 +224,11 @@ impl FakeMovementRepository {
         let mut origin_cost = 0;
         for (number, line) in movement.lines().iter().enumerate() {
             let balance = balances.entry(line.balance_key()).or_insert((0, 0));
-            let policy = stock_policy::negative_policy(movement, number);
+            let policy = stock_policy::negative_policy(
+                movement,
+                number,
+                grains.contains(&line.product_id()),
+            );
             let (company_id, product_id, owner_id, harvest_id) = line.balance_key();
             let shortfall = Shortfall {
                 index,
