@@ -508,7 +508,7 @@ impl GrainDebtRepository for PgGrainDebtRepository {
              FROM inventory.stock_balances b
              WHERE b.company_id = $1
              GROUP BY b.product_id
-             HAVING bool_or(b.owner_id IS NOT NULL AND b.quantity < 0) OR sum(b.quantity) < 0
+             HAVING bool_or(b.owner_id IS NOT NULL AND b.quantity < 0)
              ORDER BY b.product_id",
         )
         .bind(company_id)
@@ -874,7 +874,29 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn totals_count_every_balance_of_a_product_with_a_debt_or_a_negative_total(pool: PgPool) {
+    async fn totals_leave_out_the_companys_own_negative_until_a_partner_owes_the_product(
+        pool: PgPool,
+    ) {
+        let stock = stock(&pool).await;
+        let (company, soy) = (stock.company_id, stock.soybean.id());
+        let repository = PgGrainDebtRepository::with_open_months(pool.clone());
+        balance(&pool, company, soy, None, None, -700_000).await;
+        assert!(repository.totals(company).await.unwrap().is_empty());
+
+        balance(&pool, company, soy, Some(Uuid::now_v7()), None, -100_000).await;
+
+        assert_eq!(
+            repository.totals(company).await.unwrap(),
+            [ProductDebtTotals {
+                product_id: soy,
+                open_quantity: 100_000,
+                system_total_quantity: -800_000,
+            }]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn totals_count_every_balance_of_a_product_with_a_debt(pool: PgPool) {
         let stock = stock(&pool).await;
         let (ana, bruno) = (Some(Uuid::now_v7()), Some(Uuid::now_v7()));
         let (company, soy, urea, harvest) = (

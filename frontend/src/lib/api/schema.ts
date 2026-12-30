@@ -44794,7 +44794,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description One row per product of the active company with an open debt or a negative company-wide total, by product name, ignoring the list filters, with the product's `category` as stored (`grain` is shown in sacks): `open_quantity` is the sum of the partners' balances below zero (grams, positive or 0) and `system_total_quantity` the signed sum of every balance of the product (the company's own and every partner's, every harvest) */
+            /** @description One row per product of the active company with an open debt, by product name, ignoring the list filters, with the product's `category` as stored (`grain` is shown in sacks): `open_quantity` is the sum of the partners' balances below zero (grams, positive or 0) and `system_total_quantity` the signed sum of every balance of the product (the company's own and every partner's, every harvest) */
             200: {
                 headers: {
                     [name: string]: unknown;

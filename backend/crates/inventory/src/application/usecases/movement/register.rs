@@ -8,6 +8,7 @@ use shared_kernel::{
 };
 use uuid::Uuid;
 
+use super::reverse::honours_confirmation;
 use super::{
     INSUFFICIENT_STOCK, NEGATIVE_BALANCE_UNCONFIRMED, balance_overflow, movement_action,
     movement_batch_action, movement_labels, movement_registered, period_closed, registered, single,
@@ -179,15 +180,11 @@ fn own_stock_message(error: UseCaseError, own_stock: bool) -> UseCaseError {
 /// ADR 0031 D2: on this route an integration key (L-2, pending the user,
 /// written on "refuse") and an assistant connection (Ferrolho S1 M-1: its
 /// preview shows no balance line) cannot confirm a negative balance on a
-/// `Correction` transfer, a decrease adjustment or anything taken from the
-/// company's own stock; a partner's manual exit keeps today's confirmation.
-fn may_confirm(actor: &Actor, kind: MovementKind, own_stock: bool) -> bool {
-    let caller = actor.caller();
-    let restricted = matches!(caller.kind(), CallerKind::Integration(_))
-        || caller.assistant_connection_id().is_some();
-    let on_screen_only =
-        own_stock || matches!(kind, MovementKind::Transfer | MovementKind::Adjustment);
-    !(restricted && on_screen_only)
+/// `Correction` transfer or a decrease adjustment; a manual exit keeps
+/// today's confirmation.
+fn may_confirm(actor: &Actor, kind: MovementKind) -> bool {
+    honours_confirmation(actor)
+        || !matches!(kind, MovementKind::Transfer | MovementKind::Adjustment)
 }
 
 pub const MAX_BATCH: usize = 50;
@@ -416,12 +413,7 @@ impl RegisterMovementUseCase {
         request: RegisterMovementRequest,
         attempt: Option<&Attempt>,
     ) -> Result<RegisterMovementResponse, UseCaseError> {
-        let own_stock = request
-            .lines
-            .first()
-            .is_some_and(|line| line.owner_id.is_none());
-        let may_confirm = may_confirm(actor, request.kind, own_stock);
-        let confirm = request.confirm_negative_balance && may_confirm;
+        let confirm = request.confirm_negative_balance && may_confirm(actor, request.kind);
         let (movement, product) = self.prepare(actor, request, confirm).await?;
         let category = product.category().category();
         let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
@@ -434,6 +426,7 @@ impl RegisterMovementUseCase {
                 .map(|movement| movement_registered(actor, movement, category, None))
                 .collect(),
         };
+        let own_stock = movement.first_line().owner_id().is_none();
         let registration = match attempt {
             Some(attempt) => {
                 self.movement_repository
@@ -447,12 +440,6 @@ impl RegisterMovementUseCase {
             }
         }
         .map_err(|error| partner_debt(error, false))?;
-        let registration = match registration {
-            Registration::NegativeUnconfirmed(shortfall) if own_stock && !may_confirm => {
-                Registration::InsufficientStock(shortfall)
-            }
-            other => other,
-        };
         let (saved, negative_balances) = match registration {
             Registration::NegativeUnconfirmed(_)
             | Registration::InsufficientStock(_)
@@ -692,6 +679,12 @@ impl RegisterMovementUseCase {
         }
         let company_id = actor.company_id();
         let kind = request.kind;
+        // EST-10: only a person may take the company's own stock below zero, on every route.
+        let within_balance = !honours_confirmation(actor)
+            && request
+                .lines
+                .first()
+                .is_some_and(|line| line.owner_id.is_none());
         let needs_reason = request.without_charge || crosses_company_stock(company_id, &request);
 
         if kind == MovementKind::Reversal {
@@ -894,6 +887,7 @@ impl RegisterMovementUseCase {
             lines,
         })?
         .confirming_negative_balance(confirm)
+        .keeping_within_balance(within_balance)
         .keeping_partner_debt(
             !actor.is_owner() && request.transfer_purpose != Some(TransferPurpose::Sale),
         );
@@ -1814,6 +1808,29 @@ mod tests {
         for confirm in [false, true] {
             let answer = world.usecase.handle(&key, own_exit(confirm)).await;
             assert_eq!(rule_of(answer.map(|response| response.data)), refused);
+        }
+        let assistant = owner(world.company_id).with_assistant_connection(Uuid::now_v7());
+        let answer = world.usecase.handle(&assistant, own_exit(true)).await;
+        assert_eq!(rule_of(answer.map(|response| response.data)), refused);
+        let checked = world
+            .usecase
+            .check_batch(&assistant, vec![own_exit(true)])
+            .await;
+        let batch = world
+            .usecase
+            .handle_batch(&assistant, vec![own_exit(true)], Some(Uuid::now_v7()))
+            .await;
+        for error in [checked.err(), batch.err()] {
+            let Some(UseCaseError::AtIndex { index: 0, error }) = error else {
+                panic!("expected the first item refused, got {error:?}");
+            };
+            assert!(matches!(
+                *error,
+                UseCaseError::StockShortfall {
+                    code: "insufficient_stock",
+                    ..
+                }
+            ));
         }
 
         let response = world

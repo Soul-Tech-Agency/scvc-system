@@ -74,7 +74,7 @@ fn covers_ticket(id: Uuid, code: &str) -> UseCaseError {
 
 /// ADR 0032 D6: only a session may confirm a negative balance on a reversal;
 /// an integration key (ADR 0031 L-2, "refuse") and an assistant may not.
-fn honours_confirmation(actor: &Actor) -> bool {
+pub(super) fn honours_confirmation(actor: &Actor) -> bool {
     let caller = actor.caller();
     !(matches!(caller.kind(), CallerKind::Integration(_))
         || caller.assistant_connection_id().is_some())
@@ -156,8 +156,10 @@ impl ReverseMovementUseCase {
                 Movement::reversal(original, original.occurred_at())?
                     .with_reason(request.reason.as_deref())
                     .map(|reversal| {
+                        let own_stock = reversal.first_line().owner_id().is_none();
                         reversal
                             .confirming_negative_balance(confirm)
+                            .keeping_within_balance(own_stock && !honours_confirmation(actor))
                             .reversing_as(reverser)
                     })
             })
@@ -1119,6 +1121,53 @@ mod tests {
             );
             assert_eq!(world.movements.balance(world.key), (34_467_560, 0));
         }
+    }
+
+    #[tokio::test]
+    async fn an_assistant_or_a_key_never_takes_the_companys_grain_below_zero_undoing_an_increase() {
+        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
+        let company_id = Uuid::now_v7();
+        let product = soybean(company_id);
+        let increase = manual(
+            &product,
+            MovementKind::Adjustment,
+            None,
+            None,
+            10_000,
+            0,
+            None,
+        );
+        let own = (company_id, product.id(), None, None);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(std::slice::from_ref(&product))
+                .with_movement(increase.clone())
+                .with_balance(own, 4_000, 0),
+        );
+        let usecase = usecase(movements.clone(), vec![product]);
+        let request = || ReverseMovementRequest {
+            id: increase.id(),
+            reason: None,
+            confirm_negative_balance: true,
+        };
+
+        for refused in [
+            integration(company_id, &["movement:create"]),
+            member(company_id, &["movement:create"]).with_assistant_connection(Uuid::now_v7()),
+        ] {
+            assert!(matches!(
+                usecase.handle(&refused, request()).await.err(),
+                Some(UseCaseError::StockShortfall {
+                    code: "insufficient_stock",
+                    ..
+                })
+            ));
+        }
+        assert_eq!(movements.balance(own), (4_000, 0));
+
+        let person = member(company_id, &["movement:create"]);
+        assert!(usecase.handle(&person, request()).await.is_ok());
+        assert_eq!(movements.balance(own), (-6_000, 0));
     }
 
     #[tokio::test]
