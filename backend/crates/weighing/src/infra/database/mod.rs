@@ -158,7 +158,7 @@ pub(crate) mod testing {
     use crate::application::usecases::ticket::register::{
         RegisterTicketRequest, RegisterTicketUseCase,
     };
-    use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
+    use crate::enterprise::entities::scale_redo::ScaleRedo;
     use crate::enterprise::entities::scale_removal::ScaleRemoval;
     use crate::enterprise::entities::ticket::Ticket;
     use crate::enterprise::value_objects::direction::Direction;
@@ -588,23 +588,6 @@ pub(crate) mod testing {
             id: Uuid,
         ) -> Result<Option<ScaleRedo>, RepositoryError> {
             self.inner.find_redo(company_id, id).await
-        }
-
-        async fn redo_candidates(
-            &self,
-            old: &Ticket,
-            around: DateTime<Utc>,
-        ) -> Result<Vec<RedoCandidate>, RepositoryError> {
-            self.inner.redo_candidates(old, around).await
-        }
-
-        async fn redos_due(
-            &self,
-            since: DateTime<Utc>,
-            after: Option<DueRemoval>,
-            limit: i64,
-        ) -> Result<Vec<DueRemoval>, RepositoryError> {
-            self.inner.redos_due(since, after, limit).await
         }
 
         async fn save_redos(

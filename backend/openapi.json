@@ -63171,7 +63171,7 @@
         ],
         "responses": {
           "200": {
-            "description": "\"Não é este\" / \"Desfazer ligação\": the pair is `rejected` (never suggested again); answers the old ticket (the one deleted at the scale)",
+            "description": "\"Não é este\" / \"Desfazer ligação\": the pair is `rejected`; answers the old ticket (the one deleted at the scale)",
             "content": {
               "application/json": {
                 "schema": {
@@ -120349,28 +120349,6 @@
           "available"
         ]
       },
-      "ScaleRedoCandidateData": {
-        "type": "object",
-        "required": [
-          "ticket_id",
-          "scale_code",
-          "difference_kg"
-        ],
-        "properties": {
-          "difference_kg": {
-            "type": "string",
-            "example": "120"
-          },
-          "scale_code": {
-            "type": "string",
-            "example": "1201"
-          },
-          "ticket_id": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      },
       "ScaleRedoData": {
         "type": "object",
         "required": [
@@ -126224,12 +126202,6 @@
               "null"
             ],
             "example": "Balança da matriz"
-          },
-          "scale_redo_candidates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ScaleRedoCandidateData"
-            }
           },
           "scale_redos": {
             "type": "array",

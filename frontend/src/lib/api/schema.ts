@@ -21373,14 +21373,6 @@ export interface components {
         };
         /** @enum {string} */
         ScaleProgramStatusData: "not_configured" | "not_published" | "available";
-        ScaleRedoCandidateData: {
-            /** @example 120 */
-            difference_kg: string;
-            /** @example 1201 */
-            scale_code: string;
-            /** Format: uuid */
-            ticket_id: string;
-        };
         ScaleRedoData: {
             confirmed_by: components["schemas"]["RemovalActorData"] | null;
             /** @example 120 */
@@ -23346,7 +23338,6 @@ export interface components {
             scale_id: string | null;
             /** @example Balança da matriz */
             scale_name: string | null;
-            scale_redo_candidates?: components["schemas"]["ScaleRedoCandidateData"][];
             scale_redos?: components["schemas"]["ScaleRedoData"][];
             scale_removal: components["schemas"]["ScaleRemovalData"] | null;
             scale_removals?: components["schemas"]["ScaleRemovalData"][];
@@ -72380,7 +72371,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description "Não é este" / "Desfazer ligação": the pair is `rejected` (never suggested again); answers the old ticket (the one deleted at the scale) */
+            /** @description "Não é este" / "Desfazer ligação": the pair is `rejected`; answers the old ticket (the one deleted at the scale) */
             200: {
                 headers: {
                     [name: string]: unknown;

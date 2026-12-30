@@ -25,7 +25,7 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::{ParticipantAlias, ParticipantAliasRecord};
 use crate::enterprise::entities::product_alias::{ProductAlias, ProductAliasRecord};
 use crate::enterprise::entities::scale::Scale;
-use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo};
+use crate::enterprise::entities::scale_redo::ScaleRedo;
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::{
@@ -37,7 +37,7 @@ use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::manual_discount::ManualDiscountKind;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::scale_review::{
-    RedoMatch, RedoStatus, ScaleChangeStatus, ScaleRemovalStatus, ScaleReview,
+    RedoStatus, ScaleChangeStatus, ScaleRemovalStatus, ScaleReview,
 };
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use shared_kernel::events::{MissingProducer, MissingProduct};
@@ -1553,94 +1553,6 @@ impl TicketRepository for FakeStore {
                     .ticket(redo.old_ticket_id())
                     .is_some_and(|ticket| ticket.company_id() == company_id)
         }))
-    }
-
-    async fn redo_candidates(
-        &self,
-        old: &Ticket,
-        around: DateTime<Utc>,
-    ) -> Result<Vec<RedoCandidate>, RepositoryError> {
-        let mut candidates: Vec<(DateTime<Utc>, RedoCandidate)> = self
-            .tickets()
-            .into_iter()
-            .filter(|new| {
-                !new.is_removed() && !new.held_by_scale_removal() && self.may_redo(old, new, around)
-            })
-            .map(|new| {
-                let matched_on = [
-                    (new.scale_code() == old.scale_code(), RedoMatch::ScaleCode),
-                    (
-                        new.tractor_plate().is_some() && new.tractor_plate() == old.tractor_plate(),
-                        RedoMatch::TractorPlate,
-                    ),
-                    (
-                        (new.first_weighing_at() - old.first_weighing_at())
-                            .num_seconds()
-                            .abs()
-                            <= 24 * 3600,
-                        RedoMatch::FirstWeighingAt,
-                    ),
-                ]
-                .into_iter()
-                .filter_map(|(matched, reason)| matched.then_some(reason))
-                .collect();
-                (
-                    new.created_at(),
-                    RedoCandidate {
-                        ticket_id: new.id(),
-                        scale_code: new.scale_code().to_string(),
-                        final_weight_grams: new.final_weight_grams(),
-                        matched_on,
-                    },
-                )
-            })
-            .collect();
-        candidates.sort_by_key(|(at, candidate)| (*at, candidate.ticket_id));
-        Ok(candidates
-            .into_iter()
-            .map(|(_, candidate)| candidate)
-            .collect())
-    }
-
-    async fn redos_due(
-        &self,
-        since: DateTime<Utc>,
-        after: Option<DueRemoval>,
-        limit: i64,
-    ) -> Result<Vec<DueRemoval>, RepositoryError> {
-        let redos = self.redos();
-        let mut due: Vec<DueRemoval> = self
-            .tickets()
-            .into_iter()
-            .filter(|ticket| !ticket.is_removed())
-            .filter(|ticket| {
-                !redos
-                    .iter()
-                    .any(|redo| redo.old_ticket_id() == ticket.id() && redo.is_open())
-            })
-            .filter_map(|ticket| {
-                let removal = ticket.pending_scale_removal()?;
-                (removal.detected_at() >= since).then(|| DueRemoval {
-                    key: TicketKey {
-                        company_id: ticket.company_id(),
-                        id: ticket.id(),
-                        second_weighing_at: ticket.second_weighing_at(),
-                    },
-                    detected_at: removal.detected_at(),
-                    episode_id: removal.id(),
-                })
-            })
-            .filter(|due| {
-                after.is_none_or(|after| {
-                    (due.detected_at, due.episode_id) > (after.detected_at, after.episode_id)
-                })
-            })
-            .collect();
-        due.sort_by_key(|due| (due.detected_at, due.episode_id));
-        Ok(due
-            .into_iter()
-            .take(usize::try_from(limit).unwrap_or_default())
-            .collect())
     }
 
     async fn save_redos(

@@ -36,7 +36,7 @@ use crate::application::repositories::traits::ticket_repository::{
     TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::scale_change::{ScaleChange, ScaleChangeRecord};
-use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo, ScaleRedoRecord};
+use crate::enterprise::entities::scale_redo::{ScaleRedo, ScaleRedoRecord};
 use crate::enterprise::entities::scale_removal::{
     ScaleRemoval, ScaleRemovalEvent, ScaleRemovalRecord,
 };
@@ -2614,95 +2614,6 @@ impl TicketRepository for PgTicketRepository {
         .fetch_optional(&self.pool)
         .await?;
         row.map(|row| row.into_redo().map_err(corrupt)).transpose()
-    }
-
-    async fn redo_candidates(
-        &self,
-        old: &Ticket,
-        around: DateTime<Utc>,
-    ) -> Result<Vec<RedoCandidate>, RepositoryError> {
-        let rows: Vec<(Uuid, String, i64, bool, bool, bool)> = sqlx::query_as(concat!(
-            "SELECT n.id, n.scale_code,
-                    (n.gross_weight_kg - n.tare_weight_kg)::bigint * 1000 - n.discount_weight_grams,
-                    n.scale_code = o.scale_code,
-                    n.tractor_plate IS NOT NULL AND n.tractor_plate = o.tractor_plate,
-                    abs(extract(epoch FROM n.first_weighing_at - o.first_weighing_at)) <= 86400
-             FROM weighing.tickets o
-             JOIN weighing.tickets n ON n.company_id = o.company_id
-             WHERE o.id = $1 AND o.company_id = $2 AND n.deleted_at IS NULL
-               AND n.created_at BETWEEN $3 - interval '48 hours' AND $3 + interval '48 hours'
-               AND NOT EXISTS (
-                 SELECT 1 FROM weighing.ticket_scale_removals r
-                 WHERE r.ticket_id = n.id
-                   AND r.status IN ('open', 'reverting', 'in_review', 'excluded'))
-               AND ",
-            may_redo!(),
-            " ORDER BY n.created_at, n.id
-             LIMIT 20"
-        ))
-        .bind(old.id())
-        .bind(old.company_id())
-        .bind(around)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(
-                |(ticket_id, scale_code, final_weight_grams, code, plate, close)| RedoCandidate {
-                    ticket_id,
-                    scale_code,
-                    final_weight_grams,
-                    matched_on: [
-                        (code, RedoMatch::ScaleCode),
-                        (plate, RedoMatch::TractorPlate),
-                        (close, RedoMatch::FirstWeighingAt),
-                    ]
-                    .into_iter()
-                    .filter_map(|(matched, reason)| matched.then_some(reason))
-                    .collect(),
-                },
-            )
-            .collect())
-    }
-
-    async fn redos_due(
-        &self,
-        since: DateTime<Utc>,
-        after: Option<DueRemoval>,
-        limit: i64,
-    ) -> Result<Vec<DueRemoval>, RepositoryError> {
-        let rows: Vec<(Uuid, Uuid, DateTime<Utc>, DateTime<Utc>, Uuid)> = sqlx::query_as(
-            "SELECT t.company_id, t.id, t.second_weighing_at, r.detected_at, r.id
-             FROM weighing.ticket_scale_removals r
-             JOIN weighing.tickets t ON t.id = r.ticket_id
-             WHERE t.deleted_at IS NULL AND r.returned_at IS NULL AND r.detected_at >= $1
-               AND NOT EXISTS (
-                 SELECT 1 FROM weighing.ticket_scale_redos d
-                 WHERE d.old_ticket_id = t.id AND d.status <> 'rejected')
-               AND ($3::timestamptz IS NULL OR (r.detected_at, r.id) > ($3::timestamptz, $4::uuid))
-             ORDER BY r.detected_at, r.id
-             LIMIT $2",
-        )
-        .bind(since)
-        .bind(limit)
-        .bind(after.map(|due| due.detected_at))
-        .bind(after.map(|due| due.episode_id))
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(
-                |(company_id, id, second_weighing_at, detected_at, episode_id)| DueRemoval {
-                    key: TicketKey {
-                        company_id,
-                        id,
-                        second_weighing_at,
-                    },
-                    detected_at,
-                    episode_id,
-                },
-            )
-            .collect())
     }
 
     async fn save_redos(
