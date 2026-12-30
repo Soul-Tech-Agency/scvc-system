@@ -15,6 +15,7 @@ const MANUAL_MAX_TRAILER_PLATE_ENTRIES: usize = 20;
 pub const MANUAL_OWN_STOCK_CODE: &str = "own_stock";
 pub const WEIGHT_CONFIRMATION_REQUIRED: &str = "weight_confirmation_required";
 const SOURCE_DOCUMENT_MAX_CHARS: usize = 60;
+const REASON_NOT_GIVEN: &str = "Não informado";
 const NUMBER_PREFIX: &str = "M-";
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -36,7 +37,7 @@ impl ManualReason {
     pub fn parse(code: Option<&str>, text: Option<&str>) -> Result<Self, DomainError> {
         let text = text.map(str::trim).filter(|text| !text.is_empty());
         let reason = match code.map(str::trim) {
-            None | Some("") => return Err(invalid("reason", "Escolha o motivo.")),
+            None | Some("") => Self::Other(REASON_NOT_GIVEN.to_string()),
             Some("scale_down") => Self::ScaleDown,
             Some("other_scale") => Self::OtherScale,
             Some("paper_ticket") => Self::PaperTicket,
@@ -304,6 +305,11 @@ pub fn check_not_future(
     Ok(())
 }
 
+pub fn manual_tractor_plate(input: Option<&str>) -> Result<Plate, DomainError> {
+    Plate::parse("tractor_plate", input.unwrap_or_default())?
+        .ok_or_else(|| invalid("tractor_plate", "Informe a placa do cavalo."))
+}
+
 pub fn manual_trailer_plates(inputs: &[String]) -> Result<Vec<Plate>, DomainError> {
     if inputs.len() > MANUAL_MAX_TRAILER_PLATE_ENTRIES {
         return Err(too_many_plates());
@@ -403,14 +409,37 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_or_unknown_reason_is_invalid_on_reason() {
+    fn a_reason_not_given_is_other_with_a_text_that_says_so() {
+        for code in [None, Some(""), Some("  ")] {
+            let reason = ManualReason::parse(code, None).unwrap();
+            assert_eq!(reason.code(), "other");
+            assert_eq!(reason.text(), Some("Não informado"));
+        }
         assert_eq!(
-            field_of(ManualReason::parse(None, None).unwrap_err()),
-            ("reason", "Escolha o motivo.".to_string())
+            field_of(ManualReason::parse(None, Some("Balança quebrada")).unwrap_err()).0,
+            "reason_text"
         );
+    }
+
+    #[test]
+    fn an_unknown_reason_is_invalid_on_reason() {
         assert_eq!(
             field_of(ManualReason::parse(Some("broken"), None).unwrap_err()).0,
             "reason"
+        );
+    }
+
+    #[test]
+    fn the_tractor_plate_is_required() {
+        for input in [None, Some(""), Some(" - ")] {
+            assert_eq!(
+                field_of(manual_tractor_plate(input).unwrap_err()),
+                ("tractor_plate", "Informe a placa do cavalo.".to_string())
+            );
+        }
+        assert_eq!(
+            manual_tractor_plate(Some("abc-1d23")).unwrap().as_str(),
+            "ABC1D23"
         );
     }
 

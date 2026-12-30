@@ -220,7 +220,7 @@ mod tests {
                     discounts: Vec::new(),
                     first_weighing_at: None,
                     second_weighing_at: moment("2026-10-13T09:20:00-03:00"),
-                    tractor_plate: None,
+                    tractor_plate: Some("ABC1D23".to_string()),
                     trailer_plates: Vec::new(),
                     harvest_id: None,
                     reason: Some("paper_ticket".to_string()),

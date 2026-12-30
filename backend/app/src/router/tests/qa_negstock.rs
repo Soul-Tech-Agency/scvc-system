@@ -786,6 +786,7 @@ async fn qa_the_closing_counts_only_its_harvests_manual_tickets_waiting_for_appr
                     "tare_weight_kg": 15_000,
                     "second_weighing_at": (now - chrono::TimeDelta::days(days_ago)).to_rfc3339(),
                     "harvest_id": harvest,
+                    "tractor_plate": "ABC1D23",
                     "reason": "paper_ticket"
                 }),
             )

@@ -1915,7 +1915,7 @@ async fn a_search_of_digits_finds_the_manual_number_and_the_filters_work_on_manu
 ) {
     let pg = PgWorld::new(pool.clone()).await;
     let bare = |at_time: &str| RegisterManualTicketRequest {
-        tractor_plate: None,
+        tractor_plate: Some("AAA1A11".to_string()),
         trailer_plates: Vec::new(),
         source_document: None,
         second_weighing_at: at(at_time),

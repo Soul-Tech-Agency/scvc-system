@@ -27,7 +27,8 @@ use crate::enterprise::value_objects::manual_discount::{
 use crate::enterprise::value_objects::manual_ticket::{
     MANUAL_OWN_STOCK_CODE, ManualApproval, ManualReason, ManualTicketData, SourceDocument,
     WEIGHT_CONFIRMATION_MESSAGE, WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross,
-    check_not_future, manual_code, manual_trailer_plates, needs_weight_confirmation,
+    check_not_future, manual_code, manual_tractor_plate, manual_trailer_plates,
+    needs_weight_confirmation,
 };
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::ticket_import::{
@@ -87,7 +88,7 @@ struct ManualDraft {
     discounts: Vec<ManualDiscount>,
     first_weighing_at: DateTime<Utc>,
     second_weighing_at: DateTime<Utc>,
-    tractor_plate: Option<Plate>,
+    tractor_plate: Plate,
     trailer_plates: Vec<Plate>,
     harvest_id: Option<Uuid>,
     reason: ManualReason,
@@ -103,12 +104,7 @@ fn invalid(field: &'static str, message: &str) -> DomainError {
 
 fn shape(request: &RegisterManualTicketRequest) -> Result<ManualDraft, DomainError> {
     let direction = request.direction.parse::<Direction>()?;
-    let tractor_plate = request
-        .tractor_plate
-        .as_deref()
-        .map(|plate| Plate::parse("tractor_plate", plate))
-        .transpose()?
-        .flatten();
+    let tractor_plate = manual_tractor_plate(request.tractor_plate.as_deref())?;
     let trailer_plates = manual_trailer_plates(&request.trailer_plates)?;
     let reason = ManualReason::parse(request.reason.as_deref(), request.reason_text.as_deref())?;
     let source_document = SourceDocument::parse(request.source_document.as_deref())?;
@@ -188,10 +184,7 @@ fn fingerprint(draft: &ManualDraft, scale_id: Uuid, code: &str) -> Result<String
         gross_weight_kg: draft.gross_weight_kg,
         first_weighing_at: draft.first_weighing_at,
         second_weighing_at: draft.second_weighing_at,
-        tractor_plate: draft
-            .tractor_plate
-            .as_ref()
-            .map(|plate| plate.as_str().to_string()),
+        tractor_plate: Some(draft.tractor_plate.as_str().to_string()),
         trailer_plates: draft
             .trailer_plates
             .iter()
@@ -301,7 +294,7 @@ fn admit(
             gross_weight_kg: draft.gross_weight_kg,
             first_weighing_at: draft.first_weighing_at,
             second_weighing_at: draft.second_weighing_at,
-            tractor_plate: draft.tractor_plate.clone(),
+            tractor_plate: Some(draft.tractor_plate.clone()),
             trailer_plates: draft.trailer_plates.clone(),
             product: Some(TicketProduct::new(None, product.id())?),
             participants,
@@ -770,6 +763,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_weights_the_plate_the_product_the_client_and_the_date_are_enough() {
+        let world = World::new();
+
+        let ticket = create(
+            &world,
+            RegisterManualTicketRequest {
+                partners: vec![(PartnerType::Producer, world.magno)],
+                trailer_plates: Vec::new(),
+                reason: None,
+                source_document: None,
+                ..manual(&world)
+            },
+        )
+        .await;
+
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+        assert_eq!(
+            ticket.manual().unwrap().reason,
+            ManualReason::Other("Não informado".to_string())
+        );
+    }
+
+    #[tokio::test]
     async fn an_outbound_own_stock_ticket_has_no_owner_and_names_its_customer_and_harvest() {
         let world = World::new();
 
@@ -1065,10 +1081,10 @@ mod tests {
             ),
             (
                 RegisterManualTicketRequest {
-                    reason: None,
+                    tractor_plate: None,
                     ..manual(&world)
                 },
-                "reason",
+                "tractor_plate",
             ),
             (
                 RegisterManualTicketRequest {
@@ -1310,10 +1326,10 @@ mod tests {
             ),
             (
                 RegisterManualTicketRequest {
-                    reason: None,
+                    tractor_plate: Some(" - ".to_string()),
                     ..manual(&world)
                 },
-                "Escolha o motivo.",
+                "Informe a placa do cavalo.",
             ),
             (
                 RegisterManualTicketRequest {
@@ -1391,7 +1407,7 @@ mod tests {
         let world = World::new();
         let bad = RegisterManualTicketRequest {
             gross_weight_kg: 1,
-            reason: None,
+            tractor_plate: None,
             ..manual(&world)
         };
         assert!(matches!(
@@ -1512,7 +1528,7 @@ mod tests {
                 ..manual(&world)
             },
             RegisterManualTicketRequest {
-                reason: None,
+                tractor_plate: None,
                 ..manual(&world)
             },
             RegisterManualTicketRequest {
