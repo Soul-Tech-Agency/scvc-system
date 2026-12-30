@@ -42,6 +42,8 @@ mod purchase_request_expense_tests;
 pub mod purchase_withholding;
 pub mod quality_standard;
 pub mod receiving_capacity;
+#[cfg(test)]
+mod release_due_tests;
 pub mod reversal;
 #[cfg(test)]
 mod reversal_tests;

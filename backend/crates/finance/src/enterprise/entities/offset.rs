@@ -80,6 +80,7 @@ pub struct ReversalDraft {
     pub created_by: Option<Uuid>,
     pub sale_id: Option<Uuid>,
     pub amount: Option<i64>,
+    pub due_on: Option<NaiveDate>,
 }
 
 pub fn reversal_is_final() -> DomainError {
@@ -149,6 +150,38 @@ fn settle_in_order(
         let part = open.min(rest);
         titles[index].settle(number, part)?;
         settlements.push(settle(&*titles[index], number, part)?);
+        rest -= part;
+    }
+    Ok(settlements)
+}
+
+/// What a released load takes: untouched installments before the others, those due on its date
+/// first, then from the last. None goes: the reversal settles it.
+fn take_released(
+    title: &mut Title,
+    due_on: NaiveDate,
+    mut rest: i64,
+    mut settle: impl FnMut(&Title, i16, i64) -> Result<Settlement, DomainError>,
+) -> Result<Vec<Settlement>, DomainError> {
+    let mut slots: Vec<((bool, bool), i16, i64)> = title
+        .installments()
+        .iter()
+        .rev()
+        .filter(|installment| installment.open() > 0)
+        .map(|installment| {
+            let order = (installment.settled() > 0, installment.due_on() != due_on);
+            (order, installment.number(), installment.open())
+        })
+        .collect();
+    slots.sort_by_key(|(order, ..)| *order);
+    let mut settlements = Vec::new();
+    for (_, number, open) in slots {
+        if rest == 0 {
+            break;
+        }
+        let part = open.min(rest);
+        title.settle(number, part)?;
+        settlements.push(settle(&*title, number, part)?);
         rest -= part;
     }
     Ok(settlements)
@@ -281,7 +314,7 @@ impl Offset {
             intercompany_settlement_id: None,
             reason_code: Some(draft.reason),
         };
-        let settlements = settle_in_order(&mut [title], amount, |title, number, part| {
+        let side = |title: &Title, number: i16, part: i64| {
             Settlement::offset(
                 offset.company_id,
                 offset.id,
@@ -290,7 +323,11 @@ impl Offset {
                 part,
                 offset.settled_on,
             )
-        })?;
+        };
+        let settlements = match draft.due_on {
+            Some(due_on) => take_released(title, due_on, amount, side)?,
+            None => settle_in_order(&mut [title], amount, side)?,
+        };
         Ok(PlannedOffset {
             offset,
             settlements,

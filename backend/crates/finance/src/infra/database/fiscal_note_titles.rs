@@ -110,7 +110,7 @@ impl FiscalNoteTitleLock for PgFiscalNoteTitleLock {
             company_id,
             invoice_id,
         } = *self;
-        match write_title(&mut tx, &Stored::New(title.clone())).await {
+        match write_title(&mut tx, &Stored::New(title.clone()), Some(action.actor)).await {
             Ok(()) => {}
             // L5: a concurrent create won; answer its title, never a second one.
             Err(RepositoryError::Conflict(constraint))

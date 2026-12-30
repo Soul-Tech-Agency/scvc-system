@@ -142,6 +142,13 @@ export const SALE_TEXTS = {
     "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção.",
   fixSettled:
     "A conta a receber desta venda tem baixa. Estorne a baixa antes: com baixa, a venda não é desfeita.",
+  fixSplit: "A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas.",
+  fixSplitNote:
+    "Esta venda já tem nota fiscal: a divisão só muda como correção, com o motivo, sem mudar o valor total nem as parcelas.",
+  fixSplitUnknown:
+    "A divisão entre contratos ainda pode mudar. Se a venda já tiver nota fiscal, só como correção, com o motivo.",
+  fixSplitPartly: "Uma parte desta venda já tem recebimento e só muda depois de você estornar as baixas.",
+  fixSplitSettled: "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão.",
   fixCanceled: "Nada a corrigir: esta venda não vale.",
   fixReverted: "Estorne as baixas da conta a receber.",
   seeTicket: "Ver o ticket",

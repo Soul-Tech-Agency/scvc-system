@@ -130,7 +130,8 @@ describe("TitlePage: a month's withheld tax (AC-19, AC-24)", () => {
     expect(within(about).getByText("Do sistema")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
-    expect(await screen.findByText("Vem dos impostos retidos.")).toBeInTheDocument();
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: /Remover/ })).not.toBeInTheDocument();
   });
 
   it("leaves the link out for a member who cannot read purchases", async () => {

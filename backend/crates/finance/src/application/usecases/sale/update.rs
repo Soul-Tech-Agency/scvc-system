@@ -234,7 +234,10 @@ impl UpdateSaleUseCase {
     ) -> Result<UnsettledTitles, UseCaseError> {
         let company_id = actor.company_id();
         let fixation_titles = fixation_titles(&self.repositories, company_id, stored).await?;
-        let ids: Vec<Uuid> = fixation_titles.values().map(Title::id).collect();
+        let ids: Vec<Uuid> = fixation_titles
+            .values()
+            .map(|(title, _)| title.id())
+            .collect();
         let reversed = reversed_amounts(&self.repositories, company_id, &ids).await?;
         let mut guarded = UnsettledTitles {
             company_id,
@@ -253,6 +256,7 @@ impl UpdateSaleUseCase {
                 .allocation_items(allocation.id())
                 .filter_map(|item| item.fixation_id())
                 .filter_map(|fixation_id| fixation_titles.get(&fixation_id))
+                .map(|(title, _)| title)
                 .collect();
             guarded
                 .title_ids

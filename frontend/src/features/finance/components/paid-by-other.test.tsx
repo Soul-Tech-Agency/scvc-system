@@ -324,13 +324,27 @@ describe("a bill someone else paid", () => {
   });
 
   it.each([
-    ["credit cards are not offered", () => { offered.value = false; }],
     ["the bill is between companies", () => { title = aTitle({ origin: "intercompany_payable" }); }],
     ["the bill is already owed to the person", () => { title = aTitle({ installments: [anInstallment({ reimbursement })] }); }],
   ])("doesn't offer the action when %s", async (_when, arrange) => {
     arrange();
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     expect(within(await openMenu()).queryByRole("menuitem", { name: ACTION })).not.toBeInTheDocument();
+  });
+});
+
+describe("a bill someone else paid, while credit cards are not offered", () => {
+  it("records only a bill to pay back", async () => {
+    offered.value = false;
+    const sent = acceptWrites();
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
+    const dialog = await openDialog();
+    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Quem pagou" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Pessoa Exemplo/ }));
+    await save(dialog);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].body).toMatchObject({ reimburse: true, partner_id: PERSON_ID });
   });
 });
 

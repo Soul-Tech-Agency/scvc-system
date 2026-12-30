@@ -170,7 +170,7 @@ One block, always first. Its title is the situation's word (as in 6.9), with the
 
 A ticket that is **No estoque** with `stock_negative_balance` also shows the alert "Saldo do produtor negativo" (with or without the quantity, by `stock_balance:read`) and its buttons: `inventory/negative-balance.md`, section 1.
 
-A ticket that is **No estoque** and has a `stock_rejection` is one whose last reversal the stock refused (it went back to `posted`). The block then adds an `Alert` (destructive) inside it: "Não foi possível desfazer o lançamento." + the cause for a reversal (table below).
+A ticket that is **No estoque** and has a `stock_rejection` is one whose last reversal the stock refused (it went back to `posted`). The block then adds an `Alert` (destructive) inside it: "Não foi possível desfazer o lançamento." + the cause for a reversal (table below). With `stock_rejection_title_id` and `title:read`, one more line: "Conta: {nome da conta}", a link to the bill (contas a pagar or a receber); while it loads, or when it can't be read, the line is left out.
 
 **`stock_rejection` is read in two situations only.** The API keeps the last refusal until the next relaunch clears it, so the code can still be there when it no longer explains anything: after a refused reversal, a new "Desfazer lançamento" makes the ticket Desfazendo no estoque and then Lançamento desfeito with the old code still on it. The page uses `stock_rejection` only for Recusado pelo estoque (the cause of the refusal) and for No estoque (the cause of a refused reversal). In Aguardando o estoque, Desfazendo no estoque, Lançamento desfeito, Aguardando vínculo, and Fora do estoque it is ignored, and the correction page does the same (`ticket-correction.md`).
 

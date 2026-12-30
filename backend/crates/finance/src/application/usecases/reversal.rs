@@ -52,12 +52,13 @@ pub async fn caused_by_event(
     })
 }
 
-/// Reverses a receivable instead of removing it: all of it, or `amount` of a fixation's.
+/// Reverses a receivable instead of removing it: all of it, or a part of a fixation's: the amount,
+/// taken first from the installment of that due date.
 pub fn reverse_title(
     mut title: Title,
     cause: ReversalCause,
     sale_id: Uuid,
-    amount: Option<i64>,
+    part: Option<(i64, NaiveDate)>,
     changes: &mut Changes,
 ) -> Result<(), DomainError> {
     let planned = title.reverse(ReversalDraft {
@@ -66,7 +67,8 @@ pub fn reverse_title(
         month_closed: cause.month_closed,
         created_by: cause.created_by,
         sale_id: Some(sale_id),
-        amount,
+        amount: part.map(|(amount, _)| amount),
+        due_on: part.map(|(_, due_on)| due_on),
     })?;
     changes
         .periods

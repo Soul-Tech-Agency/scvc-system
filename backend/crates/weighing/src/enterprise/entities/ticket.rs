@@ -312,6 +312,7 @@ pub struct TicketStock {
     status: StockStatus,
     movement_id: Option<Uuid>,
     rejection: Option<String>,
+    rejection_title_id: Option<Uuid>,
     harvest_id: Option<Uuid>,
     weight_grams: Option<i64>,
     alerted_at: Option<DateTime<Utc>>,
@@ -329,6 +330,7 @@ impl TicketStock {
             status: StockStatus::Skipped,
             movement_id: None,
             rejection: None,
+            rejection_title_id: None,
             harvest_id: None,
             weight_grams: None,
             alerted_at: None,
@@ -427,6 +429,7 @@ impl TicketStock {
             status,
             movement_id,
             rejection,
+            rejection_title_id: None,
             harvest_id,
             weight_grams,
             alerted_at,
@@ -437,6 +440,17 @@ impl TicketStock {
             posted_anyway_for: None,
             ever_posted: None,
         })
+    }
+
+    pub fn with_rejection_title(mut self, title_id: Option<Uuid>) -> Self {
+        self.rejection_title_id = title_id;
+        self
+    }
+
+    /// The bill that still has money, while the stock's refusal to undo the posting stands.
+    pub fn rejection_title_id(&self) -> Option<Uuid> {
+        self.rejection_title_id
+            .filter(|_| self.status == StockStatus::Posted && self.rejection.is_some())
     }
 
     /// Restores the balance the posting left below zero (ADR 0013): only a
@@ -1945,12 +1959,13 @@ impl Ticket {
         true
     }
 
-    pub fn record_reversal_rejected(&mut self, code: &str) -> bool {
+    pub fn record_reversal_rejected(&mut self, code: &str, title_id: Option<Uuid>) -> bool {
         if self.stock.status != StockStatus::ReversalRequested {
             return false;
         }
         self.stock.status = StockStatus::Posted;
         self.stock.rejection = Some(code.to_string());
+        self.stock.rejection_title_id = title_id;
         true
     }
 
@@ -2787,7 +2802,7 @@ mod tests {
 
         let mut refused = ticket_in(StockStatus::Posted);
         refused.revert().unwrap();
-        assert!(refused.record_reversal_rejected("movement_not_found"));
+        assert!(refused.record_reversal_rejected("movement_not_found", None));
         assert_eq!(refused.stock().status(), StockStatus::Posted);
         assert!(refused.stock().movement_id().is_some());
         assert_eq!(refused.stock().rejection(), Some("movement_not_found"));
@@ -3887,7 +3902,7 @@ mod tests {
                     0 => ticket.record_posted(Uuid::now_v7(), None),
                     1 => ticket.record_rejected("insufficient_stock"),
                     2 => ticket.record_reversed(),
-                    _ => ticket.record_reversal_rejected("insufficient_stock"),
+                    _ => ticket.record_reversal_rejected("insufficient_stock", None),
                 };
 
                 let waited_for = matches!(

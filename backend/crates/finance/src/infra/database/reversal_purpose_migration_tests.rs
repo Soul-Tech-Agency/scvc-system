@@ -14,12 +14,14 @@ use crate::application::usecases::fixtures::Kit;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const BEFORE_N1A: &str = "20261211120100";
 const BEFORE_PAIRS: &str = "20270107130000";
 const BEFORE_REVERSAL: &str = "20270108120100";
+const BEFORE_UNDONE: &str = "20270118100000";
 const ADD_UP: &str =
     include_str!("../../../migrations/20270108130000_add_offsets_reversal_purpose.up.sql");
 const ADD_DOWN: &str =
@@ -28,6 +30,8 @@ const VALIDATE_UP: &str =
     include_str!("../../../migrations/20270108130100_validate_offsets_reversal_purpose.up.sql");
 const VALIDATE_DOWN: &str =
     include_str!("../../../migrations/20270108130100_validate_offsets_reversal_purpose.down.sql");
+const UNDONE_DOWN: &str =
+    include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql");
 const REFUNDS_UP: &str =
     include_str!("../../../migrations/20261226100600_add_intercompany_refunds.up.sql");
 
@@ -364,6 +368,7 @@ async fn up_down_up_keeps_every_row_and_the_down_leaves_the_checks_validated(poo
 #[sqlx::test(migrations = false)]
 async fn every_check_is_validated_after_the_up_and_the_guard_knows_the_reversal(pool: PgPool) {
     migrate(&pool).await;
+    revert_after(&pool, BEFORE_UNDONE).await;
     let mut conn = pool.acquire().await.unwrap();
 
     for name in QA_CHECKS.into_iter().chain([
@@ -551,6 +556,7 @@ async fn the_up_refuses_a_guard_it_does_not_know_and_changes_nothing(pool: PgPoo
 #[sqlx::test(migrations = false)]
 async fn the_down_refuses_a_guard_it_does_not_know(pool: PgPool) {
     migrate(&pool).await;
+    revert_after(&pool, BEFORE_UNDONE).await;
     let start = ADD_UP.find("CREATE OR REPLACE FUNCTION").unwrap();
     let end = ADD_UP.find("$fn$;").unwrap() + "$fn$;".len();
     let other = ADD_UP[start..end].replace("  item record;", "  item  record;");
@@ -616,6 +622,7 @@ fn the_down_restores_the_checks_validated_before_dropping_the_column_and_the_gua
 #[sqlx::test(migrations = false)]
 async fn the_down_refuses_while_a_reversal_or_a_later_reason_code_exists(pool: PgPool) {
     migrate(&pool).await;
+    revert_after(&pool, BEFORE_UNDONE).await;
     let kit = Kit::new();
     let mut tx = pool.begin().await.unwrap();
     insert_reversal(&mut tx, kit.company_id, 500).await.unwrap();
@@ -1093,4 +1100,55 @@ async fn a_settlement_of_another_company_on_a_reversal_is_refused_at_commit(pool
     let error = tx.commit().await.unwrap_err().to_string();
 
     assert!(error.contains("a settlement of another company"), "{error}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversal_of_an_undone_operation_is_stored_and_holds_the_down(pool: PgPool) {
+    migrate(&pool).await;
+    revert_after(&pool, BEFORE_UNDONE).await;
+    let title = title(&pool, &Kit::new()).await;
+    let undone: Vec<&str> = ReversalReason::ALL
+        .iter()
+        .map(|reason| reason.as_str())
+        .filter(|code| !BASE_CODES.contains(code))
+        .collect();
+    assert_eq!(undone.len(), 7);
+    let reverse = |code: &str| {
+        format!(
+            "WITH reversal AS (
+               INSERT INTO finance.offsets
+                 (id, company_id, amount, settled_on, created_at, purpose, reason, reason_code)
+               SELECT gen_random_uuid(), company_id, 1, '2026-12-16', now(), 'reversal',
+                      'Operação desfeita', '{code}'
+                 FROM finance.titles WHERE id = '{}'
+               RETURNING id)
+             SELECT count(*) FROM reversal",
+            title.id()
+        )
+    };
+    for code in &undone {
+        let mut tx = pool.begin().await.unwrap();
+        let refused = run(&mut tx, &reverse(code)).await.unwrap_err();
+        assert!(
+            refused.contains("offsets_reason_code_check"),
+            "{code}: {refused}"
+        );
+    }
+
+    reapply_after(&pool, BEFORE_UNDONE).await;
+
+    for code in &undone {
+        let mut tx = pool.begin().await.unwrap();
+        run(&mut tx, &reverse(code)).await.unwrap();
+        run(&mut tx, GUARD).await.unwrap();
+        let error = run(&mut tx, UNDONE_DOWN).await.unwrap_err();
+        assert!(error.contains("would lose their reason"), "{error}");
+    }
+    let (_, validated) = definition(
+        &mut pool.acquire().await.unwrap(),
+        "offsets_reason_code_check",
+    )
+    .await
+    .unwrap();
+    assert!(validated);
 }

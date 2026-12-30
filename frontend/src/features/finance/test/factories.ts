@@ -604,6 +604,7 @@ export function aTicket(overrides: Partial<TicketData> = {}): TicketData {
     second_weighing_at: "2026-10-14T13:00:00Z",
     stock_movement_id: null,
     stock_rejection: null,
+    stock_rejection_title_id: null,
     stock_status: "skipped",
     stock_weight_kg: null,
     tare_weight_kg: 15_000,

@@ -1,6 +1,6 @@
 # A bill someone else paid
 
-Slice C4 of ADR 0053 (D9, M2, M4): someone who isn't the company paid one installment of its payable with their own card. Code: `usecases/card_label/`, `usecases/paid_by_other/`, `PersonCardLabel`, `Offset::pay_by_other`, `Title::reimburse`.
+Slice C4 of ADR 0053 (D9, M2, M4): someone who isn't the company paid one installment of its payable with their own money or card. While credit cards aren't offered, only the reimbursement is. Code: `usecases/card_label/`, `usecases/paid_by_other/`, `PersonCardLabel`, `Offset::pay_by_other`, `Title::reimburse`.
 
 ## The two cases
 
@@ -43,7 +43,7 @@ The creditor of an installment is its live reimbursement's partner, or the title
 | label `register` | owner or `account:create` | `Idempotency-Key`; no card number in the name; refused while credit cards aren't offered (`CREDIT_CARDS_OFFERED`) |
 | label `update` | owner or `account:update` | optional `version`; also a removed label, so that a person's name can be taken out of what it paid |
 | label `remove` | owner or `account:delete` | soft; what it paid keeps its name |
-| `paid_by_other/register` | owner or `settlement:create` | refused while credit cards aren't offered; `Idempotency-Key`; optional title `version`; a label needs a user, never an integration key |
+| `paid_by_other/register` | owner or `settlement:create` | a reimbursement is always offered (user, 2026-12-29); a label is refused while credit cards aren't offered; `Idempotency-Key`; optional title `version`; a label needs a user, never an integration key |
 | `paid_by_other/undo` | owner or `settlement:delete` | the label's one needs a user |
 
 A payroll title (origin `employee_payment` or a payroll category) answers 404 to who has no `payroll:read`, before anything else about it.

@@ -21060,6 +21060,11 @@ export interface components {
             stock_negative_balance: components["schemas"]["TicketNegativeBalanceData"] | null;
             /** @example insufficient_stock */
             stock_rejection: string | null;
+            /**
+             * Format: uuid
+             * @description With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`
+             */
+            stock_rejection_title_id: string | null;
             stock_status: components["schemas"]["StockStatusData"];
             /** @example 17459.5 */
             stock_weight_kg: string | null;

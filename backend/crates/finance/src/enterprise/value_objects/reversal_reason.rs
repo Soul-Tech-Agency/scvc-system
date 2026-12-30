@@ -8,6 +8,13 @@ pub enum ReversalReason {
     BuyerChanged,
     RemainderRepriced,
     FixationReleased,
+    PurchaseUndone,
+    PurchaseRejected,
+    InputPurchaseUndone,
+    WithdrawalUndone,
+    WithdrawalCanceled,
+    FreightUndone,
+    StatementReversed,
 }
 
 text_enum!(ReversalReason, "reason_code", "Motivo do estorno inválido.", {
@@ -17,6 +24,13 @@ text_enum!(ReversalReason, "reason_code", "Motivo do estorno inválido.", {
     BuyerChanged => "buyer_changed",
     RemainderRepriced => "remainder_repriced",
     FixationReleased => "fixation_released",
+    PurchaseUndone => "purchase_undone",
+    PurchaseRejected => "purchase_rejected",
+    InputPurchaseUndone => "input_purchase_undone",
+    WithdrawalUndone => "withdrawal_undone",
+    WithdrawalCanceled => "withdrawal_canceled",
+    FreightUndone => "freight_undone",
+    StatementReversed => "statement_reversed",
 });
 
 impl ReversalReason {
@@ -28,6 +42,13 @@ impl ReversalReason {
             Self::BuyerChanged => "Comprador alterado",
             Self::RemainderRepriced => "Preço da sobra alterado",
             Self::FixationReleased => "Fixação liberada",
+            Self::PurchaseUndone => "Compra desfeita",
+            Self::PurchaseRejected => "Compra recusada pelo estoque",
+            Self::InputPurchaseUndone => "Compra de insumos desfeita",
+            Self::WithdrawalUndone => "Retirada desfeita",
+            Self::WithdrawalCanceled => "Retirada não cobrada",
+            Self::FreightUndone => "Frete desfeito",
+            Self::StatementReversed => "Medição de serviço estornada",
         }
     }
 
@@ -59,7 +80,7 @@ mod tests {
     }
 
     #[test]
-    fn the_codes_are_the_base_set_of_the_database_check() {
+    fn the_codes_are_the_ones_of_the_database_check() {
         let codes: Vec<&str> = ReversalReason::ALL
             .iter()
             .map(|code| code.as_str())
@@ -72,7 +93,14 @@ mod tests {
                 "sale_canceled",
                 "buyer_changed",
                 "remainder_repriced",
-                "fixation_released"
+                "fixation_released",
+                "purchase_undone",
+                "purchase_rejected",
+                "input_purchase_undone",
+                "withdrawal_undone",
+                "withdrawal_canceled",
+                "freight_undone",
+                "statement_reversed"
             ]
         );
     }

@@ -84,7 +84,7 @@ macro_rules! select_tickets {
                 t.tractor_plate, t.trailer_plates, t.third_party, t.sent_fingerprint,
                 t.last_sent_fingerprint, t.last_presence_observed_at, t.version, t.created_at,
                 t.deleted_at, t.removal_reason, t.removed_by_user_id, k.stock_status, k.stock_movement_id, k.stock_rejection,
-                k.harvest_id, k.stock_weight_grams, k.alerted_at, k.negative_balance_grams,
+                k.stock_rejection_title_id, k.harvest_id, k.stock_weight_grams, k.alerted_at, k.negative_balance_grams,
                 k.negative_balance_harvest_id, k.repost_due, k.posted_harvest_id,
                 k.posted_harvest_known, k.not_posted_at, k.not_posted_by_user_id,
                 k.not_posted_reason, k.covered_by, k.covered_by_id,
@@ -246,6 +246,7 @@ struct TicketRow {
     stock_status: String,
     stock_movement_id: Option<Uuid>,
     stock_rejection: Option<String>,
+    stock_rejection_title_id: Option<Uuid>,
     harvest_id: Option<Uuid>,
     stock_weight_grams: Option<i64>,
     alerted_at: Option<DateTime<Utc>>,
@@ -733,7 +734,8 @@ impl TicketRow {
             .with_posted_harvest(self.posted_harvest_known.then_some(self.posted_harvest_id))
             .with_do_not_post(mark)
             .with_posted_anyway_for(self.posted_anyway_for)
-            .with_ever_posted(self.ever_posted),
+            .with_ever_posted(self.ever_posted)
+            .with_rejection_title(self.stock_rejection_title_id),
             scale_removals: children.scale_removals.remove(&self.id).unwrap_or_default(),
             scale_changes: children.scale_changes.remove(&self.id).unwrap_or_default(),
             last_presence_observed_at: self.last_presence_observed_at,
@@ -1610,7 +1612,8 @@ async fn update_ticket(
              negative_balance_harvest_id = $9, repost_due = $10, posted_harvest_id = $11,
              posted_harvest_known = $12, posted_anyway_for = $13, not_posted_at = $14,
              not_posted_by_user_id = $15, not_posted_reason = $16, covered_by = $17,
-             covered_by_id = $18, covered_quantity_grams = $19, ever_posted = $20
+             covered_by_id = $18, covered_quantity_grams = $19, ever_posted = $20,
+             stock_rejection_title_id = $21
          WHERE ticket_id = $1",
     )
     .bind(ticket.id())
@@ -1637,6 +1640,7 @@ async fn update_ticket(
     .bind(mark.map(|mark| mark.covered_by_id))
     .bind(mark.and_then(|mark| mark.covered_quantity_grams))
     .bind(stock.ever_posted())
+    .bind(stock.rejection_title_id())
     .execute(&mut *conn)
     .await?;
     manual_tickets::update_manual(conn, ticket).await?;

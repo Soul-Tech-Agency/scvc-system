@@ -11,7 +11,7 @@ use super::commercial::{fixation_titles, release_fixation_items, sale_title_orig
 use super::not_charged::origin_guard::settled_refusal;
 use super::reversal::asked_by;
 use crate::application::repositories::traits::unit_of_work::Changes;
-use crate::application::usecases::Repositories;
+use crate::application::usecases::{Repositories, require_system};
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::Title;
@@ -31,7 +31,8 @@ pub struct UndoTargets {
 /// may have entered, so the stock's transaction holds them at these versions before it commits.
 pub type UndoAccounts = BTreeMap<Uuid, i64>;
 
-/// 422 `title_has_settlements`, with the account's name, id and kind for who may read it.
+/// 422 `title_has_settlements`, with the account's name, id and kind for who may read it, and for
+/// the system, which reverses a ticket's stock and answers with the id only.
 pub async fn check_undo(
     repositories: &Repositories,
     actor: &Actor,
@@ -139,7 +140,7 @@ async fn of_sale(
         &fixations,
         asked_by(actor, ReversalReason::SaleCanceled),
         &mut Changes::default(),
-    ) && let Some(title) = fixations.values().find(|title| title.id() == blocking)
+    ) && let Some((title, _)) = fixations.values().find(|(title, _)| title.id() == blocking)
     {
         return Ok(Err(Box::new(title.clone())));
     }
@@ -147,7 +148,11 @@ async fn of_sale(
         .titles
         .by_origins(company_id, &sale_title_origins(sale))
         .await?;
-    let accounts = versions(titles.iter().chain(fixations.values()));
+    let accounts = versions(
+        titles
+            .iter()
+            .chain(fixations.values().map(|(title, _)| title)),
+    );
     if !titles.is_empty() {
         barter::undo_offsets(
             repositories,
@@ -177,7 +182,7 @@ async fn refusal(repositories: &Repositories, actor: &Actor, title: &Title) -> U
     {
         UseCaseError::Domain(DomainError::Rule { code, message }) => {
             let status = DetailedStatus::UnprocessableEntity;
-            if !actor.has("title:read") {
+            if !actor.has("title:read") && require_system(actor).is_err() {
                 return Detailed::new(status, code, message).into();
             }
             let message = format!("Conta \"{}\": {message}", title.description());
@@ -195,7 +200,7 @@ async fn refusal(repositories: &Repositories, actor: &Actor, title: &Title) -> U
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, date, owner};
+    use crate::application::usecases::fixtures::{Kit, date, owner, system};
     use crate::enterprise::entities::input_purchase::{InputPurchaseDraft, InputPurchaseItem};
     use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
     use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -262,6 +267,12 @@ mod tests {
                 "A conta já tem baixas. Estorne as baixas antes.".to_string(),
                 Vec::new()
             )
+        );
+        let (_, details) =
+            refused(check_undo(&kit.repositories, &system(kit.company_id), &targets).await);
+        assert_eq!(
+            details[0],
+            PathMessage::new("title_id", title.id().to_string())
         );
         assert!(
             check_undo(&kit.repositories, &owner(Uuid::now_v7()), &targets)

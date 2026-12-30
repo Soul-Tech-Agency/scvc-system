@@ -366,7 +366,7 @@ pub async fn title_of(
 pub fn release_fixation_items<'a>(
     items: impl Iterator<Item = &'a SaleItem>,
     sale_id: Uuid,
-    titles: &HashMap<Uuid, Title>,
+    titles: &HashMap<Uuid, (Title, NaiveDate)>,
     cause: ReversalCause,
     changes: &mut Changes,
 ) -> Result<(), Uuid> {
@@ -376,23 +376,29 @@ pub fn release_fixation_items<'a>(
             *values.entry(fixation_id).or_default() += value;
         }
     }
-    let mut released: Vec<(&Title, i64)> = Vec::new();
+    let mut released: Vec<(&Title, i64, NaiveDate)> = Vec::new();
     for (fixation_id, value) in values {
-        let Some(title) = titles.get(&fixation_id).filter(|_| value > 0) else {
+        let Some((title, due_on)) = titles.get(&fixation_id).filter(|_| value > 0) else {
             continue;
         };
         let value = off_the_title(title, value);
         if value > title.open_amount() {
             return Err(title.id());
         }
-        released.push((title, value));
+        released.push((title, value, *due_on));
     }
-    released.sort_by_key(|(title, _)| title.id());
+    released.sort_by_key(|(title, ..)| title.id());
     let cause = cause.because(ReversalReason::FixationReleased);
     let mut reversed = Changes::default();
-    for (title, value) in released {
-        reverse_title(title.clone(), cause, sale_id, Some(value), &mut reversed)
-            .map_err(|_| title.id())?;
+    for (title, value, due_on) in released {
+        reverse_title(
+            title.clone(),
+            cause,
+            sale_id,
+            Some((value, due_on)),
+            &mut reversed,
+        )
+        .map_err(|_| title.id())?;
     }
     add_reversals(reversed, changes);
     Ok(())
@@ -584,7 +590,7 @@ pub struct FixationPool {
     product_name: Option<String>,
     category_id: Uuid,
     slots: Vec<Slot>,
-    released_by: Option<(Uuid, ReversalCause)>,
+    released_by: Option<(Uuid, NaiveDate, ReversalCause)>,
     reversals: Changes,
 }
 
@@ -697,10 +703,11 @@ impl FixationPool {
     pub fn release<'a>(
         &mut self,
         items: impl Iterator<Item = &'a SaleItem>,
-        sale_id: Uuid,
+        sale: &Sale,
         cause: ReversalCause,
     ) {
-        self.released_by = Some((sale_id, cause.because(ReversalReason::FixationReleased)));
+        let cause = cause.because(ReversalReason::FixationReleased);
+        self.released_by = Some((sale.id(), sale.sold_on(), cause));
         for item in items {
             let (Some(fixation_id), Some(value)) = (item.fixation_id(), item.value()) else {
                 continue;
@@ -767,11 +774,13 @@ impl FixationPool {
                     }
                 }
             } else if net < 0
-                && let Some((sale_id, cause)) = self.released_by
+                && let Some((sale_id, sold_on, cause)) = self.released_by
                 && let Some(title) = slot.title.take()
             {
                 let amount = off_the_title(&title, -net);
-                reverse_title(title, cause, sale_id, Some(amount), &mut self.reversals)?;
+                let due_on = fixation_due(&self.contract, slot.fixation.fixed_on(), sold_on);
+                let part = Some((amount, due_on));
+                reverse_title(title, cause, sale_id, part, &mut self.reversals)?;
             }
         }
         Ok(())
@@ -1063,7 +1072,7 @@ mod tests {
             sale.take_from_fixation(fixation.id(), 13_000, sacks(100))
                 .unwrap();
         }
-        let titles: HashMap<Uuid, Title> = fixations
+        let titles: HashMap<Uuid, (Title, NaiveDate)> = fixations
             .iter()
             .rev()
             .map(|fixation| {
@@ -1076,7 +1085,7 @@ mod tests {
                     2_600_000,
                 )
                 .unwrap();
-                (fixation.id(), title)
+                (fixation.id(), (title, sale.sold_on()))
             })
             .collect();
 
@@ -1122,7 +1131,7 @@ mod tests {
         }
     }
 
-    fn stored_title_of(fed: &Fed, value: i64) -> (Title, HashMap<Uuid, Title>) {
+    fn stored_title_of(fed: &Fed, value: i64) -> (Title, HashMap<Uuid, (Title, NaiveDate)>) {
         let title = fixation_title(
             &fed.fixation,
             &fed.contract,
@@ -1133,11 +1142,16 @@ mod tests {
         )
         .unwrap();
         fed.kit.store_title(&title);
-        let titles = HashMap::from([(fed.fixation.id(), title.clone())]);
+        let due_on = fed.contract.due_date(fed.fixation.fixed_on());
+        let titles = HashMap::from([(fed.fixation.id(), (title.clone(), due_on))]);
         (title, titles)
     }
 
-    fn released(kit: &Kit, sale: &Sale, titles: &HashMap<Uuid, Title>) -> Result<Changes, Uuid> {
+    fn released(
+        kit: &Kit,
+        sale: &Sale,
+        titles: &HashMap<Uuid, (Title, NaiveDate)>,
+    ) -> Result<Changes, Uuid> {
         let mut changes = Changes::default();
         release_fixation_items(
             sale.fixation_items(),
@@ -1240,7 +1254,7 @@ mod tests {
             1_300_000,
         )
         .unwrap();
-        let titles = HashMap::from([(fixation.id(), title)]);
+        let titles = HashMap::from([(fixation.id(), (title, sale.sold_on()))]);
 
         let changes = released(&kit, &sale, &titles).unwrap();
 

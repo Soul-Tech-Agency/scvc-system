@@ -1345,6 +1345,7 @@ impl UnitOfWork for FakeFinance {
             intercompany_settlements,
             accounts,
             purged_accounts,
+            closed_months_confirmed: _,
             cards,
             card_marks,
             credit: _,

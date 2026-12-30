@@ -1,6 +1,7 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
+use chrono::NaiveDate;
 use serde_json::{Value, json};
 use shared_kernel::{
     Actor, Detailed, DetailedStatus, DomainError, ErrorOverContract, UseCaseError,
@@ -447,7 +448,7 @@ pub async fn reallocate(
             category.id(),
         )
         .await?;
-        pool.release(stored.allocation_items(allocation.id()), stored.id(), cause);
+        pool.release(stored.allocation_items(allocation.id()), stored, cause);
     }
     for allocation in &diff.created {
         if !contracts

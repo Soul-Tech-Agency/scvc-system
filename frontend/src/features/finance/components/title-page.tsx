@@ -32,7 +32,12 @@ import type { Settlement } from "../api/settlements";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
-import { installmentsForOther, peopleToReimburse, pendingReimbursementOf } from "../lib/paid-by-other";
+import {
+  NOT_REIMBURSED_ORIGINS,
+  installmentsForOther,
+  peopleToReimburse,
+  pendingReimbursementOf,
+} from "../lib/paid-by-other";
 import {
   PAID_BY_OTHER_TEXTS,
   paidToStoreText,
@@ -964,7 +969,7 @@ function TitleView({
   const removeHint = title.has_settlements ? (notCharged.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements) : null;
 
   const menu: RowAction[] = [
-    ...(CREDIT_CARDS_OFFERED && canSettle && installmentsForOther(title).length > 0
+    ...(canSettle && installmentsForOther(title).length > 0 && (CREDIT_CARDS_OFFERED || !NOT_REIMBURSED_ORIGINS.includes(title.origin))
       ? [{ kind: "select" as const, label: PAID_BY_OTHER_TEXTS.action, onSelect: () => setMarkingOther(true) }]
       : []),
     ...(shareholderMark.action ? [shareholderMark.action] : []),

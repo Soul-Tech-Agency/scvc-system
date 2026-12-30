@@ -42,7 +42,10 @@ impl EventSubscriber for TicketStockReversalRejectedSubscriber {
                 &Actor::system(event.request_id, payload.company_id),
                 ApplyStockResultRequest {
                     ticket_id: payload.ticket_id,
-                    result: StockResult::ReversalRejected { code: payload.code },
+                    result: StockResult::ReversalRejected {
+                        code: payload.code,
+                        title_id: payload.title_id,
+                    },
                     inbox: InboxEntry {
                         event_id: event.id,
                         subscriber: self.name(),

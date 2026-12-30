@@ -376,6 +376,7 @@ mod tests {
                 created_by: None,
                 sale_id: None,
                 amount: Some(1_000),
+                due_on: None,
             })
             .unwrap();
         kit.store.seed(|state| {

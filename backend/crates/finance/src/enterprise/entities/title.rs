@@ -1943,6 +1943,7 @@ mod tests {
             created_by: None,
             sale_id: None,
             amount,
+            due_on: None,
         }
     }
 

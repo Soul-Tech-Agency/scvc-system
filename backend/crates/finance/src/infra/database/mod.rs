@@ -591,6 +591,11 @@ pub(crate) mod testing {
             include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.up.sql"),
             include_str!("../../../migrations/20270110120000_drop_commissions_origin_key.down.sql"),
         ),
+        (
+            "20270119120000",
+            include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.up.sql"),
+            include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql"),
+        ),
     ];
 
     async fn run(pool: &PgPool, sql: &'static str) {
