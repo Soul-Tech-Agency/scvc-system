@@ -505,7 +505,7 @@ async fn a_ticket_saved_without_a_plate_before_it_was_required_is_still_answered
     without_plate.sort_all_objects();
     let request = format!("POST\n{}\n{without_plate}", case.uri);
     sqlx::query("UPDATE weighing.write_idempotency SET request_hash = $1")
-        .bind(format!("{:x}", Sha256::digest(request)))
+        .bind(hex::encode(Sha256::digest(request)))
         .execute(&pool)
         .await
         .unwrap();
