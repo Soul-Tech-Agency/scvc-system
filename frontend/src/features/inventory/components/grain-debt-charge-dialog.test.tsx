@@ -86,7 +86,7 @@ describe("GrainDebtChargeDialog", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens with the debt, the open quantity, an empty price, today's due date and the lousa as a hint", async () => {
+  it("opens with the debt, the open quantity, the lousa of today as the price and today's due date", async () => {
     setup();
     const user = userEvent.setup();
     const dialog = await openCharge(user);
@@ -96,25 +96,50 @@ describe("GrainDebtChargeDialog", () => {
     );
     expect(within(dialog).getByRole("textbox", { name: "Quantidade a cobrar" })).toHaveValue("300,00");
     const price = within(dialog).getByRole("textbox", { name: "Preço por saca" });
-    expect(price).toHaveValue("");
+    await waitFor(() => expect(price).toHaveValue("62,00"));
     await waitFor(() => expect(price).toHaveFocus());
     expect(within(dialog).getByText("Hoje, se você não mudar. No máximo daqui a 1 ano.")).toBeInTheDocument();
-    expect(await within(dialog).findByText("Lousa de hoje: R$ 62,00 por saca.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Lousa de hoje: R$ 62,00 por saca.")).toBeInTheDocument();
 
+    await user.type(price, "7000");
+    expect(price).toHaveValue("70,00");
     await user.click(within(dialog).getByRole("button", { name: "Usar a lousa" }));
     expect(price).toHaveValue("62,00");
   });
 
-  it("says when there is no lousa", async () => {
+  it("charges at the lousa when the price is left as it came, and does not write it again when emptied", async () => {
+    setup();
+    const bodies = serveCharge(() => anAction({ quantity: 18_000_000, price_per_sack: 6_200 }));
+    const user = userEvent.setup();
+    const dialog = await openCharge(user);
+    const price = within(dialog).getByRole("textbox", { name: "Preço por saca" });
+    await waitFor(() => expect(price).toHaveValue("62,00"));
+    await user.clear(price);
+    await user.click(within(dialog).getByRole("button", { name: "Conferir" }));
+    expect(await within(dialog).findByText("Informe o preço por saca.")).toBeInTheDocument();
+    expect(price).toHaveValue("");
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    await user.click(await screen.findByRole("button", { name: "Cobrar: P1, Milho, Milho 2025/26" }));
+    const again = await screen.findByRole("dialog", { name: "Cobrar a dívida de P1" });
+    await waitFor(() => expect(within(again).getByRole("textbox", { name: "Preço por saca" })).toHaveValue("62,00"));
+    await user.click(within(again).getByRole("button", { name: "Conferir" }));
+    const confirm = await screen.findByRole("dialog", { name: "Confira antes de cobrar" });
+    await user.click(within(confirm).getByRole("button", { name: "Cobrar" }));
+    await waitFor(() => expect(bodies).toEqual([expect.objectContaining({ price_per_sack: 6_200 })]));
+  });
+
+  it("says when there is no lousa, with the price empty", async () => {
     setup({ board: null });
     const user = userEvent.setup();
     const dialog = await openCharge(user);
     expect(await within(dialog).findByText("Sem lousa para hoje.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("textbox", { name: "Preço por saca" })).toHaveValue("");
     expect(within(dialog).queryByRole("button", { name: "Usar a lousa" })).toBeNull();
   });
 
   it("validates the fields before the review", async () => {
-    setup();
+    setup({ board: null });
     const user = userEvent.setup();
     const dialog = await openCharge(user);
     const quantity = within(dialog).getByRole("textbox", { name: "Quantidade a cobrar" });

@@ -199,6 +199,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | (•) Preço digitado       ( ) Contrato de venda               |
 | Preço por saca                                               |
 | [ R$ 58,00 ] por saca                                        |
+| Lousa de 11/03/2026: R$ 58,00 por saca.                      |
 |                                                              |
 | Valor: R$ 26.100,00. A conta a receber vence em 11/03/2026.  |
 |                                                              |
@@ -212,7 +213,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 |---|---|---|---|---|---|
 | Comprador | `PartnerCombobox` | yes | the sale's buyer, when it has one | "Escolha o comprador." | `buyer_id` |
 | Como cobrar | `RadioGroup`: "Preço digitado", "Contrato de venda" | yes | "Preço digitado"; "Contrato de venda" when the sale already has a contract | "Escolha como cobrar." | the shape of the price (below) |
-| Preço por saca | `MoneyInput` with the addon "por saca"; a price the sale already has is selected on the first click or tap, so what is typed replaces it (2026-12-24) | when "Preço digitado" | empty | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents) |
+| Preço por saca | `MoneyInput` with the addon "por saca"; a price the sale already has is selected on the first click or tap, so what is typed replaces it (2026-12-24) | when "Preço digitado" | the product's lousa of the sale's date, the latest one in effect in that day, which the person may change (user, 2026-12-29, EST-15), with "Lousa de {data}: {R$} por saca." under the field; empty with no lousa that day, or without `board_price:read` | "Informe o preço por saca." · "Informe um valor maior que zero." | `price_per_sack` (cents) |
 | Vencimento | `DateInput`; only for a typed price (user, 2026-12-29); the line above follows it | when "Preço digitado" | the sale's date | "Informe uma data." · "Data inválida. Use dd/mm/aaaa." · "O vencimento não pode ser antes da data da venda." | `due_on`, sent only when it differs from the sale's date (with `price_per_sack`) |
 | Contrato | `ContractSelect`: the buyer's open **sale** contracts for the product and the sale's harvest | when "Contrato de venda" | the only one, when there is one | "Escolha o contrato." · from the API: `contract_harvest_mismatch` | `contract_id` |
 
@@ -228,7 +229,7 @@ The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal
 | Definir comprador e preço (submit) | on 200 the dialog closes; toast "Venda precificada." when the answer's `status` is `priced` ("Venda precificada para {comprador}." when the answer's buyer is not the one the dialog showed), otherwise "Alterações salvas."; the page asks for the sale again. It sends only what the person changed, compared with the sale the dialog last read; when nothing changed it sends nothing and says "Alterações salvas." | `PATCH /sales/{id}` with `buyer_id` and either `price_per_sack` (cents) or `contract_id`; all three optional, any other field is a 400 (`finance_sale_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
-**A sale reread with the dialog open** ("Atualizar" after a `conflict`, or a reread behind, 2026-12-24): the buyer and the way to charge that the person did not change take the reread values; what they changed stays, with the current value under the field when it differs: "Hoje: Empresa C", "Hoje: sem comprador", "Hoje: R$ 58,00 por saca", or "Hoje: contrato 003/2026". When the reread brings another buyer, a contract the person had chosen goes back to empty, unless it is the reread sale's own. When the sale cannot be read the alert stays.
+**A sale reread with the dialog open** ("Atualizar" after a `conflict`, or a reread behind, 2026-12-24): the buyer and the way to charge that the person did not change take the reread values; the lousa the form wrote and nobody touched counts as not changed, and stays when the reread brings no price; what they changed stays, with the current value under the field when it differs: "Hoje: Empresa C", "Hoje: sem comprador", "Hoje: R$ 58,00 por saca", or "Hoje: contrato 003/2026". When the reread brings another buyer, a contract the person had chosen goes back to empty, unless it is the reread sale's own. When the sale cannot be read the alert stays.
 
 Errors: `sale_not_pending` ("Esta venda já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with "Atualizar"; `contract_harvest_mismatch`, `contract_mismatch` ("O contrato não é deste parceiro e deste produto, ou não é do tipo desta operação."), and `contract_closed` under "Contrato"; `title_has_settlements` ("A conta já tem baixas. Estorne as baixas antes.", a fixation's receivable already settled) as an `Alert` inside the dialog; 404 `not_found` (buyer or contract removed) as an `Alert` with the API's message, since it names no field; 409 `conflict` as an `Alert` with "Atualizar"; the rest as in section 9.
 

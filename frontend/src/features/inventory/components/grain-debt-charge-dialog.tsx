@@ -337,6 +337,7 @@ function ChargeForm({
   const below = boardPrice !== null && price !== null && price > 0 && price < boardPrice;
 
   const initialError = useRef(fieldError);
+  const hasSuggested = useRef(false);
 
   useEffect(() => {
     const error = initialError.current;
@@ -346,6 +347,14 @@ function ChargeForm({
       form.setFocus("price");
     }
   }, [form]);
+
+  useEffect(() => {
+    if (boardPrice === null || hasSuggested.current) return;
+    hasSuggested.current = true;
+    if (form.getValues("price") !== null) return;
+    form.setValue("price", boardPrice);
+    form.clearErrors("price");
+  }, [boardPrice, form]);
 
   return (
     <Form form={form} onSubmit={onReview} warnOnLeave={false} className="gap-4">
