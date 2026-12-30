@@ -1,4 +1,11 @@
-import { useInfiniteQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, dataOf } from "@/lib/api/client";
@@ -7,7 +14,7 @@ import type { components } from "@/lib/api/schema";
 
 import { CHANGE_RECORDS_KEY } from "./not-charged";
 import { refreshAfterSettlement } from "./settlements";
-import { titleKeys } from "./keys";
+import { encontroKeys, titleKeys, type EncontroListParams } from "./keys";
 
 type Schemas = components["schemas"];
 
@@ -23,6 +30,7 @@ const candidatesKey = (titleId: string) => [...titleKeys.all, "encontro-candidat
 function refreshAfterEncontro(queryClient: QueryClient) {
   return Promise.all([
     refreshAfterSettlement(queryClient),
+    queryClient.invalidateQueries({ queryKey: encontroKeys.all }),
     queryClient.invalidateQueries({ queryKey: CHANGE_RECORDS_KEY }),
   ]);
 }
@@ -74,5 +82,26 @@ export function useReverseEncontro() {
       dataOf(await api.POST("/offsets/{id}/reverse", { params: { path: { id: offsetId } }, body })).data,
     onSuccess: () => refreshAfterEncontro(queryClient),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+  });
+}
+
+export type EncontroRow = Schemas["EncontroListItemData"];
+
+export async function fetchEncontrosCsv(params: EncontroListParams): Promise<Blob> {
+  return dataOf(await api.GET("/offsets/export.csv", { params: { query: params }, parseAs: "blob" })) as unknown as Blob;
+}
+
+export function useEncontros(params: EncontroListParams) {
+  return useQuery({
+    queryKey: encontroKeys.list(params),
+    queryFn: async ({ signal }) => dataOf(await api.GET("/offsets", { params: { query: params }, signal })),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useEncontroAuthors() {
+  return useQuery({
+    queryKey: [...encontroKeys.all, "authors"],
+    queryFn: async ({ signal }) => dataOf(await api.GET("/offsets/encontro-authors", { signal })).data,
   });
 }

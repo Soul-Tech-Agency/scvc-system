@@ -436,6 +436,15 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "finance",
+    label: "Encontros de contas",
+    href: "/financeiro/encontros-de-contas",
+    icon: ArrowLeftRight,
+    kinds: EVERY_KIND,
+    requires: "settlement:read",
+    alsoRequires: "title:read",
+  },
+  {
+    group: "finance",
     label: "Pagamentos a funcionários",
     href: "/financeiro/pagamentos-a-funcionarios",
     icon: WalletCards,

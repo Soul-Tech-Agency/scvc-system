@@ -116,3 +116,43 @@ export const ENCONTRO_REVERSE_TEXTS = {
   purged:
     "O parceiro pediu a exclusão dos dados. O motivo que você escrever não será guardado: o estorno fica registrado com “Removido a pedido do titular”.",
 } as const;
+
+export const ENCONTRO_PAGE_TEXTS = {
+  title: "Encontros de contas",
+  description: "Acordos que baixaram uma conta a pagar contra uma conta a receber, sem movimentar conta bancária nem caixa.",
+  caption: "Lista de encontros de contas",
+  count: (total: number) => (total === 1 ? "1 encontro" : `${total} encontros`),
+  partner: "Parceiro",
+  allPartners: "Todos os parceiros",
+  recorder: "Quem registrou",
+  payableCreator: "Quem lançou a conta a pagar",
+  authorKind: "Autor da conta a pagar",
+  authorKinds: {
+    same: "A mesma pessoa que registrou",
+    different: "Outra pessoa",
+    unknown: "Autor desconhecido",
+    system: "Sistema",
+    integration: "Integração",
+  },
+  status: "Situação",
+  statuses: { live: "Em vigor", reversed: "Estornados" },
+  unknownAuthor: "Autor desconhecido",
+  system: "Sistema",
+  integration: "Integração",
+  hiddenPartner: "Parceiro não exibido",
+  account: (kind: TitleKind, description: string, installment: number) =>
+    `${kind === "payable" ? "A pagar" : "A receber"}: ${description} · parcela ${installment}`,
+  reason: (reason: string) => `Motivo: ${reason}`,
+  recordedBy: (name: string) => `Registrado por ${name}`,
+  enteredBy: (name: string) => `Conta a pagar lançada por ${name}`,
+  reversedBadge: "Estornado",
+  reversedLine: (by: string, at: string, reason: string | null) =>
+    reason ? `Por ${by} em ${at}: ${reason}` : `Por ${by} em ${at}`,
+  csv: "Baixar CSV",
+  csvPending: "Baixando…",
+  csvError: "Não foi possível baixar o CSV. Tente de novo.",
+  csvCut: "O CSV traz só as 10.000 primeiras linhas. Filtre por período para baixar o restante.",
+  noneTitle: "Nenhum encontro de contas",
+  noneText: "O encontro de contas é registrado na própria conta a pagar ou a receber do parceiro.",
+  filteredText: "Nenhum encontro corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
+} as const;
