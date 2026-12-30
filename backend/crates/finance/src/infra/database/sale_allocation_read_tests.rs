@@ -257,7 +257,8 @@ async fn legacy_totals(pool: &PgPool, company_id: Uuid) -> Vec<Legacy> {
                 COALESCE(SUM(i.quantity) FILTER (WHERE i.price_per_sack IS NULL), 0)::bigint
          FROM finance.sales s
          JOIN finance.sale_items i ON i.sale_id = s.id
-         WHERE s.company_id = $1 AND s.contract_id IS NOT NULL AND s.status <> 'canceled'
+         WHERE s.company_id = $1 AND s.contract_id IS NOT NULL
+           AND s.status NOT IN ('canceled', 'reverted')
          GROUP BY s.contract_id ORDER BY s.contract_id",
     )
     .bind(company_id)
@@ -388,7 +389,7 @@ async fn sales_with_one_whole_allocation_give_todays_contract_figures(pool: PgPo
         .collect();
     through_allocations.sort();
     assert_eq!(through_allocations, legacy);
-    assert_eq!(totals[&first.id()].delivered, sacks(130));
+    assert_eq!(totals[&first.id()].delivered, sacks(100));
     let groups = pg
         .repositories
         .contracts
@@ -396,8 +397,8 @@ async fn sales_with_one_whole_allocation_give_todays_contract_figures(pool: PgPo
         .await
         .unwrap();
     assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0].to_move.quantity, sacks(1_000 - 130));
-    assert_eq!(groups[0].to_move.unpriced_quantity, sacks(1_000 - 130));
+    assert_eq!(groups[0].to_move.quantity, sacks(1_000 - 100));
+    assert_eq!(groups[0].to_move.unpriced_quantity, sacks(1_000 - 100));
 }
 
 #[sqlx::test(migrations = false)]
@@ -563,9 +564,12 @@ async fn the_complete_filter_agrees_with_the_answered_flag_on_both_kinds(pool: P
     pg.whole(full.id(), &[(sacks(100), None)], "pending").await;
     let over = pg.sale_contract(100).await;
     pg.whole(over.id(), &[(sacks(70), None)], "priced").await;
-    pg.whole(over.id(), &[(sacks(40), None)], "reverted").await;
+    pg.whole(over.id(), &[(sacks(40), None)], "priced").await;
+    pg.whole(over.id(), &[(sacks(30), None)], "reverted").await;
     let canceled = pg.sale_contract(100).await;
     pg.whole(canceled.id(), &[(sacks(100), None)], "canceled")
+        .await;
+    pg.whole(canceled.id(), &[(sacks(100), None)], "reverted")
         .await;
     let ended = pg.sale_contract(100).await;
     let moved = pg.sale(sacks(100), None, "pending").await;

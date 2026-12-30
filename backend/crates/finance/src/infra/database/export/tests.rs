@@ -1902,7 +1902,8 @@ const COMMISSIONS_HEADER: &str = "Id;Id da corretagem;Origem;Id da origem;Ganha 
                                   Tipo de comissão;Comissão;Valor;Situação;Estornada em;\
                                   Motivo do estorno";
 const COMMISSION_REVERSALS_HEADER: &str = "Id;Id da comissão;Valor estornado;Código do motivo;\
-                                           Motivo;Estornada em;Criado por;Criado em";
+                                           Motivo;Estornada em;Criado por;Criado em;\
+                                           Id do Não cobrado";
 const BROKER_DEBITS_HEADER: &str = "Id;Id do corretor;Id da corretagem;Id da comissão;\
                                     Id do estorno;Valor já pago;Criado em";
 const COMMISSION_PAYMENTS_HEADER: &str = "Id da baixa;Id da comissão;Valor";
