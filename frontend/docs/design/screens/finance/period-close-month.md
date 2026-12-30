@@ -86,7 +86,7 @@ Phone: each account is a list item: name and state badge on the first line; "Ext
 
 ## "Funrural deste mês"
 
-Only for the owner of a grain merchant, while the month is Reaberto, between "Contas" and "O que este mês trava". "Simular recálculo" (`outline`) writes nothing and shows two tables: "Guias que mudam" (Guia, Antes, Depois, Diferença) and "Guias que não serão alteradas" (Guia, Hoje, Pelo recálculo, Diferença, Motivo), where every guide already paid, even in part, stays. "Aplicar recálculo" shows only when there is something to apply and opens a `ConfirmDialog`. Rules: Recompute in `backend/crates/finance/docs/withholdings.md`.
+Only for the owner of a grain merchant, while the month is Reaberto, between "Contas" and "O que este mês trava". "Simular recálculo" (`outline`) writes nothing and shows two tables: "Guias que mudam" (Guia, Antes, Depois, Diferença) and "Guias que não serão alteradas" (Guia, Hoje, Pelo recálculo, Diferença, Motivo), where every guide already paid, even in part, stays. Both come from the server's answer (`held_difference` for the second). "Aplicar recálculo" shows only when there is something to apply and opens a `ConfirmDialog`, whose text names the guides of other open months that also change, each "de R$ X para R$ Y". Rules: Recompute in `backend/crates/finance/docs/withholdings.md`.
 
 ## "O que este mês trava"
 

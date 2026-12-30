@@ -126,12 +126,12 @@ describe("PurchasePage: taxes withheld", () => {
     renderPage(<PurchasePage id={PURCHASE_ID} />);
     expect(await screen.findByText("Revertido")).toHaveAttribute(
       "title",
-      expect.stringContaining("A compra foi desfeita depois de o imposto do mês ser pago"),
+      expect.stringContaining("A compra foi desfeita, ou deixou de reter o imposto"),
     );
     expect(screen.getByText("Cancelado")).toHaveAttribute("title", "Saiu da conta do governo do mês.");
     expect(
       screen.getByText(
-        "A compra foi desfeita depois de o imposto do mês ser pago com ela. O valor continua na conta do governo daquele mês, para o contador compensar.",
+        "A compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua na conta do governo daquele mês, para o contador compensar.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Mudar os impostos retidos" })).not.toBeInTheDocument();

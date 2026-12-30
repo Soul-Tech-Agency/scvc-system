@@ -93,67 +93,66 @@ async fn month_payable(
     .await
 }
 
-async fn can_take_off(
-    repositories: &Repositories,
-    company_id: Uuid,
-    tax_id: Uuid,
-    month: NaiveDate,
-    amount: i64,
-) -> Result<bool, UseCaseError> {
-    Ok(month_payable(repositories, company_id, tax_id, month)
-        .await?
-        .is_some_and(|title| title.can_adjust(-amount)))
+/// What the purchase has on its months' guides: a `Reverted` amount is still on its guide.
+fn on_guides(purchase: &Purchase) -> BTreeMap<Uuid, i64> {
+    purchase
+        .withholdings()
+        .iter()
+        .filter(|withholding| withholding.counts())
+        .filter_map(|withholding| Some((withholding.tax_id(), withholding.amount()?)))
+        .collect()
 }
 
+/// The months' differences of a tax change. A guide already paid in part never shrinks (user,
+/// 2026-12-28): the tax taken off stays on `after` as `Reverted`, on that guide. One the change
+/// would leave below what was paid is refused.
 pub async fn changed(
     repositories: &Repositories,
     before: &Purchase,
-    after: &Purchase,
+    after: &mut Purchase,
 ) -> Result<Vec<(Uuid, i64)>, UseCaseError> {
-    let old = counted(before);
-    let new = counted(after);
-    let mut deltas: BTreeMap<Uuid, i64> = BTreeMap::new();
-    for (tax_id, amount) in &new {
-        *deltas.entry(*tax_id).or_default() += amount;
+    let mut deltas = on_guides(after);
+    for (tax_id, amount) in on_guides(before) {
+        *deltas.entry(tax_id).or_default() -= amount;
     }
-    for (tax_id, amount) in &old {
-        *deltas.entry(*tax_id).or_default() -= amount;
-    }
-    for (tax_id, delta) in &deltas {
-        if *delta >= 0
-            || can_take_off(
-                repositories,
-                after.company_id(),
-                *tax_id,
-                after.competence().month(),
-                -delta,
-            )
-            .await?
-        {
+    let month = after.competence().month();
+    let mut changed = Vec::new();
+    for (tax_id, delta) in deltas {
+        if delta == 0 {
             continue;
         }
-        let name = before
-            .withholdings()
-            .iter()
-            .find(|withholding| withholding.tax_id() == *tax_id)
-            .map_or("imposto", |withholding| withholding.name());
-        return Err(rule(
-            "withholding_month_settled",
-            &format!(
-                "O {name} de {} já foi pago ao governo com esta retenção. Acerte com o contador antes de mudar os impostos desta compra.",
-                format_month(after.competence().month())
-            ),
-        ));
+        if delta < 0 {
+            let withholding = before
+                .withholdings()
+                .iter()
+                .find(|withholding| withholding.tax_id() == tax_id);
+            let guide = month_payable(repositories, after.company_id(), tax_id, month)
+                .await?
+                .filter(|title| title.can_adjust(delta));
+            let (Some(withholding), Some(guide)) = (withholding, guide) else {
+                let name = withholding.map_or("imposto", |withholding| withholding.name());
+                return Err(rule(
+                    "withholding_month_settled",
+                    &format!(
+                        "O {name} de {} já foi pago ao governo com esta retenção. Acerte com o contador antes de mudar os impostos desta compra.",
+                        format_month(month)
+                    ),
+                ));
+            };
+            if guide.settled() > 0 {
+                after.keep_reverted(withholding);
+                continue;
+            }
+        }
+        changed.push((tax_id, delta));
     }
-    Ok(deltas
-        .into_iter()
-        .filter(|(_, delta)| *delta != 0)
-        .collect())
+    Ok(changed)
 }
 
 /// Takes an undone purchase's withholdings out of their month. The stock already undid it, so
 /// nothing is refused here: in a closed month they stay where they are and the purchase waits, in
-/// sight, for the owner's recompute after the reopen.
+/// sight, for the owner's recompute after the reopen. A guide with anything paid never shrinks
+/// (user, 2026-12-28): the amount stays on it as `Reverted`.
 pub async fn cancel(
     repositories: &Repositories,
     actor: &Actor,
@@ -179,15 +178,14 @@ pub async fn cancel(
         if amount <= 0 {
             continue;
         }
-        if can_take_off(
+        let guide = month_payable(
             repositories,
             purchase.company_id(),
             tax_id,
             purchase.competence().month(),
-            amount,
         )
-        .await?
-        {
+        .await?;
+        if guide.is_some_and(|title| title.settled() == 0 && title.can_adjust(-amount)) {
             deltas.push((tax_id, -amount));
         } else {
             reverted.push(tax_id);

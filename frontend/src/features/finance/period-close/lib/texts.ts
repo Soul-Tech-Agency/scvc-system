@@ -1,7 +1,7 @@
 import { formatCalendarDate, formatCount, formatDate, formatMoney } from "@/lib/formatters";
 import { formatYearMonth, spokenMonth } from "@/lib/month";
 
-import type { KeptReason } from "./funrural";
+import type { FunruralGuide, KeptReason } from "./funrural";
 
 function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
@@ -85,10 +85,19 @@ export const FUNRURAL_TEXTS = {
   apply: "Aplicar recálculo",
   applying: "Aplicando…",
   confirmTitle: "Aplicar o recálculo do Funrural?",
-  confirmBody: (changed: number) =>
-    changed === 0
-      ? "Nenhuma guia muda de valor. Guias já pagas, mesmo em parte, não são alteradas."
-      : `${changed === 1 ? "1 guia muda" : `${changed} guias mudam`} de valor, como mostrado na página. Guias já pagas, mesmo em parte, não são alteradas.`,
+  confirmBody: (changed: FunruralGuide[], month: string) => {
+    const paid = "Guias já pagas, mesmo em parte, não são alteradas.";
+    if (changed.length === 0) return `Nenhuma guia muda de valor. ${paid}`;
+    const total = changed.length === 1 ? "1 guia muda" : `${changed.length} guias mudam`;
+    const others = changed
+      .filter((guide) => guide.month !== month)
+      .map(
+        (guide) =>
+          `${guide.tax} de ${formatYearMonth(guide.month)}, de ${formatMoney(guide.before)} para ${formatMoney(guide.after)}`,
+      );
+    const elsewhere = others.length === 0 ? "" : ` De outros meses abertos, também mudam: ${others.join("; ")}.`;
+    return `${total} de valor, como mostrado na página.${elsewhere} ${paid}`;
+  },
   applied: "Funrural recalculado.",
 } as const;
 

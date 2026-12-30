@@ -68,7 +68,7 @@ export const WITHHOLDINGS_TEXTS = {
   filteredText:
     "Nenhuma retenção corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   revertedLine:
-    "Revertido: a compra foi desfeita depois de o imposto do mês ser pago com ela. O valor continua na conta do governo daquele mês, para o contador compensar. O sistema não tira esse valor de outro mês.",
+    "Revertido: a compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua na conta do governo daquele mês, para o contador compensar. O sistema não tira esse valor de outro mês.",
   canceledLine: "Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês.",
   categoryLine: "O que já foi retido de cada compra também está em Contas a pagar, na categoria «Impostos retidos».",
   missingTax: "Imposto não encontrado",

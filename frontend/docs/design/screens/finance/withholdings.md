@@ -138,7 +138,7 @@ As the module documents it (`withholdings.md`, Routes; Q118, answered by the doc
 | Loading, again | rows at `opacity-60`, `aria-busy` |
 | Empty, the period has none | `Empty` with icon `Percent`, title "Nenhum imposto retido neste período", text "As compras de grão com imposto retido aparecem aqui, com o total de cada imposto. Confira o período ou os filtros.", and, with `withholding_tax:read`, the link "Ver os impostos cadastrados" |
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhuma retenção corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.", button "Limpar filtros" |
-| Line under the table, when a revertido exists | "Revertido: a compra foi desfeita depois de o imposto do mês ser pago com ela. O valor continua na conta do governo daquele mês, para o contador compensar. O sistema não tira esse valor de outro mês." |
+| Line under the table, when a revertido exists | "Revertido: a compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua na conta do governo daquele mês, para o contador compensar. O sistema não tira esse valor de outro mês." |
 | Line under the table, always | "Compras desfeitas antes de o mês ser pago saem desta lista, e o valor sai da conta do mês." |
 | Month with a conta (normal) | "Competência 11/2026 · vence 18/12/2026" as a link, and the conta's badge under it |
 | Month with a conta, all parcelas paid | the same sentence, with the date of the last parcela, and the badge Paga; no Vencida mark |

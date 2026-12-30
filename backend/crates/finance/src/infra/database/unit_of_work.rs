@@ -1798,7 +1798,8 @@ pub(super) async fn withheld_total(
 
 /// ADR 0028 Delta 4 §2, option (a) (user, F-7): under the month-row lock, each month's payable
 /// is set to `max(W, S)`, `W` read after this transaction's own purchase writes. A shrink the
-/// last installment can't take is a conflict, unless `forced` (the owner's forced move), which
+/// last installment can't take, or of a guide with anything paid (user, 2026-12-28), is a conflict,
+/// so the write is read again, unless `forced` (the owner's forced move), which
 /// takes it off the installments' open parts (`force_shrink`).
 pub(super) async fn apply_months(
     conn: &mut PgConnection,
@@ -1902,6 +1903,10 @@ pub(super) async fn apply_months(
                 let delta = withheld.max(title.settled()) - title.amount();
                 if delta == 0 {
                     continue;
+                }
+                let leaving = of_month.iter().map(|change| change.delta).sum::<i64>() < 0;
+                if leaving && !forced && title.settled() > 0 {
+                    return Err(conflict("titles"));
                 }
                 if title.can_adjust(delta) {
                     title.adjust(delta).map_err(|_| conflict("titles"))?;

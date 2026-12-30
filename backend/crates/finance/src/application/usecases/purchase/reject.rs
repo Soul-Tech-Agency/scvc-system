@@ -348,6 +348,23 @@ mod tests {
         assert_eq!(kit.month_payables().len(), 1);
     }
 
+    #[tokio::test]
+    async fn a_guide_paid_in_part_is_not_shrunk_by_the_undo_and_the_withholding_is_reverted() {
+        let kit = withholding_kit();
+        withheld(&kit, "2026-03-10").await;
+        let second = withheld(&kit, "2026-03-25").await;
+        let mut month = kit.month_payables()[0].clone();
+        month.settle(1, 1_000).unwrap();
+        kit.store_title(&month);
+
+        let canceled = reject(&kit, &second).await;
+
+        assert_eq!(canceled.status(), CommercialStatus::Canceled);
+        assert_eq!(statuses(&canceled), [WithholdingStatus::Reverted]);
+        let month = &kit.month_payables()[0];
+        assert_eq!((month.amount(), month.settled()), (97_800, 1_000));
+    }
+
     fn split(month: &Title, first: i64, second: i64) -> Title {
         let mut month = month.clone();
         month
