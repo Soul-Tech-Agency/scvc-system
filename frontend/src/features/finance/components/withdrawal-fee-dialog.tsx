@@ -136,7 +136,7 @@ function FeeForm({
   const waived = withdrawal.waived_quantity > 0;
   const line =
     typeof fee === "number" && fee >= 0
-      ? waived
+      ? withdrawal.charged_quantity < withdrawal.quantity
         ? waivedFeeLine(withdrawal.charged_quantity, fee)
         : feeLine(withdrawal.quantity, fee, withdrawal.withdrawn_on)
       : "";
@@ -269,6 +269,9 @@ function FeeForm({
       />
       {line ? <p className="text-sm tabular-nums">{line}</p> : null}
       {waived ? <p className="text-sm tabular-nums">{`${sacksText(withdrawal.waived_quantity)} saíram com isenção e não entram no valor.`}</p> : null}
+      {withdrawal.uncovered_quantity > 0 ? (
+        <p className="text-sm tabular-nums">{`${sacksText(withdrawal.uncovered_quantity)} são grão a comprar e não entram no valor.`}</p>
+      ) : null}
       <p role="status" className="sr-only">
         {polite}
       </p>

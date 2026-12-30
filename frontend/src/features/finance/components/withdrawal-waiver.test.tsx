@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -45,6 +45,24 @@ const partly = aWithdrawal({
   charged_quantity: sacks(200),
   charge: { fee_per_sack: 300, value: 60_000 },
   waiver_allocations: [{ id: "a1", service_contract_id: CONTRACT_A, number: "001/2026", position: 1, quantity: sacks(100) }],
+});
+
+const beyond = aWithdrawal({
+  producer_name: "Ana",
+  quantity: sacks(500),
+  charged_quantity: sacks(400),
+  uncovered_quantity: sacks(100),
+  charge: { fee_per_sack: 200, value: 80_000 },
+  title_amount: 80_000,
+});
+
+const neverHis = aWithdrawal({
+  id: "01960000-0000-7000-8000-0000000003fa",
+  quantity: sacks(100),
+  charged_quantity: 0,
+  uncovered_quantity: sacks(100),
+  charge: { fee_per_sack: 0, value: 0 },
+  title_id: null,
 });
 
 describe("A retirada isenta pelo contrato de serviço", () => {
@@ -110,5 +128,88 @@ describe("A retirada isenta pelo contrato de serviço", () => {
     expect((await screen.findAllByText("Isenta pelo contrato")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Isenção parcial").length).toBeGreaterThan(0);
     expect(screen.getAllByText((_, element) => plain(element?.textContent ?? null) === "100,00 sc isentas").length).toBeGreaterThan(0);
+  });
+});
+
+describe("A retirada maior que o saldo do produtor", () => {
+  it("charges only the grain that was his and shows the rest as grain to buy", async () => {
+    const user = userEvent.setup();
+    serveSettings();
+    serveWithdrawal(() => beyond);
+    renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />);
+    expect(plain((await screen.findByText(/^A retirada está registrada/)).textContent)).toBe(
+      "A retirada está registrada: R$ 800,00 a receber de Ana, com a taxa de R$ 2,00 por saca sobre 400,00 sc.",
+    );
+    expect(plain(screen.getByText(/passaram do saldo do produtor/).textContent)).toBe(
+      "100,00 sc passaram do saldo do produtor: é grão que ele precisa comprar e não paga a taxa. A dívida fica em Dívidas de grão.",
+    );
+    expect(screen.getByText("Grão a comprar")).toBeInTheDocument();
+    expect(screen.getByText("Cobrada")).toBeInTheDocument();
+    expect(screen.queryByText("Isenta")).not.toBeInTheDocument();
+
+    const [define] = screen.getAllByRole("button", { name: "Definir taxa" });
+    await user.click(define as HTMLElement);
+    const [line] = await screen.findAllByText(/^Valor: /);
+    expect(plain(line?.textContent ?? null)).toBe("Valor: 400,00 sc × R$ 2,00 = R$ 800,00.");
+    expect(plain(screen.getByText(/são grão a comprar/).textContent)).toBe(
+      "100,00 sc são grão a comprar e não entram no valor.",
+    );
+  });
+
+  it("waits for a fee only on the grain that was his", async () => {
+    serveSettings();
+    serveWithdrawal(() => ({ ...beyond, status: "pending", charge: null, title_id: null }));
+    renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />);
+    expect(plain((await screen.findByText(/^A taxa de secagem e limpeza por saca/)).textContent)).toBe(
+      "A taxa de secagem e limpeza por saca, sobre 400,00 sc.",
+    );
+    expect(screen.getByText(/passaram do saldo do produtor/)).toBeInTheDocument();
+  });
+
+  it("offers no fee when none of the grain was his", async () => {
+    serveSettings();
+    serveWithdrawal(() => neverHis);
+    renderPage(<WithdrawalPage id={neverHis.id} />);
+    expect(await screen.findByRole("heading", { level: 2, name: "Situação: Grão a comprar" })).toBeInTheDocument();
+    expect(screen.getByText("Não há: o grão a comprar não paga a taxa.")).toBeInTheDocument();
+    expect(screen.queryByText(/^Você pode mudar a taxa/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Definir taxa" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Não cobrar" })).not.toBeInTheDocument();
+  });
+
+  it("shows a sócio's grain to buy and offers a fee only on what was his", async () => {
+    serveSettings();
+    const free = { fee_exemption: "shareholder" as const, charge: { fee_per_sack: 0, value: 0 }, title_id: null };
+    serveWithdrawal(() => ({ ...beyond, ...free }));
+    const first = renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />);
+    expect(await screen.findByRole("heading", { level: 2, name: "Situação: Sócio · sem taxa" })).toBeInTheDocument();
+    expect(screen.getByText(/passaram do saldo do produtor/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Definir taxa" })).toHaveLength(2);
+    first.unmount();
+
+    serveWithdrawal(() => ({ ...neverHis, ...free }));
+    renderPage(<WithdrawalPage id={neverHis.id} />);
+    expect(await screen.findByRole("heading", { level: 2, name: "Situação: Sócio · sem taxa" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Definir taxa" })).not.toBeInTheDocument();
+  });
+
+  it("shows the grain to buy in the list, but not of an undone withdrawal", async () => {
+    const user = userEvent.setup();
+    serveSettings();
+    serveWithdrawals(() => [
+      beyond,
+      neverHis,
+      { ...beyond, id: "01960000-0000-7000-8000-0000000003fb", producer_name: "Bia", status: "canceled" },
+    ]);
+    renderPage(<WithdrawalsPage />);
+    const table = await screen.findByRole("table", { name: "Lista de retiradas" });
+    expect(
+      within(table).getAllByText((_, element) => plain(element?.textContent ?? null) === "100,00 sc a comprar"),
+    ).toHaveLength(2);
+    await user.click(within(table).getByRole("button", { name: "Ações da retirada de João da Silva" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: "Ver retirada" })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: "Definir taxa" })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: "Não cobrar" })).not.toBeInTheDocument();
   });
 });

@@ -23,7 +23,7 @@ import { withdrawalKeys, type WithdrawalListParams } from "../api/keys";
 import { useFinanceSettings, usePendingWithdrawalCount } from "../api/settings";
 import { useWithdrawals, type Withdrawal } from "../api/withdrawals";
 import { producerName, productAndHarvest, sacksText } from "../lib/commercial";
-import { WITHDRAWAL_WAIVER_TEXTS, isFullyWaived, isWaived } from "../lib/withdrawal-waiver";
+import { WITHDRAWAL_WAIVER_TEXTS, grainToBuy, isFullyWaived, isOpen, isWaived } from "../lib/withdrawal-waiver";
 import { withdrawalCountText } from "../lib/labels";
 import { SHAREHOLDER_TEXTS } from "../lib/shareholder-exemption";
 import { isForbidden } from "../lib/page-errors";
@@ -56,6 +56,11 @@ function WithdrawalWaiverBadge({ withdrawal }: { withdrawal: Withdrawal }) {
 function WaivedLine({ withdrawal }: { withdrawal: Withdrawal }) {
   if (!isWaived(withdrawal) || isFullyWaived(withdrawal)) return null;
   return <span className="block text-sm text-muted-foreground">{`${sacksText(withdrawal.waived_quantity)} isentas`}</span>;
+}
+
+function GrainToBuyLine({ withdrawal }: { withdrawal: Withdrawal }) {
+  if (grainToBuy(withdrawal) === 0) return null;
+  return <span className="block text-sm text-muted-foreground">{`${sacksText(withdrawal.uncovered_quantity)} a comprar`}</span>;
 }
 
 function TitleCell({ withdrawal }: { withdrawal: Withdrawal }) {
@@ -120,7 +125,7 @@ function useWithdrawalActions() {
     withdrawal: Withdrawal,
     handlers: { fee: () => void; notCharge: () => void; link: Parameters<typeof linkItems>[1] },
   ): RowAction[] => {
-    const open = (withdrawal.status === "pending" || withdrawal.status === "priced") && !isFullyWaived(withdrawal);
+    const open = isOpen(withdrawal) && withdrawal.charged_quantity > 0;
     const hint = withdrawal.title_has_settlements ? WITHDRAWALS_TEXTS.settledHint : null;
     return [
       { kind: "link", label: "Ver retirada", href: withdrawalPath(withdrawal.id) },
@@ -246,6 +251,7 @@ function WithdrawalsList() {
         <span className="flex flex-col items-end">
           <Quantity value={info.row.original.quantity} unit="sc" also="kg" abbr={info.row.original.id === firstId} />
           <WaivedLine withdrawal={info.row.original} />
+          <GrainToBuyLine withdrawal={info.row.original} />
           <span className="lg:hidden">
             <Money value={info.row.original.charge?.value ?? null} />
           </span>
@@ -379,6 +385,7 @@ function WithdrawalsList() {
             <span className="text-sm">
               <Quantity value={withdrawal.quantity} unit="sc" also="kg" layout="inline" abbr={withdrawal.id === firstId} />
               <WaivedLine withdrawal={withdrawal} />
+              <GrainToBuyLine withdrawal={withdrawal} />
             </span>
             <span className="flex flex-wrap gap-x-1 text-sm tabular-nums">
               <Money value={withdrawal.charge?.fee_per_sack ?? null} per="sc" />
