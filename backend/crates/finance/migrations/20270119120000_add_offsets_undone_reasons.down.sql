@@ -39,7 +39,7 @@ DECLARE
 BEGIN
   IF md5(def) <> 'c05c6ddec9dbcbd075b434b7ff219008' THEN
     RAISE EXCEPTION 'finance.assert_offsets_checks_known() is not the version of %',
-      '20270119100000_add_offsets_undone_reasons';
+      '20270119120000_add_offsets_undone_reasons';
   END IF;
   EXECUTE def;
 END $$;

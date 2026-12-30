@@ -31,7 +31,7 @@ const VALIDATE_UP: &str =
 const VALIDATE_DOWN: &str =
     include_str!("../../../migrations/20270108130100_validate_offsets_reversal_purpose.down.sql");
 const UNDONE_DOWN: &str =
-    include_str!("../../../migrations/20270119100000_add_offsets_undone_reasons.down.sql");
+    include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql");
 const REFUNDS_UP: &str =
     include_str!("../../../migrations/20261226100600_add_intercompany_refunds.up.sql");
 

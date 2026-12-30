@@ -576,9 +576,9 @@ pub(crate) mod testing {
             ),
         ),
         (
-            "20270119100000",
-            include_str!("../../../migrations/20270119100000_add_offsets_undone_reasons.up.sql"),
-            include_str!("../../../migrations/20270119100000_add_offsets_undone_reasons.down.sql"),
+            "20270119120000",
+            include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.up.sql"),
+            include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql"),
         ),
     ];
 

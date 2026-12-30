@@ -10,7 +10,7 @@ DECLARE
 BEGIN
   IF md5(def) <> 'c05c6ddec9dbcbd075b434b7ff219008' THEN
     RAISE EXCEPTION 'finance.assert_offsets_checks_known() is not the version of 20270108130000; % expects it before widening it',
-      '20270119100000_add_offsets_undone_reasons';
+      '20270119120000_add_offsets_undone_reasons';
   END IF;
   EXECUTE replace(def, $t$'withholding_left_month', 'contract_changed'$t$,
     $t$'withholding_left_month', 'contract_changed', 'purchase_undone', 'purchase_rejected', 'input_purchase_undone', 'withdrawal_undone', 'withdrawal_canceled', 'freight_undone', 'statement_reversed'$t$);
