@@ -90,7 +90,7 @@ describe("EmployeePage", () => {
   it.each([
     { kind: "registered" as const, choice: null, text: "Conforme o tipo: aparece mesmo sem marcação" },
     { kind: "contractor" as const, choice: null, text: "Conforme o tipo: aparece só quando bate o ponto" },
-    { kind: "registered" as const, choice: true, text: "Aparece mesmo sem marcação" },
+    { kind: "registered" as const, choice: false, text: "Aparece só quando bate o ponto" },
   ])("says whether the day's list follows the kind or a choice: $kind, $choice", async ({ kind, choice, text }) => {
     serveEmployee(anEmployee({ kind, expected_to_punch: choice }));
     renderPage(<EmployeePage id={anEmployee().id} />, { membership: restrictedTo("employee:read") });
