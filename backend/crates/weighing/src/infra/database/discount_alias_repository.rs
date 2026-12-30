@@ -2,12 +2,12 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
 use crate::application::repositories::traits::discount_alias_repository::{
-    DiscountAliasFilter, DiscountAliasRepository,
+    DiscountAliasFilter, DiscountAliasRepository, ReceivedTickets,
 };
 use crate::enterprise::entities::discount_alias::{DiscountAlias, DiscountAliasRecord};
 
@@ -61,6 +61,50 @@ impl DiscountAliasRow {
         })
         .map_err(corrupt)
     }
+}
+
+/// A ticket changes when one of the two reads of the mark does: a marked discount above 0 kg
+/// (`find_inbound_totals`) or the measured values of the marked ones (`find_service_tickets`).
+async fn received_tickets(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    id: Uuid,
+    moisture: bool,
+) -> Result<ReceivedTickets, RepositoryError> {
+    let (tickets, with_two_moistures): (i64, i64) = sqlx::query_as(concat!(
+        "SELECT count(*) FILTER (WHERE dried <> dried_after OR measures <> measures_after),
+                count(*) FILTER (WHERE measures < 2 AND measures_after > 1)
+         FROM (
+           SELECT bool_or(marked AND weight_grams > 0) AS dried,
+                  bool_or(marked_after AND weight_grams > 0) AS dried_after,
+                  count(measured_value) FILTER (WHERE marked) AS measures,
+                  count(measured_value) FILTER (WHERE marked_after) AS measures_after
+           FROM (
+             SELECT t.id, d.weight_grams, d.measured_value, arrival.marked,
+                    CASE WHEN da.id = $2 THEN $3 ELSE arrival.marked END AS marked_after
+             FROM weighing.tickets t
+             JOIN weighing.ticket_discounts d ON d.ticket_id = t.id
+             JOIN weighing.discount_aliases da ON da.id = d.alias_id
+             CROSS JOIN LATERAL (SELECT ",
+        moisture_on_arrival!(),
+        " AS marked) arrival
+             WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.direction = 'inbound'
+               AND NOT t.third_party
+               AND t.id IN (SELECT c.ticket_id FROM weighing.ticket_discounts c
+                            WHERE c.alias_id = $2)
+           ) discounts
+           GROUP BY id
+         ) tickets"
+    ))
+    .bind(company_id)
+    .bind(id)
+    .bind(moisture)
+    .fetch_one(conn)
+    .await?;
+    Ok(ReceivedTickets {
+        tickets,
+        with_two_moistures,
+    })
 }
 
 pub struct PgDiscountAliasRepository {
@@ -150,22 +194,43 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         Ok(Page { items, total })
     }
 
+    async fn received_tickets(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        moisture: bool,
+    ) -> Result<ReceivedTickets, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        received_tickets(&mut conn, company_id, id, moisture).await
+    }
+
     async fn save(
         &self,
         alias: &DiscountAlias,
         action: &ActionPerformed,
-    ) -> Result<(), RepositoryError> {
+        received: Option<u32>,
+    ) -> Result<Option<ReceivedTickets>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
         let before: Option<bool> = sqlx::query_scalar(
             "SELECT moisture FROM weighing.discount_aliases
              WHERE id = $1 AND company_id = $2
-             FOR NO KEY UPDATE",
+             FOR UPDATE",
         )
         .bind(alias.id())
         .bind(alias.company_id())
         .fetch_optional(&mut *tx)
         .await?;
-        if before == Some(!alias.moisture()) {
+        if let Some(seen) = received {
+            let now =
+                received_tickets(&mut tx, alias.company_id(), alias.id(), alias.moisture()).await?;
+            if now.tickets != i64::from(seen) {
+                return Ok(Some(now));
+            }
+            sqlx::query("DELETE FROM weighing.discount_moisture_changes WHERE alias_id = $1")
+                .bind(alias.id())
+                .execute(&mut *tx)
+                .await?;
+        } else if before == Some(!alias.moisture()) {
             sqlx::query(
                 "INSERT INTO weighing.discount_moisture_changes
                    (alias_id, changed_at, moisture_before)
@@ -194,7 +259,7 @@ impl DiscountAliasRepository for PgDiscountAliasRepository {
         }
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -203,7 +268,9 @@ mod tests {
     use shared_kernel::Caller;
 
     use super::*;
-    use crate::infra::database::testing::migrate;
+    use crate::application::usecases::fixtures::decimal;
+    use crate::application::usecases::ticket::register::ImportedDiscountRequest;
+    use crate::infra::database::testing::{PgWorld, action, migrate};
 
     #[sqlx::test(migrations = false)]
     async fn saves_the_marks_and_filters_by_them(pool: PgPool) {
@@ -250,6 +317,7 @@ mod tests {
             .save(
                 &alias,
                 &ActionPerformed::new(&Caller::system(None), "weighing.test", "test", alias.id()),
+                None,
             )
             .await
             .unwrap();
@@ -294,6 +362,7 @@ mod tests {
             .save(
                 &dirt,
                 &ActionPerformed::new(&Caller::system(None), "weighing.test", "test", dirt.id()),
+                None,
             )
             .await
             .unwrap();
@@ -325,5 +394,71 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn counts_only_the_received_tickets_whose_moisture_would_change(pool: PgPool) {
+        let world = PgWorld::new(pool.clone()).await;
+        let company_id = world.company_id();
+        let mut tickets = Vec::new();
+        for number in 1..=6 {
+            let mut request = world.request();
+            request.external_id = format!("900{number}");
+            request.scale_code = format!("4821{number}");
+            if number != 2 {
+                request.discounts.push(ImportedDiscountRequest {
+                    external_id: "2".to_string(),
+                    name: "Umidade extra".to_string(),
+                    measured_value: (number != 3).then(|| decimal("14.5")),
+                    discount_percentage: None,
+                    weight_kg: decimal(if number == 3 { "0" } else { "10" }),
+                });
+            }
+            if number == 4 {
+                request.direction = "outbound".to_string();
+            }
+            request.third_party = number == 5;
+            tickets.push(world.import(request).await);
+        }
+        sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+            .bind(tickets[5].id())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let [moisture, extra] = [0, 1].map(|index| tickets[0].discounts()[index].alias_id());
+        let repository = PgDiscountAliasRepository::new(pool.clone());
+
+        let first = repository
+            .received_tickets(company_id, moisture, true)
+            .await
+            .unwrap();
+        assert_eq!((first.tickets, first.with_two_moistures), (3, 0));
+        let mut alias = repository
+            .find_scale_alias(company_id, moisture)
+            .await
+            .unwrap()
+            .unwrap();
+        alias.mark(true, false).unwrap();
+        let refused = repository
+            .save(&alias, &action(moisture), Some(2))
+            .await
+            .unwrap();
+        assert_eq!(refused, Some(first));
+        let saved = repository
+            .save(&alias, &action(moisture), Some(3))
+            .await
+            .unwrap();
+        assert_eq!(saved, None);
+
+        let second = repository
+            .received_tickets(company_id, extra, true)
+            .await
+            .unwrap();
+        assert_eq!((second.tickets, second.with_two_moistures), (1, 1));
+        let another_company = repository
+            .received_tickets(Uuid::now_v7(), extra, true)
+            .await
+            .unwrap();
+        assert_eq!(another_company, ReceivedTickets::default());
     }
 }

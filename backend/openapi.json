@@ -15247,7 +15247,7 @@
           }
         ],
         "requestBody": {
-          "description": "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes",
+          "description": "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards unless `received_tickets` comes with it (or alone, for the mark the code has); `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes",
           "content": {
             "application/json": {
               "schema": {
@@ -15289,7 +15289,7 @@
             }
           },
           "403": {
-            "description": "Missing `discount_alias:update` (`forbidden`)",
+            "description": "Missing `discount_alias:update`, or an integration key with `received_tickets` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15309,7 +15309,7 @@
             }
           },
           "409": {
-            "description": "The code was changed at the same time (`conflict`)",
+            "description": "The code was changed at the same time (`conflict`), or another number of tickets would change now, told in the message, and nothing was written (`received_tickets_changed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -15348,6 +15348,107 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/discount-aliases/{id}/received-tickets": {
+      "get": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_discount_alias_received_tickets",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The discount alias's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "moisture",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many tickets already received would change with the mark `moisture`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivedTicketsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or query (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `discount_alias:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such discount kind in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -113888,6 +113989,37 @@
           }
         }
       },
+      "ReceivedTicketsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReceivedTicketsData"
+          }
+        }
+      },
+      "ReceivedTicketsData": {
+        "type": "object",
+        "required": [
+          "tickets",
+          "with_two_moistures"
+        ],
+        "properties": {
+          "tickets": {
+            "type": "integer",
+            "format": "int64",
+            "example": 200
+          },
+          "with_two_moistures": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of them, the ones that would have two moistures: their drying is no longer billed",
+            "example": 3
+          }
+        }
+      },
       "ReceivingCapacityBody": {
         "type": "object",
         "required": [
@@ -132416,6 +132548,15 @@
               "boolean",
               "null"
             ]
+          },
+          "received_tickets": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The moisture mark counts for the tickets already received too: how many `GET /discount-aliases/{id}/received-tickets` says would change. Only a person",
+            "minimum": 0
           }
         },
         "additionalProperties": false

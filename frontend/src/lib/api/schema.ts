@@ -1616,6 +1616,22 @@ export interface paths {
         patch: operations["weighing_discount_alias_update"];
         trace?: never;
     };
+    "/discount-aliases/{id}/received-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_discount_alias_received_tickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents": {
         parameters: {
             query?: never;
@@ -18766,6 +18782,22 @@ export interface components {
              */
             temperatures: (string | null)[];
         };
+        ReceivedTicketsBody: {
+            data: components["schemas"]["ReceivedTicketsData"];
+        };
+        ReceivedTicketsData: {
+            /**
+             * Format: int64
+             * @example 200
+             */
+            tickets: number;
+            /**
+             * Format: int64
+             * @description Of them, the ones that would have two moistures: their drying is no longer billed
+             * @example 3
+             */
+            with_two_moistures: number;
+        };
         ReceivingCapacityBody: {
             data: components["schemas"]["ReceivingCapacityData"];
         };
@@ -25258,6 +25290,11 @@ export interface components {
         UpdateDiscountAliasBody: {
             impurity?: boolean | null;
             moisture?: boolean | null;
+            /**
+             * Format: int32
+             * @description The moisture mark counts for the tickets already received too: how many `GET /discount-aliases/{id}/received-tickets` says would change. Only a person
+             */
+            received_tickets?: number | null;
         };
         UpdateDryerBody: {
             name?: string | null;
@@ -38011,7 +38048,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
+        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards unless `received_tickets` comes with it (or alone, for the mark the code has); `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateDiscountAliasBody"];
@@ -38045,7 +38082,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `discount_alias:update` (`forbidden`) */
+            /** @description Missing `discount_alias:update`, or an integration key with `received_tickets` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -38063,7 +38100,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The code was changed at the same time (`conflict`) */
+            /** @description The code was changed at the same time (`conflict`), or another number of tickets would change now, told in the message, and nothing was written (`received_tickets_changed`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -38074,6 +38111,80 @@ export interface operations {
             };
             /** @description Moisture and impurity at once (`discount_mark_conflict`) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_discount_alias_received_tickets: {
+        parameters: {
+            query: {
+                moisture: boolean;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The discount alias's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many tickets already received would change with the mark `moisture` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceivedTicketsBody"];
+                };
+            };
+            /** @description Malformed id or query (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `discount_alias:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such discount kind in the company (`not_found`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

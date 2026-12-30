@@ -34,6 +34,7 @@ use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::application::usecases::discount_alias::get::GetDiscountAliasUseCase;
 use crate::application::usecases::discount_alias::list::ListDiscountAliasesUseCase;
+use crate::application::usecases::discount_alias::received_tickets::ReceivedTicketsUseCase;
 use crate::application::usecases::discount_alias::update::UpdateDiscountAliasUseCase;
 use crate::application::usecases::open_ticket::list::ListOpenTicketsUseCase;
 use crate::application::usecases::open_ticket::report::ReportOpenTicketsUseCase;
@@ -129,6 +130,7 @@ struct UseCases {
     update_product_alias: UpdateProductAliasUseCase,
     list_discount_aliases: ListDiscountAliasesUseCase,
     get_discount_alias: GetDiscountAliasUseCase,
+    discount_alias_received_tickets: ReceivedTicketsUseCase,
     update_discount_alias: UpdateDiscountAliasUseCase,
 }
 
@@ -259,6 +261,7 @@ pub fn router(
             scales.clone(),
         ),
         get_discount_alias: GetDiscountAliasUseCase::new(discount_aliases.clone(), scales.clone()),
+        discount_alias_received_tickets: ReceivedTicketsUseCase::new(discount_aliases.clone()),
         update_discount_alias: UpdateDiscountAliasUseCase::new(discount_aliases, scales),
     };
 
@@ -339,6 +342,10 @@ pub fn router(
         .route(
             "/discount-aliases/{id}",
             get(discount_alias::get).patch(discount_alias::update),
+        )
+        .route(
+            "/discount-aliases/{id}/received-tickets",
+            get(discount_alias::received_tickets),
         )
         .with_state(Arc::new(usecases))
 }
@@ -433,6 +440,7 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         product_alias::update,
         discount_alias::list,
         discount_alias::get,
+        discount_alias::received_tickets,
         discount_alias::update,
         manual_ticket::register,
         manual_ticket::check_duplicates,
@@ -552,6 +560,8 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         discount_alias::DiscountAliasData,
         discount_alias::DiscountAliasBody,
         discount_alias::DiscountAliasListBody,
+        discount_alias::ReceivedTicketsData,
+        discount_alias::ReceivedTicketsBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "weighing", description = "Scales, scale tickets, their codes, and their stock"))
@@ -2746,6 +2756,12 @@ mod tests {
             ),
             (
                 "discount_alias:update",
+                Method::GET,
+                format!("/discount-aliases/{discount_alias}/received-tickets?moisture=true"),
+                None,
+            ),
+            (
+                "discount_alias:update",
                 Method::PATCH,
                 format!("/discount-aliases/{discount_alias}"),
                 Some(json!({ "moisture": true })),
@@ -2892,6 +2908,86 @@ mod tests {
         assert_eq!(totals.len(), 1);
         assert_eq!(totals[0].final_kg, 4 * 17_460);
         assert_eq!(totals[0].final_kg_with_moisture, 2 * 17_460);
+    }
+
+    async fn moistures(pool: &PgPool, company_id: Uuid, tickets: &[Uuid]) -> Vec<usize> {
+        let read = crate::find_service_tickets(pool, company_id, tickets)
+            .await
+            .unwrap();
+        tickets
+            .iter()
+            .map(|id| {
+                let ticket = read.iter().find(|ticket| ticket.id == *id).unwrap();
+                ticket.moisture_values.len()
+            })
+            .collect()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_moisture_mark_reaches_the_received_tickets_with_the_number_the_person_saw(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, first) = api.send(&scale["id"], api.ticket()).await;
+        api.link(&first).await;
+        let uri = format!(
+            "/discount-aliases/{}",
+            first["data"]["discounts"][0]["alias_id"].as_str().unwrap()
+        );
+        let counted = |moisture: bool| {
+            let uri = format!("{uri}/received-tickets?moisture={moisture}");
+            let api = &api;
+            async move { api.owner(Method::GET, &uri, None).await.1["data"].clone() }
+        };
+        let mark = |body: Value| api.owner(Method::PATCH, &uri, Some(body));
+        let mut received: Vec<Uuid> = vec![first["data"]["id"].as_str().unwrap().parse().unwrap()];
+
+        assert_eq!(
+            counted(true).await,
+            json!({ "tickets": 1, "with_two_moistures": 0 })
+        );
+        let arrived = send_ticket(&api, &scale, "9002").await;
+        received.push(arrived.parse().unwrap());
+        let (late, refused) = mark(json!({ "moisture": true, "received_tickets": 1 })).await;
+        assert_eq!(late, StatusCode::CONFLICT);
+        assert_eq!(refused["error"]["code"], "received_tickets_changed");
+        let message = refused["error"]["message"].as_str().unwrap();
+        assert!(message.contains("a taxa de 2 tickets"), "{message}");
+        let (_, unchanged) = api.owner(Method::GET, &uri, None).await;
+        assert_eq!(unchanged["data"]["moisture"], false);
+
+        let company_id = api.world.company_id;
+        let (status, next_only) = mark(json!({ "moisture": true })).await;
+        assert_eq!(status, StatusCode::OK, "{next_only}");
+        assert_eq!(moistures(&pool, company_id, &received).await, [0, 0]);
+        assert_eq!(counted(true).await["tickets"], 2);
+        let (status, reached) = mark(json!({ "received_tickets": 2 })).await;
+        assert_eq!(status, StatusCode::OK, "{reached}");
+        assert_eq!(moistures(&pool, company_id, &received).await, [1, 1]);
+        let day = "2026-10-13".parse().unwrap();
+        let totals = crate::find_inbound_totals(&pool, company_id, day, day)
+            .await
+            .unwrap();
+        assert_eq!(totals[0].final_kg_with_moisture, 2 * 17_460);
+
+        let (_, unmarked) = mark(json!({ "moisture": false })).await;
+        assert_eq!(unmarked["data"]["moisture"], false);
+        let last = send_ticket(&api, &scale, "9003").await;
+        received.push(last.parse().unwrap());
+        assert_eq!(moistures(&pool, company_id, &received).await, [1, 1, 0]);
+        assert_eq!(counted(false).await["tickets"], 2);
+        let (status, repaired) = mark(json!({ "moisture": false, "received_tickets": 2 })).await;
+        assert_eq!(status, StatusCode::OK, "{repaired}");
+        assert_eq!(moistures(&pool, company_id, &received).await, [0, 0, 0]);
+
+        let written =
+            crate::infra::database::testing::actions(&pool, "weighing.discount_alias.update").await;
+        let recorded: Vec<&Value> = written
+            .iter()
+            .map(|action| &action["after"]["received_tickets"])
+            .collect();
+        assert_eq!(recorded, [&Value::Null, &json!(2), &Value::Null, &json!(2)]);
     }
 
     #[sqlx::test(migrations = false)]
@@ -3109,6 +3205,14 @@ mod tests {
             (
                 Method::GET,
                 format!("/discount-aliases/{}", seed.discount_alias),
+                None,
+            ),
+            (
+                Method::GET,
+                format!(
+                    "/discount-aliases/{}/received-tickets?moisture=true",
+                    seed.discount_alias
+                ),
                 None,
             ),
             (

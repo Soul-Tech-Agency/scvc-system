@@ -64,6 +64,20 @@ macro_rules! no_old_one_in_review {
     };
 }
 
+/// Whether the code `da` was marked as moisture when the ticket `t` arrived: marking or unmarking it
+/// counts only for the tickets received afterwards, unless the person asks for the others too: then
+/// the code's changes are forgotten and every ticket reads its mark.
+macro_rules! moisture_on_arrival {
+    () => {
+        "COALESCE((
+                    SELECT c.moisture_before FROM weighing.discount_moisture_changes c
+                    WHERE c.alias_id = da.id AND c.changed_at > t.created_at
+                    ORDER BY c.changed_at
+                    LIMIT 1
+                  ), da.moisture)"
+    };
+}
+
 #[cfg(test)]
 mod auto_reversal_tests;
 pub mod company_data_repository;
