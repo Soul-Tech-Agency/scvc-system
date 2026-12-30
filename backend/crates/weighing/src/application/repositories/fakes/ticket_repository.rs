@@ -329,6 +329,9 @@ impl FakeStore {
                 .single_discount_waiting
                 .is_none_or(|wanted| ticket.single_discount_waits() == wanted)
             && filter
+                .weight_check_waiting
+                .is_none_or(|wanted| ticket.weight_check_waits() == wanted)
+            && filter
                 .possible_duplicate
                 .is_none_or(|wanted| ticket.waits_as_possible_duplicate() == wanted)
             && filter

@@ -1276,6 +1276,7 @@ impl Assistant {
             crate::harvest_record::REGISTER | crate::harvest_record::UPDATE => Ok(self
                 .harvest_record(identity, employees, path_args, body, before, batch)
                 .await),
+            crate::ticket_weight::UPDATE => Ok(crate::ticket_weight::corrected(before, body)),
             crate::do_not_post::MARK => {
                 self.mark_do_not_post(identity, employees, path_args, body, before)
                     .await

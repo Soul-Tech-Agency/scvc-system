@@ -79,7 +79,7 @@ The seven `dashboard` queries take `&mut PgConnection`, and `find_products`, `fi
 
 | Event | Source module | What it does |
 |---|---|---|
-| `TicketStockRequested` | `weighing` | records the ticket's entry or exit (see Tickets in `docs/tickets-and-purchases.md`); payload: `ticket_id`, `company_id`, `kind` (`Entry` or `Exit`), `product_id`, `owner_id`, `counterparty_id`, `harvest_id` (the harvest a user chose for the ticket, if any), `quantity_grams`, `occurred_at` |
+| `TicketStockRequested` | `weighing` | records the ticket's entry or exit (see Tickets in `docs/tickets-and-purchases.md`); payload: `ticket_id`, `company_id`, `kind` (`Entry` or `Exit`), `product_id`, `owner_id`, `counterparty_id`, `harvest_id` (the harvest a user chose for the ticket, if any), `without_harvest` (a person left the ticket sem safra; `false` when absent, as in older events), `quantity_grams`, `occurred_at` |
 | `TicketStockReversalRequested` | `weighing` | reverses the ticket's movement (see Tickets in `docs/tickets-and-purchases.md`); payload: `ticket_id`, `company_id`, `movement_id` |
 | `InputPurchaseRegistered` | `finance` | registers the purchase's entries (see Input purchases in `docs/tickets-and-purchases.md`); payload: `input_purchase_id`, `company_id`, `occurred_at`, and `items` (`product_id`, `quantity`, `cost`) |
 | `PurchaseRegistered` | `finance` | moves the purchased grain (see Purchases in `docs/tickets-and-purchases.md`); payload: `purchase_id`, `company_id`, `producer_id`, `product_id`, `harvest_id`, `quantity`, `occurred_at` |

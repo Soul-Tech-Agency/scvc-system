@@ -78,6 +78,7 @@ import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/share
 import { DirectionBadge, ManualBadge, SituationWithMarks } from "./ticket-badges";
 import { TicketDialogs, useTicketListEntries, type TicketDialog } from "./ticket-dialogs";
 import { TicketsInProgress } from "./tickets-in-progress";
+import { SelectAllTickets, SelectTicket, WithoutHarvestBar, useTicketSelection } from "./without-harvest";
 import { TextLink } from "@/components/shared/text-link";
 
 export const TICKETS_DESCRIPTION =
@@ -97,7 +98,7 @@ const DOC_MAX = 20;
 const DEFAULT_PERIOD = "7d";
 const BOOLEAN_VALUES = ["true", "false"] as const;
 const REMOVED_VALUES = ["true"] as const;
-const DISCOUNT_VALUES = ["conferir"] as const;
+const CHECK_VALUES = ["conferir"] as const;
 const SCALE_STATUSES = ["excluidos", "revisar", "mantidos", "sem-motivo"] as const;
 type ScaleStatusFilter = (typeof SCALE_STATUSES)[number];
 const SCALE_STATUS_OPTIONS: { value: ScaleStatusFilter; label: string }[] = [
@@ -127,13 +128,14 @@ const ticketFilters = {
   avulsa: parseAsStringLiteral(BOOLEAN_VALUES),
   corrigido: parseAsStringLiteral(BOOLEAN_VALUES),
   removidos: parseAsStringLiteral(REMOVED_VALUES),
-  desconto: parseAsStringLiteral(DISCOUNT_VALUES),
+  desconto: parseAsStringLiteral(CHECK_VALUES),
+  peso: parseAsStringLiteral(CHECK_VALUES),
   balanca_status: parseAsStringLiteral(SCALE_STATUSES),
   produto_balanca: parseAsString,
   participante: parseAsString,
 };
 
-const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "removidos"] as const;
+const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "removidos"] as const;
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
@@ -151,6 +153,7 @@ const CORRECTED_OPTIONS = [
 ];
 
 const REMOVED_OPTIONS = [{ value: "true", label: "Só removidos" }];
+const WEIGHT_OPTIONS = [{ value: "conferir", label: "Para conferir" }];
 const DISCOUNT_OPTIONS = [{ value: "conferir", label: "Um só, para conferir" }];
 
 type Bool = (typeof BOOLEAN_VALUES)[number];
@@ -167,7 +170,8 @@ type FilterValues = {
   avulsa: Bool | null;
   corrigido: Bool | null;
   removidos: (typeof REMOVED_VALUES)[number] | null;
-  desconto: (typeof DISCOUNT_VALUES)[number] | null;
+  desconto: (typeof CHECK_VALUES)[number] | null;
+  peso: (typeof CHECK_VALUES)[number] | null;
   balanca_status: ScaleStatusFilter | null;
 };
 
@@ -350,12 +354,14 @@ function TicketsList() {
     ...(filters.corrigido ? { corrected: filters.corrigido === "true" } : {}),
     ...(filters.removidos ? { removed: true } : {}),
     ...(filters.desconto ? { single_discount_waiting: true } : {}),
+    ...(filters.peso ? { weight_check_waiting: true } : {}),
     ...(filters.balanca_status && filters.origem !== "manual" ? SCALE_STATUS_PARAMS[filters.balanca_status] : {}),
     ...(filters.produto_balanca ? { product_alias_id: filters.produto_balanca } : {}),
     ...(filters.participante ? { participant_alias_id: filters.participante } : {}),
   };
   const tickets = useTickets(params);
   const ticketsError = usePageError(tickets);
+  const selection = useTicketSelection(tickets.data?.data ?? []);
 
   if (isForbidden(ticketsError)) return <ForbiddenState />;
 
@@ -402,6 +408,15 @@ function TicketsList() {
 
   const helper = createDataTableColumnHelper<Ticket>();
   const columns = helper.columns([
+    ...(selection.active
+      ? [
+          helper.display({
+            id: "select",
+            header: () => <SelectAllTickets selection={selection} />,
+            cell: (info) => <SelectTicket ticket={info.row.original} selection={selection} />,
+          }),
+        ]
+      : []),
     helper.display({
       id: "ticket",
       header: "Ticket",
@@ -578,10 +593,11 @@ function TicketsList() {
     corrigido: filters.corrigido,
     removidos: filters.removidos,
     desconto: filters.desconto,
+    peso: filters.peso,
     balanca_status: filters.balanca_status,
   };
-  const filterCount = 10 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
-  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "removidos"] as const;
+  const filterCount = 11 + (showScaleFilter ? 1 : 0) + (filters.parceiro ? 1 : 0);
+  const moreKeys = ["balanca_status", "origem", "balanca", "produto", "parceiro", "papel", "avulsa", "corrigido", "desconto", "peso", "removidos"] as const;
   const moreActive = moreKeys.filter((key) => key !== "papel" || filters.parceiro).filter((key) => filters[key] !== null).length;
   const chipOf = (key: string, label: string, value: string, patch: Partial<FilterValues>): FilterChip => ({
     key,
@@ -654,6 +670,9 @@ function TicketsList() {
   }
   if (filters.desconto) {
     filterChips.push(chipOf("desconto", "Desconto", "Um só, para conferir", { desconto: null }));
+  }
+  if (filters.peso) {
+    filterChips.push(chipOf("peso", "Peso", "Para conferir", { peso: null }));
   }
   if (filters.removidos) {
     filterChips.push(chipOf("removidos", "Removidos", "Só removidos", { removidos: null }));
@@ -831,7 +850,16 @@ function TicketsList() {
                   allLabel="Todos"
                   options={DISCOUNT_OPTIONS}
                   value={draft.desconto}
-                  onChange={(next) => change({ desconto: pick(DISCOUNT_VALUES, next) })}
+                  onChange={(next) => change({ desconto: pick(CHECK_VALUES, next) })}
+                />
+              </FilterField>
+              <FilterField kind="select">
+                <FilterSelect
+                  label="Peso"
+                  allLabel="Todos"
+                  options={WEIGHT_OPTIONS}
+                  value={draft.peso}
+                  onChange={(next) => change({ peso: pick(CHECK_VALUES, next) })}
                 />
               </FilterField>
               <FilterField kind="select">
@@ -853,6 +881,7 @@ function TicketsList() {
           onClear={clearAll}
         />
       </div>
+      {countsSettled ? <WithoutHarvestBar selection={selection} /> : null}
       {!countsSettled ? (
         <LoadingState />
       ) : (
@@ -880,6 +909,7 @@ function TicketsList() {
               <div className="flex flex-col gap-1">
                 <div className="flex items-start justify-between gap-3">
                   <span className="flex flex-wrap items-center gap-2">
+                    {selection.active ? <SelectTicket ticket={ticket} selection={selection} /> : null}
                     <TicketCode ticket={ticket} className="inline-flex min-h-11 items-center" />
                     <DirectionBadge direction={ticket.direction} />
                   </span>

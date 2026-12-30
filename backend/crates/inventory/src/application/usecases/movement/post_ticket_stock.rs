@@ -37,6 +37,7 @@ pub struct PostTicketStockRequest {
     pub owner_id: Option<Uuid>,
     pub counterparty_id: Option<Uuid>,
     pub harvest_id: Option<Uuid>,
+    pub without_harvest: bool,
     pub quantity_grams: i64,
     pub occurred_at: DateTime<Utc>,
     pub inbox: InboxEntry,
@@ -270,6 +271,9 @@ impl PostTicketStockUseCase {
                 Some(harvest) => whole(Some(harvest.id())),
                 None => Harvest::NotFound,
             });
+        }
+        if request.without_harvest {
+            return Ok(whole(None));
         }
 
         let date = brasilia_date(occurred_at);
@@ -582,6 +586,7 @@ mod tests {
             owner_id: Some(scale.joao),
             counterparty_id: None,
             harvest_id: None,
+            without_harvest: false,
             quantity_grams: quantity,
             occurred_at,
             inbox: inbox("inventory.TicketStockRequested"),
@@ -685,6 +690,59 @@ mod tests {
         .await;
 
         assert_eq!(harvest_of(&outcome), None);
+    }
+
+    #[tokio::test]
+    async fn a_ticket_left_sem_safra_moves_whole_without_a_harvest_whatever_the_balances() {
+        for order in [OutboundHarvest::MostRecent, OutboundHarvest::OldestFirst] {
+            for kind in [TicketStockKind::Entry, TicketStockKind::Exit] {
+                let scale = scale_with(
+                    &[
+                        (Some("old"), 5_000),
+                        (Some("current"), 5_000),
+                        (None, 1_000),
+                    ],
+                    order,
+                );
+                let sent = |without_harvest| PostTicketStockRequest {
+                    without_harvest,
+                    ..request(&scale, kind, 2_000, at("2026-03-01T12:00:00Z"))
+                };
+
+                let left = post(&scale, sent(true)).await;
+                let picked = post(&scale, sent(false)).await;
+
+                assert_eq!(harvest_of(&left), None);
+                let Outcome::Registered(movements) = &left else {
+                    unreachable!()
+                };
+                assert_eq!(movements.len(), 1);
+                assert_eq!(movements[0].lines()[0].quantity().abs(), 2_000);
+                assert!(harvest_of(&picked).is_some());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_harvest_named_in_the_event_wins_over_sem_safra() {
+        let scale = scale(&[]);
+
+        let outcome = post(
+            &scale,
+            PostTicketStockRequest {
+                harvest_id: Some(scale.old.id()),
+                without_harvest: true,
+                ..request(
+                    &scale,
+                    TicketStockKind::Entry,
+                    1_000,
+                    at("2026-03-01T12:00:00Z"),
+                )
+            },
+        )
+        .await;
+
+        assert_eq!(harvest_of(&outcome), Some(scale.old.id()));
     }
 
     #[tokio::test]
@@ -1522,6 +1580,7 @@ mod tests {
             owner_id: request.owner_id,
             counterparty_id: request.counterparty_id,
             harvest_id: request.harvest_id,
+            without_harvest: request.without_harvest,
             quantity_grams: request.quantity_grams,
             occurred_at: request.occurred_at,
             inbox: request.inbox,

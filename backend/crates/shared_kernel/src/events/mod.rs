@@ -541,6 +541,7 @@ mod tests {
         assert_event(
             &TicketStockRequested {
                 impurity_grams: None,
+                without_harvest: false,
                 ticket_id: id(),
                 company_id: id(),
                 kind: TicketStockKind::Entry,
@@ -564,6 +565,7 @@ mod tests {
                 "quantity_grams",
                 "occurred_at",
                 "impurity_grams",
+                "without_harvest",
             ],
         );
         assert_event(

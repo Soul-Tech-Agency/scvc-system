@@ -48,6 +48,7 @@ import {
   WeightsSection,
 } from "./ticket-sections";
 import { SingleDiscountNotice } from "./single-discount";
+import { WeightCheckNotice } from "./weight-check";
 import { TicketStatusBlock } from "./ticket-status-block";
 import { ManualTicketSection, manualCreatedLine } from "./manual-ticket-section";
 import { correctionsOf, sourceOf } from "../api/scale-changes";
@@ -288,6 +289,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
       {isManual && manual ? <ManualTicketSection ticket={ticket} manual={manual} /> : null}
       <TicketFacts ticket={ticket} />
       <TransportSection ticket={ticket} onLink={link} />
+      <WeightCheckNotice ticket={ticket} onRefresh={onRefresh} />
       <WeightsSection ticket={ticket} />
       <SingleDiscountNotice ticket={ticket} onRefresh={onRefresh} />
       <DiscountsSection ticket={ticket} />

@@ -53,6 +53,7 @@ use crate::application::usecases::scale::update::UpdateScaleUseCase;
 use crate::application::usecases::scale_program::get::GetScaleProgramUseCase;
 use crate::application::usecases::ticket::approve_single_discount::ApproveSingleDiscountUseCase;
 use crate::application::usecases::ticket::check_duplicates::CheckManualDuplicatesUseCase;
+use crate::application::usecases::ticket::check_weight::CheckWeightUseCase;
 use crate::application::usecases::ticket::covering_exits::ListCoveringExitsUseCase;
 use crate::application::usecases::ticket::decide_scale_change::{
     DecideScaleChangeUseCase, ScaleChangeDecision,
@@ -74,6 +75,7 @@ use crate::application::usecases::ticket::scale_review_summary::ScaleReviewSumma
 use crate::application::usecases::ticket::set_scale_removal_reason::SetScaleRemovalReasonUseCase;
 use crate::application::usecases::ticket::undo_do_not_post::UndoDoNotPostUseCase;
 use crate::application::usecases::ticket::update::UpdateTicketUseCase;
+use crate::application::usecases::ticket::without_harvest::ChooseWithoutHarvestUseCase;
 use crate::enterprise::value_objects::awaiting_alert::AwaitingAlertMode;
 use crate::infra::database::discount_alias_repository::PgDiscountAliasRepository;
 use crate::infra::database::manual_exits::ManualExits;
@@ -106,6 +108,8 @@ struct UseCases {
     mark_do_not_post: MarkDoNotPostUseCase,
     undo_do_not_post: UndoDoNotPostUseCase,
     approve_single_discount: ApproveSingleDiscountUseCase,
+    check_weight: CheckWeightUseCase,
+    choose_without_harvest: ChooseWithoutHarvestUseCase,
     report_presence: ReportScalePresenceUseCase,
     keep_scale_removal: KeepScaleRemovalUseCase,
     revert_scale_removal: RevertScaleRemovalUseCase,
@@ -195,6 +199,8 @@ pub fn router(
             tickets.clone(),
             sources.clone(),
         ),
+        check_weight: CheckWeightUseCase::new(tickets.clone(), sources.clone()),
+        choose_without_harvest: ChooseWithoutHarvestUseCase::new(tickets.clone(), sources.clone()),
         report_presence: ReportScalePresenceUseCase::new(tickets.clone(), sources.clone()),
         keep_scale_removal: KeepScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
         revert_scale_removal: RevertScaleRemovalUseCase::new(tickets.clone(), sources.clone()),
@@ -262,6 +268,10 @@ pub fn router(
         .route("/scale-program", get(scale_program::get))
         .route("/tickets", post(ticket::register).get(ticket::list))
         .route(
+            "/tickets/without-harvest",
+            post(ticket::choose_without_harvest),
+        )
+        .route(
             "/tickets/{id}",
             get(ticket::get)
                 .patch(ticket::update)
@@ -280,6 +290,7 @@ pub fn router(
             "/tickets/{id}/single-discount/approve",
             post(ticket::approve_single_discount),
         )
+        .route("/tickets/{id}/weight-check", post(ticket::check_weight))
         .route(
             "/tickets/{id}/scale-removal/keep",
             post(ticket::keep_scale_removal),
@@ -393,6 +404,8 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         ticket::mark_do_not_post,
         ticket::undo_do_not_post,
         ticket::approve_single_discount,
+        ticket::check_weight,
+        ticket::choose_without_harvest,
         ticket::report_presence,
         ticket::set_scale_removal_reason,
         ticket::keep_scale_removal,
@@ -462,6 +475,9 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         ticket::ApproveSingleDiscountBody,
         ticket::TicketSingleDiscountData,
         ticket::TicketSingleDiscountApprovalData,
+        ticket::CheckTicketWeightBody,
+        ticket::TicketWeightCheckData,
+        ticket::TicketWeightCheckedData,
         ticket::TicketProductData,
         ticket::TicketParticipantData,
         ticket::TicketDiscountData,
@@ -1366,6 +1382,96 @@ mod tests {
         assert_eq!(others["meta"]["total"], 1);
         assert_eq!(again, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body["error"]["code"], "single_discount_not_waiting");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_heavy_ticket_enters_is_listed_and_leaves_the_list_when_a_person_checks_it(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut heavy = api.ticket();
+        heavy["gross_weight_kg"] = json!(120000);
+        let (status, sent) = api.send(&scale["id"], heavy).await;
+        assert!(status.is_success(), "{sent}");
+        let uri = format!("/tickets/{}", sent["data"]["id"].as_str().unwrap());
+        let check = format!("{uri}/weight-check");
+        let waiting = "/tickets?weight_check_waiting=true";
+        let seen = json!({ "gross_weight_kg": 120000 });
+
+        let (_, before) = api.owner(Method::GET, waiting, None).await;
+        let (key, _) = api
+            .call(
+                As::Key(&["ticket:update"]),
+                Method::POST,
+                &check,
+                Some(seen.clone()),
+            )
+            .await;
+        let (_, other) = api
+            .owner(
+                Method::POST,
+                &check,
+                Some(json!({ "gross_weight_kg": 12000 })),
+            )
+            .await;
+        let (status, checked) = api.owner(Method::POST, &check, Some(seen.clone())).await;
+        let (_, read) = api.owner(Method::GET, &uri, None).await;
+        let (_, after) = api.owner(Method::GET, waiting, None).await;
+        let (_, others) = api
+            .owner(Method::GET, "/tickets?weight_check_waiting=false", None)
+            .await;
+        let (again, body) = api.owner(Method::POST, &check, Some(seen)).await;
+
+        assert_eq!(before["meta"]["total"], 1);
+        assert_eq!(
+            before["data"][0]["weight_check"],
+            json!({ "checked": null })
+        );
+        assert_eq!(key, StatusCode::FORBIDDEN);
+        assert_eq!(other["error"]["code"], "weight_changed");
+        assert_eq!(status, StatusCode::OK, "{checked}");
+        assert_eq!(
+            checked["data"]["stock_status"],
+            sent["data"]["stock_status"]
+        );
+        assert!(read["data"]["weight_check"]["checked"]["user_id"].is_string());
+        assert_eq!(after["meta"]["total"], 0);
+        assert_eq!(others["meta"]["total"], 1);
+        assert_eq!(again, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(body["error"]["code"], "weight_check_not_waiting");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn sem_safra_is_shown_only_when_chosen_and_the_choice_waits_for_the_stock(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, sent) = api.send(&scale["id"], api.ticket()).await;
+        let uri = format!("/tickets/{}", sent["data"]["id"].as_str().unwrap());
+        let choose = "/tickets/without-harvest";
+        let body = json!({ "ticket_ids": [sent["data"]["id"]], "without_harvest": true });
+
+        let (key, _) = api
+            .call(
+                As::Key(&["ticket:update"]),
+                Method::POST,
+                choose,
+                Some(body.clone()),
+            )
+            .await;
+        let (status, refused) = api.owner(Method::POST, choose, Some(body)).await;
+        let (_, before) = api.owner(Method::GET, &uri, None).await;
+        sqlx::query("UPDATE weighing.ticket_stock SET without_harvest = true")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (_, chosen) = api.owner(Method::GET, &uri, None).await;
+
+        assert_eq!(key, StatusCode::FORBIDDEN);
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["error"]["code"], "without_harvest_unavailable");
+        assert_eq!(before["data"].get("without_harvest"), None);
+        assert_eq!(chosen["data"]["without_harvest"], true);
     }
 
     #[sqlx::test(migrations = false)]
@@ -2313,7 +2419,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 42);
+        assert_eq!(ids.len(), 44);
     }
 
     #[test]
@@ -4626,7 +4732,6 @@ mod tests {
             ("partners", json!({ "driver": null })),
             ("own_stock", json!(true)),
             ("source_document", json!("1")),
-            ("weight_confirmed", json!(true)),
         ] {
             let mut patch = json!({ "reason": "Tentativa" });
             patch[field] = value;

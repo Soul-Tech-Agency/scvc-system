@@ -298,6 +298,41 @@ mod tests {
                 subscriber.handle(envelope).await.unwrap();
             }
 
+            /// The harvest of the year, from 01/09/2025 to 30/04/2026.
+            async fn with_harvest(&self) -> Uuid {
+                let current = harvest(
+                    self.company_id,
+                    "Soja 2025/26",
+                    Crop::Soybean,
+                    "2025-09-01",
+                    "2026-04-30",
+                );
+                PgHarvestRepository::new(self.pool.clone())
+                    .register(&current, &action(current.id()))
+                    .await
+                    .unwrap();
+                current.id()
+            }
+
+            /// What each harvest holds, whoever the owner; the empty ones are left out.
+            async fn held(&self) -> Vec<(Option<Uuid>, i64)> {
+                sqlx::query_as(
+                    "SELECT harvest_id, quantity FROM inventory.stock_balances
+                     WHERE company_id = $1 AND quantity <> 0 ORDER BY quantity",
+                )
+                .bind(self.company_id)
+                .fetch_all(&self.pool)
+                .await
+                .unwrap()
+            }
+
+            fn in_the_harvest(&self, kind: TicketStockKind, grams: i64) -> TicketStockRequested {
+                TicketStockRequested {
+                    occurred_at: "2026-01-10T12:00:00Z".parse().unwrap(),
+                    ..self.ticket(kind, grams)
+                }
+            }
+
             pub(super) async fn published<E: shared_kernel::events::Event>(&self) -> Vec<E> {
                 let rows: Vec<serde_json::Value> = sqlx::query_scalar(
                     "SELECT payload FROM outbox.events WHERE event_type = $1 ORDER BY created_at, id",
@@ -349,6 +384,7 @@ mod tests {
             pub(super) fn ticket(&self, kind: TicketStockKind, grams: i64) -> TicketStockRequested {
                 TicketStockRequested {
                     impurity_grams: None,
+                    without_harvest: false,
                     ticket_id: Uuid::now_v7(),
                     company_id: self.company_id,
                     kind,
@@ -647,6 +683,110 @@ mod tests {
                 [(None, 30), (Some(current.id()), 40)],
                 "the split ticket keeps its three harvests, without the grain that came later"
             );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn an_event_without_the_sem_safra_field_picks_the_harvest_as_before(pool: PgPool) {
+            let world = world(pool).await;
+            let current = world.with_harvest().await;
+            let mut older = EventEnvelope::new(
+                &Caller::system(None),
+                &world.in_the_harvest(TicketStockKind::Entry, 500),
+            );
+            older
+                .payload
+                .as_object_mut()
+                .unwrap()
+                .remove("without_harvest")
+                .unwrap();
+
+            world.deliver_envelope(&older).await;
+            assert_eq!(world.held().await, [(Some(current), 500)]);
+            world
+                .deliver(&TicketStockRequested {
+                    without_harvest: true,
+                    ..world.in_the_harvest(TicketStockKind::Entry, 70)
+                })
+                .await;
+
+            assert_eq!(world.held().await, [(None, 70), (Some(current), 500)]);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_sem_safra_ticket_is_undone_and_relaunched_with_and_without_the_choice(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            let current = world.with_harvest().await;
+            for (without_harvest, grams) in [(true, 100), (false, 300)] {
+                world
+                    .deliver(&TicketStockRequested {
+                        without_harvest,
+                        ..world.in_the_harvest(TicketStockKind::Entry, grams)
+                    })
+                    .await;
+            }
+            let before = [(None, 100), (Some(current), 300)];
+            assert_eq!(world.held().await, before);
+            let exit = world.in_the_harvest(TicketStockKind::Exit, 250);
+
+            for (without_harvest, after) in [
+                (false, vec![(Some(current), 150)]),
+                (true, vec![(None, -150), (Some(current), 300)]),
+                (false, vec![(Some(current), 150)]),
+            ] {
+                world
+                    .deliver(&TicketStockRequested {
+                        without_harvest,
+                        ..exit.clone()
+                    })
+                    .await;
+                assert_eq!(world.held().await, after);
+
+                let posted = world.published::<TicketStockPosted>().await.pop().unwrap();
+                assert_eq!(posted.ticket_id, exit.ticket_id);
+                assert_eq!(posted.negative_balance.is_some(), without_harvest);
+                world
+                    .deliver(&TicketStockReversalRequested {
+                        residue_movement_id: None,
+                        ticket_id: exit.ticket_id,
+                        company_id: world.company_id,
+                        movement_id: posted.movement_id,
+                    })
+                    .await;
+                assert_eq!(world.held().await, before);
+            }
+            assert_eq!(world.published::<TicketStockReversed>().await.len(), 3);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn two_sem_safra_exits_at_once_never_take_the_grain_of_a_harvest(pool: PgPool) {
+            let world = world(pool).await;
+            let current = world.with_harvest().await;
+            let own = |kind, grams, without_harvest| TicketStockRequested {
+                owner_id: None,
+                without_harvest,
+                ..world.in_the_harvest(kind, grams)
+            };
+            world
+                .deliver(&own(TicketStockKind::Entry, 1_000, true))
+                .await;
+            world
+                .deliver(&own(TicketStockKind::Entry, 5_000, false))
+                .await;
+            let [one, other] = [800, 800].map(|grams| {
+                EventEnvelope::new(
+                    &Caller::system(None),
+                    &own(TicketStockKind::Exit, grams, true),
+                )
+            });
+
+            tokio::join!(world.deliver_envelope(&one), world.deliver_envelope(&other),);
+
+            let rejected = world.published::<TicketStockRejected>().await;
+            assert_eq!(rejected.len(), 1);
+            assert_eq!(rejected[0].code, "insufficient_stock");
+            assert_eq!(world.held().await, [(None, 200), (Some(current), 5_000)]);
         }
 
         #[sqlx::test(migrations = false)]

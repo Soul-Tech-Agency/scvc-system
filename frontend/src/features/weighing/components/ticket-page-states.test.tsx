@@ -314,6 +314,10 @@ describe("TicketPage status block by situation", () => {
     expect(await findStatus("No estoque")).toHaveTextContent("Safra: não encontrada (escolhida)");
     missing.unmount();
 
+    const without = show(aTicket({ without_harvest: true }));
+    expect(await findStatus("No estoque")).toHaveTextContent("Safra: sem safra (escolhida)");
+    without.unmount();
+
     show(aTicket());
     expect(await findStatus("No estoque")).toHaveTextContent("Safra: escolhida pelo estoque");
   });
@@ -1041,6 +1045,32 @@ describe("TicketPage relaunch dialog", () => {
     await userEvent.click(within(await findStatus("Lançamento desfeito")).getByRole("button", { name: "Relançar no estoque" }));
     const second = await screen.findByRole("dialog");
     expect(within(second).getByRole("combobox", { name: "Safra (opcional)" })).toHaveTextContent("Deixar o estoque escolher");
+  });
+
+  it("keeps a ticket left without a harvest as it is unless the person picks another choice", async () => {
+    serveHarvests();
+    const bodies: unknown[] = [];
+    server.use(
+      http.post("/tickets/{id}/repost", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: aTicket({ stock_status: "requested" }) });
+      }),
+    );
+    const kept = show(aTicket({ stock_status: "reverted", without_harvest: true }));
+    await userEvent.click(within(await findStatus("Lançamento desfeito")).getByRole("button", { name: "Relançar no estoque" }));
+    const first = await screen.findByRole("dialog");
+    expect(within(first).getByRole("combobox", { name: "Safra (opcional)" })).toHaveTextContent("Sem safra");
+    await userEvent.click(within(first).getByRole("button", { name: "Relançar no estoque" }));
+    await waitFor(() => expect(bodies).toEqual([{}]));
+    kept.unmount();
+
+    show(aTicket({ stock_status: "reverted", without_harvest: true }));
+    await userEvent.click(within(await findStatus("Lançamento desfeito")).getByRole("button", { name: "Relançar no estoque" }));
+    const second = await screen.findByRole("dialog");
+    await userEvent.click(within(second).getByRole("combobox", { name: "Safra (opcional)" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Deixar o estoque escolher" }));
+    await userEvent.click(within(second).getByRole("button", { name: "Relançar no estoque" }));
+    await waitFor(() => expect(bodies).toEqual([{}, { harvest_id: null }]));
   });
 
   it("hides the harvest without harvest:read and sends an empty body", async () => {

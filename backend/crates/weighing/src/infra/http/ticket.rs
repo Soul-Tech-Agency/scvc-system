@@ -18,6 +18,7 @@ use crate::application::repositories::traits::ticket_repository::{
     PossibleDuplicate, RedoView, ScaleReviewSummary,
 };
 use crate::application::usecases::ticket::approve_single_discount::ApproveSingleDiscountRequest;
+use crate::application::usecases::ticket::check_weight::CheckWeightRequest;
 use crate::application::usecases::ticket::covering_exits::ListCoveringExitsRequest;
 use crate::application::usecases::ticket::decide_scale_change::DecideScaleChangeRequest;
 use crate::application::usecases::ticket::get::GetTicketRequest;
@@ -43,6 +44,7 @@ use crate::application::usecases::ticket::undo_do_not_post::UndoDoNotPostRequest
 use crate::application::usecases::ticket::update::{
     DiscountChoice, ParticipantChoice, UpdateTicketRequest,
 };
+use crate::application::usecases::ticket::without_harvest::ChooseWithoutHarvestRequest;
 use crate::application::usecases::ticket::{
     TicketLabels, sees_balance_quantity, sees_exit, sees_title_amounts,
 };
@@ -365,6 +367,13 @@ pub struct RevertTicketBody {
 pub struct ApproveSingleDiscountBody {
     #[schema(example = "Conferido: esta carga só teve umidade")]
     reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CheckTicketWeightBody {
+    #[schema(example = 62000)]
+    gross_weight_kg: i32,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -1295,6 +1304,20 @@ pub struct TicketSingleDiscountData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct TicketWeightCheckedData {
+    checked_at: DateTime<Utc>,
+    user_id: Uuid,
+    #[schema(required = true, example = "Ana Souza")]
+    user_name: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketWeightCheckData {
+    #[schema(required = true)]
+    checked: Option<TicketWeightCheckedData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct TicketData {
     id: Uuid,
     #[schema(required = true)]
@@ -1350,6 +1373,10 @@ pub struct TicketData {
     harvest_id: Option<Uuid>,
     #[schema(required = true, example = "Soja 2025/26")]
     harvest_name: Option<String>,
+    /// `true` when a person left the ticket "Sem safra"; absent otherwise. With `harvest_id` null and this absent, the stock picks the harvest
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[schema(required = false)]
+    without_harvest: bool,
     #[schema(required = true)]
     stock_negative_balance: Option<TicketNegativeBalanceData>,
     #[schema(required = true)]
@@ -1386,6 +1413,10 @@ pub struct TicketData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     single_discount: Option<TicketSingleDiscountData>,
+    /// Only on a scale ticket of 60.000 kg gross or more: without `checked` it waits for a check
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    weight_check: Option<TicketWeightCheckData>,
     origin: TicketOriginData,
     #[schema(required = true)]
     manual: Option<TicketManualData>,
@@ -1517,6 +1548,7 @@ impl TicketData {
                 .harvest_id()
                 .and_then(|id| labels.harvest_name(id))
                 .map(str::to_string),
+            without_harvest: stock.without_harvest(),
             stock_negative_balance: stock.negative_balance().map(|balance| {
                 TicketNegativeBalanceData {
                     harvest_id: balance.harvest_id(),
@@ -1576,6 +1608,13 @@ impl TicketData {
                         }
                     }),
                 }),
+            weight_check: ticket.has_heavy_weight().then(|| TicketWeightCheckData {
+                checked: ticket.weight_check().map(|check| TicketWeightCheckedData {
+                    checked_at: check.at,
+                    user_id: check.user_id,
+                    user_name: labels.user_name(check.user_id).map(str::to_string),
+                }),
+            }),
             origin: match manual {
                 Some(_) => TicketOriginData::Manual,
                 None => TicketOriginData::Scale,
@@ -1686,6 +1725,8 @@ pub struct TicketListQuery {
     do_not_post: Option<bool>,
     /// `true`: only the tickets with a single kind of discount that nobody approved yet
     single_discount_waiting: Option<bool>,
+    /// `true`: only the scale tickets of 60.000 kg gross or more that nobody checked yet
+    weight_check_waiting: Option<bool>,
     /// `true`: only the removed tickets; otherwise they are left out
     removed: Option<bool>,
 }
@@ -1884,6 +1925,7 @@ pub async fn list(
                 awaiting_month: query.awaiting_month,
                 do_not_post: query.do_not_post,
                 single_discount_waiting: query.single_discount_waiting,
+                weight_check_waiting: query.weight_check_waiting,
                 removed: query.removed,
             },
         )
@@ -1968,7 +2010,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = UpdateTicketBody,
-        description = "A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400"
+        description = "A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), and at most 5 trailer plates. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400"
     ),
     responses(
         (status = 200, description = "The corrected ticket, with the new correction. After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status", body = TicketBody),
@@ -1977,7 +2019,7 @@ pub async fn get(
         (status = 403, description = "Missing `ticket:update`, or not a user: an integration key never corrects a ticket (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed; or an alias that is not of the ticket's scale, or of another role; for a manual ticket, a product or partner not in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); a manual ticket's gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket that waits for its closed month and may redo one deleted at the scale and still in review (`old_ticket_in_review`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
+        (status = 422, description = "Invalid data, such as a missing or short `reason`, the gross weight below the tare, the 2nd weighing before the 1st, or discounts above the net weight (`invalid`, with `field`), or a discount weight that is negative or has more than 3 decimal places (`invalid` on `discounts.<index>.weight_kg`); nothing changes (`ticket_unchanged`); a field that moves the stock (the weights, the discounts...) on a ticket in the stock (`ticket_in_stock`); the gross weight changed to 60.000 kg or more without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`), or a product not measured in kilograms (`product_not_in_kilograms`); a manual ticket's date, product or direction changed into a harvest with a closing in force, or a person's repost of a manual ticket in such a harvest (`manual_ticket_harvest_closed`, with `harvest_id`); a ticket that waits for its closed month and may redo one deleted at the scale and still in review (`old_ticket_in_review`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -2330,6 +2372,124 @@ pub async fn approve_single_discount(
         &response.labels,
         &actor,
     )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/tickets/{id}/weight-check",
+    operation_id = "weighing_ticket_weight_check",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    request_body(content = CheckTicketWeightBody, description = "`gross_weight_kg`: the gross weight the person saw and says is right"),
+    responses(
+        (status = 200, description = "The ticket with its gross weight checked; the stock does not change. A new gross weight of 60.000 kg or more waits again", body = TicketBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The gross weight is another now (`weight_changed`), or nothing to check (`weight_check_not_waiting`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn check_weight(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<CheckTicketWeightBody>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .check_weight
+        .handle(
+            &actor,
+            CheckWeightRequest {
+                id,
+                gross_weight_kg: body.gross_weight_kg,
+            },
+        )
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WithoutHarvestBody {
+    #[schema(min_items = 1, max_items = 100)]
+    ticket_ids: Vec<Uuid>,
+    without_harvest: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct TicketChoiceData {
+    ticket_id: Uuid,
+    #[schema(required = true)]
+    scale_code: Option<String>,
+    ok: bool,
+    #[schema(required = true, example = "ticket_in_stock")]
+    code: Option<String>,
+    #[schema(required = true)]
+    message: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct TicketChoicesBody {
+    data: Vec<TicketChoiceData>,
+}
+
+#[utoipa::path(
+    post,
+    path = "/tickets/without-harvest",
+    operation_id = "weighing_ticket_without_harvest",
+    tag = "weighing",
+    security(("session" = [])),
+    request_body(content = WithoutHarvestBody, description = "Up to 100 tickets. `without_harvest`: `true` leaves them \"Sem safra\", `false` lets the stock pick again"),
+    responses(
+        (status = 200, description = "One result per ticket, in the order sent. A ticket with `ok` false was not changed: `ticket_in_stock`, `ticket_removed_at_scale`, `manual_ticket_harvest_closed`, `conflict` or `not_found`", body = TicketChoicesBody),
+        (status = 400, description = "Malformed request (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "No ticket or more than 100 (`invalid`), or not available yet (`without_harvest_unavailable`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn choose_without_harvest(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiJson(body): ApiJson<WithoutHarvestBody>,
+) -> Result<Json<TicketChoicesBody>, UseCaseError> {
+    let choices = usecases
+        .choose_without_harvest
+        .handle(
+            &actor,
+            ChooseWithoutHarvestRequest {
+                ticket_ids: body.ticket_ids,
+                without_harvest: body.without_harvest,
+            },
+        )
+        .await?;
+    Ok(Json(TicketChoicesBody {
+        data: choices
+            .into_iter()
+            .map(|choice| {
+                let (code, message) = choice
+                    .refusal
+                    .map(|refusal| (refusal.code.to_string(), refusal.message))
+                    .unzip();
+                TicketChoiceData {
+                    ticket_id: choice.ticket_id,
+                    scale_code: choice.scale_code,
+                    ok: code.is_none(),
+                    code,
+                    message,
+                }
+            })
+            .collect(),
+    }))
 }
 
 #[utoipa::path(

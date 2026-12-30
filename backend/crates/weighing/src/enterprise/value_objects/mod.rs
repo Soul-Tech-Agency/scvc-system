@@ -55,4 +55,5 @@ pub mod stock_status;
 pub mod text;
 pub mod ticket_import;
 pub mod ticket_link;
+pub mod weight_check;
 pub mod weights;

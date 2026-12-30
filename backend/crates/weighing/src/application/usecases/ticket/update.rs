@@ -3,11 +3,13 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
+use serde_json::Value;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use super::check_weight::weight_check_json;
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, ensure_harvest_open,
     ensure_old_one_reviewed, personal_fields, stock_requested, ticket_json,
@@ -110,8 +112,22 @@ impl UpdateTicketUseCase {
             ticket.correct_manual(user_id, reason, changes, source_document)?
         } else {
             refuse_manual_fields(&request)?;
+            let gross = request
+                .gross_weight_kg
+                .filter(|gross| *gross != ticket.gross_weight_kg());
+            if let Some(gross) = gross {
+                check_manual_gross(gross)?;
+                require_weight_confirmation(gross, request.weight_confirmed)?;
+            }
             let changes = self.changes(&ticket, request).await?;
-            ticket.correct(user_id, reason, changes)?
+            let moves_stock = ticket.correct(user_id, reason, changes)?;
+            if let Some(gross) = gross
+                && ticket.weight_check_waits()
+                && actor.caller().assistant_connection_id().is_none()
+            {
+                ticket.check_weight(user_id, gross, Utc::now())?;
+            }
+            moves_stock
         };
 
         let aliases = TicketAliasMap::load(
@@ -127,8 +143,8 @@ impl UpdateTicketUseCase {
             events.push(stock_requested(actor, &ticket, request));
         }
         let action = ActionPerformed::new(actor, "weighing.ticket.update", "ticket", ticket.id())
-            .before(ticket_json(&previous))
-            .after(ticket_json(&ticket))
+            .before(audited(&previous))
+            .after(audited(&ticket))
             .personal_fields(personal_fields(&[&previous, &ticket]))
             .subject_ids(unique(
                 aliases
@@ -179,13 +195,7 @@ impl UpdateTicketUseCase {
             .filter(|gross| *gross != ticket.gross_weight_kg())
         {
             check_manual_gross(gross)?;
-            if needs_weight_confirmation(gross, request.weight_confirmed.unwrap_or(false)) {
-                return Err(UseCaseError::FieldRule {
-                    code: WEIGHT_CONFIRMATION_REQUIRED,
-                    field: "gross_weight_kg",
-                    message: WEIGHT_CONFIRMATION_MESSAGE.to_string(),
-                });
-            }
+            require_weight_confirmation(gross, request.weight_confirmed)?;
         }
         if let Some(at) = request.second_weighing_at {
             check_not_future("second_weighing_at", at, now)?;
@@ -525,13 +535,29 @@ fn refuse_scale_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseError
     Ok(())
 }
 
+fn audited(ticket: &Ticket) -> Value {
+    let mut value = ticket_json(ticket);
+    value["weight_check"] = weight_check_json(ticket);
+    value
+}
+
+fn require_weight_confirmation(gross: i32, confirmed: Option<bool>) -> Result<(), UseCaseError> {
+    if needs_weight_confirmation(gross, confirmed.unwrap_or(false)) {
+        return Err(UseCaseError::FieldRule {
+            code: WEIGHT_CONFIRMATION_REQUIRED,
+            field: "gross_weight_kg",
+            message: WEIGHT_CONFIRMATION_MESSAGE.to_string(),
+        });
+    }
+    Ok(())
+}
+
 fn refuse_manual_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseError> {
     let fields = [
         ("product_id", request.product_id.is_some()),
         ("partners", request.partners.is_some()),
         ("own_stock", request.own_stock.is_some()),
         ("source_document", request.source_document.is_some()),
-        ("weight_confirmed", request.weight_confirmed.is_some()),
     ];
     match fields.into_iter().find(|(_, sent)| *sent) {
         Some((field, _)) => Err(invalid(field, MANUAL_ONLY)),
@@ -611,6 +637,7 @@ mod tests {
     use crate::application::usecases::fixtures::{
         World, decimal, integration, member, moment, owner,
     };
+    use crate::application::usecases::ticket::register::RegisterTicketRequest;
     use crate::enterprise::entities::participant_alias::ParticipantAlias;
     use crate::enterprise::entities::product_alias::ProductAlias;
     use crate::enterprise::value_objects::participant_link::ParticipantLink;
@@ -1657,6 +1684,124 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_scale_ticket_typed_at_60_tonnes_or_more_needs_the_confirmation_up_to_100() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        let raise = |gross: i32, confirmed: Option<bool>| UpdateTicketRequest {
+            gross_weight_kg: Some(gross),
+            weight_confirmed: confirmed,
+            ..UpdateTicketRequest::new(ticket.id(), "Peso conferido no papel")
+        };
+
+        for confirmed in [None, Some(false)] {
+            assert!(matches!(
+                correct(&world, raise(60_000, confirmed)).await,
+                Err(UseCaseError::FieldRule {
+                    code: "weight_confirmation_required",
+                    field: "gross_weight_kg",
+                    ..
+                })
+            ));
+        }
+        assert_unchanged(&world, &ticket);
+        let light = correct(&world, raise(59_999, None)).await.unwrap().data;
+        assert!(!light.weight_check_waits());
+
+        world.store.forget_writes();
+        for confirmed in [None, Some(true)] {
+            assert!(matches!(
+                correct(&world, raise(100_001, confirmed)).await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "gross_weight_kg",
+                    ..
+                }))
+            ));
+        }
+        assert!(world.store.actions().is_empty());
+
+        let heavy = correct(&world, raise(100_000, Some(true)))
+            .await
+            .unwrap()
+            .data;
+        assert!(!heavy.weight_check_waits());
+        assert_eq!(heavy.weight_check().unwrap().gross_weight_kg, 100_000);
+        let action = &world.store.actions()[0];
+        assert!(action.before.as_ref().unwrap()["weight_check"].is_null());
+        let check = &action.after.as_ref().unwrap()["weight_check"];
+        assert_eq!(check["gross_weight_kg"], 100_000);
+        assert_eq!(
+            check["user_id"],
+            heavy.weight_check().unwrap().user_id.to_string()
+        );
+
+        let same = correct(
+            &world,
+            UpdateTicketRequest {
+                tractor_plate: Some(Some("xyz-9a87".to_string())),
+                ..raise(100_000, None)
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+        assert!(!same.weight_check_waits());
+    }
+
+    #[tokio::test]
+    async fn an_imported_ticket_above_100_tonnes_takes_any_correction_but_a_new_weight_above_it() {
+        let world = World::new();
+        let ticket = world
+            .import_request(RegisterTicketRequest {
+                gross_weight_kg: 120_000,
+                ..world.request()
+            })
+            .await;
+        let plate = |gross: i32| UpdateTicketRequest {
+            tractor_plate: Some(Some("xyz-9a87".to_string())),
+            gross_weight_kg: Some(gross),
+            weight_confirmed: Some(true),
+            ..UpdateTicketRequest::new(ticket.id(), "Placa errada")
+        };
+
+        assert!(matches!(
+            correct(&world, plate(110_000)).await,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "gross_weight_kg",
+                ..
+            }))
+        ));
+        let same = correct(&world, plate(120_000)).await.unwrap().data;
+
+        assert_eq!(same.gross_weight_kg(), 120_000);
+        assert!(same.weight_check_waits());
+        let last = world.store.actions().pop().unwrap();
+        assert!(last.after.unwrap()["weight_check"].is_null());
+    }
+
+    #[tokio::test]
+    async fn a_heavy_weight_typed_by_the_assistant_waits_for_a_person() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+
+        let corrected = usecase(&world)
+            .handle(
+                &clerk(&world).with_assistant_connection(Uuid::now_v7()),
+                UpdateTicketRequest {
+                    gross_weight_kg: Some(62_000),
+                    weight_confirmed: Some(true),
+                    ..UpdateTicketRequest::new(ticket.id(), "Peso conferido no papel")
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(corrected.weight_check_waits());
+        let action = &world.store.actions()[0];
+        assert!(action.after.as_ref().unwrap()["weight_check"].is_null());
+    }
+
+    #[tokio::test]
     async fn a_ticket_deleted_at_the_scale_is_corrected_only_after_it_is_kept() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Reverted).await;
@@ -1962,13 +2107,6 @@ mod manual_tests {
                     ..UpdateTicketRequest::new(ticket.id(), "Documento")
                 },
                 "source_document",
-            ),
-            (
-                UpdateTicketRequest {
-                    weight_confirmed: Some(true),
-                    ..UpdateTicketRequest::new(ticket.id(), "Peso confirmado")
-                },
-                "weight_confirmed",
             ),
         ];
         for (request, field) in cases {
@@ -2548,6 +2686,32 @@ mod manual_tests {
             )
             .await;
         assert!(reposted.is_ok(), "{:?}", reposted.err());
+    }
+
+    #[tokio::test]
+    async fn sem_safra_does_not_repost_a_manual_ticket_dated_in_a_closed_harvest() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+        s.world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_rejected("insufficient_stock");
+            ticket.choose_without_harvest(true).unwrap();
+        });
+        s.world.store.forget_writes();
+
+        let refused = RepostTicketUseCase::new(s.world.store.clone(), s.closed_sources())
+            .handle(
+                &member(s.world.company_id, &["ticket:update"]),
+                RepostTicketRequest {
+                    id: ticket.id(),
+                    harvest_id: None,
+                    post_anyway: false,
+                },
+            )
+            .await
+            .map(|response| response.data);
+
+        assert!(closed(refused).contains("Soja 2026/27"));
+        assert!(s.world.store.events().is_empty());
     }
 
     #[tokio::test]

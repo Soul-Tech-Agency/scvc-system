@@ -56,6 +56,10 @@ impl RepostTicketUseCase {
             .ok_or(UseCaseError::NotFound("ticket"))?;
         ticket.ensure_repostable()?;
         ensure_old_one_reviewed(self.ticket_repository.as_ref(), &ticket).await?;
+        let before = stock_json(&ticket);
+        if request.harvest_id.is_some() {
+            ticket.forget_without_harvest();
+        }
         let harvest_id = match request.harvest_id {
             None => ticket.stock().harvest_id(),
             Some(None) => None,
@@ -102,6 +106,7 @@ impl RepostTicketUseCase {
             events,
             ..
         } = reposted(actor, ticket, harvest_id, &aliases)?;
+        action.before = Some(before);
         if !compared.is_empty()
             && let Some(after) = action.after.as_mut()
         {
@@ -386,6 +391,40 @@ mod tests {
 
         assert_eq!(kept.stock().harvest_id(), Some(world.harvest));
         assert_eq!(cleared.stock().harvest_id(), None);
+    }
+
+    #[tokio::test]
+    async fn an_absent_harvest_keeps_sem_safra_and_null_gives_the_choice_back_to_the_stock() {
+        for (harvest_id, kept) in [(None, true), (Some(None), false)] {
+            let world = World::new().linked();
+            let ticket = world.ticket_in(StockStatus::Rejected).await;
+            world.store.update_ticket(ticket.id(), |ticket| {
+                ticket.choose_without_harvest(true).unwrap();
+            });
+
+            let reposted = usecase(&world)
+                .handle(
+                    &clerk(&world),
+                    RepostTicketRequest {
+                        id: ticket.id(),
+                        harvest_id,
+                        post_anyway: false,
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(reposted.stock().without_harvest(), kept);
+            let requested = world.store.published::<TicketStockRequested>();
+            assert_eq!(requested.len(), 1);
+            assert_eq!(requested[0].without_harvest, kept);
+            assert_eq!(requested[0].harvest_id, None);
+            assert_eq!(reposted.stock().harvest_id(), None);
+            let action = world.store.actions().pop().unwrap();
+            assert_eq!(action.before.unwrap()["without_harvest"], true);
+            assert_eq!(action.after.unwrap()["without_harvest"], kept);
+        }
     }
 
     #[tokio::test]

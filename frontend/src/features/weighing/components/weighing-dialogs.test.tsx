@@ -230,8 +230,23 @@ describe("LinkAliasDialog", () => {
       "href",
       `/balanca/tickets?${filter === "product_alias_id" ? "produto_balanca" : "participante"}=${linked.id}&situacao=posted&periodo=todos`,
     );
-    expect(served.queries[0]?.get(filter)).toBe(linked.id);
-    expect(served.queries[0]?.get("stock_status")).toBe("posted");
+    expect(served.queries.map((query) => query.get(filter))).toEqual([linked.id, linked.id]);
+    expect(served.queries.map((query) => query.get("stock_status")).sort()).toEqual(["posted", "requested"]);
+  });
+
+  it("counts the tickets still on their way to the stock, with none posted", async () => {
+    serveTickets((query) => (query.get("stock_status") === "requested" ? [aTicket({ stock_status: "requested" })] : []));
+    renderPage(
+      <LinkAliasDialog
+        code={participantCodeOf(aParticipantAlias({ partner_id: "p1", partner_name: "Produtor João" }))}
+        open
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("1 ticket aguardando o estoque fica com Produtor João.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/já lançado/)).not.toBeInTheDocument();
   });
 
   it("warns that a change keeps the tickets already in the stock", async () => {

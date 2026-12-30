@@ -22,6 +22,7 @@ use crate::enterprise::value_objects::discount_values::{
     DiscountPercentage, DiscountWeight, MeasuredValue,
 };
 use crate::enterprise::value_objects::do_not_post::DoNotPost;
+use crate::enterprise::value_objects::manual_ticket::MANUAL_GROSS_CONFIRM_FROM_KG;
 use crate::enterprise::value_objects::manual_ticket::{
     ManualTicketData, SourceDocument, TicketOrigin,
 };
@@ -39,6 +40,7 @@ use crate::enterprise::value_objects::text::{
     DISCOUNT_NAME, EXTERNAL_ID, PARTICIPANT_NAME, PRODUCT_NAME, SCALE_CODE,
 };
 use crate::enterprise::value_objects::ticket_link::TicketLink;
+use crate::enterprise::value_objects::weight_check::WeightCheck;
 use crate::enterprise::value_objects::weights::{
     check_discount_total, check_weighings, check_weights, kilograms, moment, repeated_discount,
     repeated_participant,
@@ -58,6 +60,8 @@ const IN_STOCK_REMOVAL: &str = "Desfaça o lançamento do ticket no estoque ante
 const IN_STOCK_MARK: &str =
     "Desfaça o lançamento do ticket no estoque antes de marcar «Não lançar».";
 const IN_STOCK_RESEND: &str = "Desfaça o lançamento do ticket no estoque antes de reenviá-lo.";
+const IN_STOCK_HARVEST: &str =
+    "Desfaça o lançamento do ticket no estoque antes de mudar a safra dele.";
 /// The refusal of a ticket that waits for a person because one marked "Não
 /// lançar" has the same tractor plate, direction and day (#150).
 pub const POSSIBLE_DUPLICATE: &str = "possible_duplicate";
@@ -323,6 +327,7 @@ pub struct TicketStock {
     do_not_post: Option<DoNotPost>,
     posted_anyway_for: Option<String>,
     ever_posted: Option<bool>,
+    without_harvest: bool,
 }
 
 impl TicketStock {
@@ -341,6 +346,7 @@ impl TicketStock {
             do_not_post: None,
             posted_anyway_for: None,
             ever_posted: Some(false),
+            without_harvest: false,
         }
     }
 
@@ -383,6 +389,16 @@ impl TicketStock {
     pub fn with_posted_anyway_for(mut self, posted_anyway_for: Option<String>) -> Self {
         self.posted_anyway_for = posted_anyway_for;
         self
+    }
+
+    pub fn with_without_harvest(mut self, without_harvest: bool) -> Self {
+        self.without_harvest = without_harvest;
+        self
+    }
+
+    /// A person said the ticket belongs to no harvest; a harvest chosen later wins.
+    pub fn without_harvest(&self) -> bool {
+        self.without_harvest && self.harvest_id.is_none()
     }
 
     pub fn do_not_post(&self) -> bool {
@@ -440,6 +456,7 @@ impl TicketStock {
             do_not_post: None,
             posted_anyway_for: None,
             ever_posted: None,
+            without_harvest: false,
         })
     }
 
@@ -583,6 +600,8 @@ pub struct TicketRecord {
     pub removed_by_user_id: Option<Uuid>,
     pub warns_single_discount: bool,
     pub single_discount_approval: Option<SingleDiscountApproval>,
+    pub warns_heavy_weight: bool,
+    pub weight_check: Option<WeightCheck>,
     pub version: i32,
 }
 
@@ -639,6 +658,8 @@ pub struct Ticket {
     removed_by_user_id: Option<Uuid>,
     warns_single_discount: bool,
     single_discount_approval: Option<SingleDiscountApproval>,
+    warns_heavy_weight: bool,
+    weight_check: Option<WeightCheck>,
     version: i32,
 }
 
@@ -796,6 +817,8 @@ impl Ticket {
             removed_by_user_id: None,
             warns_single_discount: true,
             single_discount_approval: None,
+            warns_heavy_weight: true,
+            weight_check: None,
             version: 0,
         })
     }
@@ -840,6 +863,8 @@ impl Ticket {
             removed_by_user_id: record.removed_by_user_id,
             warns_single_discount: record.warns_single_discount,
             single_discount_approval: record.single_discount_approval,
+            warns_heavy_weight: record.warns_heavy_weight,
+            weight_check: record.weight_check,
             version: record.version,
         })
     }
@@ -995,6 +1020,62 @@ impl Ticket {
             at: moment(at),
             user_id,
             reason: reason.as_str().to_string(),
+        });
+        Ok(())
+    }
+
+    /// `false` on a ticket registered before the warning existed, until its gross weight changes.
+    pub fn warns_heavy_weight(&self) -> bool {
+        self.warns_heavy_weight
+    }
+
+    /// A scale ticket with a gross weight of 60 t or more; a manual one is confirmed when typed.
+    pub fn has_heavy_weight(&self) -> bool {
+        self.warns_heavy_weight
+            && self.manual().is_none()
+            && self.gross_weight_kg >= MANUAL_GROSS_CONFIRM_FROM_KG
+    }
+
+    /// The last check as saved, even when the gross weight changed after it.
+    pub fn saved_weight_check(&self) -> Option<&WeightCheck> {
+        self.weight_check.as_ref()
+    }
+
+    /// The check of the gross weight the ticket has now.
+    pub fn weight_check(&self) -> Option<&WeightCheck> {
+        self.weight_check
+            .as_ref()
+            .filter(|check| check.gross_weight_kg == self.gross_weight_kg)
+    }
+
+    pub fn weight_check_waits(&self) -> bool {
+        self.has_heavy_weight() && self.weight_check().is_none()
+    }
+
+    /// `seen_kg` is the weight the person looked at: a ticket whose weight changed meanwhile
+    /// is not checked by who saw the old one.
+    pub fn check_weight(
+        &mut self,
+        user_id: Uuid,
+        seen_kg: i32,
+        at: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        if seen_kg != self.gross_weight_kg {
+            return Err(rule(
+                "weight_changed",
+                "O peso deste ticket mudou. Confira o novo peso.",
+            ));
+        }
+        if !self.weight_check_waits() {
+            return Err(rule(
+                "weight_check_not_waiting",
+                "Este ticket não tem peso para conferir.",
+            ));
+        }
+        self.weight_check = Some(WeightCheck {
+            at: moment(at),
+            user_id,
+            gross_weight_kg: seen_kg,
         });
         Ok(())
     }
@@ -1841,6 +1922,26 @@ impl Ticket {
         Ok(self.send_to_stock(links))
     }
 
+    /// Leaves the ticket "Sem safra", or gives the choice back to the stock. `false` when the
+    /// ticket already is as asked.
+    pub fn choose_without_harvest(&mut self, without_harvest: bool) -> Result<bool, DomainError> {
+        self.ensure_not_held_by_scale_removal()?;
+        if self.stock.status.in_stock() {
+            return Err(rule("ticket_in_stock", IN_STOCK_HARVEST));
+        }
+        if self.stock.without_harvest() == without_harvest {
+            return Ok(false);
+        }
+        self.stock.without_harvest = without_harvest;
+        self.stock.harvest_id = None;
+        Ok(true)
+    }
+
+    /// The person chose a harvest, or left it to the stock, in the repost itself.
+    pub fn forget_without_harvest(&mut self) {
+        self.stock.without_harvest = false;
+    }
+
     /// What tells two tickets of the same load apart from others (#150): the
     /// direction, the tractor plate and the Brasília day of the second weighing.
     pub fn load_key(&self) -> Option<String> {
@@ -2227,6 +2328,7 @@ impl Ticket {
             && gross_weight_kg != next.gross_weight_kg
         {
             let before = std::mem::replace(&mut next.gross_weight_kg, gross_weight_kg);
+            next.warns_heavy_weight = true;
             changed(
                 "gross_weight_kg",
                 FieldValue::Kilograms(before),
@@ -2924,6 +3026,47 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn sem_safra_is_chosen_only_out_of_the_stock_and_a_harvest_chosen_later_wins() {
+        for status in [
+            StockStatus::Requested,
+            StockStatus::Posted,
+            StockStatus::ReversalRequested,
+        ] {
+            assert!(matches!(
+                ticket_in(status).choose_without_harvest(true),
+                Err(DomainError::Rule {
+                    code: "ticket_in_stock",
+                    ..
+                })
+            ));
+        }
+        for status in [
+            StockStatus::Skipped,
+            StockStatus::AwaitingLinks,
+            StockStatus::Rejected,
+            StockStatus::Reverted,
+        ] {
+            let mut ticket = ticket_in(status);
+            ticket.stock.harvest_id = Some(Uuid::now_v7());
+            assert!(ticket.choose_without_harvest(true).unwrap());
+            assert!(ticket.stock().without_harvest());
+            assert_eq!(ticket.stock().harvest_id(), None);
+            assert_eq!(ticket.stock().status(), status);
+            assert!(!ticket.choose_without_harvest(true).unwrap());
+            assert!(ticket.choose_without_harvest(false).unwrap());
+            assert!(!ticket.stock().without_harvest());
+            assert!(!ticket.choose_without_harvest(false).unwrap());
+        }
+        let mut ticket = ticket_in(StockStatus::Rejected);
+        ticket.choose_without_harvest(true).unwrap();
+        ticket.repost(None, &linked()).unwrap();
+        assert!(ticket.stock().without_harvest());
+        ticket.record_rejected("insufficient_stock");
+        ticket.repost(Some(Uuid::now_v7()), &linked()).unwrap();
+        assert!(!ticket.stock().without_harvest());
     }
 
     #[test]
