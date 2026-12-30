@@ -795,18 +795,23 @@ test("a manual ticket whose answer was lost enters the stock once, also after a 
       reload,
       fill: async () => {
         const submit = page.getByRole("button", { name: "Registrar ticket", exact: true });
-        if (await atLastStep(page, submit)) return submit;
+        const plate = page.getByRole("textbox", { name: "Placa do cavalo" });
+        if (await atLastStep(page, submit)) {
+          await page.getByRole("button", { name: "Editar etapa O ticket" }).click();
+          await plate.fill("ABC1D23");
+          await page.getByRole("button", { name: "Voltar à conferência" }).click();
+          return submit;
+        }
         await page.getByRole("radio", { name: "Entrada" }).click();
         await choose(page, page, "Produto", /^Soja Reenvio/);
         await choose(page, page, "Produtor", /^Parceiro do Grão/);
+        await plate.fill("ABC1D23");
         await nextStep(page);
         await page.getByRole("textbox", { name: "Peso bruto" }).fill("32500");
         await page.getByRole("textbox", { name: "Tara" }).fill("14500");
         await page.getByRole("textbox", { name: "Hora da 2ª pesagem" }).fill("00:01");
-        await nextStep(page);
+        await page.getByRole("button", { name: /^Mais dados/ }).click();
         await page.getByRole("radio", { name: "Pesado em outra balança" }).click();
-        await nextStep(page);
-        await expect(page.getByRole("heading", { level: 2, name: "Transporte e partes (opcional)" })).toBeVisible();
         await nextStep(page);
         return submit;
       },

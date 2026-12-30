@@ -5,6 +5,7 @@ import { correctionDefaults, correctionDiff } from "./correction";
 import {
   codeCountText,
   codeName,
+  manualReasonText,
   scaleCountText,
   ticketCountText,
   ticketsFoundText,
@@ -34,6 +35,13 @@ describe("labels", () => {
   it("names a code the scale left blank by its code", () => {
     expect(codeName(null, "15")).toBe("Código 15");
     expect(codeName("Magno", "15")).toBe("Magno");
+  });
+
+  it("says the reason of a manual ticket, and Não informado when nobody gave one", () => {
+    expect(manualReasonText("paper_ticket", null)).toBe("Ticket antigo em papel");
+    expect(manualReasonText("other", "Balança sem energia")).toBe("Outro: Balança sem energia");
+    expect(manualReasonText("other", "Não informado")).toBe("Não informado");
+    expect(manualReasonText("other", null)).toBe("Outro");
   });
 
   it("names the corrected fields, and keeps an unknown one as it came", () => {

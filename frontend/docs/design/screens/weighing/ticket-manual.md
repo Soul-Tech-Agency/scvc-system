@@ -120,7 +120,7 @@ Right under the status block, before "O ticket". A `dl` of `LabeledValue`:
 |---|---|---|
 | Lançado por | the person's name; "Ex-membro" when the user is no longer a member | `manual.created_by_name` |
 | Lançado em | `DateTime` | `created_at` |
-| Motivo | the reason's words ("Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel") or, for "Outro", "Outro: {texto}" | `manual.reason`, `manual.reason_text` |
+| Motivo | the reason's words ("Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel") or, for "Outro", "Outro: {texto}"; "Não informado" when nobody gave one (the API keeps `other` with that text; BAL-43) | `manual.reason`, `manual.reason_text` |
 | Nº do documento de origem | the text, or "—" with the hidden text "não informado" | `manual.source_document` |
 | Aprovado por | the name and the time, only on an approved ticket | `manual.approval` |
 
@@ -160,9 +160,10 @@ A manual ticket is corrected with the same page, the same reason, the same "Corr
 | Field | Manual ticket |
 |---|---|
 | Código do ticket | **not a field**: "Número M-12" as a `LabeledValue` with the helper "O número é do sistema e não muda." |
-| Nº do documento de origem (opcional) | `Input`, at most 200 characters, free in every situation (it does not move the stock); API `source_document` (ADR 0049 D12) |
-| Motivo do lançamento manual | never corrected (ADR 0049 D12): shown as a `LabeledValue` under the heading "Ticket" ("Lançado em {data}: Pesado em outra balança"; for "Outro" only the words "Outro", the text stays on the ticket's page), so the person sees why the ticket exists while changing it |
-| Sentido, Peso bruto, Tara, 1ª e 2ª pesagem, Placa do cavalo, Placas da carreta | as today, locked the same way while the ticket is in the stock; the trailer plates are **at most 5** (the "Adicionar placa da carreta" button is disabled at 5, with "No máximo 5 placas da carreta.") |
+| Nº do documento de origem (opcional) | `Input`, at most 60 characters, free in every situation (it does not move the stock); API `source_document` (ADR 0049 D12) |
+| Motivo do lançamento manual | never corrected (ADR 0049 D12): shown as a `LabeledValue` under the heading "Ticket" ("Lançado em {data}: Pesado em outra balança"; for "Outro" only the words "Outro", the text stays on the ticket's page; without a reason, "Não informado"), so the person sees why the ticket exists while changing it |
+| Placa do cavalo | free always. A ticket that has one keeps one (BAL-43): the label has no " (opcional)", the plate changes, and left empty the API's "Informe a placa do cavalo." shows under the field. An old ticket typed without a plate keeps " (opcional)" and is corrected as it is |
+| Sentido, Peso bruto, Tara, 1ª e 2ª pesagem, Placas da carreta | as today, locked the same way while the ticket is in the stock; the trailer plates are **at most 5** (the "Adicionar placa da carreta" button is disabled at 5, with "No máximo 5 placas da carreta.") |
 | Produto | `ProductCombobox` (kilograms only, as in the form), **required** (not clearable); moves the stock, so locked while it is in the stock. The messages: "Escolha o produto." · "O ticket só aceita produto medido em quilos." |
 | Produtor | `PartnerCombobox` with "Estoque da companhia" first; required; locked in the stock |
 | Cliente | `PartnerCombobox`, clearable; locked in the stock |
@@ -208,4 +209,4 @@ Not a screen: AC-19 (other modules read it as a ticket), AC-20 (audit), AC-21 (e
 
 - Q-A1 (ADR 0049): whether the closed-safra refusal also holds on a correction and on a person's repost. Q-M6: whether the no-future-date rule holds on a correction.
 - The API names of this file are the ADR's (proposed) and wait for the built contract.
-- Slices S3 (the attachment: a block "Foto ou PDF do ticket" in "Lançamento manual" and an optional field in step 3 of the form), and S4 (the mark "Possível duplicado") add to these places and are not designed.
+- Slices S3 (the attachment: a block "Foto ou PDF do ticket" in "Lançamento manual" and an optional field in "Mais dados" of the form), and S4 (the mark "Possível duplicado") add to these places and are not designed.

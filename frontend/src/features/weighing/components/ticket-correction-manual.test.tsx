@@ -12,8 +12,8 @@ import { resetNavigation, router } from "@/test/navigation";
 
 import { settledText } from "../lib/use-waited-ticket";
 import { renderPage, serveTicket } from "../test/helpers";
-import { aTicketDiscount } from "../test/factories";
-import { MANUAL_TICKET_ID, aManualTicket, pick, serveRecords } from "../test/manual";
+import { aTicketDiscount, aTicketParticipant } from "../test/factories";
+import { MANUAL_TICKET_ID, aManualTicket, joao, magno, pick, serveRecords } from "../test/manual";
 import { TicketCorrectionPage } from "./ticket-correction-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -58,6 +58,98 @@ describe("TicketCorrectionPage of a manual ticket", () => {
     expect(screen.getByText("Descontos")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Umidade" })).not.toBeInTheDocument();
     expect(screen.queryByText("Pesagem avulsa")).not.toBeInTheDocument();
+  });
+
+  it("keeps every value of an old ticket with all the fields, and sends only the one corrected", async () => {
+    serveTicket(
+      aManualTicket(
+        {
+          stock_status: "reverted",
+          gross_weight_kg: 32_500,
+          tare_weight_kg: 14_500,
+          first_weighing_at: "2026-12-15T11:00:00Z",
+          trailer_plates: ["DEF2G34", "HIJ3K45"],
+          discounts: [
+            aTicketDiscount({ external_id: "moisture", name: "Umidade", discount_percentage: "4", weight_kg: "720" }),
+          ],
+          participants: [
+            aTicketParticipant({ name: null, external_id: null }),
+            ...(["customer", "carrier", "driver", "grain_merchant"] as const).map((partner_type) =>
+              aTicketParticipant({
+                partner_type,
+                name: null,
+                external_id: null,
+                partner_id: magno.id,
+                partner_name: magno.name,
+              }),
+            ),
+          ],
+        },
+        { reason: "other", reason_text: "Balança sem energia desde cedo" },
+      ),
+    );
+    const bodies = capturePatch();
+    renderPage(<TicketCorrectionPage id={MANUAL_TICKET_ID} />);
+
+    await screen.findByRole("heading", { level: 1, name: "Corrigir ticket M-12" });
+    expect(screen.getByText("Lançado em 15/12/2026: Outro")).toBeInTheDocument();
+    for (const [role, name] of [
+      [/^Produtor/, joao.name],
+      [/^Cliente/, magno.name],
+      [/^Transportadora/, magno.name],
+      [/^Motorista/, magno.name],
+      [/^Cerealista/, magno.name],
+    ] as const) {
+      await waitFor(() => expect(screen.getByRole("combobox", { name: role })).toHaveTextContent(name));
+    }
+    const document = screen.getByRole("textbox", { name: /Nº do documento de origem/ });
+    expect(document).toHaveValue("8841");
+    await userEvent.clear(document);
+    await userEvent.type(document, "9001");
+    await typeReason("Documento trocado");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ source_document: "9001", reason: "Documento trocado" }]));
+  });
+
+  it("corrects an old ticket without a plate, and one saved without a reason, asking for neither", async () => {
+    serveTicket(
+      aManualTicket(
+        { stock_status: "reverted", tractor_plate: null },
+        { reason: "other", reason_text: "Não informado" },
+      ),
+    );
+    const bodies = capturePatch();
+    renderPage(<TicketCorrectionPage id={MANUAL_TICKET_ID} />);
+
+    await screen.findByRole("heading", { level: 1, name: "Corrigir ticket M-12" });
+    expect(screen.getByText("Lançado em 15/12/2026: Não informado")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Placa do cavalo (opcional)" })).toHaveValue("");
+    const document = screen.getByRole("textbox", { name: /Nº do documento de origem/ });
+    await userEvent.clear(document);
+    await userEvent.type(document, "9001");
+    await typeReason("Documento trocado");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ source_document: "9001", reason: "Documento trocado" }]));
+  });
+
+  it("asks for the plate of a manual ticket that has one, and shows the API's refusal to take it off", async () => {
+    serveTicket(aManualTicket());
+    const bodies = capturePatch(() =>
+      HttpResponse.json(errorBody("invalid", "Informe a placa do cavalo.", "tractor_plate"), { status: 422 }),
+    );
+    renderPage(<TicketCorrectionPage id={MANUAL_TICKET_ID} />);
+
+    const plate = await screen.findByRole("textbox", { name: "Placa do cavalo" });
+    expect(plate).toBeRequired();
+    await userEvent.clear(plate);
+    await typeReason("Placa digitada errada");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
+
+    expect(await screen.findByText("Informe a placa do cavalo.")).toBeInTheDocument();
+    expect(plate).toBeInvalid();
+    expect(bodies).toEqual([{ tractor_plate: null, reason: "Placa digitada errada" }]);
   });
 
   it("sends registry ids and the document, never alias ids", async () => {

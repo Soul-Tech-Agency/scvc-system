@@ -125,13 +125,16 @@ export const MANUAL_REASON_LABELS: Readonly<Record<ManualReason, string>> = {
   other: "Outro",
 };
 
+export const REASON_NOT_GIVEN = "Não informado";
+
 export const MANUAL_PERMISSION = "manual_ticket:create";
 export const NEW_MANUAL_TICKET_LABEL = "Novo ticket manual";
 export const MANUAL_MARK = "Manual";
 export const MANUAL_MARK_TITLE = "Ticket lançado manualmente, sem balança.";
 
 export function manualReasonText(reason: ManualReason, text: string | null): string {
-  return reason === "other" && text ? `Outro: ${text}` : MANUAL_REASON_LABELS[reason];
+  if (reason !== "other" || !text) return MANUAL_REASON_LABELS[reason];
+  return text === REASON_NOT_GIVEN ? REASON_NOT_GIVEN : `Outro: ${text}`;
 }
 
 export const IN_STOCK_STATUSES: readonly StockStatus[] = ["requested", "posted", "reversal_requested"];

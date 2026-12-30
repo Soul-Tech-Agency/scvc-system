@@ -47,6 +47,7 @@ export const MANUAL_MESSAGES = {
   direction: "Escolha o sentido.",
   product: "Escolha o produto.",
   producer: "Escolha o produtor ou o estoque da companhia.",
+  plate: "Informe a placa do cavalo.",
   gross: "Informe o peso bruto.",
   grossBelowTare: "O peso bruto não pode ser menor que a tara.",
   grossAboveMax: MANUAL_LIMIT_MESSAGES.grossAboveMax,
@@ -59,7 +60,6 @@ export const MANUAL_MESSAGES = {
   time: "Hora inválida. Use hh:mm.",
   future: "A data da pesagem não pode ser depois de agora.",
   secondBeforeFirst: "A 2ª pesagem não pode ser antes da 1ª.",
-  reason: "Escolha o motivo.",
   reasonText: "Explique o motivo.",
   reasonTextShort: "Use pelo menos 10 caracteres.",
   reasonTextLong: TEXT_TOO_LONG,
@@ -126,6 +126,11 @@ export function keptForAnother(values: ManualTicketInput, today: string): Manual
     reason: values.reason,
     second_date: values.second_date,
   };
+}
+
+export function hasTypedAny(values: ManualTicketInput, names: readonly (keyof ManualTicketInput)[]): boolean {
+  const empty = manualTicketDefaults("");
+  return names.some((name) => JSON.stringify(values[name]) !== JSON.stringify(empty[name]));
 }
 
 const LINE_BREAKS = /\r\n|\r|\n/g;
@@ -220,6 +225,7 @@ export function manualTicketIssues(values: ManualTicketInput, now: number = Date
   if (!isDirection(values.direction)) issues.push({ path: "direction", message: MANUAL_MESSAGES.direction });
   if (!values.product_id) issues.push({ path: "product_id", message: MANUAL_MESSAGES.product });
   if (!values.producer) issues.push({ path: "producer", message: MANUAL_MESSAGES.producer });
+  if (!normalizePlate(values.tractor_plate)) issues.push({ path: "tractor_plate", message: MANUAL_MESSAGES.plate });
   const gross = numberIssue(values.gross_weight_kg, "gross_weight_kg", MANUAL_MESSAGES.gross);
   const tare = numberIssue(values.tare_weight_kg, "tare_weight_kg", MANUAL_MESSAGES.tare);
   if (gross) issues.push(gross);
@@ -249,7 +255,6 @@ export function manualTicketIssues(values: ManualTicketInput, now: number = Date
       issues.push({ path: "second_date", message: MANUAL_MESSAGES.secondBeforeFirst });
     }
   }
-  if (!isManualReason(values.reason)) issues.push({ path: "reason", message: MANUAL_MESSAGES.reason });
   if (values.reason === "other") {
     const message = reasonTextIssue(values.reason_text);
     if (message) issues.push({ path: "reason_text", message });
@@ -308,7 +313,8 @@ export function manualTicketBody(
   const gross = wholeKilos(values.gross_weight_kg);
   const tare = wholeKilos(values.tare_weight_kg);
   const second = weighingInstant(values.second_date, values.second_time);
-  if (!isDirection(values.direction) || !isManualReason(values.reason)) return null;
+  const plate = normalizePlate(values.tractor_plate);
+  if (!isDirection(values.direction) || !plate) return null;
   if (!values.product_id || !values.producer || gross === null || tare === null || !second) return null;
   const ownStock = values.producer === OWN_STOCK;
   const partners: ManualPartners = {};
@@ -318,7 +324,6 @@ export function manualTicketBody(
   if (values.driver) partners.driver = values.driver;
   if (values.grain_merchant) partners.grain_merchant = values.grain_merchant;
   const first = weighingInstant(values.first_date, values.first_time);
-  const plate = normalizePlate(values.tractor_plate);
   const trailers = trailerPlates(values);
   const document = singleLine(values.source_document).trim();
   const discounts = values.direction === "inbound" ? manualDiscountPercentages(values.manual_discounts) : null;
@@ -334,9 +339,9 @@ export function manualTicketBody(
     ...(discounts && Object.keys(discounts).length > 0 ? { manual_discounts: discounts } : {}),
     ...(first ? { first_weighing_at: first } : {}),
     second_weighing_at: second,
-    ...(plate ? { tractor_plate: plate } : {}),
+    tractor_plate: plate,
     ...(trailers.length > 0 ? { trailer_plates: trailers } : {}),
-    reason: values.reason,
+    ...(isManualReason(values.reason) ? { reason: values.reason } : {}),
     ...(values.reason === "other" ? { reason_text: singleLine(values.reason_text).trim() } : {}),
     ...(document ? { source_document: document } : {}),
     weight_confirmed: weightConfirmed,

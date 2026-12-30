@@ -21,7 +21,7 @@ import {
 import { restrictedTo } from "@/test/render";
 
 import { manualTicketKeys, scaleReviewKeys, ticketKeys } from "../api/keys";
-import { MANUAL_TICKET_ID, aManualTicket, reachReview, serveManual, serveRecords } from "../test/manual";
+import { MANUAL_TICKET_ID, aManualTicket, openMoreData, reachReview, serveManual, serveRecords } from "../test/manual";
 import { ManualTicketPage } from "./manual-ticket-form";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -49,7 +49,8 @@ const ticket: RegisterCase = {
   },
   fill: () => reachReview(),
   edit: async () => {
-    await press("Editar etapa Motivo e documento");
+    await press("Editar etapa As pesagens");
+    await openMoreData();
     await type("Nº do documento de origem (opcional)", "8841");
     await press("Voltar à conferência");
     await screen.findByRole("heading", { level: 2, name: "Conferir" });
