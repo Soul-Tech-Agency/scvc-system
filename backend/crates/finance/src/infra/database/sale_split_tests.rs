@@ -760,6 +760,7 @@ async fn a_patch_ending_a_split_refuses_a_payment_on_a_fed_fixation_receivable_i
                 contract_id: None,
                 version: Some(saved.version()),
                 confirm_end_allocations: Some(true),
+                confirm_over_contract: None,
             },
         )
         .await;
@@ -1071,6 +1072,7 @@ async fn a_new_buyer_reverses_a_shares_receivable_and_creates_the_share_again_in
                 contract_id: None,
                 version: Some(saved.version()),
                 confirm_end_allocations: Some(true),
+                confirm_over_contract: None,
             },
         )
         .await

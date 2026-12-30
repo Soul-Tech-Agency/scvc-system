@@ -55,6 +55,7 @@ async fn update(
                 contract_id: contract.map(Contract::id),
                 version: None,
                 confirm_end_allocations: None,
+                confirm_over_contract: None,
             },
         )
         .await

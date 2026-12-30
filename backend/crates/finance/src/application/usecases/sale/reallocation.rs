@@ -1,6 +1,7 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
+use serde_json::{Value, json};
 use shared_kernel::{
     Actor, Detailed, DetailedStatus, DomainError, ErrorOverContract, UseCaseError,
 };
@@ -40,7 +41,7 @@ pub struct LineRequest {
 pub struct Target<'a> {
     pub lines: &'a [LineRequest],
     pub remainder: RemainderPricing,
-    pub confirm_over_contract: Option<bool>,
+    pub confirm_over_contract: bool,
     pub paths: bool,
     pub change: AllocationChange,
 }
@@ -204,6 +205,19 @@ pub fn over_contract_message(over: &[ErrorOverContract]) -> String {
             many.iter().map(part).collect::<Vec<_>>().join("; ")
         ),
     }
+}
+
+/// The excesses as the audit records them.
+pub fn over_contract_json(over: &[ErrorOverContract]) -> Vec<Value> {
+    over.iter()
+        .map(|entry| {
+            json!({
+                "contract_id": entry.contract_id,
+                "number": entry.number,
+                "excess": entry.excess,
+            })
+        })
+        .collect()
 }
 
 fn number_of(contract: &Contract) -> String {
@@ -641,11 +655,8 @@ async fn check_over_contract(
     created: &[Allocation],
     contracts: &BTreeMap<Uuid, Contract>,
     lines: &Lines,
-    confirm: Option<bool>,
+    confirm: bool,
 ) -> Result<Vec<ErrorOverContract>, UseCaseError> {
-    let Some(confirm) = confirm else {
-        return Ok(Vec::new());
-    };
     if created.is_empty() {
         return Ok(Vec::new());
     }

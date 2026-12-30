@@ -20,6 +20,8 @@ import { waitForHydration } from "./support/hydration";
 import { horizontalOverflow, mockApi, owner, signedIn, storeActiveCompany } from "./support/mock-api";
 
 const NEW_BUYER_ID = "01960000-0000-7000-8000-0000000000c7";
+const OVER_MESSAGE =
+  "Esta alocação passa a quantidade do contrato 038/2026 em 16.500,0 kg (275,00 sc). Confirme para lançar assim.";
 const partners = [
   aPartner({ id: BUYER_ID, name: "Empresa B", document: "12345678000195" }),
   aPartner({ id: NEW_BUYER_ID, name: "Empresa C", document: "98765432000110" }),
@@ -89,8 +91,21 @@ async function open(page: Page, path: string, start: typeof whole) {
       return { status: 200, body: { data: sale } };
     },
     "PATCH /sales/*": (request) => {
-      sent.push(request.postDataJSON());
-      sale = { ...sale, buyer_id: NEW_BUYER_ID, buyer_name: "Empresa C", version: 4 };
+      const body = request.postDataJSON();
+      sent.push(body);
+      if (body.contract_id && body.confirm_over_contract !== true) {
+        return {
+          status: 422,
+          body: {
+            error: {
+              code: "allocation_over_contract",
+              message: OVER_MESSAGE,
+              over_contract: [{ contract_id: SPLIT_CONTRACT_B, number: "038/2026", excess: 16_500_000 }],
+            },
+          },
+        };
+      }
+      sale = { ...sale, ...(body.buyer_id ? { buyer_id: NEW_BUYER_ID, buyer_name: "Empresa C" } : {}), version: 4 };
       return { status: 200, body: { data: sale } };
     },
     "GET /contracts": () => ({ status: 200, body: pageOf([contract], 20) }),
@@ -199,6 +214,24 @@ test.describe("a ticket divided between contracts", () => {
           await question.getByRole("button", { name: "Trocar o comprador" }).click();
           await expect(dialog).toBeHidden();
           expect(sent).toEqual([{ buyer_id: NEW_BUYER_ID, version: 3, confirm_end_allocations: true }]);
+        });
+
+        test("a whole load above its contract is saved only after the confirmation", async ({ page }) => {
+          const sent = await open(page, `/comercial/vendas/${SALE_ID}`, partly);
+          await page.getByRole("button", { name: "Definir comprador e preço" }).filter({ visible: true }).first().click();
+          const dialog = page.getByRole("dialog", { name: "Definir o comprador e o preço" });
+          await dialog.getByRole("radio", { name: "Contrato de venda" }).check();
+          await expect(dialog.getByRole("combobox", { name: "Contrato" })).toContainText("038/2026");
+          await dialog.getByRole("button", { name: "Definir comprador e preço" }).click();
+          const end = page.getByRole("alertdialog", { name: "Desfazer a divisão desta venda?" });
+          await end.getByRole("button", { name: "Desfazer a divisão" }).click();
+          const over = page.getByRole("alertdialog", { name: "Lançar acima do contrato?" });
+          await expect(over.getByText(OVER_MESSAGE)).toBeVisible();
+          await check(page);
+          await over.getByRole("button", { name: "Lançar assim mesmo" }).click();
+          await expect(dialog).toBeHidden();
+          const ending = { contract_id: SPLIT_CONTRACT_B, version: 3, confirm_end_allocations: true };
+          expect(sent).toEqual([ending, { ...ending, confirm_over_contract: true }]);
         });
       });
     }

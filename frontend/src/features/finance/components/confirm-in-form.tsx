@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api/api-error";
 
 export const UNCONFIRMED_CODE = "unconfirmed";
 
-export type FormQuestion = { title: string; lines: readonly string[]; confirmLabel: string };
+export type FormQuestion = { title: string; lines: readonly string[]; confirmLabel: string; cancelLabel?: string };
 
 type Pending = {
   id: number;
@@ -64,7 +64,7 @@ export function useConfirmInForm({ onBack }: { onBack: () => void }) {
       ))}
       confirmLabel={pending?.question.confirmLabel ?? ""}
       pendingLabel="Salvando…"
-      cancelLabel="Voltar"
+      cancelLabel={pending?.question.cancelLabel ?? "Voltar"}
       variant="default"
       onConfirm={confirm}
       onCloseAutoFocus={(event) => {

@@ -10114,3 +10114,46 @@ async fn a_patch_that_ends_a_split_asks_for_its_confirmation_and_is_blocked_by_a
     let exits = api.ok(Method::GET, "/sales?movement_kind=exit", None).await;
     assert_eq!(exits["meta"]["total"], 1);
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_whole_load_past_its_contract_answers_the_excess_and_is_saved_with_the_confirmation(
+    pool: PgPool,
+) {
+    let api = api(&pool).await;
+    let contract = api
+        .contract(
+            "sale",
+            300,
+            json!({ "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery" }),
+        )
+        .await;
+    let sale_id = api.sale_of(&api.exit_to(Some(api.buyer), 350)).await;
+    let path = format!("/sales/{sale_id}");
+
+    let (status, over) = api
+        .owner(
+            Method::PATCH,
+            &path,
+            Some(json!({ "contract_id": contract["id"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{over}");
+    assert_eq!(over["error"]["code"], "allocation_over_contract");
+    assert_eq!(
+        over["error"]["over_contract"][0]["contract_id"],
+        contract["id"]
+    );
+    assert_eq!(over["error"]["over_contract"][0]["excess"], 50 * SACK);
+    let kept = api.ok(Method::GET, &path, None).await;
+    assert_eq!(kept["data"]["allocations"], json!([]));
+
+    let saved = api
+        .ok(
+            Method::PATCH,
+            &path,
+            Some(json!({ "contract_id": contract["id"], "confirm_over_contract": true })),
+        )
+        .await;
+    assert_eq!(saved["data"]["contract_id"], contract["id"]);
+    assert_eq!(saved["data"]["allocations"][0]["over_contract"], true);
+}

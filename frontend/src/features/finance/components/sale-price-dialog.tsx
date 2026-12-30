@@ -32,7 +32,7 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useContractCandidates } from "../api/contracts";
 import { contractKeys, saleKeys } from "../api/keys";
-import { saleQueryOptions, useUpdateSale, type Sale } from "../api/sales";
+import { saleQueryOptions, useUpdateSale, type Sale, type UpdateSaleBody } from "../api/sales";
 import { contractDueSentence, productAndHarvest, sacksText, spotDueSentence } from "../lib/commercial";
 import { termsOf } from "../lib/contracts";
 import { loadPriceText } from "../lib/contracts-by-value";
@@ -48,7 +48,7 @@ import {
   type SalePriceInput,
   type SalePriceValues,
 } from "../schemas/sale-price-schema";
-import { UNCONFIRMED_CODE, useConfirmInForm } from "./confirm-in-form";
+import { UNCONFIRMED_CODE, useConfirmInForm, type FormQuestion } from "./confirm-in-form";
 import { selectableContracts, ContractSelect } from "./contract-select";
 import { RefreshAlert } from "./detail-parts";
 import { useChosenContract } from "./purchase-price-fields";
@@ -81,6 +81,8 @@ export const SALE_PRICE_TEXTS = {
   whole: "Para dividir o ticket entre contratos, use",
   divide: "Dividir entre contratos",
   seeTitle: "Ver a conta",
+  overTitle: "Lançar acima do contrato?",
+  overConfirm: "Lançar assim mesmo",
 };
 
 export function noContractText(buyer: string | null, harvest: string | null): string {
@@ -123,7 +125,7 @@ function apiErrorsFor(shown: "price" | "contract" | null): ApiErrorOptions<SaleP
       sale_not_pending: "none",
       title_has_settlements: "none",
       sale_split_locked: "none",
-      allocation_over_contract: "none",
+      allocation_over_contract: "alert",
       sale_split_confirmation_required: "alert",
       [UNCONFIRMED_CODE]: "none",
       conflict: "none",
@@ -143,7 +145,7 @@ function stopOuterSubmit(event: FormEvent) {
   event.stopPropagation();
 }
 
-type Blocking = { message: string; refresh: "close" | "stay" | null; titleId?: string | null; divide?: boolean };
+type Blocking = { message: string; refresh: "close" | "stay" | null; titleId?: string | null };
 
 const SETTLED_CODES: readonly string[] = ["title_has_settlements", "sale_split_locked"];
 
@@ -153,7 +155,6 @@ function blockingOf(error: ApiError): Blocking | null {
   if (SETTLED_CODES.includes(error.code)) {
     return { message: error.message, refresh: null, titleId: errorTitleId(error) };
   }
-  if (error.code === "allocation_over_contract") return { message: error.message, refresh: null, divide: true };
   return null;
 }
 
@@ -195,9 +196,10 @@ function SalePriceForm({
   const current = reread ?? sale;
   const split = isSplitSale(current);
   const splitHref = canSplitSale(current) && canReadContracts ? saleSplitPath(sale.id) : null;
+  const backTo = useRef<"buyer" | "contract">("buyer");
   const confirmation = useConfirmInForm({
     onBack: () => {
-      window.setTimeout(() => form.setFocus("buyer"), 0);
+      window.setTimeout(() => form.setFocus(backTo.current), 0);
     },
   });
 
@@ -280,29 +282,44 @@ function SalePriceForm({
       notify.success(updated.status === "priced" ? priced : SALE_PRICE_TEXTS.saved);
       onDone();
     };
-    const askFirst = (fresh: Sale) =>
-      confirmation.ask(
-        splitEndingQuestion(fresh, {
-          buyer: buyerName,
-          seesCommissions,
-          price: changed.price_per_sack,
-          contract: changed.contract_id,
-        }),
-        async () =>
-          saved(
-            await update.mutateAsync({ ...changed, version: fresh.version, confirm_end_allocations: true }),
-          ),
-      );
-    try {
-      if (isSplitSale(read)) {
-        await askFirst(read);
-        return;
+    const confirmed: Pick<UpdateSaleBody, "version" | "confirm_end_allocations" | "confirm_over_contract"> = {};
+    const send = async () => saved(await update.mutateAsync({ ...changed, ...confirmed }));
+    const endQuestion = (fresh: Sale): FormQuestion => {
+      confirmed.version = fresh.version;
+      confirmed.confirm_end_allocations = true;
+      backTo.current = "buyer";
+      return splitEndingQuestion(fresh, {
+        buyer: buyerName,
+        seesCommissions,
+        price: changed.price_per_sack,
+        contract: changed.contract_id,
+      });
+    };
+    const questionFor = async (error: unknown): Promise<FormQuestion | null> => {
+      if (!isApiError(error)) return null;
+      if (error.code === "sale_split_confirmation_required" && !confirmed.confirm_end_allocations) {
+        return endQuestion(await queryClient.fetchQuery({ ...saleQueryOptions(sale.id), staleTime: 0 }));
       }
-      try {
-        saved(await update.mutateAsync(changed));
-      } catch (error) {
-        if (!isApiError(error) || error.code !== "sale_split_confirmation_required") throw error;
-        await askFirst(await queryClient.fetchQuery({ ...saleQueryOptions(sale.id), staleTime: 0 }));
+      if (error.code !== "allocation_over_contract" || confirmed.confirm_over_contract) return null;
+      confirmed.confirm_over_contract = true;
+      backTo.current = "contract";
+      return {
+        title: SALE_PRICE_TEXTS.overTitle,
+        lines: [error.message],
+        confirmLabel: SALE_PRICE_TEXTS.overConfirm,
+        cancelLabel: CANCEL_LABEL,
+      };
+    };
+    try {
+      let question = isSplitSale(read) ? endQuestion(read) : null;
+      for (;;) {
+        try {
+          await (question ? confirmation.ask(question, send) : send());
+          return;
+        } catch (error) {
+          question = await questionFor(error);
+          if (!question) throw error;
+        }
       }
     } catch (error) {
       if (isApiError(error)) {
@@ -347,11 +364,6 @@ function SalePriceForm({
               {blocking.titleId && canSeeTitles ? (
                 <TextLink href={titleHref(blocking.titleId, "receivable")} className="text-current">
                   {SALE_PRICE_TEXTS.seeTitle}
-                </TextLink>
-              ) : null}
-              {blocking.divide && splitHref ? (
-                <TextLink href={splitHref} className="text-current">
-                  {SALE_PRICE_TEXTS.divide}
                 </TextLink>
               ) : null}
             </AlertDescription>

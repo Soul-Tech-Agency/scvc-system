@@ -39,6 +39,7 @@ pub struct UpdateSaleBody {
     #[schema(example = 3)]
     version: Option<i64>,
     confirm_end_allocations: Option<bool>,
+    confirm_over_contract: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -538,7 +539,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The sale's id")),
     request_body(
         content = UpdateSaleBody,
-        description = "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. `contract_id` is one allocation of the whole quantity (it replaces any split, as `finance_sale_allocations_set` with one line of the sale's quantity); `price_per_sack` prices the whole sale with no allocation. When the sale is split (it has allocations, none of the whole quantity), a `price_per_sack` or a `contract_id` ends the split: it is refused while a part's own receivable, or a fixation receivable a part a fixar feeds, has a settlement or an offset (`sale_split_locked`) or when the contract would be taken past its quantity (`allocation_over_contract`; saving it so needs the confirmation of `finance_sale_allocations_set`), and otherwise needs `confirm_end_allocations: true` with the sale's `version` (the list of what it undoes is the sale's `allocations`). The whole load on one contract is no split: it needs neither field. `version`, when sent, must be the sale's current one. A new buyer is re-checked against every allocated contract, and an allocation with a receivable of its own ends and is created again for him; on a split sale that needs the same `confirm_end_allocations: true` and `version`. Nothing is removed: a receivable undone is reversed (\"Estornado\"). With a buyer and every item priced, the sale is priced and its receivables are generated (for a contract a fixar, its items' values join their fixations' receivables)"
+        description = "Prices a pending sale: the buyer, and either the buyer's typed price or a sale contract of the buyer for the product and the sale's harvest. `contract_id` is one allocation of the whole quantity (it replaces any split, as `finance_sale_allocations_set` with one line of the sale's quantity); `price_per_sack` prices the whole sale with no allocation. When the sale is split (it has allocations, none of the whole quantity), a `price_per_sack` or a `contract_id` ends the split: it is refused while a part's own receivable, or a fixation receivable a part a fixar feeds, has a settlement or an offset (`sale_split_locked`), and otherwise needs `confirm_end_allocations: true` with the sale's `version` (the list of what it undoes is the sale's `allocations`). The whole load on one contract is no split: it needs neither field. Split or not, a `contract_id` that takes the contract past its quantity needs `confirm_over_contract: true` (`allocation_over_contract` without it, nothing saved); the contract that already has the whole sale is not checked again. `version`, when sent, must be the sale's current one. A new buyer is re-checked against every allocated contract, and an allocation with a receivable of its own ends and is created again for him; on a split sale that needs the same `confirm_end_allocations: true` and `version`. Nothing is removed: a receivable undone is reversed (\"Estornado\"). With a buyer and every item priced, the sale is priced and its receivables are generated (for a contract a fixar, its items' values join their fixations' receivables)"
     ),
     responses(
         (status = 200, description = "The sale; allocated to a contract with a broker, it earns his commission (`commission`, `null` for a caller without `commission:read`), and leaving a contract undoes the commission it earned there", body = SaleBody),
@@ -547,7 +548,7 @@ pub async fn get(
         (status = 403, description = "Missing `sale:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such sale, buyer, or contract in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`version` is not the sale's current one, or it or a contract changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Not pending (`sale_not_pending`); a sale whose stored items don't add up to its allocations (`sale_split_mismatch`); an edit that ends the sale's split while a part's receivable or a fixation receivable it feeds has a settlement or an offset (`sale_split_locked` on `price_per_sack` or `contract_id`, with `contract_id` and `title_id`; with \"Estorne o Não cobrado antes.\" when that title has a live Não cobrado), or that edit, or a new buyer of a split sale, without `confirm_end_allocations: true` (`sale_split_confirmation_required` on `confirm_end_allocations`), or confirmed without `version` (`invalid` on `version`), or that takes the contract past its quantity (`allocation_over_contract`, with `over_contract`, or only `contract_id` without `contract:read`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or an ended allocation's receivable with a settlement or its broker's payable paid (`title_has_settlements`, with `title_id` and `contract_id`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 422, description = "Not pending (`sale_not_pending`); a sale whose stored items don't add up to its allocations (`sale_split_mismatch`); an edit that ends the sale's split while a part's receivable or a fixation receivable it feeds has a settlement or an offset (`sale_split_locked` on `price_per_sack` or `contract_id`, with `contract_id` and `title_id`; with \"Estorne o Não cobrado antes.\" when that title has a live Não cobrado), or that edit, or a new buyer of a split sale, without `confirm_end_allocations: true` (`sale_split_confirmation_required` on `confirm_end_allocations`), or confirmed without `version` (`invalid` on `version`), a `contract_id` that takes the contract past its quantity without `confirm_over_contract: true` (`allocation_over_contract`, with `over_contract`, or only `contract_id` without `contract:read`), a contract the sale's buyer is not a buyer of (the principal or an additional buyer), or of another product or kind (`contract_mismatch`), of another harvest (`contract_harvest_mismatch`), or closed (`contract_closed`), a fixation receivable already settled (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or an ended allocation's receivable with a settlement or its broker's payable paid (`title_has_settlements`, with `title_id` and `contract_id`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -567,6 +568,7 @@ pub async fn update(
                 contract_id: body.contract_id,
                 version: body.version,
                 confirm_end_allocations: body.confirm_end_allocations,
+                confirm_over_contract: body.confirm_over_contract,
             },
         )
         .await?;
@@ -925,6 +927,7 @@ mod tests {
                         contract_id: Some(contract.id()),
                         version: None,
                         confirm_end_allocations: None,
+                        confirm_over_contract: None,
                     },
                 )
                 .await
