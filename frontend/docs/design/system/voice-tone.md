@@ -126,7 +126,8 @@ They hold for every text, current and future.
 | Função | cargo | what he does ("Operador de secador"); not the sector (`tasks`) |
 | Admissão; Início (a diarista) | contratação | the first day; a diarista's is his "Início" |
 | Desligar; Desligado; Fim (a diarista) | demitir, dispensar, encerrar | the termination is recorded with his last day of work. A diarista is desligado only when he will not come back |
-| Dar acesso; acesso pelo celular | convidar, liberar, criar login | giving the account of the person the access to the company; no invitation exists |
+| Dar acesso; acesso pelo celular | convidar, liberar, criar login | giving the account of the person the access to the company; it isn't an invitation |
+| Convidar para bater o ponto; Convidado, Cadastrado, Pronto para bater ponto; Liberar o ponto | convite enviado, pendente, ativar | only for an employee's time clock (`staff/time-clock-invite.md`): the manager sends the message himself, so no text says that it was sent or delivered |
 | Ponto; marcação; Registrar ponto | batida, registro (for a punch), ponto eletrônico | "ponto" is the clock and "marcação" is each punch; the employee's button is "Registrar ponto" |
 | Entrada; Saída (of a punch) | início, fim, chegada (for a punch) | the two ends of a pair; the system decides which, by order. The stock's Entrada and Saída (6.9) are other records |
 | Jornada com mais de 12 horas | jornada excedente, hora extra | a pair over 12 hours: a mark to check, not an overtime and not an error |

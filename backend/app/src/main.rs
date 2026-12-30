@@ -34,7 +34,7 @@ use crate::adapters::{
     FarmingPlantingDirectory, FinanceClosedMonths, FinanceSalaryDirectory, FinanceUndoGuard,
     InventoryHarvestCatalog, InventoryProductCatalog, InventoryStockDirectory,
     PartyCompanyDirectory, PartyMemberDirectory, PartyPartnerDirectory, PartyRecipientDirectory,
-    ProcurementPurchaseRequestDirectory, WeighingTicketDirectory,
+    ProcurementPurchaseRequestDirectory, StaffEmployeeLinks, WeighingTicketDirectory,
 };
 use crate::config::{Config, Messaging};
 use crate::dispatcher::Dispatcher;
@@ -296,7 +296,15 @@ fn subscribers(
     gateways: &Gateways,
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let mut subscribers = upload_events::subscribers(pool.clone(), gateways.file_storage.clone());
-    subscribers.extend(party::subscribers(pool.clone()));
+    subscribers.push(Arc::new(
+        adapters::time_clock_limits::MemberRemovedSubscriber::new(
+            gateways.time_clock_limits.clone(),
+        ),
+    ));
+    subscribers.extend(party::subscribers(
+        pool.clone(),
+        Arc::new(StaffEmployeeLinks::new(pool.clone())),
+    ));
     subscribers.extend(auth::subscribers(pool.clone(), config.auth.clone()));
     subscribers.extend(notification::subscribers(
         pool.clone(),
@@ -714,6 +722,7 @@ mod tests {
                 shared_kernel::typeset::DEFAULT_CONCURRENCY,
             )
             .unwrap(),
+            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
         };
         let pool = PgPool::connect_lazy(&config.database_url).unwrap();
 
@@ -769,6 +778,9 @@ mod tests {
                     shared_kernel::typeset::DEFAULT_CONCURRENCY,
                 )
                 .unwrap(),
+                time_clock_limits: Arc::new(
+                    crate::adapters::time_clock_limits::TimeClockLimits::new(),
+                ),
             };
             let pool = PgPool::connect_lazy(&config.database_url).unwrap();
             subscribers(

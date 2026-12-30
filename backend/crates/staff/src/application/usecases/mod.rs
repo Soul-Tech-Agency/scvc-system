@@ -3,6 +3,7 @@ pub mod employee;
 #[cfg(test)]
 pub(crate) mod fixtures;
 pub mod salary;
+pub mod time_clock;
 pub mod time_punch;
 pub mod time_sheet;
 

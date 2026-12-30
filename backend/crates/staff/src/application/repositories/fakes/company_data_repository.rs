@@ -41,6 +41,7 @@ impl CompanyDataRepository for FakeStore {
                     employee.company_id() == company_id && employee.salary().is_some()
                 })
                 .count() as i64,
+            time_clock_invitations: 0,
             salary_launches: self
                 .launches()
                 .iter()

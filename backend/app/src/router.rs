@@ -577,6 +577,7 @@ fn api_routes(
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(FinanceSalaryDirectory::new(pool.clone())),
                 Arc::new(PayrollCostCenterDirectory::new(pool.clone())),
+                gateways.time_clock_limits.clone(),
             ),
             staff::COMPANY_KINDS,
         ))
@@ -834,6 +835,7 @@ mod tests {
     mod qa_s2_small_upload;
     mod service_contracts_served;
     mod tasks_purchase_requests;
+    mod time_clock_invitation;
     mod titles_from_notes;
 
     use axum::body::{Body, to_bytes};
@@ -897,6 +899,7 @@ mod tests {
                 shared_kernel::typeset::DEFAULT_CONCURRENCY,
             )
             .unwrap(),
+            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
         }
     }
 

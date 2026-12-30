@@ -8,5 +8,6 @@ pub mod punch_origin;
 pub mod salary;
 pub mod salary_history;
 pub mod salary_stops;
+pub mod short_name;
 pub mod text;
 pub mod time_sheet;

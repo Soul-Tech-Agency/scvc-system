@@ -6,7 +6,7 @@ Rules: `backend/crates/party/docs/companies-and-members.md` (Member register, `u
 
 ## Purpose
 
-Let an employee use the system on his phone. There is no invitation: the person signs up first (name, CPF, celular, and an e-mail only if he has one), and the manager then types the celular here. In one step the dialog adds him as a member of the company **without permissions** and links his account to the employee, so he sees only what is his (his punches and, later, his tasks).
+Let an employee use the system on his phone. This dialog doesn't invite (that is [time-clock-invite.md](time-clock-invite.md)): the person signs up first (name, CPF, celular, and an e-mail only if he has one), and the manager then types the celular here. In one step the dialog adds him as a member of the company **without permissions** and links his account to the employee, so he sees only what is his (his punches and, later, his tasks).
 
 One job, one field. The permissions are not chosen here (a matrix does not fit a dialog, 6.4): the dialog says he enters with none, and the page offers "Ver as permissões" afterwards.
 
