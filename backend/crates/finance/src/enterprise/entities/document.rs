@@ -782,7 +782,7 @@ impl Document {
         }
     }
 
-    pub fn as_refund(mut self, refund: bool) -> Self {
+    pub fn with_refund(mut self, refund: bool) -> Self {
         self.refund = refund;
         self
     }
