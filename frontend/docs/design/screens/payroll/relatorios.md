@@ -1,6 +1,6 @@
 # Relatórios da folha (custo do empregador)
 
-**Routes:** `/folha/relatorios` (Resumo mensal) · `/folha/relatorios/custo-por-funcionario` · `/folha/relatorios/centros-de-custo` · `/folha/relatorios/comparativo` · **Layout:** App · **Users:** the owner and the manager (the cost of the people), the financial clerk · **Permission:** reports 1, 2 and 4: owner or `payroll:read`. Report 3 (cost per cost center): owner, or `payroll:read`, or `finance_report:read` (aggregates only, see 3) · **Company kinds:** farm and grain merchant · Desktop first, works at 360 px
+**Routes:** `/folha/relatorios` (Resumo mensal) · `/folha/relatorios/custo-por-funcionario` · `/folha/relatorios/centros-de-custo` · `/folha/relatorios/comparativo` · **Layout:** App · **Users:** the owner and the manager (the cost of the people), the financial clerk · **Permission:** reports 1, 2 and 4: owner or `payroll:read`. Report 3 (cost per cost center): owner, or `payroll:read`, or `payroll_summary:read` (aggregates only, see 3) · **Company kinds:** farm and grain merchant · Desktop first, works at 360 px
 
 Feature: `payroll.md` AC-17, AC-19, AC-20, AC-21, AC-22, AC-28, AC-30, AC-37. Frame: `overview.md`. Model: `finance/category-report.md`, `finance/employee-payments-summary.md`. Patterns: 6.1 (a report scrolls inside its container), 6.2 (`MonthRangeFilter`), 6.26, 6.6, 7.1, 7.3, 8, 9. A `SectionNav` named "Relatórios da folha" lists the four reports ("Resumo mensal", "Custo por funcionário", "Custo por centro de custo", "Fazenda × Cerealista"); a member without `payroll:read` sees only the third one, so the `SectionNav` is not drawn for him.
 
@@ -61,7 +61,7 @@ API `GET /payroll/reports/employee-cost?employee_id=&from_competence=&to_compete
 
 **Built (FOL F14), smaller than the design below:** "Custo por setor", one month at a time (`competencia`, default the last month), a table with Setor, Tipo and Custo and the total, no chart and no split into proventos, encargos and provisões. Permission: `payroll_summary:read` or `payroll:read`. API `GET /payroll/reports/cost-centers?competence=`.
 
-**Small groups (replaces Q-PF2's recommendation):** a sector with one person shows "Uma pessoa só" instead of the value to who lacks `payroll:read`, an `Alert` says how many are hidden and that they are out of the total, and the footer reads "Total dos setores mostrados". With `payroll:read` every value shows, with "É o custo de uma pessoa só." under the sector.
+**Small groups (replaces Q-PF2's recommendation):** a sector with one person shows "Uma pessoa só" instead of the value to who lacks `payroll:read`, an `Alert` says how many are hidden and that they are out of the total, and the footer reads "Total dos setores mostrados". The screen doesn't promise that the value can't be found: the charges and other months give it by subtraction. With `payroll:read` every value shows, with "É o custo de uma pessoa só." under the sector.
 
 Filters: **Meses** (default the last 3 months) and **Tipo** (Todos, Talhão, Máquina, Silo, Administrativo): two filters, no "Mais filtros". Table grouped by kind (rows "Talhões", "Máquinas", "Silos", "Administrativo", each with a subtotal and its centers):
 
@@ -74,11 +74,11 @@ Filters: **Meses** (default the last 3 months) and **Tipo** (Todos, Talhão, Má
 
 Chart above the table: bars of "Custo da folha" per kind (4 bars). Takeaway: "Talhões concentram 62% do custo da folha em 10/2026."
 
-**What each member sees (AC-22):** the table is **aggregated per cost center in every case**: no employee name, no per-person figure. With `payroll:read` each row can be expanded ("Ver funcionários") into the share of each employee in that center; without it the control is not drawn and the API never sends it. The report is open to `finance_report:read` even without Folha. The warning "Inclui rateio pendente de revisão de {n} funcionários." (`Alert` `warning`, no names, AC-37) appears for **everyone** when it applies; the badge "Confirme com o contador" too.
+**What each member sees (AC-22):** the table is **aggregated per cost center in every case**: no employee name, no per-person figure. With `payroll:read` each row can be expanded ("Ver funcionários") into the share of each employee in that center; without it the control is not drawn and the API never sends it. The report is open to `payroll_summary:read` even without Folha. The warning "Inclui rateio pendente de revisão de {n} funcionários." (`Alert` `warning`, no names, AC-37) appears for **everyone** when it applies; the badge "Confirme com o contador" too.
 
 **Small groups (Q-PF2).** A center with a single allocated employee makes the aggregate equal to that person's cost. By the user's rule (aggregated totals per cost center for everyone) the figure is shown; the owner is asked whether a center with fewer than 2 employees must be hidden or merged for members without Folha. Recommended: show it, as decided.
 
-The existing cost screens get a line "Mão de obra (folha)" (overview 8; AC-19): the cost of a talhão, a machine, and a silo includes the allocated cost, as an **aggregate** visible to whoever opens that screen, with the link "Ver na folha" only for members with `payroll:read` or `finance_report:read`.
+The existing cost screens get a line "Mão de obra (folha)" (overview 8; AC-19): the cost of a talhão, a machine, and a silo includes the allocated cost, as an **aggregate** visible to whoever opens that screen, with the link "Ver na folha" only for members with `payroll:read` or `payroll_summary:read`.
 
 API `GET /payroll/reports/cost-centers?from_competence=&to_competence=&kind=` → `{ groups: [{ kind, totals, centers: [{ id, name, earnings, charges, provisions, total, pct, employees?: [..] }] }], meta: { pending_allocation_count, uses_unconfirmed_profile } }` (`employees` only with `payroll:read`).
 

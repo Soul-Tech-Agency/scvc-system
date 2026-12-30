@@ -140,12 +140,14 @@ impl CostCenterRepository for PgCostCenterRepository {
         company_id: Uuid,
         id: Uuid,
         at: DateTime<Utc>,
+        employee_ids: &[Uuid],
     ) -> Result<bool, RepositoryError> {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (
                SELECT 1 FROM payroll.allocation_shares s
                JOIN payroll.allocations a ON a.company_id = s.company_id AND a.id = s.allocation_id
                WHERE s.company_id = $1 AND s.cost_center_id = $2 AND a.superseded_at IS NULL
+                 AND a.employee_id = ANY($4)
                  AND (a.valid_from >= date_trunc('month', ($3 AT TIME ZONE 'America/Sao_Paulo'))::date
                       OR (a.scope = 'default' AND NOT EXISTS (
                             SELECT 1 FROM payroll.allocations later
@@ -156,6 +158,7 @@ impl CostCenterRepository for PgCostCenterRepository {
         .bind(company_id)
         .bind(id)
         .bind(at)
+        .bind(employee_ids)
         .fetch_one(&self.pool)
         .await?)
     }

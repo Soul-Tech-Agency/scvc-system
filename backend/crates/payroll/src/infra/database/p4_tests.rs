@@ -189,11 +189,11 @@ async fn allocations_supersede_by_key_and_a_month_override_is_cleared_once(pool:
     };
 
     repository
-        .set(&[whole(admin)], &action(employee))
+        .set(&[whole(admin)], None, &action(employee))
         .await
         .unwrap();
     repository
-        .set(&[whole(admin)], &action(employee))
+        .set(&[whole(admin)], None, &action(employee))
         .await
         .unwrap();
 
@@ -222,7 +222,10 @@ async fn allocations_supersede_by_key_and_a_month_override_is_cleared_once(pool:
         now(),
         None,
     );
-    repository.set(&[month], &action(employee)).await.unwrap();
+    repository
+        .set(&[month], None, &action(employee))
+        .await
+        .unwrap();
     assert!(
         repository
             .clear_month(company, employee, october(), &action(employee))
@@ -476,8 +479,8 @@ async fn two_concurrent_sets_of_one_allocation_key_leave_one_live_and_answer_a_c
 
     let (first_action, second_action) = (action(employee), action(employee));
     let (first, second) = tokio::join!(
-        one.set(std::slice::from_ref(&a), &first_action),
-        two.set(std::slice::from_ref(&b), &second_action)
+        one.set(std::slice::from_ref(&a), None, &first_action),
+        two.set(std::slice::from_ref(&b), None, &second_action)
     );
 
     let outcomes = [first, second];
@@ -491,6 +494,97 @@ async fn two_concurrent_sets_of_one_allocation_key_leave_one_live_and_answer_a_c
         }
     }
     assert_eq!(one.list(company, Some(&[employee])).await.unwrap().len(), 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_two_changes_seen_on_the_same_division_only_the_first_is_saved(pool: PgPool) {
+    let (company, _) = seeded(&pool).await;
+    let admin = PgCostCenterRepository::new(pool.clone())
+        .list(company)
+        .await
+        .unwrap()[0]
+        .id();
+    let employee = Uuid::now_v7();
+    let of = |scope| {
+        Allocation::new(
+            company,
+            employee,
+            scope,
+            october(),
+            AllocationOrigin::User,
+            AllocationSplit::whole(admin),
+            Uuid::nil(),
+            now(),
+        )
+    };
+    let one = PgAllocationRepository::with_open_months(pool.clone());
+    let two = PgAllocationRepository::with_open_months(pool.clone());
+    let (month, default) = (of(AllocationScope::Month), of(AllocationScope::Default));
+    let (first_action, second_action) = (action(employee), action(employee));
+
+    let (first, second) = tokio::join!(
+        one.set(std::slice::from_ref(&month), Some(None), &first_action),
+        two.set(std::slice::from_ref(&default), Some(None), &second_action)
+    );
+
+    assert_eq!(
+        [&first, &second]
+            .iter()
+            .filter(|saved| saved.is_ok())
+            .count(),
+        1
+    );
+    for error in [first, second].into_iter().filter_map(Result::err) {
+        assert!(
+            matches!(&error, RepositoryError::Conflict(constraint) if constraint == "allocations_key"),
+            "{error:?}"
+        );
+    }
+    let live = one.list(company, Some(&[employee])).await.unwrap();
+    assert_eq!(live.len(), 1);
+    let again = of(AllocationScope::Month);
+    one.set(&[again], Some(Some(live[0].id())), &action(employee))
+        .await
+        .unwrap();
+    assert!(
+        one.set(
+            &[of(AllocationScope::Month)],
+            Some(Some(live[0].id())),
+            &action(employee)
+        )
+        .await
+        .is_err()
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_division_keeps_its_center_in_use_only_while_the_employee_is_current(pool: PgPool) {
+    let (company, _) = seeded(&pool).await;
+    let centers = PgCostCenterRepository::new(pool.clone());
+    let admin = centers.list(company).await.unwrap()[0].id();
+    let (employee, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let split = Allocation::new(
+        company,
+        employee,
+        AllocationScope::Default,
+        october(),
+        AllocationOrigin::User,
+        AllocationSplit::whole(admin),
+        Uuid::nil(),
+        now(),
+    );
+    PgAllocationRepository::with_open_months(pool.clone())
+        .set(&[split], None, &action(employee))
+        .await
+        .unwrap();
+
+    let current = centers
+        .in_use_from(company, admin, now(), &[employee, other])
+        .await;
+    let ended = centers.in_use_from(company, admin, now(), &[other]).await;
+
+    assert!(current.unwrap());
+    assert!(!ended.unwrap());
 }
 
 fn refused(result: Result<impl std::fmt::Debug, RepositoryError>) {
@@ -590,7 +684,7 @@ async fn every_write_of_a_closed_month_is_refused_and_leaves_no_row(pool: PgPool
     refused(guides.add(&guide, &action(guide.id())).await);
     refused(
         allocations
-            .set(std::slice::from_ref(&split), &action(employee))
+            .set(std::slice::from_ref(&split), None, &action(employee))
             .await,
     );
     for table in ["runs", "run_versions", "guides", "allocations"] {
@@ -606,7 +700,7 @@ async fn every_write_of_a_closed_month_is_refused_and_leaves_no_row(pool: PgPool
         .run;
     guides.add(&guide, &action(guide.id())).await.unwrap();
     allocations
-        .set(std::slice::from_ref(&split), &action(employee))
+        .set(std::slice::from_ref(&split), None, &action(employee))
         .await
         .unwrap();
 

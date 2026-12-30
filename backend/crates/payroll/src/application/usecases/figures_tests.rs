@@ -12,7 +12,7 @@ use crate::application::usecases::charges::{
     ChargeSources, ChargeStatus, GetChargesRequest, GetChargesUseCase,
 };
 use crate::application::usecases::costs::{
-    CostSources, EmployerCostsUseCase, FieldCost, GetEmployerCostsRequest, SectorCosts,
+    CostSources, EmployerCostsUseCase, FieldAmount, FieldCost, GetEmployerCostsRequest, SectorCosts,
 };
 use crate::application::usecases::fixtures::october::{October, record_request, seed};
 use crate::application::usecases::fixtures::{World, folha, forbidden, member};
@@ -415,7 +415,7 @@ async fn allocated(farm: &Farm, employee: usize, shares: &[(Uuid, i32)]) {
         "allocation",
         allocation.id(),
     );
-    AllocationRepository::set(farm.world.store.as_ref(), &[allocation], &action)
+    AllocationRepository::set(farm.world.store.as_ref(), &[allocation], None, &action)
         .await
         .unwrap();
 }
@@ -424,12 +424,11 @@ fn figures(costs: &[FieldCost]) -> Vec<(Uuid, String, i64, bool)> {
     costs
         .iter()
         .map(|cost| {
-            (
-                cost.field_id,
-                cost.month.to_string(),
-                cost.amount,
-                cost.single_person,
-            )
+            let (amount, one_person) = match cost.amount {
+                FieldAmount::People(amount) => (amount, false),
+                FieldAmount::OnePerson(amount) => (amount, true),
+            };
+            (cost.field_id, cost.month.to_string(), amount, one_person)
         })
         .collect()
 }
@@ -494,6 +493,20 @@ async fn a_field_has_the_month_s_total_and_says_when_it_is_of_one_person() {
             .by_field(farm.world.company_id, month(2026, 10), month(2026, 9))
             .await
             .map(|found| found.len()),
+        Err(UseCaseError::Domain(DomainError::Invalid {
+            field: "to",
+            ..
+        }))
+    ));
+    let since = async |from| {
+        costs
+            .by_field(farm.world.company_id, from, month(2026, 10))
+            .await
+            .map(|found| found.len())
+    };
+    assert!(since(month(2024, 11)).await.is_ok());
+    assert!(matches!(
+        since(month(2024, 10)).await,
         Err(UseCaseError::Domain(DomainError::Invalid {
             field: "to",
             ..
@@ -589,7 +602,7 @@ async fn a_person_hired_twice_in_the_month_is_one_person() {
         .unwrap();
 
     assert_eq!(found.len(), 1);
-    assert!(found[0].single_person);
+    assert!(matches!(found[0].amount, FieldAmount::OnePerson(_)));
 }
 
 #[tokio::test]
@@ -618,7 +631,7 @@ async fn a_field_keeps_its_cost_after_its_center_is_removed_and_registered_again
 
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].field_id, field);
-    assert!(!found[0].single_person);
+    assert!(matches!(found[0].amount, FieldAmount::People(_)));
 }
 
 #[tokio::test]

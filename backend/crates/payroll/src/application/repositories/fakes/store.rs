@@ -41,6 +41,7 @@ use crate::enterprise::entities::revenue_code::RevenueCode;
 use crate::enterprise::entities::rubric::Rubric;
 use crate::enterprise::entities::run::{Run, RunVersion, current};
 use crate::enterprise::entities::run_document::RunDocument;
+use crate::enterprise::services::allocation::effective;
 use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::{RunType, VersionKind};
 
@@ -344,11 +345,21 @@ impl RubricRepository for FakeStore {
 impl CostCenterRepository for FakeStore {
     async fn in_use_from(
         &self,
-        _company_id: Uuid,
-        _id: Uuid,
+        company_id: Uuid,
+        id: Uuid,
         _at: chrono::DateTime<chrono::Utc>,
+        employee_ids: &[Uuid],
     ) -> Result<bool, RepositoryError> {
-        Ok(false)
+        Ok(self.allocations.lock().unwrap().iter().any(|allocation| {
+            allocation.is_live()
+                && allocation.company_id() == company_id
+                && employee_ids.contains(&allocation.employee_id())
+                && allocation
+                    .split()
+                    .shares()
+                    .iter()
+                    .any(|share| share.cost_center_id == id)
+        }))
     }
 
     async fn remove(
@@ -1385,6 +1396,7 @@ impl AllocationRepository for FakeStore {
     async fn set(
         &self,
         allocations: &[Allocation],
+        expected: Option<Option<Uuid>>,
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         for allocation in allocations {
@@ -1393,6 +1405,19 @@ impl AllocationRepository for FakeStore {
         }
         let mut stored = self.allocations.lock().unwrap();
         for allocation in allocations {
+            let recorded = || {
+                effective(
+                    &stored,
+                    allocation.employee_id(),
+                    allocation.valid_from(),
+                    None,
+                    Uuid::nil(),
+                )
+                .allocation_id
+            };
+            if expected.is_some_and(|expected| recorded() != expected) {
+                return Err(conflict("allocations_key"));
+            }
             for old in stored.iter_mut().filter(|old| {
                 old.is_live()
                     && old.company_id() == allocation.company_id()

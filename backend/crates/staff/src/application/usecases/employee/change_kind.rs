@@ -128,7 +128,9 @@ impl ChangeEmployeeKindUseCase {
             notes: current.notes(),
         })?;
         started.change_expected_to_punch(current.expected_to_punch());
-        started.change_cost_center(current.cost_center_id());
+        if started.kind() != EmploymentKind::DayLaborer {
+            started.change_cost_center(current.cost_center_id());
+        }
         started.set_salary(SalaryTerms::apply(
             started.kind(),
             None,
@@ -314,6 +316,7 @@ impl ChangeEmployeeKindUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
     use crate::application::ports::finance_directory::DirectoryPaidSalary;
     use crate::application::repositories::traits::salary_ledger_repository::SalaryLedgerRepository;
@@ -380,12 +383,22 @@ mod tests {
     /// Carlos, Registrado since 2024 with a salary set on 04/11/2026: November and December
     /// requested.
     async fn carlos(world: &World) -> Employee {
+        carlos_of(world, None).await
+    }
+
+    async fn carlos_of(world: &World, sector: Option<Uuid>) -> Employee {
         RegisterEmployeeUseCase::new(
             world.store.clone(),
             Arc::new(world.partners()),
             Arc::new(world.memberships()),
             world.salary_ports("2026-11-04"),
         )
+        .with_cost_centers(Arc::new(FakeCostCenterDirectory(
+            sector
+                .map(|sector| (world.company_id, sector))
+                .into_iter()
+                .collect(),
+        )))
         .handle(
             &owner(world.company_id),
             RegisterEmployeeRequest {
@@ -400,7 +413,7 @@ mod tests {
                 salary_category_id: Some(world.salary_category),
                 previous_month_paid: None,
                 expected_to_punch: None,
-                cost_center_id: None,
+                cost_center_id: sector,
             },
         )
         .await
@@ -449,6 +462,27 @@ mod tests {
                 ("2026-12".to_string(), 300_000)
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn the_sector_goes_along_except_to_a_day_laborer() {
+        let sector = Some(Uuid::now_v7());
+        for (day_laborer, expected) in [(false, sector), (true, None)] {
+            let world = World::new();
+            let carlos = carlos_of(&world, sector).await;
+            let request = if day_laborer {
+                to_day_laborer(carlos.id(), "2026-12-01")
+            } else {
+                to_contractor(&world, carlos.id(), "2026-12-01")
+            };
+
+            let response = usecase(&world, "2026-12-05", world.finance())
+                .handle(&owner(world.company_id), request)
+                .await
+                .unwrap();
+
+            assert_eq!(response.data.cost_center_id(), expected);
+        }
     }
 
     #[tokio::test]

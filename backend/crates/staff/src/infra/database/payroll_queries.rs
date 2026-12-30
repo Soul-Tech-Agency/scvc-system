@@ -50,7 +50,7 @@ pub async fn find_payroll_employees(
     Ok(rows)
 }
 
-/// The company's employees, not removed, whose sector is this cost center.
+/// The company's employees, not removed and whose work hasn't ended, whose sector is this cost center.
 pub async fn count_employees_with_cost_center(
     pool: &PgPool,
     company_id: Uuid,
@@ -58,7 +58,9 @@ pub async fn count_employees_with_cost_center(
 ) -> Result<i64, RepositoryError> {
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM staff.employees
-         WHERE company_id = $1 AND cost_center_id = $2 AND deleted_at IS NULL",
+         WHERE company_id = $1 AND cost_center_id = $2 AND deleted_at IS NULL
+           AND (terminated_on IS NULL
+                OR terminated_on >= (now() AT TIME ZONE 'America/Sao_Paulo')::date)",
     )
     .bind(company_id)
     .bind(cost_center_id)
@@ -126,11 +128,12 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn counts_the_employees_of_a_sector_not_removed_of_the_company(pool: PgPool) {
+    async fn counts_the_current_employees_of_a_sector_of_the_company(pool: PgPool) {
         migrate(&pool).await;
         let (company, elsewhere, sector) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let current = employee(&pool, company, "registered", None, false).await;
-        employee(&pool, company, "registered", Some("2026-06-30"), false).await;
+        employee(&pool, company, "registered", Some("2020-06-30"), false).await;
+        employee(&pool, company, "registered", Some("2999-12-31"), false).await;
         employee(&pool, company, "registered", None, true).await;
         employee(&pool, elsewhere, "registered", None, false).await;
         sqlx::query("UPDATE staff.employees SET cost_center_id = $1")

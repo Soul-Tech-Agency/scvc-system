@@ -45665,6 +45665,16 @@
               }
             }
           },
+          "409": {
+            "description": "The division changed since `expected_allocation_id` was read, or changed at the same time (`allocation_changed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Not 100% (`allocation_sum`), a default before this month (`invalid`, `valid_from`), invalid data (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)",
             "content": {
@@ -82577,9 +82587,18 @@
           "employee_purged",
           "source",
           "pending",
+          "allocation_id",
           "lines"
         ],
         "properties": {
+          "allocation_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The recorded division in effect, `null` when the cost goes by the sector or to\nAdministrativo. Send it back in `expected_allocation_id`."
+          },
           "employee_id": {
             "type": "string",
             "format": "uuid"
@@ -84559,26 +84578,37 @@
         "additionalProperties": false
       },
       "BulkAllocationBody": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/SetAllocationBody"
-          },
-          {
-            "type": "object",
-            "required": [
-              "employee_ids"
-            ],
-            "properties": {
-              "employee_ids": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "format": "uuid"
-                }
-              }
+        "type": "object",
+        "required": [
+          "employee_ids",
+          "scope",
+          "valid_from",
+          "lines"
+        ],
+        "properties": {
+          "employee_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
             }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareData"
+            }
+          },
+          "scope": {
+            "type": "string",
+            "example": "default"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-01"
           }
-        ]
+        }
       },
       "BuyBody": {
         "type": "object",
@@ -120489,6 +120519,14 @@
           "lines"
         ],
         "properties": {
+          "expected_allocation_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The `allocation_id` the list gave for this employee in the month `valid_from`, `null`\nincluded: with another one in effect now, 409. Without the field nothing is checked."
+          },
           "lines": {
             "type": "array",
             "items": {
