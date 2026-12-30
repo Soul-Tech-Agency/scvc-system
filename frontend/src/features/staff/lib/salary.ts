@@ -84,6 +84,7 @@ export type LaunchSituation =
   | { kind: "overdue" }
   | { kind: "partial" }
   | { kind: "paid" }
+  | { kind: "awaiting_reopen" }
   | { kind: "canceled"; reason: string | null; replacedByManual: boolean };
 
 export function isLaunchOverdue(launch: SalaryLaunch, today: string): boolean {
@@ -104,6 +105,9 @@ function cancelReasonText(launch: SalaryLaunch): string | null {
 }
 
 export function situationOf(launch: SalaryLaunch, today: string): LaunchSituation {
+  if (launch.status === "canceling" && launch.failure_code === "period_closed" && launch.payment_status !== "canceled") {
+    return { kind: "awaiting_reopen" };
+  }
   if (launch.status === "canceled" || launch.status === "canceling" || launch.payment_status === "canceled") {
     return { kind: "canceled", reason: cancelReasonText(launch), replacedByManual: launch.cancel_reason === "replaced_by_manual" };
   }

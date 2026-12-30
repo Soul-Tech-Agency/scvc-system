@@ -491,15 +491,21 @@ impl SalaryLaunch {
         self.stopped
     }
 
-    /// A termination or a stop undone before finance answered: the month stays.
+    /// A termination or a stop undone before finance answered, or while a closed month refuses
+    /// the withdrawal: the month stays, with its amount. A new amount still pending stays held,
+    /// so the daily job asks it again.
     pub fn keep_requested(&mut self) -> bool {
-        if self.awaits_withdrawal() {
-            self.withdrawal_requested_at = None;
-            self.stopped = false;
-            true
-        } else {
-            false
+        if self.status == SalaryLaunchStatus::Withdrawing && self.is_held() {
+            self.status = SalaryLaunchStatus::Launched;
+            if self.pending_amount.is_none() {
+                self.rejection_code = None;
+            }
+        } else if !self.awaits_withdrawal() {
+            return false;
         }
+        self.withdrawal_requested_at = None;
+        self.stopped = false;
+        true
     }
 
     /// Ask again: a `Rejected` month with the current terms (Decision 4), or a month
@@ -685,7 +691,13 @@ impl SalaryLaunch {
         self.rejected(code, Utc::now() + chrono::Duration::days(36_500))
     }
 
+    /// Finance only cancels what was asked: a `launched` row here is a withdrawal undone while
+    /// finance was taking it, and the next daily job launches the month again.
     pub fn canceled(&mut self) -> bool {
+        if self.status == SalaryLaunchStatus::Launched {
+            self.withdrawal_requested_at = Some(self.last_requested_at);
+            self.status = SalaryLaunchStatus::Withdrawing;
+        }
         self.finish_withdrawal(SalaryLaunchStatus::Withdrawn)
     }
 
@@ -1031,6 +1043,42 @@ mod tests {
             undone.registered(Uuid::now_v7(), Uuid::now_v7()),
             Registration::Launched
         );
+    }
+
+    #[test]
+    fn a_held_withdrawal_undone_is_launched_again_and_a_pending_amount_stays_held() {
+        let mut undone = launched();
+        undone.stop(Utc::now());
+        assert!(!undone.keep_requested(), "finance may be canceling it");
+        assert!(undone.hold_for_reopen());
+
+        assert!(undone.keep_requested());
+
+        assert_eq!(undone.status(), SalaryLaunchStatus::Launched);
+        assert_eq!(undone.rejection_code(), None);
+        assert_eq!(undone.cancel_reason(), None);
+        assert!(!undone.stopped());
+
+        let mut raised = launched();
+        assert!(raised.request_amount_change(270_000, Uuid::now_v7()));
+        raised.withdraw(Utc::now());
+        raised.hold_for_reopen();
+        assert!(raised.keep_requested());
+        assert_eq!(raised.status(), SalaryLaunchStatus::Launched);
+        assert!(raised.is_held());
+    }
+
+    #[test]
+    fn a_withdrawal_undone_too_late_ends_withdrawn() {
+        let mut launch = launched();
+        launch.withdraw(Utc::now());
+        launch.hold_for_reopen();
+        launch.keep_requested();
+
+        assert!(launch.canceled());
+
+        assert_eq!(launch.status(), SalaryLaunchStatus::Withdrawn);
+        assert_eq!(launch.cancel_reason(), Some("terminated"));
     }
 
     #[test]

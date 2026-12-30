@@ -1261,6 +1261,8 @@ pub struct StatementsApiDoc;
         settings::SettingsData,
         settings::ShareholderData,
         settings::SettingsBody,
+        settings::SettingsUpdateBody,
+        settings::SettingsUpdateMeta,
         contract::BrokerageBody,
         contract::ContractBrokerageData,
         contract::BarterBody,
