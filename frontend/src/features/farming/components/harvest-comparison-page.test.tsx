@@ -69,6 +69,7 @@ describe("HarvestComparisonPage", () => {
       ["Produtos aplicados nos talhões", "R$ 500,00"],
       ["Usado na safra, fora dos talhões", "R$ 70,00"],
       ["Despesas gerais do período", "R$ 230,00"],
+      ["Juros e multas das contas dos talhões", "R$ 90,00"],
     ]) {
       expect(within(outside).getByText(label).closest("div")).toHaveTextContent(value);
     }

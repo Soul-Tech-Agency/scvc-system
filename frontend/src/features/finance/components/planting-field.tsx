@@ -17,7 +17,7 @@ import { plantingQueryOptions } from "@/lib/records/plantings";
 
 export const PLANTING_TEXTS = {
   label: "Talhão",
-  help: "Escolha o talhão se esta despesa é só dele (pulverização aérea, colheita terceirizada). Ela entra no custo do talhão pelo valor total, paga ou não.",
+  help: "Escolha o talhão se esta despesa é só dele (pulverização aérea, colheita terceirizada). Ela entra no custo do talhão, paga ou não, menos os descontos. Juros e multas não entram.",
   harvest: "Safra",
   clearHarvest: "Limpar safra",
   filter: "Talhão",

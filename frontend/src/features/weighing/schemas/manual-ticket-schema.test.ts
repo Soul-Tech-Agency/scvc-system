@@ -4,6 +4,7 @@ import { NO_MANUAL_DISCOUNTS } from "../lib/manual-discounts";
 import {
   OWN_STOCK,
   duplicateCheckBody,
+  hasTypedAny,
   keptForAnother,
   manualTicketBody,
   manualTicketDefaults,
@@ -25,7 +26,7 @@ function filled(overrides: Partial<ManualTicketInput> = {}): ManualTicketInput {
     gross_weight_kg: 32_500,
     tare_weight_kg: 14_500,
     second_time: "09:12",
-    reason: "paper_ticket",
+    tractor_plate: "ABC1D23",
     ...overrides,
   };
 }
@@ -42,7 +43,7 @@ describe("manualTicketIssues", () => {
     ]);
   });
 
-  it("accepts a complete ticket", () => {
+  it("accepts a ticket with only the weights, the plate, the product, the owner and the date", () => {
     expect(messages(filled())).toEqual([]);
   });
 
@@ -51,11 +52,20 @@ describe("manualTicketIssues", () => {
       "direction: Escolha o sentido.",
       "product_id: Escolha o produto.",
       "producer: Escolha o produtor ou o estoque da companhia.",
+      "tractor_plate: Informe a placa do cavalo.",
       "gross_weight_kg: Informe o peso bruto.",
       "tare_weight_kg: Informe a tara.",
       "second_time: Informe a data e a hora da 2ª pesagem.",
-      "reason: Escolha o motivo.",
     ]);
+  });
+
+  it("takes a plate with no letter or number as missing", () => {
+    expect(messages(filled({ tractor_plate: " - " }))).toEqual(["tractor_plate: Informe a placa do cavalo."]);
+  });
+
+  it("asks for the text of Outro, never for the reason", () => {
+    expect(messages(filled({ reason: "" }))).toEqual([]);
+    expect(messages(filled({ reason: "other" }))).toEqual(["reason_text: Explique o motivo."]);
   });
 
   it("applies the weight limits", () => {
@@ -117,6 +127,17 @@ describe("manualTicketIssues", () => {
   });
 });
 
+describe("hasTypedAny", () => {
+  it("finds a value typed in one of the fields, and takes the starting values as empty", () => {
+    const names = ["manual_discounts", "harvest_id", "trailer_plates", "carrier"] as const;
+    expect(hasTypedAny(filled({ reason: "paper_ticket" }), names)).toBe(false);
+    expect(hasTypedAny(filled({ manual_discounts: { ...NO_MANUAL_DISCOUNTS, moisture: "4" } }), names)).toBe(true);
+    expect(hasTypedAny(filled({ harvest_id: "h1" }), names)).toBe(true);
+    expect(hasTypedAny(filled({ trailer_plates: [{ value: "" }] }), names)).toBe(true);
+    expect(hasTypedAny(filled({ carrier: "c1" }), names)).toBe(true);
+  });
+});
+
 describe("manualTicketBody", () => {
   it("builds the ADR's body with optional parts left out", () => {
     expect(
@@ -150,6 +171,25 @@ describe("manualTicketBody", () => {
     });
   });
 
+  it("leaves the reason out when none was chosen", () => {
+    expect(manualTicketBody(filled({ reason_text: "sobra" }), { weightConfirmed: false, withHarvest: true })).toEqual({
+      direction: "inbound",
+      product_id: "p1",
+      partners: { producer: "pj" },
+      own_stock: false,
+      harvest_id: null,
+      gross_weight_kg: 32_500,
+      tare_weight_kg: 14_500,
+      second_weighing_at: "2026-12-15T09:12:00-03:00",
+      tractor_plate: "ABC1D23",
+      weight_confirmed: false,
+    });
+  });
+
+  it("builds nothing without the plate", () => {
+    expect(manualTicketBody(filled({ tractor_plate: "" }), { weightConfirmed: false, withHarvest: true })).toBeNull();
+  });
+
   it("sends the percentages typed on an entry, never the kilograms, and none on an exit", () => {
     const manual_discounts = { ...NO_MANUAL_DISCOUNTS, moisture: "1,50", impurity: "0" };
     const options = { weightConfirmed: false, withHarvest: false };
@@ -168,7 +208,7 @@ describe("manualTicketBody", () => {
   });
 
   it("keeps direction, product, reason and day for another ticket", () => {
-    const next = keptForAnother(filled({ tractor_plate: "ABC1D23", second_date: "2026-12-14" }), "2026-12-15");
+    const next = keptForAnother(filled({ reason: "paper_ticket", second_date: "2026-12-14" }), "2026-12-15");
     expect(next).toMatchObject({
       direction: "inbound",
       product_id: "p1",
@@ -182,7 +222,7 @@ describe("manualTicketBody", () => {
   });
 
   it("checks duplicates only with a plate and a valid time", () => {
-    expect(duplicateCheckBody(filled())).toBeNull();
+    expect(duplicateCheckBody(filled({ tractor_plate: "" }))).toBeNull();
     expect(duplicateCheckBody(filled({ tractor_plate: "abc1d23" }))).toEqual({
       tractor_plate: "ABC1D23",
       direction: "inbound",

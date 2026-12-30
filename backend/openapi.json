@@ -9349,7 +9349,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's change records, newest first (`occurred_at`, then `id`). `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A record that needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`) has each of them, in `before` and `after`, as `\"[restricted]\"`. A movement's line of another company (a transfer between companies) has its product, owner and harvest ids as `\"[restricted]\"` for every reader",
+            "description": "The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `\"[restricted]\"` in `before` and `after`. A movement's line of another company has its product, owner and harvest ids as `\"[restricted]\"` for every reader",
             "content": {
               "application/json": {
                 "schema": {
@@ -12610,7 +12610,7 @@
         ],
         "responses": {
           "200": {
-            "description": "With its `quality_items` (a sale contract's classification standard, in order; empty for none) and its figures: `delivered` (the purchases or sales not canceled allocated to it; in a contract by value, without the reversed ones either), `missing` (`max(quantity - delivered, 0)`, what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`, then the additional buyers by name, compared without case or accents, each with its `partner_id`, `name`, and `document`, digits only; `document` is `null` for a caller without `partner:read` and when the stored document is not valid; `name` and `document` are `null` for a partner removed since); a purchase contract has no `buyers`. A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium`",
+            "description": "With its `quality_items` (a sale contract's classification standard) and its figures: `delivered` (the purchases or sales not canceled allocated to it), `missing` (what a close leaves undelivered), `fixed`, `covered`, `uncovered`, `effective_price` (the fixed price, or the average price of a purchase contract's purchases, of a sale contract's fixations, or of the sales of a sale contract at the lousa; null while nothing is priced), `unpriced_delivered` (a sale contract a fixar: delivered grams waiting for a fixation; a contract by value: delivered grams without a price), `average_linked_price`, and the gross margin (`margin_per_sack`, `margin_total`, null with nothing priced on a side; `margin_partial` while a side isn't priced for all of the linked quantity); its current `brokerage` (`null` without a broker): the broker, his `rate` (`kind` `per_sack` or `fixed` with `value` in cents, or `percentage` with `value` a decimal string), and his `due_on` (`null` while none is agreed), read with `contract:read`, and what the company owes him, `commissions_total` (its earned and reverted commissions) and its payable (`title_id`, `title_status`, `title_amount`, `title_has_settlements`), all `null` for a caller without `commission:read`; `commission_per_sack` (`null` without a broker), and the margin after both sides' commissions (`margin_after_commission_per_sack`, `margin_after_commission_total`, `null` when the margin is); `additional_buyers_count` and, on a sale contract only, `buyers` (the principal first, `principal: true`; `document` is `null` without `partner:read` or when not valid, and `name` and `document` for a partner removed since). A contract **by value** has an `agreed_value` in cents instead of a `quantity`: `delivered_value` is the gross value of its priced loads and `missing_value` is `max(agreed_value - delivered_value, 0)`, the three `null` in a contract by quantity; `quantity`, `missing`, and `uncovered` are `null`, `complete` and `over_delivered` compare the values, and a `fixed` commission has no `commission_per_sack`. `pricing` `board_price` is only of a sale contract by value: each sale takes the lousa in effect at its moment plus `premium`",
             "content": {
               "application/json": {
                 "schema": {
@@ -24028,7 +24028,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The totals of **all** the contracts the filters select (not a page), one group per safra (`starts_on` descending, then name) and, inside it, one block per product (by name); sacas and reais of different products are never added. Takes exactly the filters of `GET /contracts` except paging; `status` decides the sections, not the groups: a safra and product appears when any of its contracts passes the other filters, `open` is `null` with `status=closed`, `closed` is `null` with `status=open`, and `has_closed` says whether a closed contract passes every filter but `status`. Each `Figure` is `quantity` and `unpriced_quantity` in grams and `value` in cents of the priced part only, rounded once per group, side and basis (`null` when it does not fit a 64-bit integer); the figure is partial while `unpriced_quantity` is above 0. `open.*.contracted` is the contracted quantity and `open.*.to_move` what is still to deliver (sale) or receive (purchase), the same as `to_deliver`/`to_receive` of the harvest position; a contract delivered above its quantity counts 0 in `to_move`. A contract by value adds nothing to these figures: `open.*.by_value` has how many open ones still lack something (`contracts`) and how much, in cents (`value`). `closed.*` carries the contracted figure only. `situation` compares the open sale and purchase in grams (`direction` and a non-negative `difference`), never in reais; it is `null` with `situation_unavailable` `farm`, `closed_only` (`status=closed`) or `kind_filter` (`kind` set). A farm sees only sale (`purchase` is `null` everywhere). Removed contracts never count. Nothing is written",
+            "description": "The totals of **all** the contracts the filters of `GET /contracts` select (not a page), one group per safra and, inside it, one block per product; different products are never added. `status` decides the sections, not the groups: `open` is `null` with `status=closed`, `closed` is `null` with `status=open`, and `has_closed` says whether a closed contract passes the other filters. Each `Figure` is `quantity` and `unpriced_quantity` in grams and `value` in cents of the priced part only (`null` when it does not fit); it is partial while `unpriced_quantity` is above 0. `open.*.to_move` is what is still to deliver (sale) or receive (purchase), never below 0. A contract by value is only in `open.*.by_value`: how many open ones still lack something (`contracts`) and how much, in cents (`value`). `closed.*` has the contracted figure only. `situation` compares the open sale and purchase in grams; it is `null` with `situation_unavailable` `farm`, `closed_only` or `kind_filter`. On a farm `purchase` is `null`. Removed contracts never count. Nothing is written",
             "content": {
               "application/json": {
                 "schema": {
@@ -24239,7 +24239,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders, without the contracts by value, whose remainder is in `to_deliver_by_value` and `to_receive_by_value`: how many open ones still lack something (`contracts`) and how much, in cents (`value`); `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's balance may be negative: grain that left beyond what he had, until a transfer covers it), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `house_total` and `third_party_total` sum the positive balances (house: also the company's negative), `owing_total` partners' negatives, and `silo_total` is net: `house_total + third_party_total + owing_total`; `owners`, the totals, and `owing_total` (also in `totals` with `silo_total`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live",
+            "description": "The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders; those by value are in `to_deliver_by_value` and `to_receive_by_value`: how many open ones still lack something (`contracts`) and how much, in cents (`value`); `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's may be negative: grain that left beyond what he had), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`; `house_total` and `third_party_total` sum the positive balances (house: also the company's negative), `owing_total` partners' negatives, and `silo_total` is the three together; `owners` and these totals come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force, `null` without one: the figures here stay live",
             "content": {
               "application/json": {
                 "schema": {
@@ -24335,7 +24335,7 @@
         ],
         "responses": {
           "200": {
-            "description": "How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver and what is left of the value of those by value) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams",
+            "description": "How much grain the company can still receive from third parties, computed now: `cash` (every account, each in `accounts`) + `receivable` (`receivable_titles`, the open receivables of sales and fixations, plus `contracts_to_deliver`, the priced part the open sale contracts still have to deliver) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams",
             "content": {
               "application/json": {
                 "schema": {
@@ -37526,7 +37526,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name",
+            "description": "The movements with a line in the active company (a transfer between companies shows in both), newest registered first, with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. On the line of another company, `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name",
             "content": {
               "application/json": {
                 "schema": {
@@ -58100,7 +58100,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The whole request: `task` (the task it was born in, `null` without one; its `title` is `null` for who can't open the task), `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (each with its `link`, `model`, `quantity` (`null` for the request's), `freight`, `notes`, its `total`, the quantity (the quote's own, or the request's) times both unit prices, rounded half up to the cent, plus the freight, and `lowest` for the lowest total of the request, any model, every tie marked), `lowest_total` (`null` without quotes), `mark` (the quote marked \"Escolhida\", `null` without one; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense` (its `payment`, read from the account to pay each time, is `open` with nothing paid, `partial`, or `paid` only when it is fully settled; what was not charged or forgiven doesn't count as paid, what was settled in a barter does; `null` when the expense was undone or its account isn't found). For a caller without `quote:read` who isn't, now, a responsible of its task, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`. `product_name`, `marked_by_name`, `chosen_by_name`, and `decided_by_name` are `null` when the other module no longer finds them",
+            "description": "The whole request: `task` (the task it was born in, `null` without one; its `title` is `null` for who can't open the task), `number` (`NNN/AAAA`), `quantity` (a decimal string), `status`, `pending_expense` (bought without an expense recorded, or whose expense was undone), its `quotes` in the order they were registered (`quantity` is `null` for the request's; `total` is the quantity times both unit prices plus the freight; `lowest` marks the lowest total, any model, every tie marked), `lowest_total`, `mark` (the quote marked \"Escolhida\"; `marked_by` is `null` for an integration key), `choice` (`quote_id` and `lowest` `null` for a store and value typed without a quote), `approval`, `bought`, `cancellation`, and `expense` (its `payment`, read from the account to pay each time, is `open`, `partial`, or `paid` only when fully settled; what was not charged or forgiven doesn't count as paid, what was settled in a barter does; `null` when the expense was undone). For a caller without `quote:read` who isn't, now, a responsible of its task, `quotes`, `lowest_total`, `mark`, `choice`, `approval`, and `expense` come `null`",
             "content": {
               "application/json": {
                 "schema": {
@@ -70158,7 +70158,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's balance of any product, after a ticket exit, a withdrawal, or a purchase beyond the balance, or the company's own stock). `quantity` is in the product's smallest unit, below zero when more left than there was; `negative` is `quantity < 0`; `value` is in cents (0 for grain and for a negative balance); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty or negative balance",
+            "description": "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero. `quantity` is in the product's smallest unit, below zero when more left than there was; `value` is in cents (0 for grain and for a negative balance); `average_cost` is in cents per kilogram, liter, or unit, and `null` for grain and for an empty or negative balance",
             "content": {
               "application/json": {
                 "schema": {
@@ -75116,7 +75116,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set). `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked \"Não lançar\", or is in the stock and one of the two was typed by hand (`rejected` with `possible_duplicate`). `awaiting_month=true` keeps the tickets refused because their month is closed (`rejected` with `period_closed`). `do_not_post=true` keeps the tickets marked \"Não lançar\". `false` in any of these four keeps the others. `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark \"Não lançar\", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket",
+            "description": "The company's tickets not removed, latest second weighing first. `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked \"Não lançar\", or is in the stock and one of the two was typed by hand. `awaiting_month=true` keeps the tickets refused because their month is closed. `do_not_post=true` keeps the tickets marked \"Não lançar\". `false` in any of these four keeps the others. `stock_negative_balance.quantity_kg` is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark \"Não lançar\"; its `exit` is the exit that covers the ticket, absent when no longer found, its partner and quantities `null` without `movement:read` (`Exit`) or `ticket:read` (manual ticket)",
             "content": {
               "application/json": {
                 "schema": {
@@ -75294,6 +75294,115 @@
           },
           "422": {
             "description": "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places, or `event_id` blank, with a control character, or above 200 characters), also on a resend, which then changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/tickets/refused": {
+      "get": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_refused_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tickets the stock refused (`ticket.stock_rejection`) and nobody removed, latest second weighing first (`second_weighing_at`, then `id`), each as in `GET /tickets`; the ones that wait for a person before going to the stock (`possible_duplicate`, `awaiting_approval`, `approval_refused`) are left out. `ticket.closed_month` is set while the ticket's month is closed: sent again, it waits and is posted by itself once the month reopens. `balance_kg` is what the stock has today of the ticket's product and owner where the ticket would be posted: the harvest chosen for it, sem safra when a person chose so, the harvest of its date for an inbound ticket, and sem safra plus the harvests started by its date for an outbound one. `balance_after_kg` is that balance once only this ticket is posted, by its `final_weight_kg`. Both are `null` unless the caller is an owner or has `stock_balance:read`, and while the product or the producer isn't linked, or the product isn't measured in kilograms. `can_repost` tells whether `POST /tickets/{id}/repost` takes it as it is: `false` while it is deleted at the scale, waits for the review of a ticket deleted at the scale, or may be a duplicate (`ticket.possible_duplicates`); a manual ticket of a closed harvest is still refused there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusedTicketListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -78390,7 +78499,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue` (an open installment past its due date), `settled`, `not_charged` (closed only by \"Não cobrar\", never in `settled`), or `reversed` (\"Estornado\": closed only by a reversal, in neither of the two); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers; `origin=sale` also keeps the receivables of a sale's allocations (`sale_allocation`), one \"Venda\" filter. `origin_id` matches the title's own `origin_id` exactly: a sale's id finds its `sale` receivable (the priced remainder) but not the receivables of its allocations, whose `origin_id` is the allocation's id (filter those by `origin=sale_allocation`, or read them on the sale's `allocations`). Each title carries `origin_sale_id`, the sale of a `sale_allocation` title (`null` for every other origin). `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it",
+            "description": "The company's titles not removed, by the next open due date (settled ones last), then latest first. `status`: `open` (anything left to settle, partial and overdue included), `overdue`, `settled`, `not_charged` (closed only by \"Não cobrar\", never in `settled`), or `reversed` (\"Estornado\": closed only by a reversal); `not_charged=true` keeps the titles with a live \"Não cobrar\"; `from` and `to` keep the titles with an installment due in the period; `origin` is `manual`, `purchase`, `sale` (with the receivables of its allocations), `sale_allocation`, `fixation`, `withdrawal`, `freight`, `input_purchase`, `brokerage`, `monthly_withholding`, or another origin a title answers. `origin_id` matches the title's own: a sale's id finds its `sale` receivable, not those of its allocations (read them on the sale's `allocations`). `origin_sale_id` is the sale of a `sale_allocation` title. `meta.totals` sums what is left to settle in the whole filtered set, and the overdue part of it",
             "content": {
               "application/json": {
                 "schema": {
@@ -100470,6 +100579,7 @@
           "rows",
           "totals",
           "applications_total",
+          "interest_total",
           "used_outside_fields",
           "general_expenses",
           "payroll_hidden"
@@ -100498,6 +100608,12 @@
           "harvest_name": {
             "type": "string",
             "example": "Soja 2025/26"
+          },
+          "interest_total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The interest and fines paid on the plantios' expenses. In no other figure.",
+            "example": 15000
           },
           "payroll_hidden": {
             "type": "boolean",
@@ -109959,6 +110075,7 @@
               "expenses",
               "applications_total",
               "expenses_total",
+              "interest_total",
               "payroll_hidden"
             ],
             "properties": {
@@ -109983,6 +110100,12 @@
                 "type": "integer",
                 "format": "int64",
                 "example": 1200000
+              },
+              "interest_total": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The interest and fines paid on the expenses. In no other figure.",
+                "example": 15000
               },
               "payroll_hidden": {
                 "type": "boolean",
@@ -114032,6 +114155,55 @@
           }
         },
         "additionalProperties": false
+      },
+      "RefusedTicketData": {
+        "type": "object",
+        "required": [
+          "ticket",
+          "balance_kg",
+          "balance_after_kg",
+          "can_repost"
+        ],
+        "properties": {
+          "balance_after_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "-7460"
+          },
+          "balance_kg": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "10000"
+          },
+          "can_repost": {
+            "type": "boolean"
+          },
+          "ticket": {
+            "$ref": "#/components/schemas/TicketData"
+          }
+        }
+      },
+      "RefusedTicketListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefusedTicketData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
       },
       "RegisterAccountBody": {
         "type": "object",

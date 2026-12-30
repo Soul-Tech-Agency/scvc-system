@@ -88,6 +88,7 @@ import {
   DIRECTION_LABELS,
   MANUAL_REASON_LABELS,
   PARTNER_TYPE_LABELS,
+  REASON_NOT_GIVEN,
   TICKETS_PATH,
   isInStock,
   isRepostable,
@@ -504,7 +505,8 @@ function ManualRecordField({
 
 function manualReasonLine(ticket: Ticket, manual: ManualInfo): string {
   const date = formatCalendarDate(brasiliaParts(ticket.created_at).date);
-  return `Lançado em ${date}: ${MANUAL_REASON_LABELS[manual.reason]}`;
+  const reason = manual.reason_text === REASON_NOT_GIVEN ? REASON_NOT_GIVEN : MANUAL_REASON_LABELS[manual.reason];
+  return `Lançado em ${date}: ${reason}`;
 }
 
 function DateTimeField({
@@ -1192,7 +1194,7 @@ function CorrectionForm({
             control={form.control}
             name="tractor_plate"
             label="Placa do cavalo"
-            optional
+            optional={!isManual || !ticket.tractor_plate}
             description={PLATE_HELP}
             render={({ field, controlProps }) => (
               <Input

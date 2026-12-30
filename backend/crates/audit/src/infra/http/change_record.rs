@@ -103,7 +103,7 @@ pub struct ChangeRecordListQuery {
         ChangeRecordListQuery,
     ),
     responses(
-        (status = 200, description = "The company's change records, newest first (`occurred_at`, then `id`). `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A record that needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`) has each of them, in `before` and `after`, as `\"[restricted]\"`. A movement's line of another company (a transfer between companies) has its product, owner and harvest ids as `\"[restricted]\"` for every reader", body = ChangeRecordListBody),
+        (status = 200, description = "The company's change records, newest first. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A personal value the caller may not see (a partner's payment account without `partner_payment_account:read`) is `\"[restricted]\"` in `before` and `after`. A movement's line of another company has its product, owner and harvest ids as `\"[restricted]\"` for every reader", body = ChangeRecordListBody),
         (status = 400, description = "Malformed query, such as a time without its offset (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `change_record:read` (`forbidden`)", body = ErrorBody),

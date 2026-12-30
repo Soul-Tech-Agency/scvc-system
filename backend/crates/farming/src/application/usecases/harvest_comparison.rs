@@ -30,6 +30,7 @@ pub struct HarvestComparison {
     pub rows: Vec<ComparisonRow>,
     pub totals: Figures,
     pub applications_total: i64,
+    pub interest_total: i64,
     pub used_outside_fields: i64,
     pub general_expenses: i64,
     pub payroll_hidden: bool,
@@ -101,7 +102,9 @@ impl HarvestComparisonUseCase {
                 .planting_expenses(company_id, &ids)
                 .await?,
         );
+        let mut interest_total = 0_i64;
         for expense in expenses {
+            interest_total = checked(interest_total.checked_add(expense.interest))?;
             add(&mut costs, expense.planting_id, expense.amount)?;
         }
         let used_outside_fields = self
@@ -174,6 +177,7 @@ impl HarvestComparisonUseCase {
                 rows,
                 totals,
                 applications_total,
+                interest_total,
                 used_outside_fields,
                 general_expenses,
                 payroll_hidden: !sees_payroll(actor),
@@ -355,6 +359,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn interest_of_the_plantios_expenses_is_apart_and_in_no_cost() {
+        let world = World::new();
+        let field = world.field(None, "Talhão A", 10 * ALQUEIRE);
+        let soybean = world.soybean();
+        let planting = world.planting(&field, &soybean);
+        world.harvest_record(&planting, 6_000_000, 6_000_000);
+        world
+            .finance
+            .add_with_interest(world.company_id, planting.id(), 950_000, 12_000);
+        world.finance.add_with_interest(
+            world.company_id,
+            world.planting(&field, &world.corn_second()).id(),
+            80_000,
+            5_000,
+        );
+
+        let comparison = HarvestComparisonUseCase::new(world.planting_deps(), world.stock.clone())
+            .handle(
+                &world.member(&["field_cost:read"]),
+                HarvestComparisonRequest {
+                    harvest_id: soybean.id,
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(comparison.interest_total, 12_000);
+        assert_eq!(comparison.totals.total, 950_000);
+        assert_eq!(comparison.totals.cost_per_sack, Some(9_500));
+    }
+
+    #[tokio::test]
     async fn payroll_is_out_of_every_figure_of_who_cannot_read_it() {
         let world = World::new();
         let field = world.field(None, "Talhão A", 10 * ALQUEIRE);
@@ -363,18 +400,18 @@ mod tests {
         world.finance.add(world.company_id, planting.id(), 1_000);
         world
             .finance
-            .add_payroll(world.company_id, planting.id(), 90_000);
+            .add_payroll(world.company_id, planting.id(), 90_000, 400);
 
         let reader = world.member(&["field_cost:read", "payroll:read"]);
         let through_the_assistant =
             |actor: &Actor| actor.clone().with_assistant_connection(Uuid::now_v7());
 
-        for (actor, total, hidden) in [
-            (world.member(&["field_cost:read"]), 1_000, true),
-            (through_the_assistant(&reader), 1_000, true),
-            (through_the_assistant(&world.owner()), 1_000, true),
-            (reader, 91_000, false),
-            (world.owner(), 91_000, false),
+        for (actor, total, interest, hidden) in [
+            (world.member(&["field_cost:read"]), 1_000, 0, true),
+            (through_the_assistant(&reader), 1_000, 0, true),
+            (through_the_assistant(&world.owner()), 1_000, 0, true),
+            (reader, 91_000, 400, false),
+            (world.owner(), 91_000, 400, false),
         ] {
             let comparison =
                 HarvestComparisonUseCase::new(world.planting_deps(), world.stock.clone())
@@ -390,6 +427,7 @@ mod tests {
 
             assert_eq!(comparison.rows[0].figures.total, total);
             assert_eq!(comparison.totals.total, total);
+            assert_eq!(comparison.interest_total, interest);
             assert_eq!(comparison.payroll_hidden, hidden);
         }
     }

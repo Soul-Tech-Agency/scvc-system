@@ -248,7 +248,9 @@ impl World {
     }
 
     pub fn harvests(&self) -> FakeHarvestCatalog {
-        FakeHarvestCatalog::default().with(self.company_id, self.harvest, "Soja 2025/26")
+        FakeHarvestCatalog::default()
+            .with(self.company_id, self.harvest, "Soja 2025/26")
+            .holding(self.company_id, self.soybean, Some(self.magno), 10_000_000)
     }
 
     pub fn memberships(&self) -> FakeMembershipDirectory {

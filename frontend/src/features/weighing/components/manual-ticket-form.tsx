@@ -2,17 +2,17 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Info, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleAlert, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsInteger, useQueryState } from "nuqs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFieldArray, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
-import { FormField } from "@/components/shared/form-field";
+import { FieldLabelText, FormField, OPTIONAL_MARK } from "@/components/shared/form-field";
 import { HarvestSelect, LET_STOCK_CHOOSE_LABEL, HARVEST_PAGE_SIZE } from "@/components/shared/harvest-select";
 import { LabeledValue } from "@/components/shared/labeled-value";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
@@ -25,6 +25,7 @@ import { StepForm, type StepDefinition, type StepSubmitContext } from "@/compone
 import { TimeInput } from "@/components/shared/time-input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { accountKeys } from "@/lib/account/keys";
@@ -49,6 +50,7 @@ import { productKeys, productQueryOptions } from "@/lib/records/products";
 import { formatQuantity } from "@/lib/units";
 import { useFormRouter } from "@/lib/use-form-router";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
+import { cn } from "@/lib/utils";
 
 import { MANUAL_REASONS } from "../lib/manual-ticket";
 import {
@@ -63,6 +65,7 @@ import {
   MANUAL_PERMISSION,
   MANUAL_REASON_LABELS,
   NEW_MANUAL_TICKET_LABEL,
+  REASON_NOT_GIVEN,
   TICKETS_PATH,
   manualReasonText,
   situationOf,
@@ -79,6 +82,7 @@ import {
   OWN_STOCK,
   duplicateCheckBody,
   finalGrams,
+  hasTypedAny,
   isDirection,
   isManualReason,
   keptForAnother,
@@ -122,14 +126,30 @@ const PENDING_LABEL = "Registrando…";
 const SUBMIT_LABEL = "Registrar ticket";
 const ANOTHER_LABEL = "Registrar e adicionar outro";
 const TRAIL = [{ label: "Tickets", href: TICKETS_PATH }] as const;
-const SENSITIVE_PLATES = "placas";
 
 const STEP_TITLES = {
   ticket: "O ticket",
   weighings: "As pesagens",
-  reason: "Motivo e documento",
-  transport: "Transporte e partes",
 };
+
+const OWNER_HELP = {
+  inbound: "O cliente, dono do grão.",
+  outbound: "O dono do grão que sai.",
+} as const;
+
+const MORE_SUMMARY = "1ª pesagem, motivo, documento e transporte.";
+const MORE_FIELDS = [
+  "first_date",
+  "first_time",
+  "reason",
+  "reason_text",
+  "source_document",
+  "trailer_plates",
+  "carrier",
+  "driver",
+  "grain_merchant",
+] as const;
+const MORE_INBOUND_FIELDS = ["manual_discounts", "harvest_id", "customer", ...MORE_FIELDS] as const;
 
 const ROLE_PLACEHOLDERS = {
   producer: "Escolha o produtor",
@@ -202,12 +222,14 @@ function PartnerField({
   form,
   name,
   label,
+  description,
   optional = false,
   leading = false,
 }: {
   form: FormApi;
   name: "producer" | "customer" | "carrier" | "driver" | "grain_merchant";
   label: string;
+  description?: string;
   optional?: boolean;
   leading?: boolean;
 }) {
@@ -218,6 +240,7 @@ function PartnerField({
       name={name}
       label={label}
       optional={optional}
+      description={description}
       render={({ field, controlProps }) => (
         <PartnerCombobox
           {...controlProps}
@@ -344,7 +367,29 @@ function WeightFields({ form, grain }: { form: FormApi; grain: boolean }) {
   );
 }
 
-function PlatesFields({ form }: { form: FormApi }) {
+function TractorPlateField({ form }: { form: FormApi }) {
+  return (
+    <FormField
+      control={form.control}
+      name="tractor_plate"
+      label="Placa do cavalo"
+      description={PLATE_HELP}
+      render={({ field, controlProps }) => (
+        <Input
+          {...controlProps}
+          {...field}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          className="tabular-nums uppercase max-md:h-11 max-md:text-base md:max-w-48"
+          onChange={(event) => field.onChange(normalizePlate(event.target.value))}
+        />
+      )}
+    />
+  );
+}
+
+function TrailerPlatesField({ form }: { form: FormApi }) {
   const plates = useFieldArray({ control: form.control, name: "trailer_plates" });
   const focusPlate = useRef<number | null>(null);
   const focusLater = (index: number) => {
@@ -356,41 +401,59 @@ function PlatesFields({ form }: { form: FormApi }) {
     }, 0);
   };
   return (
-    <>
-      <FormField
-        control={form.control}
-        name="tractor_plate"
-        label="Placa do cavalo"
-        optional
-        description={PLATE_HELP}
-        render={({ field, controlProps }) => (
-          <Input
-            {...controlProps}
-            {...field}
-            aria-required={undefined}
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            className="tabular-nums uppercase max-md:h-11 max-md:text-base md:max-w-48"
-            onChange={(event) => field.onChange(normalizePlate(event.target.value))}
+    <TrailerPlates
+      fields={plates.fields}
+      max={MAX_TRAILER_PLATES}
+      optional
+      onAdd={() => {
+        if (plates.fields.length >= MAX_TRAILER_PLATES) return;
+        plates.append({ value: "" }, { shouldFocus: false });
+        focusLater(plates.fields.length);
+      }}
+      onRemove={(index) => {
+        plates.remove(index);
+        focusLater(index - 1);
+      }}
+    />
+  );
+}
+
+function MoreData({
+  form,
+  fields,
+  summary,
+  children,
+}: {
+  form: FormApi;
+  fields: readonly (keyof ManualTicketInput)[];
+  summary: string;
+  children: ReactNode;
+}) {
+  const { errors } = useFormState({ control: form.control });
+  const [open, setOpen] = useState(() => hasTypedAny(form.getValues(), fields));
+  if (!open && fields.some((name) => errors[name])) setOpen(true);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-auto w-full justify-start px-0 py-2 text-left whitespace-normal max-md:min-h-11"
+        >
+          <ChevronRight
+            aria-hidden="true"
+            className={cn("transition-transform motion-reduce:transition-none", open && "rotate-90")}
           />
-        )}
-      />
-      <TrailerPlates
-        fields={plates.fields}
-        max={MAX_TRAILER_PLATES}
-        optional
-        onAdd={() => {
-          if (plates.fields.length >= MAX_TRAILER_PLATES) return;
-          plates.append({ value: "" }, { shouldFocus: false });
-          focusLater(plates.fields.length);
-        }}
-        onRemove={(index) => {
-          plates.remove(index);
-          focusLater(index - 1);
-        }}
-      />
-    </>
+          <span className="flex min-w-0 flex-col items-start">
+            <span>
+              <FieldLabelText label="Mais dados" optional />
+            </span>
+            {open ? null : <span className="text-sm font-normal text-muted-foreground">{summary}</span>}
+          </span>
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-4 pt-2">{children}</CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -405,8 +468,11 @@ function ReasonFields({ form }: { form: FormApi }) {
       <RadioField
         control={form.control}
         name="reason"
-        legend="Motivo do ticket manual"
-        options={MANUAL_REASONS.map((value) => ({ value, label: MANUAL_REASON_LABELS[value] }))}
+        legend={`Motivo do ticket manual ${OPTIONAL_MARK}`}
+        options={[
+          { value: "", label: REASON_NOT_GIVEN },
+          ...MANUAL_REASONS.map((value) => ({ value, label: MANUAL_REASON_LABELS[value] })),
+        ]}
       />
       {reason === "other" ? (
         <FormField
@@ -544,17 +610,19 @@ function ManualTicketForm() {
   });
   const grain = product.data?.category === GRAIN_CATEGORY;
   const crop = grain ? (product.data?.subcategory ?? null) : null;
+  const outbound = values.direction === "outbound";
   const showsHarvest = values.direction === "inbound" && grain && canReadHarvests;
+  const moreFields = outbound ? MORE_FIELDS : MORE_INBOUND_FIELDS;
   const harvests = useQuery({
     ...harvestListQueryOptions({ per_page: HARVEST_PAGE_SIZE, ...(crop ? { crop } : {}) }),
     enabled: showsHarvest,
   });
-  const [seenHarvest, setSeenHarvest] = useState(showsHarvest);
+  const [seenOutbound, setSeenOutbound] = useState(outbound);
   const [seenOther, setSeenOther] = useState(values.reason === "other");
 
-  if (showsHarvest !== seenHarvest) {
-    setSeenHarvest(showsHarvest);
-    setAnnouncement(showsHarvest ? "Campos da safra mostrados" : "Campos da safra ocultos");
+  if (outbound !== seenOutbound) {
+    setSeenOutbound(outbound);
+    setAnnouncement(outbound ? "Campo do cliente mostrado" : "Campo do cliente oculto");
   }
   if ((values.reason === "other") !== seenOther) {
     setSeenOther(values.reason === "other");
@@ -666,6 +734,9 @@ function ManualTicketForm() {
   };
 
   const reviewValue = (label: string, value: string | null) => <LabeledValue label={label} value={value} />;
+  const customerValue = ({ customer }: ManualTicketInput) => (
+    <LabeledValue label="Cliente" value={customer ? <PartnerName id={customer} /> : null} />
+  );
 
   const net = netKilos(values);
 
@@ -673,7 +744,15 @@ function ManualTicketForm() {
     {
       id: "ticket",
       title: STEP_TITLES.ticket,
-      fields: ["direction", "product_id", "producer", "customer", "harvest_id", "records"],
+      fields: [
+        "direction",
+        "product_id",
+        "producer",
+        ...(outbound ? (["customer"] as const) : []),
+        "tractor_plate",
+        "records",
+      ],
+      sensitive: [{ name: "tractor_plate", label: "placa do cavalo" }],
       render: () => (
         <>
           <MissingRecordAlert form={form} />
@@ -695,28 +774,71 @@ function ManualTicketForm() {
             options={DIRECTIONS.map((value) => ({ value, label: DIRECTION_LABELS[value] }))}
           />
           <div className="grid gap-4 md:grid-cols-2 md:items-start">
-            <div className="flex flex-col gap-4">
-              <FormField
-                control={form.control}
-                name="product_id"
-                label="Produto"
-                description="Só aparecem produtos medidos em quilos."
-                render={({ field, controlProps }) => (
-                  <ProductCombobox
-                    {...controlProps}
-                    ref={field.ref}
-                    unit="kilogram"
-                    value={field.value}
-                    placeholder="Escolha o produto"
-                    onChange={(next, record) => {
-                      if (next && record) queryClient.setQueryData(productKeys.detail(next), record);
-                      if ((record?.subcategory ?? null) !== crop) form.setValue("harvest_id", LET_STOCK_CHOOSE);
-                      field.onChange(next);
-                    }}
-                    onBlur={field.onBlur}
-                  />
-                )}
-              />
+            <FormField
+              control={form.control}
+              name="product_id"
+              label="Produto"
+              description="Só aparecem produtos medidos em quilos."
+              render={({ field, controlProps }) => (
+                <ProductCombobox
+                  {...controlProps}
+                  ref={field.ref}
+                  unit="kilogram"
+                  value={field.value}
+                  placeholder="Escolha o produto"
+                  onChange={(next, record) => {
+                    if (next && record) queryClient.setQueryData(productKeys.detail(next), record);
+                    if ((record?.subcategory ?? null) !== crop) form.setValue("harvest_id", LET_STOCK_CHOOSE);
+                    field.onChange(next);
+                  }}
+                  onBlur={field.onBlur}
+                />
+              )}
+            />
+            <PartnerField
+              form={form}
+              name="producer"
+              label="Produtor"
+              description={isDirection(values.direction) ? OWNER_HELP[values.direction] : undefined}
+              leading
+            />
+            {outbound ? (
+              <PartnerField form={form} name="customer" label="Cliente" description="Quem recebe o grão." optional />
+            ) : null}
+            <TractorPlateField form={form} />
+          </div>
+        </>
+      ),
+      review: (current) => (
+        <>
+          {reviewValue("Sentido", isDirection(current.direction) ? DIRECTION_LABELS[current.direction] : null)}
+          <LabeledValue label="Produto" value={<ProductName id={current.product_id} />} />
+          <LabeledValue label="Produtor" value={<PartnerName id={current.producer} />} />
+          {outbound ? customerValue(current) : null}
+          {reviewValue("Placa do cavalo", normalizePlate(current.tractor_plate) || null)}
+        </>
+      ),
+    },
+    {
+      id: "pesagens",
+      title: STEP_TITLES.weighings,
+      description: "Os horários são os de Brasília. O que está no ticket de papel.",
+      fields: ["gross_weight_kg", "tare_weight_kg", "second_date", "second_time", ...moreFields],
+      sensitive: [{ name: "trailer_plates", label: "placas da carreta" }],
+      render: () => (
+        <>
+          {focusSecond ? <FocusSecondDate form={form} onDone={() => setFocusSecond(false)} /> : null}
+          <WeightFields form={form} grain={grain} />
+          <div className="grid gap-4 md:grid-cols-2">
+            <WeighingPair form={form} which="second" />
+          </div>
+          <MoreData
+            form={form}
+            fields={moreFields}
+            summary={outbound ? MORE_SUMMARY : `Descontos, ${showsHarvest ? "safra, " : ""}${MORE_SUMMARY}`}
+          >
+            {outbound ? null : <ManualDiscountFields netGrams={net === null ? null : net * 1000} />}
+            <div className="grid gap-4 md:grid-cols-2 md:items-start">
               {showsHarvest ? (
                 <FormField
                   control={form.control}
@@ -738,44 +860,20 @@ function ManualTicketForm() {
                     />
                   )}
                 />
-              ) : values.direction === "outbound" && grain ? (
+              ) : outbound && grain ? (
                 <p className="text-sm text-muted-foreground">{OUTBOUND_HARVEST_LINE}</p>
               ) : null}
+              <WeighingPair form={form} which="first" />
             </div>
-            <div className="flex flex-col gap-4">
-              <PartnerField form={form} name="producer" label="Produtor" leading />
-              <PartnerField form={form} name="customer" label="Cliente" optional />
+            <ReasonFields form={form} />
+            <div className="grid gap-4 md:grid-cols-2 md:items-start">
+              <TrailerPlatesField form={form} />
+              {outbound ? null : <PartnerField form={form} name="customer" label="Cliente" optional />}
+              <PartnerField form={form} name="carrier" label="Transportadora" optional />
+              <PartnerField form={form} name="driver" label="Motorista" optional />
+              <PartnerField form={form} name="grain_merchant" label="Cerealista" optional />
             </div>
-          </div>
-        </>
-      ),
-      review: (current) => (
-        <>
-          {reviewValue("Sentido", isDirection(current.direction) ? DIRECTION_LABELS[current.direction] : null)}
-          <LabeledValue label="Produto" value={<ProductName id={current.product_id} />} />
-          <LabeledValue label="Produtor" value={<PartnerName id={current.producer} />} />
-          <LabeledValue label="Cliente" value={current.customer ? <PartnerName id={current.customer} /> : null} />
-          <LabeledValue
-            label="Safra"
-            value={showsHarvest ? <HarvestName id={current.harvest_id} /> : STOCK_CHOOSES}
-          />
-        </>
-      ),
-    },
-    {
-      id: "pesagens",
-      title: STEP_TITLES.weighings,
-      description: "Os horários são os de Brasília. O que está no ticket de papel.",
-      fields: ["gross_weight_kg", "tare_weight_kg", "manual_discounts", "second_date", "second_time", "first_date", "first_time"],
-      render: () => (
-        <>
-          {focusSecond ? <FocusSecondDate form={form} onDone={() => setFocusSecond(false)} /> : null}
-          <WeightFields form={form} grain={grain} />
-          {values.direction === "inbound" ? <ManualDiscountFields netGrams={net === null ? null : net * 1000} /> : null}
-          <div className="grid gap-4 md:grid-cols-2">
-            <WeighingPair form={form} which="second" />
-            <WeighingPair form={form} which="first" />
-          </div>
+          </MoreData>
         </>
       ),
       review: (current) => {
@@ -789,6 +887,7 @@ function ManualTicketForm() {
             : "";
         const second = whenText(current.second_date, current.second_time);
         const first = whenText(current.first_date, current.first_time);
+        const trailers = trailerPlates(current);
         return (
           <>
             {reviewValue("Peso bruto", gross === null ? null : kilos(gross))}
@@ -798,56 +897,19 @@ function ManualTicketForm() {
             {discounts ? reviewValue("Peso final", final === null ? null : formatQuantity(final, "kg")) : null}
             {reviewValue("2ª pesagem", second)}
             {reviewValue("1ª pesagem", first ?? (second ? `${second} (igual à 2ª)` : null))}
-          </>
-        );
-      },
-    },
-    {
-      id: "motivo",
-      title: STEP_TITLES.reason,
-      description: "Por que o ticket foi digitado? Isso fica registrado com o seu nome.",
-      fields: ["reason", "reason_text", "source_document"],
-      render: () => <ReasonFields form={form} />,
-      review: (current) => (
-        <>
-          {reviewValue(
-            "Motivo",
-            isManualReason(current.reason)
-              ? manualReasonText(current.reason, current.reason_text.trim() || null)
-              : null,
-          )}
-          {reviewValue("Documento", current.source_document.trim() || null)}
-        </>
-      ),
-    },
-    {
-      id: "transporte",
-      title: STEP_TITLES.transport,
-      optional: true,
-      description: "Nada aqui é obrigatório. Preencha o que o ticket traz.",
-      fields: ["tractor_plate", "trailer_plates", "carrier", "driver", "grain_merchant"],
-      sensitive: [
-        { name: "tractor_plate", label: SENSITIVE_PLATES },
-        { name: "trailer_plates", label: SENSITIVE_PLATES },
-      ],
-      render: () => (
-        <div className="grid gap-4 md:grid-cols-2 md:items-start">
-          <div className="flex flex-col gap-4">
-            <PlatesFields form={form} />
-          </div>
-          <div className="flex flex-col gap-4">
-            <PartnerField form={form} name="carrier" label="Transportadora" optional />
-            <PartnerField form={form} name="driver" label="Motorista" optional />
-            <PartnerField form={form} name="grain_merchant" label="Cerealista" optional />
-          </div>
-        </div>
-      ),
-      review: (current) => {
-        const trailers = trailerPlates(current);
-        return (
-          <>
-            {reviewValue("Placa do cavalo", normalizePlate(current.tractor_plate) || null)}
+            <LabeledValue
+              label="Safra"
+              value={showsHarvest ? <HarvestName id={current.harvest_id} /> : STOCK_CHOOSES}
+            />
+            {reviewValue(
+              "Motivo",
+              isManualReason(current.reason)
+                ? manualReasonText(current.reason, current.reason_text.trim() || null)
+                : REASON_NOT_GIVEN,
+            )}
+            {reviewValue("Documento", current.source_document.trim() || null)}
             {reviewValue("Placas da carreta", trailers.length > 0 ? trailers.join(", ") : null)}
+            {outbound ? null : customerValue(current)}
             <LabeledValue label="Transportadora" value={current.carrier ? <PartnerName id={current.carrier} /> : null} />
             <LabeledValue label="Motorista" value={current.driver ? <PartnerName id={current.driver} /> : null} />
             <LabeledValue

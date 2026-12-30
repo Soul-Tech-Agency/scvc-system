@@ -20,19 +20,19 @@ test("registers a manual ticket with discounts and asks for no approval", async 
   await page.getByRole("option", { name: /^Soja E2E/ }).click();
   await page.getByRole("combobox", { name: "Produtor" }).click();
   await page.getByRole("option", { name: /^Produtor E2E/ }).click();
+  await page.getByRole("textbox", { name: "Placa do cavalo" }).fill("ABC1D23");
   await next.click();
   await page.getByRole("textbox", { name: "Peso bruto" }).fill("30000");
   await page.getByRole("textbox", { name: "Tara" }).fill("10000");
+  await page.getByRole("textbox", { name: "Hora da 2ª pesagem" }).fill("00:01");
+  await checkAccessible(page);
+  await page.getByRole("button", { name: /^Mais dados/ }).click();
   await page.getByRole("textbox", { name: "Umidade" }).fill("2");
   await page.getByRole("textbox", { name: "Impureza" }).fill("1");
-  await page.getByRole("textbox", { name: "Hora da 2ª pesagem" }).fill("00:01");
+  await page.getByRole("radio", { name: "Balança fora do ar" }).check();
   await expect(page.getByText(/Total dos descontos: 600\skg · Peso final 19\.400\skg/)).toBeVisible();
   await checkAccessible(page);
   await picture(page, "13-ticket-manual-descontos");
-  await next.click();
-  await page.getByRole("radio", { name: "Balança fora do ar" }).check();
-  await next.click();
-  await expect(page.getByRole("heading", { level: 2, name: /^Transporte e partes/ })).toBeVisible();
   await next.click();
   await page.getByRole("button", { name: "Registrar ticket", exact: true }).click();
 

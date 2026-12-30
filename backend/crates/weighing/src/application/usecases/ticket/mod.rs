@@ -14,6 +14,7 @@ pub mod get;
 pub mod keep_scale_removal;
 pub mod links;
 pub mod list;
+pub mod list_refused;
 pub mod mark_do_not_post;
 #[cfg(test)]
 mod mark_do_not_post_tests;

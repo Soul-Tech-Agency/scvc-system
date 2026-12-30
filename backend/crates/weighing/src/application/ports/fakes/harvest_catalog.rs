@@ -6,12 +6,14 @@ use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
-use crate::application::ports::harvest_catalog::HarvestCatalog;
+use crate::application::ports::harvest_catalog::{HarvestCatalog, TicketLoad};
 
 #[derive(Default)]
 pub struct FakeHarvestCatalog {
     harvests: HashMap<(Uuid, Uuid), String>,
     by_date: Mutex<Option<Option<Uuid>>>,
+    balances: HashMap<(Uuid, Uuid, Option<Uuid>), i64>,
+    balance_reads: Mutex<usize>,
 }
 
 impl FakeHarvestCatalog {
@@ -23,6 +25,22 @@ impl FakeHarvestCatalog {
 
     pub fn answer_dates_with(&self, harvest: Option<Option<Uuid>>) {
         *self.by_date.lock().unwrap() = harvest;
+    }
+
+    pub fn holding(
+        mut self,
+        company_id: Uuid,
+        product_id: Uuid,
+        owner_id: Option<Uuid>,
+        grams: i64,
+    ) -> Self {
+        self.balances
+            .insert((company_id, product_id, owner_id), grams);
+        self
+    }
+
+    pub fn balance_reads(&self) -> usize {
+        *self.balance_reads.lock().unwrap()
     }
 }
 
@@ -54,5 +72,20 @@ impl HarvestCatalog for FakeHarvestCatalog {
         _at: DateTime<Utc>,
     ) -> Result<Option<Option<Uuid>>, UseCaseError> {
         Ok(*self.by_date.lock().unwrap())
+    }
+
+    async fn balances(
+        &self,
+        company_id: Uuid,
+        loads: &[TicketLoad],
+    ) -> Result<HashMap<Uuid, i64>, UseCaseError> {
+        *self.balance_reads.lock().unwrap() += 1;
+        Ok(loads
+            .iter()
+            .filter_map(|load| {
+                let key = (company_id, load.product_id, load.owner_id);
+                Some((load.ticket_id, *self.balances.get(&key)?))
+            })
+            .collect())
     }
 }

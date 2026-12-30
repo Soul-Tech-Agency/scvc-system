@@ -11,7 +11,10 @@ pub struct PlantingExpense {
     pub description: String,
     pub category_name: Option<String>,
     pub date: NaiveDate,
+    /// What it costs: its total less the discounts and what the supplier did not charge.
     pub amount: i64,
+    /// The interest and fines paid on it, never part of `amount`.
+    pub interest: i64,
     pub payroll: bool,
 }
 

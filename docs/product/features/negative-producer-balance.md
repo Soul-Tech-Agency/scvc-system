@@ -22,6 +22,7 @@ It comes in two releases, so that going back one release always finds a version 
 - **AC-E3.** Given an own balance below zero, when a `Correction` brings grain from another harvest or from a partner, then the balance rises by that quantity and the warning goes away at 0.
 - **AC-E5.** Given release 2 and an own balance of 20 kg of grain, when a person registers a loss or a sale by transfer of 25 kg, or undoes a purchase of 100 kg, then the system first says the balance goes below zero; without the confirmation nothing is written, and with it the balance is −5 kg or −80 kg. An integration key or the assistant is refused, and so is a closed month. Undoing the loss or the sale brings the quantity back.
 - **AC-E4.** Given any other product of the company, then the database itself refuses a balance below zero.
+- **AC-E6.** (the loads refused until today, slice E3; API built, the screen apart) Given loads the stock refused, when a member with `ticket:read` opens their list, then each shows its ticket, date, product, owner, weight, the refusal, the balance today and the balance it alone would leave (the balances only with `stock_balance:read`), and the ones of a closed month are set apart. Nothing is posted by the release or by opening the list: a person sends each one again with "Relançar". Until release 2, an own load beyond the balance is refused again. Rules: [weighing stock](../../../backend/crates/weighing/docs/stock.md), Refused loads.
 
 ## Amendment 2026-12-30: no withdrawal fee on the grain the partner did not have (EST-18, EST-P4)
 

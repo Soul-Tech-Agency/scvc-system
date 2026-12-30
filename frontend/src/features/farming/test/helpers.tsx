@@ -129,6 +129,7 @@ export function somePlantingCosts(overrides: Partial<PlantingCostsData> = {}): P
       },
     ],
     expenses_total: 1_200_000,
+    interest_total: 0,
     payroll_hidden: false,
     total: 1_250_000,
     cost_per_hectare: 5_165,
@@ -249,6 +250,7 @@ export function aComparison(overrides: Partial<HarvestComparisonData> = {}): Har
     applications_total: 50_000,
     used_outside_fields: 7_000,
     general_expenses: 23_000,
+    interest_total: 9_000,
     payroll_hidden: false,
     ...overrides,
   };
