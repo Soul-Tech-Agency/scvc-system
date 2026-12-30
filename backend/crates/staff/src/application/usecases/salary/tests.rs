@@ -81,6 +81,7 @@ impl Kit {
             salary_category_id: Some(self.world.salary_category),
             previous_month_paid: None,
             expected_to_punch: None,
+            cost_center_id: None,
         }
     }
 
