@@ -19271,6 +19271,245 @@
         ]
       }
     },
+    "/employee-payments/{id}/deduct-advances": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_deduct_advances",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The automatic salary's payment id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The automatic salary with the month's advances still not deducted taken off it, and its payable with what is left to pay, at least one cent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeePaymentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), or the month has no advance to deduct (`no_advance_to_deduct`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employee-payments/{id}/salary-lines": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_set_salary_lines",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The automatic salary's payment id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSalaryLinesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The automatic salary with its lines, and its payable with what is left to pay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeePaymentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the deductions leave less than one cent to pay (`salary_deductions_exceed`), or invalid data (`invalid`, with `field`: `name`, `kind`, `amount`, `notes`, `lines`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/employees": {
       "get": {
         "tags": [
@@ -20504,6 +20743,258 @@
           },
           "422": {
             "description": "Invalid page (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/salary-launches/resume": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_salary_launches_resume",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeSalaryLaunchesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The months still stopped, all before the one resumed, and the months launched now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalaryStopsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The employee changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No month from this one on is stopped (`salary_not_stopped`), or invalid data (`invalid`, with `field`: `month`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/salary-launches/stop": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_salary_launches_stop",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopSalaryLaunchesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The stopped months; the ones already launched with no payment are being canceled in finance, the ones with a payment stay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalaryStopsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The employee changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The employee has no salary (`salary_not_set`), the month is already stopped (`salary_already_stopped`), or invalid data (`invalid`, with `field`: `month`, `reason`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -29803,6 +30294,426 @@
           },
           "503": {
             "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/intercompany-settlements/both-sides": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_both_sides_terms",
+        "parameters": [
+          {
+            "name": "title_id",
+            "in": "query",
+            "description": "The receivable or the payable of a payment between the two companies",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What is open, the title's version and the accounts of the other company the payment may use. Changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BothSidesTermsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such title in the company, or its payment was reversed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`intercompany_settlement_titles` (not a balance between two companies); `intercompany_payment_side_purged` (the other company's data was erased)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_both_sides_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId",
+            "description": "Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per register, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettleBothSidesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: what the first request saved; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettledBothSidesBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Both companies in one commit: the money leaves an account of who owes and enters an account of who receives, and each title is settled by the same amount",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettledBothSidesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `settlement:create` in either company, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such title in the company, its payment was reversed, or no such account in its company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Either title changed since `version` or at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `amount`, `settled_on`, `account_id` or `other_account_id` (a credit card); `intercompany_settlement_titles` (not a balance between two companies); `intercompany_payment_side_purged` (the other company's data was erased); `intercompany_sides_differ` (what is open differs between the companies: nothing is adjusted); `settlement_exceeds_installment`; `period_closed` (closed in either company, named); `idempotency_key_reused` or `idempotency_record_removed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/intercompany-settlements/both-sides/{id}/reverse": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_both_sides_reverse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId",
+            "description": "The `both_sides.id` of either company's settlement"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The pair's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseBothSidesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Undone in both companies in one commit, from either: both settlements and both transactions leave, and both titles open again. Everything is kept in the history, with who and why, and the attached proofs stay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettledBothSidesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `settlement:delete` in either company, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment in the company, or it was already undone (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The active company's title changed since `version`, or either title at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `reason`; `intercompany_settlement_side_purged` (the other company's data was erased: undo this side alone); `installment_marked_for_reimbursement`; an account removed since; `period_closed` (closed in either company, named)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/intercompany-settlements/differing": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_intercompany_differing_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every balance of a live payment between the active company and another whose open amount differs between the two, the latest payment first; only with companies where the user may read titles too. Changes nothing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DifferingBalanceListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `title:read`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -43498,7 +44409,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without `title:read`, only the ones of a payee with a CNPJ",
+            "description": "The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without both `title:read` and `payroll:read`, only the ones of a payee with a CNPJ",
             "content": {
               "application/json": {
                 "schema": {
@@ -63337,7 +64248,7 @@
         "tags": [
           "finance"
         ],
-        "description": "Corrects a settlement (baixa) in place; its transaction follows in the same commit. Partial body: only the fields that change. The installment and the title never change (moving a payment is a reversal and a new settlement), and a barter offset is never corrected. `version` is the title's version, as in `POST /settlements`. A body that changes nothing writes nothing. Owner or `settlement:update`. The settlement date is the payment date (see `settled_on`).",
+        "description": "Always refused: a settlement (baixa) is never corrected. Reverse it with a reason (`DELETE /settlements/{id}`) and register another (`POST /settlements`). The route stays for screens of earlier versions, and ignores the body.",
         "operationId": "finance_settlement_update",
         "parameters": [
           {
@@ -63354,19 +64265,9 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateSettlementBody"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
-            "description": "The corrected settlement (same id); read the title again for the statuses",
+            "description": "Never: only what earlier versions answered",
             "content": {
               "application/json": {
                 "schema": {
@@ -63376,7 +64277,7 @@
             }
           },
           "400": {
-            "description": "Malformed id or body, an unknown field such as `title_id` or `installment_number` (`bad_request`), or no active company (`company_required`)",
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -63406,17 +64307,7 @@
             }
           },
           "404": {
-            "description": "No such settlement in the company, or it was reversed; or the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`version` is not the title's, or a concurrent write on the title won (`conflict`); the card debits another account than the payment's (`card_account_changed`). Nothing written",
+            "description": "No such settlement in the company, or it was reversed (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -63426,7 +64317,7 @@
             }
           },
           "422": {
-            "description": "A barter offset (`settlement_is_offset`); paid with a credit card (`settlement_on_card`: reverse it and register it again), or moved to one (`card_has_bills`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); another amount of what was settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)",
+            "description": "Always (`settlement_edit_ended`), or why this one could not be corrected: a barter offset (`settlement_is_offset`), paid with a credit card (`settlement_on_card`) or with another company's account (`settlement_intercompany`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -63444,9 +64335,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -74728,7 +75616,7 @@
         "tags": [
           "finance"
         ],
-        "description": "Corrects a manual transaction or a transfer (either side) in place. Partial body: only the fields that change, plus `version`. A transfer is corrected as a whole (both sides, one commit), always in its own direction: `from_account_id` is the Out side's account and `to_account_id` the In side's, whichever side `{id}` is. A body that changes nothing writes nothing. Owner or `transaction:update`.",
+        "description": "Corrects the description, the category or the plantio of a manual transaction, or the description of a transfer (both sides, one commit). The account, the amount, the date and the direction are never corrected (`transaction_edit_ended`): remove the transaction and register another; they are accepted only when equal to what is saved. Partial body: only the fields that change, plus `version`. `from_account_id` is the Out side's account and `to_account_id` the In side's, whichever side `{id}` is. A body that changes nothing writes nothing. Owner or `transaction:update`.",
         "operationId": "finance_transaction_update",
         "parameters": [
           {
@@ -74797,7 +75685,7 @@
             }
           },
           "404": {
-            "description": "No such transaction in the company, or it was removed; or the new account or category doesn't exist in the company or was removed (`not_found`)",
+            "description": "No such transaction in the company, or it was removed; or the new category doesn't exist in the company or was removed (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -74817,7 +75705,7 @@
             }
           },
           "422": {
-            "description": "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); `invalid` on `direction` (a different direction), on a field of the other shape, on `amount`, `description`, `planting_id`, on `to_account_id` (same account on both sides), on `occurred_on` (before the account's opening), or on `account_id` (the amount or an account changes while a saved account was removed); `category_kind_mismatch`",
+            "description": "A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch`",
             "content": {
               "application/json": {
                 "schema": {
@@ -74835,9 +75723,6 @@
                 }
               }
             }
-          },
-          "503": {
-            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -79751,6 +80636,55 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "BothSidesTermsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BothSidesTermsData"
+          }
+        }
+      },
+      "BothSidesTermsData": {
+        "type": "object",
+        "description": "What the screen needs to pay a balance in both companies",
+        "required": [
+          "other_company_name",
+          "version",
+          "open_amount",
+          "differs",
+          "other_accounts"
+        ],
+        "properties": {
+          "differs": {
+            "type": "boolean",
+            "description": "What is open differs between the companies: the payment of both sides is refused"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open in the oldest open installment: the most one payment takes"
+          },
+          "other_accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OtherCompanyAccountData"
+            },
+            "description": "The other company's accounts by name, without credit cards"
+          },
+          "other_company_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The current version of the title"
           }
         }
       },
@@ -88190,7 +89124,8 @@
       "DashboardWarningCodeData": {
         "type": "string",
         "enum": [
-          "mixed_units"
+          "mixed_units",
+          "payroll_hidden"
         ]
       },
       "DashboardWarningData": {
@@ -88432,6 +89367,49 @@
           "number": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "DifferingBalanceData": {
+        "type": "object",
+        "description": "A balance with a different open amount in each company",
+        "required": [
+          "title_id",
+          "open_amount",
+          "other_company_name",
+          "other_open_amount"
+        ],
+        "properties": {
+          "open_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "other_company_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "other_open_amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The title of the active company"
+          }
+        }
+      },
+      "DifferingBalanceListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DifferingBalanceData"
+            }
           }
         }
       },
@@ -90182,7 +91160,11 @@
               "status",
               "origin",
               "open_amount",
-              "created_at"
+              "created_at",
+              "gross_amount",
+              "deducted_amount",
+              "undeducted_advances",
+              "salary_lines"
             ],
             "properties": {
               "amount": {
@@ -90212,6 +91194,15 @@
                 "format": "double",
                 "example": 4.5
               },
+              "deducted_amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "What this advance took off the month's salary, less than its `amount` when it passes the\nsalary; `null` when it took nothing off",
+                "example": 50000
+              },
               "due_on": {
                 "type": "string",
                 "format": "date"
@@ -90226,6 +91217,15 @@
                   "null"
                 ],
                 "example": "José Pereira"
+              },
+              "gross_amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The automatic salary before its `salary_lines` and the advances taken off it; `null` when\nit has none",
+                "example": 300000
               },
               "id": {
                 "type": "string",
@@ -90256,9 +91256,22 @@
                 "type": "string",
                 "example": "2026-09"
               },
+              "salary_lines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SalaryLineData"
+                },
+                "description": "What was added to and taken off this automatic salary, as typed. The advances taken off\nare `gross_amount` with these lines, minus `amount`"
+              },
               "status": {
                 "type": "string",
                 "example": "registered"
+              },
+              "undeducted_advances": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The sum of the month's advances not taken off this automatic salary; 0 when there is none",
+                "example": 0
               }
             }
           }
@@ -98549,6 +99562,24 @@
           "source": {
             "type": "string",
             "example": "paid_with_vacation"
+          }
+        }
+      },
+      "OtherCompanyAccountData": {
+        "type": "object",
+        "description": "An account of the other company, without its balance",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Banco Exemplo"
           }
         }
       },
@@ -107356,6 +108387,15 @@
             "format": "int64",
             "example": 21600000
           },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed",
+            "example": 11800
+          },
           "spot_price": {
             "oneOf": [
               {
@@ -109831,6 +110871,20 @@
         },
         "additionalProperties": false
       },
+      "ResumeSalaryLaunchesBody": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first reference month launched again, `yyyy-mm`.",
+            "example": "2027-01"
+          }
+        },
+        "additionalProperties": false
+      },
       "RetryInvoiceBody": {
         "type": "object",
         "properties": {
@@ -109916,6 +110970,27 @@
             }
           }
         }
+      },
+      "ReverseBothSidesBody": {
+        "type": "object",
+        "required": [
+          "reason",
+          "version"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "The reason of the reversal",
+            "example": "Lançado na conta errada."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version of the active company's title",
+            "example": 4
+          }
+        },
+        "additionalProperties": false
       },
       "ReverseIntercompanySettlementBody": {
         "type": "object",
@@ -110823,7 +111898,7 @@
               "string",
               "null"
             ],
-            "description": "`terminated` or `removed` once a withdrawal was asked; `replaced_by_manual` when\nfinance canceled the launch because a manual Salário of that month was registered.",
+            "description": "`terminated`, `removed` or `stopped` once a withdrawal was asked; `replaced_by_manual` when\nfinance canceled the launch because a manual Salário of that month was registered.",
             "example": "terminated"
           },
           "category_id": {
@@ -110947,6 +112022,7 @@
         "type": "object",
         "required": [
           "data",
+          "stops",
           "meta"
         ],
         "properties": {
@@ -110958,6 +112034,13 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalaryStopData"
+            },
+            "description": "The months a member stopped launching, oldest first."
           }
         }
       },
@@ -110972,6 +112055,69 @@
           "canceled",
           "kept"
         ]
+      },
+      "SalaryLineBody": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, always typed: the system suggests no rate",
+            "example": 25000
+          },
+          "kind": {
+            "type": "string",
+            "description": "`add` or `deduct`",
+            "example": "deduct"
+          },
+          "name": {
+            "type": "string",
+            "example": "INSS"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SalaryLineData": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "amount",
+          "notes"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 25000
+          },
+          "kind": {
+            "type": "string",
+            "description": "`add` or `deduct`",
+            "example": "deduct"
+          },
+          "name": {
+            "type": "string",
+            "example": "INSS"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "SalaryPreviewBody": {
         "type": "object",
@@ -111021,6 +112167,74 @@
           "today": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "SalaryStopData": {
+        "type": "object",
+        "required": [
+          "first_month",
+          "last_month",
+          "reason"
+        ],
+        "properties": {
+          "first_month": {
+            "type": "string",
+            "description": "The first reference month not launched.",
+            "example": "2026-11"
+          },
+          "last_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last one; `null` until the launches are resumed.",
+            "example": "2026-12"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Afastado"
+          }
+        }
+      },
+      "SalaryStopsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SalaryStopsData"
+          }
+        }
+      },
+      "SalaryStopsData": {
+        "type": "object",
+        "required": [
+          "stops",
+          "canceled_months",
+          "launched_months"
+        ],
+        "properties": {
+          "canceled_months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The reference months a stop takes off Contas a pagar."
+          },
+          "launched_months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The reference months a resume launches now."
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalaryStopData"
+            }
           }
         }
       },
@@ -113132,6 +114346,22 @@
           }
         }
       },
+      "SetSalaryLinesBody": {
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalaryLineBody"
+            },
+            "description": "Every line of the month: they take the place of the stored ones"
+          }
+        },
+        "additionalProperties": false
+      },
       "SetSaleAllocationsBody": {
         "type": "object",
         "required": [
@@ -113255,6 +114485,108 @@
           }
         }
       },
+      "SettleBothSidesBody": {
+        "type": "object",
+        "description": "One title of the active company; the other company's is found by the server",
+        "required": [
+          "title_id",
+          "version",
+          "account_id",
+          "other_account_id",
+          "amount",
+          "settled_on"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An account of the active company, not a credit card's"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above 0 and at most what is open in the oldest open installment",
+            "example": 100000,
+            "minimum": 1
+          },
+          "other_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An account of the other company, not a credit card's"
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Today (Brasília) or earlier, not before the opening of either account",
+            "example": "2026-12-14"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The receivable or the payable of a payment between the two companies"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The version of `title_id` the screen read",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
+      },
+      "SettledBothSidesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SettledBothSidesData"
+          }
+        }
+      },
+      "SettledBothSidesData": {
+        "type": "object",
+        "description": "The payment of both sides as the active company sees it",
+        "required": [
+          "id",
+          "settlement_id",
+          "other_company_name",
+          "amount",
+          "settled_on",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "other_company_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "settlement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The settlement of the active company"
+          }
+        }
+      },
       "SettlementBillData": {
         "type": "object",
         "required": [
@@ -113292,6 +114624,25 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/SettlementData"
+          }
+        }
+      },
+      "SettlementBothSidesData": {
+        "type": "object",
+        "description": "SOC-22: a balance between two companies paid in both at once; it is undone only in both",
+        "required": [
+          "id",
+          "company_name"
+        ],
+        "properties": {
+          "company_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The id to undo it by, in `/intercompany-settlements/both-sides/{id}/reverse`"
           }
         }
       },
@@ -113369,6 +114720,17 @@
               "$ref": "#/components/schemas/SettlementBillData"
             },
             "description": "Where each installment fell on a credit card's bills; empty without one"
+          },
+          "both_sides": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettlementBothSidesData",
+                "description": "Only on a live payment made in two companies at once: `DELETE /settlements/{id}` refuses it"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "card": {
             "oneOf": [
@@ -115526,6 +116888,32 @@
           "reversal_requested",
           "reverted"
         ]
+      },
+      "StopSalaryLaunchesBody": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reference month, `yyyy-mm`.",
+            "example": "2026-11"
+          },
+          "only_this_month": {
+            "type": "boolean",
+            "description": "`true` stops only `month`; absent or `false`, from it on until resumed."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "At least 3 characters.",
+            "example": "Afastado"
+          }
+        },
+        "additionalProperties": false
       },
       "SuggestionCandidateData": {
         "type": "object",
@@ -118781,6 +120169,13 @@
                 ],
                 "description": "Only in `GET /titles/{id}`: whether the caller may \"Não cobrar\" this inter-company title now\nin both companies at once (an owner of both, an open title, the other company not deleted);\nthe server still checks"
               },
+              "can_settle_both_sides": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both\ncompanies at once (`settlement:create` and `account:read` in both, an open title); the\nserver still checks"
+              },
               "not_charged": {
                 "type": "array",
                 "items": {
@@ -120721,7 +122116,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Cents; `null` answers 422 (only a termination stops the launches)."
+            "description": "Cents; `null` answers 422 (`salary-launches/stop` stops the launches)."
           },
           "salary_category_id": {
             "type": [
@@ -121743,6 +123138,15 @@
               }
             ]
           },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed",
+            "example": 11800
+          },
           "spot_price": {
             "oneOf": [
               {
@@ -122362,68 +123766,6 @@
         },
         "additionalProperties": false
       },
-      "UpdateSettlementBody": {
-        "type": "object",
-        "properties": {
-          "account_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "amount": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "example": 5000000
-          },
-          "card_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "Absent keeps the card, `null` clears it; a new `account_id` without it clears it too"
-          },
-          "discount": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "example": 0
-          },
-          "interest": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "example": 0
-          },
-          "settled_on": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date",
-            "description": "`settled_on` is the payment date: the day the money entered or left the account (PIX, bank transfer, boleto), as on the bank statement. It is never the invoice (NF-e) issue date nor the installment's due date. When the member has not given the payment date, ask for it; do not take it from a note. Tell the member, before the preview: \"A data da baixa é a data do pagamento: o dia em que o dinheiro entrou ou saiu da conta (PIX, transferência, boleto), como no extrato do banco. Não é a data de emissão da nota nem o vencimento da parcela.\"",
-            "example": "2026-10-03"
-          },
-          "version": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "example": 4
-          }
-        },
-        "additionalProperties": false
-      },
       "UpdateShiftBody": {
         "type": "object",
         "properties": {
@@ -122927,7 +124269,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Manual only"
+            "description": "Manual only; never changes, as `direction`"
           },
           "amount": {
             "type": [
@@ -122935,7 +124277,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Cents, > 0, capped",
+            "description": "Never changes, as `direction`",
             "example": 58000
           },
           "category_id": {
@@ -122958,7 +124300,7 @@
               "string",
               "null"
             ],
-            "description": "Accepted only to refuse a change (422 `invalid` when different)",
+            "description": "Never changes (422 `transaction_edit_ended` when different)",
             "example": "out"
           },
           "from_account_id": {
@@ -122967,7 +124309,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Transfer only: the Out side's account"
+            "description": "Transfer only: the Out side's account; never changes"
           },
           "occurred_on": {
             "type": [
@@ -122975,6 +124317,7 @@
               "null"
             ],
             "format": "date",
+            "description": "Never changes, as `direction`",
             "example": "2026-10-12"
           },
           "planting_id": {
@@ -122991,7 +124334,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Transfer only: the In side's account"
+            "description": "Transfer only: the In side's account; never changes"
           },
           "version": {
             "type": "integer",

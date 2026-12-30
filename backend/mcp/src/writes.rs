@@ -663,9 +663,6 @@ impl Assistant {
         let mut results = Vec::with_capacity(items.len());
         let mut stopped: Option<Value> = None;
         let mut unknown = false;
-        let titles = crate::corrections::titles_of(items).ok_or_else(|| {
-            ToolFailure::new("O lote mudou depois da prévia. Gere uma nova prévia.")
-        })?;
         for (index, item) in items.iter().enumerate() {
             if unknown {
                 let (method, path) = route(item);
@@ -678,21 +675,6 @@ impl Assistant {
             }
             if let Some(rest) = &stopped {
                 results.push(indexed(index, rest));
-                continue;
-            }
-            // A correction of a title whose earlier item was not applied would
-            // go without the title's version, over a title the preview did not see.
-            if let Some(title) = titles[index]
-                && let Some(earlier) = (0..index).find(|earlier| {
-                    titles[*earlier] == Some(title) && results[*earlier]["status"] != "done"
-                })
-            {
-                let stopped = if results[earlier]["code"] == EXPIRED {
-                    results[earlier].clone()
-                } else {
-                    json!({ "status": "pending", "message": crate::corrections::STOPPED_TITLE })
-                };
-                results.push(indexed(index, &stopped));
                 continue;
             }
             let method = item["method"]
@@ -849,11 +831,7 @@ impl Assistant {
                     .cloned()
             })
             .collect();
-        let outcome = crate::corrections::outcome(items, &results);
         let mut answer = json!({ "items": results });
-        if let Some(outcome) = outcome {
-            answer["outcome"] = json!(outcome);
-        }
         if !previewed.is_empty() {
             answer["previewed"] = Value::Array(previewed);
         }
@@ -864,7 +842,6 @@ impl Assistant {
 const ALREADY_WRITTEN: &str = "Já gravado.";
 pub const RESTARTING: &str = "O assistente está reiniciando. Em instantes, envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
 const LIMITED: &str = "Muitas solicitações do assistente. Espere {tempo} e envie de novo o lote inteiro, sem mudar nada, com a mesma confirmação, mesmo que ela tenha expirado. O que já foi gravado não se repete. Gere uma nova prévia só dos itens que responderem que a confirmação expirou.";
-const RESEND: &str = "envie de novo o lote inteiro";
 const SENT_BEFORE: &str = "Se este item já tinha sido enviado, confira na tela.";
 const NOTE_UNREAD: &str = "A nota foi enviada. Consulte a nota para ver a resposta da SEFAZ.";
 const CANCEL_UNREAD: &str =
@@ -894,13 +871,6 @@ fn wait(seconds: Option<u64>) -> String {
             hours => format!("{hours} horas"),
         },
     }
-}
-
-/// Whether an item's own message already says to send the whole batch again.
-pub fn asks_to_resend(result: &Value) -> bool {
-    result["message"]
-        .as_str()
-        .is_some_and(|message| message.contains(RESEND))
 }
 
 /// What the stop held back may have been written by an earlier send.

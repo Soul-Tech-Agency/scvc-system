@@ -4,6 +4,8 @@
 
 Rules reused: [finance, Accounts and transactions](../../../backend/crates/finance/docs/accounts-and-transactions.md), [finance, Titles, installments, and settlements](../../../backend/crates/finance/docs/titles-and-settlements.md), [planting expenses](../../../backend/crates/finance/docs/planting-expenses.md), [categories and report](../../../backend/crates/finance/docs/categories-and-report.md), [expense report](../../../backend/crates/finance/docs/expense-report.md), [finance Audit](../../../backend/crates/finance/docs/integration.md#audit), [document-attachments](document-attachments.md) (settlement receipts and their indicators).
 
+> **Ended in part (FIN-S7, 2026-12-29):** S2 (correcting a payment) and the assistant's batch correction of S4 no longer exist, and S1 takes only description, category and plantio. A payment is reversed with a reason and registered again ("Estornar e lançar de novo"); a lançamento or transfer is removed and registered again. AC-1, AC-5 and AC-12 to AC-24 below are history; past corrections and their audit are untouched.
+
 ## Problem
 
 "Uma coisa que precisa ser possível é corrigir os lançamentos do financeiro" (user, 2026-11-09). Today a manual lançamento and a transfer can only be created or removed, a settlement (baixa) can only be registered or reversed (estorno), and an account's opening balance and opening date lock after its first lançamento. Any typo is fixed by removing and typing again, and a settlement's typo also means reversing it first.

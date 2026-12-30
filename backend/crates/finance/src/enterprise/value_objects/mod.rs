@@ -110,6 +110,7 @@ pub mod quality_limit;
 pub mod reopen_reason;
 pub mod reversal_cause;
 pub mod reversal_reason;
+pub mod salary_line;
 pub mod service_pricing;
 pub mod service_statement_status;
 pub mod service_type;

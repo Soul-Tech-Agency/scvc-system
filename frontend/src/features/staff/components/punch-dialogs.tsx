@@ -54,6 +54,7 @@ function ReasonField({ control, autoFocus }: { control: Control<PunchInput, unkn
       control={control}
       name="reason"
       label="Motivo"
+      description="Não escreva sobre doença ou saúde."
       render={({ field, controlProps }) => (
         <>
           <Textarea {...controlProps} {...field} rows={2} autoFocus={autoFocus} className="max-md:text-base" />

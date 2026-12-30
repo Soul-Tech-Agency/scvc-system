@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::{PageRequest, RepositoryError};
@@ -75,11 +77,20 @@ pub trait EmployeePaymentRepository: Send + Sync {
         to_month: NaiveDate,
     ) -> Result<Vec<EmployeePayment>, RepositoryError>;
 
-    /// The registered Salário payments, of any origin, of one employee and reference month.
-    async fn registered_salaries(
+    /// The registered Salário payments, of any origin, and advances of one employee and reference
+    /// month.
+    async fn registered_salary_month(
         &self,
         company_id: Uuid,
         employee_id: Uuid,
         reference_month: NaiveDate,
     ) -> Result<Vec<EmployeePayment>, RepositoryError>;
+
+    /// For each registered scheduled salary among `salary_ids`, the sum of the registered
+    /// advances of its month taken off no registered salary; absent when there is none.
+    async fn undeducted_advances(
+        &self,
+        company_id: Uuid,
+        salary_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i64>, RepositoryError>;
 }

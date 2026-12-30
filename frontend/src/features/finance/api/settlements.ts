@@ -16,8 +16,6 @@ import {
 } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { refreshTitleQueries } from "./titles";
-import type { UpdateSettlementBody } from "./correction-contract";
-import { documentKeys } from "../documents/api/keys";
 
 export type Settlement = components["schemas"]["SettlementData"];
 export type RegisterSettlementBody = components["schemas"]["RegisterSettlementBody"];
@@ -45,23 +43,6 @@ export async function removeSettlement({ id, reason }: Reversal, companyId?: str
       headers: companyHeaders(companyId),
     }),
   ).data;
-}
-
-export async function updateSettlement(id: string, body: UpdateSettlementBody): Promise<Settlement> {
-  return dataOf(await api.PATCH("/settlements/{id}", { params: { path: { id } }, body })).data;
-}
-
-export function useUpdateSettlement() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: UpdateSettlementBody }) => updateSettlement(id, body),
-    onSuccess: () =>
-      Promise.all([
-        refreshAfterSettlement(queryClient),
-        queryClient.invalidateQueries({ queryKey: documentKeys.all }),
-      ]),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-  });
 }
 
 export function refreshAfterSettlement(queryClient: QueryClient) {

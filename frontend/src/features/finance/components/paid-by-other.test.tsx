@@ -13,6 +13,7 @@ import { restrictedTo } from "@/test/render";
 import { canOfferNotCharged } from "../api/not-charged";
 import { paidByOtherSchema } from "../schemas/paid-by-other-schema";
 import { SETTLEMENT_ID, TITLE_ID, aSettlement, aTitle, anAccount, anInstallment } from "../test/factories";
+import { anEmployeePayment, serveEmployeePayment } from "../test/employee-payments";
 import { giveReason, renderPage, serveAccounts, serveCards, serveCategories, servePartners, serveTitle, servePayables } from "../test/helpers";
 import { AccountsPage } from "./accounts-page";
 import { TitlePage } from "./title-page";
@@ -302,6 +303,7 @@ describe("a bill someone else paid", () => {
 
   it("takes only the answer no for a payroll bill", async () => {
     title = aTitle({ origin: "employee_payment", origin_id: PERSON_ID, payroll: true });
+    serveEmployeePayment(() => anEmployeePayment());
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     const dialog = await openDialog();
     expect(within(dialog).getByRole("radio", { name: "Sim, reembolsar" })).toBeDisabled();
@@ -460,7 +462,7 @@ describe("a payment under a label", () => {
     renderPage(<TitlePage id={TITLE_ID} kind="payable" />);
     expect(await screen.findByText("Pago com cartão de outra pessoa: Cartão Exemplo")).toBeInTheDocument();
     expect(screen.getByText("não movimenta conta")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Editar a baixa|Estornar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Corrigir a baixa|Estornar/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Desfazer pagamento de 10/01/2026" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Desfazer pagamento feito por Cartão Exemplo?" });
     expect(dialog).toHaveTextContent(/R\$\s90,00 da parcela 1 voltam a ficar em aberto\. Nenhuma conta muda de saldo\./);

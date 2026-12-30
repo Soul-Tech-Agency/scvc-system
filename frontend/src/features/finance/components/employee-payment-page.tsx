@@ -35,6 +35,7 @@ import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { employeeLink, isPaymentOverdue, paymentDueOn } from "./employee-payments-page";
 import { EmployeePaymentStatusBadge, TitleBadges } from "./finance-badges";
 import { RowActions, type RowAction } from "./row-actions";
+import { AdvanceExcess, SALARY_ADVANCE_TEXTS, SalaryLines, UndeductedAdvances } from "./salary-advances";
 import { StatusBlock } from "./status-block";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -145,6 +146,8 @@ function PaymentView({ payment, onCanceled }: { payment: EmployeePayment; onCanc
           <p>{EMPLOYEE_PAYMENT_TEXTS.canceledText}</p>
         </StatusBlock>
       )}
+      <UndeductedAdvances payment={payment} />
+      <AdvanceExcess payment={payment} />
       <section aria-labelledby="o-pagamento" className="flex flex-col gap-3">
         <h2 id="o-pagamento" className="text-lg font-semibold">
           {EMPLOYEE_PAYMENT_TEXTS.about}
@@ -159,7 +162,11 @@ function PaymentView({ payment, onCanceled }: { payment: EmployeePayment; onCanc
             </>
           ) : null}
           <LabeledValue label="Mês de referência" value={formatYearMonth(payment.reference_month)} />
+          <SalaryLines payment={payment} />
           <LabeledValue label="Valor" value={<Money value={payment.amount} />} />
+          {payment.deducted_amount !== null ? (
+            <LabeledValue label={SALARY_ADVANCE_TEXTS.taken} value={<Money value={payment.deducted_amount} />} />
+          ) : null}
           <LabeledValue label="Categoria" value={payment.category_name ?? REMOVED_CATEGORY_LABEL} />
           <LabeledValue label="Observações" value={payment.notes} />
           <LabeledValue label="Registrado em" value={<DateTime value={payment.created_at} format="date" />} />

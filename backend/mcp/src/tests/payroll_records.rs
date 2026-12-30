@@ -284,7 +284,6 @@ async fn a_full_scope_never_previews_a_write_that_touches_the_payroll() {
         } }),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": OPEN_TITLE }, "body": { "category_id": PAYROLL_CATEGORY } }),
         json!({ "operation_id": "finance_title_update", "path_params": { "id": PAYROLL_TITLE }, "body": { "description": "Outra" } }),
-        json!({ "operation_id": "finance_settlement_update", "path_params": { "id": PAYROLL_SETTLEMENT }, "body": { "amount": 100 } }),
         json!({ "operation_id": "finance_settlement_remove", "path_params": { "id": PAYROLL_SETTLEMENT }, "body": { "reason": "Lançada em duplicidade." } }),
         json!({ "operation_id": "finance_settlement_register", "body": {
             "title_id": PAYROLL_TITLE, "installment_number": 1, "account_id": OPEN_SETTLEMENT,

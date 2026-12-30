@@ -123,7 +123,7 @@ use crate::application::repositories::traits::settlement_repository::{
 };
 use crate::application::repositories::traits::shareholder_repository::ShareholderRepository;
 use crate::application::repositories::traits::sharing_repository::{
-    PaymentView, SharingRepository,
+    BothSidesLabel, PaymentView, SharingRepository,
 };
 use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::application::repositories::traits::transaction_repository::TransactionRepository;
@@ -491,6 +491,7 @@ pub struct Labels {
     transaction_cards: HashMap<Uuid, CardLabel>,
     settlement_cards: HashMap<Uuid, CardLabel>,
     settlement_bills: HashMap<Uuid, Vec<SettlementBill>>,
+    both_sides: HashMap<Uuid, BothSidesLabel>,
     categories: HashMap<Uuid, Category>,
     tickets: HashMap<Uuid, String>,
     contracts: HashMap<Uuid, Contract>,
@@ -591,6 +592,11 @@ impl Labels {
 
     pub fn settlement_card(&self, settlement_id: Uuid) -> Option<&CardLabel> {
         self.settlement_cards.get(&settlement_id)
+    }
+
+    /// The payment in two companies this settlement is one side of, while it is live in both.
+    pub fn both_sides(&self, settlement_id: Uuid) -> Option<&BothSidesLabel> {
+        self.both_sides.get(&settlement_id)
     }
 
     pub fn set_settlement_card(&mut self, settlement_id: Uuid, card: Option<CardLabel>) {
@@ -898,6 +904,10 @@ pub async fn load_labels(
         labels.settlement_cards = repositories
             .cards
             .of_settlements(company_id, &marked)
+            .await?;
+        labels.both_sides = repositories
+            .sharing
+            .paid_on_both_sides(company_id, &marked)
             .await?;
         let on_credit: Vec<Uuid> = labels
             .settlement_cards

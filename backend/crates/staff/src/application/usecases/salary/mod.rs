@@ -4,8 +4,10 @@ pub mod edit_amount;
 pub mod launches;
 pub mod preview;
 pub mod replaced;
+pub mod resume;
 pub mod run;
 pub mod settled;
+pub mod stop;
 #[cfg(test)]
 mod tests;
 
@@ -122,6 +124,18 @@ pub(crate) async fn first_set(
     })
 }
 
+/// The month of a stop or a resume.
+pub(crate) fn required_month(month: Option<&str>) -> Result<Month, UseCaseError> {
+    let text = month
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or_else(|| DomainError::Invalid {
+            field: "month",
+            message: "Informe o mês.".to_string(),
+        })?;
+    Ok(Month::parse(text)?)
+}
+
 /// A month still being launched is a conflict to retry, not invalid data.
 pub(crate) fn pending_is_a_conflict(error: UseCaseError) -> UseCaseError {
     match error {
@@ -137,14 +151,14 @@ pub(crate) fn pending_is_a_conflict(error: UseCaseError) -> UseCaseError {
 }
 
 /// The terms after an admission moved back from `admitted_before`: the months it opens past
-/// their due date, that neither the ledger (`held`) nor finance has, are asked about as at a
-/// first set (FOL F2b). `employee` has the new admission.
+/// their due date, not `taken` by the ledger or by a stop and not in finance, are
+/// asked about as at a first set (FOL F2b). `employee` has the new admission.
 pub(crate) async fn opened_by_admission(
     finance: &dyn FinanceDirectory,
     employee: &Employee,
     terms: SalaryTerms,
     admitted_before: chrono::NaiveDate,
-    held: &BTreeSet<Month>,
+    taken: impl Fn(&PlannedMonth) -> bool,
     today: chrono::NaiveDate,
     previous_month_paid: Option<bool>,
 ) -> Result<FirstSet, UseCaseError> {
@@ -161,7 +175,7 @@ pub(crate) async fn opened_by_admission(
         .filter(|month| {
             month.due_month < first_before
                 && month.due_on < today
-                && !held.contains(&month.due_month)
+                && !taken(month)
                 && !in_finance.contains(&month.reference_month)
         })
         .collect();
@@ -185,6 +199,28 @@ pub(crate) async fn opened_by_admission(
         paid_reference_month: None,
         previous_month,
     })
+}
+
+/// The reference months from the admission on whose `Salário` has a payment in finance, partial
+/// included. Read before the transaction (E5-4).
+pub(crate) async fn months_with_payment(
+    finance: &dyn FinanceDirectory,
+    employee: &Employee,
+) -> Result<BTreeSet<Month>, UseCaseError> {
+    if employee.salary().is_none() || employee.is_removed() {
+        return Ok(BTreeSet::new());
+    }
+    Ok(finance
+        .salary_payments_since(
+            employee.company_id(),
+            employee.partner_id(),
+            Month::of(employee.admitted_on()).first_day(),
+        )
+        .await?
+        .into_iter()
+        .filter(|payment| payment.has_settlement)
+        .map(|payment| Month::of(payment.reference_month))
+        .collect())
 }
 
 /// The reference months of the employee's window, widened to C + 2, that finance already holds a registered

@@ -323,7 +323,12 @@ async fn the_interest_and_the_discounts_are_of_this_month_and_one_read() {
         discount_given: 45,
     };
     world.sources.change(|figures| {
-        figures.interest_and_discounts = [(this_month, of(1_600)), (last_month, of(9_999))].into();
+        figures.interest_and_discounts = [
+            ((this_month, true), of(1_600)),
+            ((this_month, false), of(700)),
+            ((last_month, true), of(9_999)),
+        ]
+        .into();
     });
     let cards = [
         "finance.interest_paid",
@@ -333,20 +338,43 @@ async fn the_interest_and_the_discounts_are_of_this_month_and_one_read() {
     ]
     .map(|id| card(metric(id, json!({}))));
 
-    let found: Vec<String> = values_as(&world, &world.owner(), MERCHANT, &cards)
-        .await
-        .into_iter()
-        .map(|answer| match answer.state {
-            CardState::Ok {
-                shown: Shown::Value(value),
-                ..
-            } => value,
-            other => panic!("{other:?}"),
-        })
-        .collect();
+    let read = async |actor: Actor| -> Vec<(String, bool)> {
+        values_as(&world, &actor, MERCHANT, &cards)
+            .await
+            .into_iter()
+            .map(|answer| match answer.state {
+                CardState::Ok {
+                    shown: Shown::Value(value),
+                    ..
+                } => (value, answer.payroll_hidden),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    let shown =
+        |values: [(&str, bool); 4]| values.map(|(value, hidden)| (value.to_owned(), hidden));
 
-    assert_eq!(found, ["16.00", "20.50", "3.00", "0.45"]);
+    let whole = [
+        ("16.00", false),
+        ("20.50", false),
+        ("3.00", false),
+        ("0.45", false),
+    ];
+    assert_eq!(read(world.owner()).await, shown(whole));
     assert_eq!(world.sources.calls(), ["interest_and_discounts"]);
+    for payroll in ["payroll:read", "payroll_summary:read"] {
+        let member = world.member(&["finance_report:read", payroll]);
+        assert_eq!(read(member).await, shown(whole));
+    }
+    assert_eq!(
+        read(world.member(&["finance_report:read"])).await,
+        shown([
+            ("7.00", true),
+            ("20.50", false),
+            ("3.00", true),
+            ("0.45", false),
+        ])
+    );
 }
 
 #[tokio::test]

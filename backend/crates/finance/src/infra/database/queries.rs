@@ -550,7 +550,7 @@ pub async fn find_salary_payment_months(
 
 /// The registered `Salary` payments of one employee (`partner_id`) in the company with a reference
 /// month from `from_reference_month` on, of any origin, oldest first; canceled payments and other
-/// kinds are left out (ADR 0015 C1-S3, `FinanceDirectory::salary_payments_since`). Read-only.
+/// kinds are left out; the amount is the one before the advances (ADR 0015 C1-S3, `FinanceDirectory::salary_payments_since`). Read-only.
 pub async fn find_salary_payments_since(
     pool: &PgPool,
     company_id: Uuid,
@@ -558,7 +558,7 @@ pub async fn find_salary_payments_since(
     from_reference_month: NaiveDate,
 ) -> Result<Vec<SalaryPayment>, RepositoryError> {
     let rows: Vec<(NaiveDate, String, i64, bool)> = sqlx::query_as(
-        "SELECT p.reference_month, p.origin, p.amount,
+        "SELECT p.reference_month, p.origin, COALESCE(p.gross_amount, p.amount),
                 EXISTS (
                     SELECT 1 FROM finance.titles t
                     JOIN finance.settlements s ON s.title_id = t.id AND s.deleted_at IS NULL

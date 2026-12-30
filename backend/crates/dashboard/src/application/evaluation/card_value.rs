@@ -83,4 +83,6 @@ pub struct CardValue {
     pub id: Uuid,
     pub state: CardState,
     pub harvests: Vec<Harvest>,
+    /// The payroll amounts were left out: the member does not read payroll.
+    pub payroll_hidden: bool,
 }

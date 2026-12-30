@@ -14,6 +14,7 @@ use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::services::salary_ledger::{LedgerCommand, LedgerEffects, decide};
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary_history::SalaryHistory;
+use crate::enterprise::value_objects::salary_stops::SalaryStops;
 
 fn open_for_retry(launch: &SalaryLaunch) -> bool {
     matches!(
@@ -33,6 +34,15 @@ pub(super) fn into_repository(error: UseCaseError) -> RepositoryError {
 impl FakeStore {
     pub fn history_of(&self, employee_id: Uuid) -> SalaryHistory {
         self.histories
+            .lock()
+            .unwrap()
+            .get(&employee_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn stops_of(&self, employee_id: Uuid) -> SalaryStops {
+        self.stops
             .lock()
             .unwrap()
             .get(&employee_id)
@@ -60,12 +70,19 @@ impl FakeStore {
             employee,
             &self.rows_of(employee.id()),
             &history,
+            &self.stops_of(employee.id()),
             command,
             origin,
             now,
         )?;
         if let Some(changed) = &effects.history {
             self.histories
+                .lock()
+                .unwrap()
+                .insert(employee.id(), changed.clone());
+        }
+        if let Some(changed) = &effects.stops {
+            self.stops
                 .lock()
                 .unwrap()
                 .insert(employee.id(), changed.clone());
@@ -258,6 +275,23 @@ impl SalaryLedgerRepository for FakeStore {
             .collect();
         rows.reverse();
         Ok(paginate(rows, page))
+    }
+
+    async fn stops(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<SalaryStops, RepositoryError> {
+        Ok(
+            if self
+                .employee(employee_id)
+                .is_some_and(|employee| employee.company_id() == company_id)
+            {
+                self.stops_of(employee_id)
+            } else {
+                SalaryStops::default()
+            },
+        )
     }
 
     async fn held_months(

@@ -174,11 +174,12 @@ pub trait FinanceFigures: Send {
     /// What the credit cards owe, card by card, never below zero.
     async fn cards_owed(&mut self, call: SourceCall) -> Result<i128, UseCaseError>;
 
-    /// Of the payments made in the window and not undone.
+    /// Of the payments made in the window and not undone, those of payroll only when asked.
     async fn interest_and_discounts(
         &mut self,
         call: SourceCall,
         window: MonthWindow,
+        with_payroll: bool,
     ) -> Result<InterestAndDiscounts, UseCaseError>;
 
     /// One not removed, whether or not it owes.

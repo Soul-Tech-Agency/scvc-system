@@ -96,7 +96,7 @@ export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
   done: "Pagamento registrado.",
   cleared: "Pagamento registrado. Formulário limpo.",
   advanceHelp:
-    "Cada vale é um pagamento. O salário que você registrar depois é o que foi pago naquele dia: o sistema não desconta nada.",
+    "Cada vale é um pagamento. Ele é descontado do salário do mês de referência, quando o salário é lançado automaticamente.",
   correctMonth: "Corrigir o mês",
   daysHelp: "Dias inteiros ou meios dias.",
   payment: "Como foi pago",
@@ -113,6 +113,15 @@ export function salaryAutoCancelNotice(month: string): string {
 
 export function salarySettledNotice(month: string): string {
   return `Já existe um salário lançado para ${formatYearMonth(month)}. Ele já tem baixa e não será cancelado. Confira se este pagamento não fica repetido.`;
+}
+
+export function advanceDeductedNotice(month: string): string {
+  return `Este vale será descontado do salário de ${formatYearMonth(month)}, que ainda não foi pago.`;
+}
+
+export function advanceByHandNotice(month: string, amount: number | null): string {
+  const value = amount !== null && amount > 0 ? formatMoney(amount) : "o valor do vale";
+  return `O salário de ${formatYearMonth(month)} já tem pagamento e não muda. Este vale não será descontado: acerte ${value} à mão.`;
 }
 
 export function salaryDuplicateDone(duplicate: SalaryDuplicate | null | undefined): string {
@@ -306,10 +315,18 @@ function PaymentStep({
   const monthValue = useWatch({ control: form.control, name: "month" });
   const canReadPayments = useCan("employee_payment:read");
   const launched = useScheduledSalaryLaunched(
-    kind === "salary" ? (employeeId ?? null) : null,
+    kind === "salary" || kind === "advance" ? (employeeId ?? null) : null,
     typeof monthValue === "string" ? monthValue : null,
     { enabled: canReadPayments },
   );
+  const launchedNotice = (month: string, outcome: "canceled" | "warning") => {
+    if (kind === "advance") {
+      return outcome === "canceled"
+        ? advanceDeductedNotice(month)
+        : advanceByHandNotice(month, typeof amount === "number" ? amount : null);
+    }
+    return outcome === "canceled" ? salaryAutoCancelNotice(month) : salarySettledNotice(month);
+  };
   const halves = daily ? parseHalfDays(days) : null;
   const echo = typeof monthValue === "string" ? referenceMonthEcho(kind, monthValue) : null;
 
@@ -411,7 +428,7 @@ function PaymentStep({
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>
-              {launched.data === "canceled" ? salaryAutoCancelNotice(monthValue) : salarySettledNotice(monthValue)}
+              {launchedNotice(monthValue, launched.data)}
             </AlertDescription>
           </Alert>
         ) : null}

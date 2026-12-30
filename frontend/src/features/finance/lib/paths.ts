@@ -64,6 +64,7 @@ export const OPERATION_PATHS = {
   employeePayments: "/financeiro/pagamentos-a-funcionarios",
   newEmployeePayment: "/financeiro/pagamentos-a-funcionarios/novo",
   employeePaymentsSummary: "/financeiro/pagamentos-a-funcionarios/resumo",
+  monthSalaries: "/financeiro/pagamentos-a-funcionarios/salarios",
 } as const;
 
 export function titleListPath(kind: "payable" | "receivable"): string {

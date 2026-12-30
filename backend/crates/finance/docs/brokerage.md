@@ -67,7 +67,7 @@ COR K10 (user, 2026-12-29: both may be chosen, per contract). `brokerage.on_net`
 
 COR K6 (user, 2026-12-29). `POST /settlements` on a broker's payable takes `commissions: [{ commission_id, amount }]`, optional: the commissions this payment settles. Each is a counted commission of that brokerage with something open, marked once, for at most what is open; `amount` is their sum (`invalid` on `commissions`). The installment's limit still holds: the total paid never passes the balance. Kept in `finance.settlement_commissions`.
 
-A commission was paid, first, what live payments marked on it; then, oldest first (`earned_on`, `created_at`, `id`), what the payable settled without a mark, including every payment made before this rule and every offset. Reversing a payment frees exactly what it marked. A mark on a commission canceled later counts as not marked. The amount of a marked payment can't be corrected (`settlement_marks_commissions`): reverse it and register it again. Paying with another company's account takes no mark.
+A commission was paid, first, what live payments marked on it; then, oldest first (`earned_on`, `created_at`, `id`), what the payable settled without a mark, including every payment made before this rule and every offset. Reversing a payment frees exactly what it marked. A mark on a commission canceled later counts as not marked. A payment is never corrected, marked or not (`settlement_edit_ended`): reverse it, which frees its marks, and register it again, marking the commissions anew. Paying with another company's account takes no mark.
 
 ## Changing a brokerage
 

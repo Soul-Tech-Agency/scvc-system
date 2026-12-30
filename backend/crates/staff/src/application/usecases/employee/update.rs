@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
@@ -14,8 +15,8 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::usecases::salary::{
-    access, check_category, first_set, opened_by_admission, paid_reference_months,
-    pending_is_a_conflict, salary_set_action,
+    access, check_category, first_set, months_with_payment, opened_by_admission,
+    paid_reference_months, pending_is_a_conflict, salary_set_action,
 };
 use crate::application::usecases::{subjects, unique};
 use crate::enterprise::entities::employee::Employee;
@@ -206,19 +207,24 @@ impl UpdateEmployeeUseCase {
                 )
                 .await?
             } else {
-                let held = self
+                let held: BTreeSet<Month> = self
                     .salary
                     .ledger
                     .held_months(actor.company_id(), employee.id())
                     .await?
                     .into_iter()
                     .collect();
+                let stops = self
+                    .salary
+                    .ledger
+                    .stops(actor.company_id(), employee.id())
+                    .await?;
                 opened_by_admission(
                     self.salary.finance.as_ref(),
                     &employee,
                     terms,
                     before.admitted_on(),
-                    &held,
+                    |month| held.contains(&month.due_month) || stops.covers(month.reference_month),
                     today,
                     request.previous_month_paid,
                 )
@@ -304,6 +310,7 @@ impl UpdateEmployeeUseCase {
             ));
         }
         let paid = paid_reference_months(self.salary.finance.as_ref(), &employee, today).await?;
+        let with_payment = months_with_payment(self.salary.finance.as_ref(), &employee).await?;
         // A new amount applies from a reference month (AC-46); what was already paid for it
         // is read once, before the transaction (E5-4).
         let raise = match (before_terms, employee.salary()) {
@@ -350,6 +357,7 @@ impl UpdateEmployeeUseCase {
                     today,
                     retry_rejected: terms_changed,
                     paid,
+                    with_payment,
                     raise,
                 },
                 actor,

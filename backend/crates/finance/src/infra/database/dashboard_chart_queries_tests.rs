@@ -1137,7 +1137,7 @@ async fn interest_and_discounts_are_a_figure_and_stay_in_the_category_of_the_bil
 
     let totals = async |company_id: Uuid, from: &str, until: &str| {
         let mut conn = pool.acquire().await.unwrap();
-        find_interest_and_discounts(&mut conn, company_id, date(from), date(until))
+        find_interest_and_discounts(&mut conn, company_id, date(from), date(until), false)
             .await
             .unwrap()
     };
@@ -1164,6 +1164,46 @@ async fn interest_and_discounts_are_a_figure_and_stay_in_the_category_of_the_bil
     );
     assert_eq!(another, InterestAndDiscountTotals::default());
     assert_eq!(paid(&in_report.unwrap(), false), 81_600);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_interest_of_payroll_is_only_for_who_reads_payroll(pool: PgPool) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let bank = account(&pool, company_id, "Banco", 0, "2026-01-01").await;
+    let energy = new_category(&pool, company_id, "Energia", CategoryKind::Expense).await;
+    let payroll = new_category(&pool, company_id, "Folha", CategoryKind::Expense).await;
+    let mark = format!("UPDATE finance.categories SET is_payroll = true WHERE id = '{payroll}'");
+    run(&pool, &mark).await;
+    let installments = [("2026-03-10", 80_000, 80_000)];
+    for (category_id, interest, discount) in [(energy, 1_600, 30), (payroll, 9_000, 400)] {
+        let bill = title(&pool, company_id, "payable", category_id, &installments).await;
+        let amounts = (80_000, interest, discount);
+        pay_with(&pool, (company_id, bank), bill, amounts, "2026-03-10").await;
+    }
+    let salary = title(&pool, company_id, "payable", energy, &installments).await;
+    let own = (company_id, bank);
+    pay_with(&pool, own, salary, (80_000, 70, 5), "2026-03-10").await;
+    run(
+        &pool,
+        &format!(
+            "UPDATE finance.titles SET origin = 'employee_payment', origin_id = gen_random_uuid()
+             WHERE id = '{salary}'"
+        ),
+    )
+    .await;
+
+    let paid = async |with_payroll: bool| {
+        let mut conn = pool.acquire().await.unwrap();
+        let (from, until) = (date("2026-03-01"), date("2026-04-01"));
+        let found = find_interest_and_discounts(&mut conn, company_id, from, until, with_payroll)
+            .await
+            .unwrap();
+        (found.interest_paid, found.discount_obtained)
+    };
+
+    assert_eq!(paid(false).await, (1_600, 30));
+    assert_eq!(paid(true).await, (10_670, 435));
 }
 
 #[sqlx::test(migrations = false)]

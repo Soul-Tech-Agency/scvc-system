@@ -230,9 +230,7 @@ describe("RunsPage", () => {
     expect(scroller).toContainElement(table);
     expect(within(table).getByRole("columnheader", { name: "Funcionários" })).toHaveClass("hidden", "lg:table-cell");
     expect(within(table).getByText("5 funcionários")).toHaveClass("lg:hidden");
-    // D5: inside the scroll region the header must not stick over the first row.
     expect(scroller).toHaveClass("[&_th]:static");
-    // D3b: the region is the containing block of the header's sr-only labels, so they cannot widen the page.
     expect(scroller).toHaveClass("relative");
     const hiddenLabels = Array.from(table.querySelectorAll("th .sr-only"));
     expect(hiddenLabels.length).toBeGreaterThan(0);
@@ -247,7 +245,6 @@ describe("RunsPage", () => {
 
     const table = await screen.findByRole("table", { name: "Lista de folhas de pagamento" });
     expect(screen.queryByRole("region", { name: "Lista de folhas de pagamento" })).not.toBeInTheDocument();
-    // D5: no scroll container around the table, so the sticky header sticks to the page, not over the first row.
     for (let node = table.parentElement; node && node !== document.body; node = node.parentElement) {
       expect(node.className).not.toMatch(/overflow-(x-)?(auto|scroll|hidden)/);
     }

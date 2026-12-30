@@ -2506,6 +2506,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/titles/{id}/not-charged/preview"
                 && path != "/intercompany-settlements/preview"
                 && path != "/intercompany-settlements/{id}/reverse"
+                && path != "/intercompany-settlements/both-sides/{id}/reverse"
                 && path != "/card-accounts/preview"
                 && path != "/offsets/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
@@ -2551,6 +2552,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/partner-contracts/seller-balance"
                 && path != "/sharing-links"
                 && path != "/offered-accounts"
+                && path != "/intercompany-settlements/differing"
             {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
@@ -2607,6 +2609,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/titles/{id}/paid-by-other",
                     "/titles/{id}/not-charged",
                     "/intercompany-settlements",
+                    "/intercompany-settlements/both-sides",
                 ]
                 .contains(&path.as_str())
                     && method == "post"
@@ -8072,7 +8075,7 @@ mod qa_s1c {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_settlement_is_corrected_in_place_through_patch(pool: PgPool) {
+async fn a_settlement_is_no_longer_corrected_and_is_reversed_and_registered_again(pool: PgPool) {
     let api = api(&pool).await;
     let brasil = api
         .created(
@@ -8108,86 +8111,52 @@ async fn a_settlement_is_corrected_in_place_through_patch(pool: PgPool) {
         .await;
     let uri = format!("/settlements/{}", id(&settlement));
 
-    for unknown in [
-        json!({ "version": 1, "title_id": title["id"] }),
-        json!({ "version": 1, "installment_number": 2 }),
-    ] {
-        let (status, code) = api.error(Method::PATCH, &uri, Some(unknown)).await;
-        assert_eq!(
-            (status, code.as_str()),
-            (StatusCode::BAD_REQUEST, "bad_request")
-        );
-    }
+    let old_screen = json!({
+        "version": 1, "amount": 50_000, "interest": 0, "discount": 0,
+        "settled_on": "2026-10-03", "account_id": sicredi["id"], "card_id": null
+    });
     let (status, _) = api
         .call(
             Some(&["settlement:create", "settlement:delete", "settlement:read"]),
             Method::PATCH,
             &uri,
-            Some(json!({ "amount": 50_000 })),
+            Some(old_screen.clone()),
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, code) = api
-        .error(
-            Method::PATCH,
-            &uri,
-            Some(json!({ "version": 0, "amount": 50_000 })),
-        )
-        .await;
-    assert_eq!((status, code.as_str()), (StatusCode::CONFLICT, "conflict"));
-    let (status, code) = api
-        .error(Method::PATCH, &uri, Some(json!({ "amount": 52_000 })))
-        .await;
+    for body in [old_screen, json!({ "amount": 48_000 }), json!({})] {
+        let (status, body) = api.owner(Method::PATCH, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            body["error"],
+            json!({
+                "code": "settlement_edit_ended",
+                "message": "A baixa não é mais corrigida. Estorne com o motivo e registre outra."
+            })
+        );
+    }
+    let unknown = format!("/settlements/{}", Uuid::now_v7());
     assert_eq!(
-        (status, code.as_str()),
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "settlement_exceeds_installment"
-        )
+        api.error(Method::PATCH, &unknown, Some(json!({}))).await,
+        (StatusCode::NOT_FOUND, "not_found".to_string())
     );
-    let (status, code) = api
-        .error(
-            Method::PATCH,
-            &format!("/settlements/{}", Uuid::now_v7()),
-            Some(json!({ "amount": 1 })),
-        )
-        .await;
-    assert_eq!(
-        (status, code.as_str()),
-        (StatusCode::NOT_FOUND, "not_found")
-    );
+    let kept = api.ok(Method::GET, &uri, None).await;
+    assert_eq!(kept["data"]["amount"], 48_000);
 
-    let corrected = api
-        .ok(
-            Method::PATCH,
-            &uri,
-            Some(json!({
-                "version": 1, "amount": 50_000, "settled_on": "2026-10-03", "account_id": sicredi["id"]
-            })),
-        )
-        .await;
-    let detail = api
-        .ok(Method::GET, &format!("/titles/{}", id(&title)), None)
-        .await;
-    let accounts = api.ok(Method::GET, "/accounts", None).await;
-
-    assert_eq!(corrected["data"]["id"], settlement["id"]);
-    assert_eq!(corrected["data"]["account_name"], "Sicredi PJ");
-    assert_eq!(corrected["data"]["net"], 50_000);
-    assert_eq!(corrected["data"]["settled_on"], "2026-10-03");
-    assert_eq!(detail["data"]["status"], "settled");
-    assert_eq!(detail["data"]["version"], 2);
-    let balance = |name: &str| {
-        accounts["data"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|account| account["name"] == name)
-            .unwrap()["balance"]
-            .clone()
-    };
-    assert_eq!(balance("Banco do Brasil PF"), 0);
-    assert_eq!(balance("Sicredi PJ"), -50_000);
+    api.ok(Method::DELETE, &uri, reversal()).await;
+    let title_uri = format!("/titles/{}", id(&title));
+    let open = api.ok(Method::GET, &title_uri, None).await;
+    assert_eq!(open["data"]["installments"][0]["open"], 50_000);
+    api.created(
+        "/settlements",
+        json!({
+            "title_id": title["id"], "installment_number": 1, "account_id": sicredi["id"],
+            "amount": 50_000, "settled_on": "2026-10-03"
+        }),
+    )
+    .await;
+    let settled = api.ok(Method::GET, &title_uri, None).await;
+    assert_eq!(settled["data"]["status"], "settled");
 }
 
 #[sqlx::test(migrations = false)]
@@ -8336,31 +8305,38 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
         )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    let (status, body) = api
-        .owner(
-            Method::PATCH,
-            &uri,
-            Some(json!({ "version": 0, "direction": "in" })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(body["error"]["field"], "direction");
+    for money in [
+        json!({ "version": 0, "direction": "in" }),
+        json!({ "version": 0, "amount": 58_000, "description": "Conserto" }),
+        json!({ "version": 0, "occurred_on": "2026-10-12" }),
+        json!({ "version": 0, "account_id": caixa["id"] }),
+    ] {
+        let (status, body) = api.owner(Method::PATCH, &uri, Some(money)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            body["error"],
+            json!({
+                "code": "transaction_edit_ended",
+                "message": "Conta, valor, data e entrada ou saída de um lançamento não são mais corrigidos. Remova o lançamento e registre outro."
+            })
+        );
+    }
 
     let corrected = api
         .ok(
             Method::PATCH,
             &uri,
             Some(json!({
-                "version": 0, "amount": 58_000, "occurred_on": "2026-10-12",
-                "description": "Conserto do secador", "category_id": repair, "account_id": caixa["id"]
+                "version": 0, "amount": 85_000, "occurred_on": "2026-10-10",
+                "description": "Conserto do secador", "category_id": repair, "account_id": sicredi["id"]
             })),
         )
         .await;
     assert_eq!(corrected["data"]["id"], light["id"]);
     assert_eq!(corrected["data"]["version"], 1);
-    assert_eq!(corrected["data"]["account_name"], "Caixa");
+    assert_eq!(corrected["data"]["account_name"], "Sicredi PJ");
     assert_eq!(corrected["data"]["category_name"], "Manutenção");
-    assert_eq!(corrected["data"]["balance_after"], -58_000);
+    assert_eq!(corrected["data"]["balance_after"], 15_000);
     let (status, code) = api
         .error(
             Method::PATCH,
@@ -8385,15 +8361,15 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
         )
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(body["error"]["field"], "to_account_id");
+    assert_eq!(body["error"]["code"], "transaction_edit_ended");
     let side = api
         .ok(
             Method::PATCH,
             &format!("/transactions/{incoming}"),
-            Some(json!({ "version": 0, "amount": 45_000, "description": "Retirada" })),
+            Some(json!({ "version": 0, "amount": 50_000, "description": "Retirada" })),
         )
         .await;
-    assert_eq!(side["data"]["amount"], 45_000);
+    assert_eq!(side["data"]["description"], "Retirada");
     assert_eq!(side["data"]["counterpart_account_name"], "Sicredi PJ");
     assert_eq!(side["data"]["version"], 1);
     let accounts = api.ok(Method::GET, "/accounts", None).await;
@@ -8406,8 +8382,8 @@ async fn a_transaction_and_a_transfer_are_corrected_in_place_through_patch(pool:
             .unwrap()["balance"]
             .clone()
     };
-    assert_eq!(balance("Sicredi PJ"), 100_000 - 45_000);
-    assert_eq!(balance("Caixa"), -58_000 + 45_000);
+    assert_eq!(balance("Sicredi PJ"), 100_000 - 85_000 - 50_000);
+    assert_eq!(balance("Caixa"), 50_000);
 }
 
 #[path = "card_account_qa_tests.rs"]

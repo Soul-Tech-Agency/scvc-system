@@ -114,11 +114,12 @@ Money (group Financeiro). `{tipo}` is `contas-a-pagar` or `contas-a-receber`:
 | Uma conta (parcelas e baixas) | `/financeiro/{tipo}/{id}` | `screens/finance/title.md` |
 | Registrar ou editar conta | `/financeiro/{tipo}/nova`, `/financeiro/{tipo}/{id}/editar` | `screens/finance/title-form.md` |
 | Dar baixa e estornar a baixa (dialogs opened from the lists and the conta) | none | `screens/finance/settlement-dialog.md` |
-| Editar a baixa (dialog opened from the conta's Baixas) | none | `screens/finance/settlement-edit-dialog.md` |
+| Estornar e lançar de novo (dialogs opened from the conta's Baixas) | none | `screens/finance/settlement-edit-dialog.md` |
 | Anexar pelo assistente (the page of the assistant's link: contas, baixas, via assinada) | `/anexar` | `screens/finance/assistant-attach.md` |
 | Documentos das contas (section of the conta, attach dialog, comprovante on the baixa, markers and 3 filters in the lists; payroll restriction) | none (section of `title.md`, dialogs, `titles.md`) | `screens/finance/document-attachments.md` |
 | Não cobrar uma conta (dialog with preview, "Não cobrado" section, selo, filter, estorno with reason; #140 N1) | none (changes the conta's page and the lists) | `screens/finance/not-charged-dialog.md` |
 | Não cobrar entre companhias (dialog with both sides, estorno in both; #140 N2) | none (changes the conta's page and the lists of an inter-company conta) | `screens/finance/not-charged-pair.md` |
+| Baixar o acerto nas duas companhias (dialog, estorno in both, list of differing balances; SOC-22) | none (changes the conta's page and "Contas entre companhias") | `screens/finance/settle-both-sides.md` |
 | Contas e caixa | `/financeiro/contas` | `screens/finance/accounts.md` |
 | Cadastrar ou editar conta bancária, caixa ou cartão | `/financeiro/contas/nova`, `/financeiro/contas/{id}` | `screens/finance/account-form.md` |
 | Contas removidas (lista e restaurar) | `/financeiro/contas/removidas` | `screens/finance/removed-accounts.md` |
@@ -239,6 +240,7 @@ Employees, the time clock, and employee pay (backlog #34, #36, #37), both compan
 | Fechar e reabrir o mês (dialogs) | none | `screens/staff/time-sheet-closing-dialogs.md` |
 | Folha de ponto (the A4 page to print, 6.23) | `/funcionarios/{id}/ponto/{yyyy-MM}/folha` | `screens/staff/time-sheet-print.md` |
 | Pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios` | `screens/finance/employee-payments.md` |
+| Salários do mês | `/financeiro/pagamentos-a-funcionarios/salarios` | `screens/finance/month-salaries.md` |
 | Resumo dos pagamentos a funcionários | `/financeiro/pagamentos-a-funcionarios/resumo` | `screens/finance/employee-payments-summary.md` |
 | Registrar (in steps) pagamento a funcionário | `/financeiro/pagamentos-a-funcionarios/novo` | `screens/finance/employee-payment-form.md` |
 | Um pagamento a funcionário (with the cancel) | `/financeiro/pagamentos-a-funcionarios/{id}` | `screens/finance/employee-payment.md` |
