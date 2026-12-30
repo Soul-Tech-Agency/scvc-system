@@ -486,6 +486,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_choice_of_the_day_list_goes_along_and_an_empty_one_follows_the_new_kind() {
+        for choice in [None, Some(true), Some(false)] {
+            let world = World::new();
+            world.store.update_employee(world.antonio.id(), |antonio| {
+                antonio.change_expected_to_punch(choice);
+            });
+
+            let started = usecase(&world, "2026-11-20", world.finance())
+                .handle(
+                    &owner(world.company_id),
+                    to_registered(&world, world.antonio.id(), "2026-11-20"),
+                )
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(started.expected_to_punch(), choice);
+            assert_eq!(started.shows_without_punches(), choice.unwrap_or(true));
+        }
+    }
+
+    #[tokio::test]
     async fn the_access_is_never_ended_by_a_change_already_in_effect() {
         let world = World::new();
 

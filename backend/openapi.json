@@ -77699,7 +77699,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (registered employees always, diaristas only when they punched), and the days of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, newest first; not paginated",
+            "description": "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, newest first; not paginated",
             "content": {
               "application/json": {
                 "schema": {

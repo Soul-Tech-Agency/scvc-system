@@ -1,13 +1,16 @@
 "use client";
 
-import { useId } from "react";
-import { Controller, type Control, type FieldValues, type Path } from "react-hook-form";
+import type { Control, FieldValues, Path } from "react-hook-form";
 
-import { Checkbox } from "@/components/ui/checkbox";
-import { Field } from "@/components/ui/field";
+import { FormField } from "@/components/shared/form-field";
+import { FieldLegend, FieldSet } from "@/components/ui/field";
+import { RadioGroup } from "@/components/ui/radio-group";
 
 import type { EmploymentKind } from "../api/employees";
-import { showsWithoutPunches } from "../lib/labels";
+import { KIND_LABELS, showsWithoutPunches } from "../lib/labels";
+import { RadioChoice } from "./radio-choice";
+
+const LABEL = "Ponto do dia";
 
 export function ExpectedToPunchField<T extends { expected_to_punch: boolean | null } & FieldValues, O>({
   control,
@@ -16,27 +19,38 @@ export function ExpectedToPunchField<T extends { expected_to_punch: boolean | nu
   control: Control<T, unknown, O>;
   kind: EmploymentKind;
 }) {
-  const descriptionId = useId();
+  const byKind = showsWithoutPunches({ kind, expected_to_punch: null }) ? "aparece mesmo sem marcação" : "aparece só quando bate o ponto";
   return (
-    <Controller
+    <FormField
       control={control}
       name={"expected_to_punch" as Path<T>}
-      render={({ field }) => (
-        <Field>
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm md:min-h-9">
-            <Checkbox
-              ref={field.ref}
-              checked={showsWithoutPunches({ kind, expected_to_punch: field.value as boolean | null })}
-              onBlur={field.onBlur}
-              onCheckedChange={(checked) => field.onChange(checked === true)}
-              aria-describedby={descriptionId}
+      label={LABEL}
+      hideLabel
+      description="Quem bate o ponto sempre aparece. Esta escolha não muda horas nem salário."
+      render={({ field, controlProps }) => (
+        <FieldSet className="gap-2">
+          <FieldLegend variant="label">{LABEL}</FieldLegend>
+          <RadioGroup
+            ref={field.ref}
+            name={field.name}
+            value={String(field.value)}
+            onValueChange={(next) => field.onChange(next === "null" ? null : next === "true")}
+            aria-describedby={controlProps["aria-describedby"]}
+            className="grid gap-2"
+          >
+            <RadioChoice value="null" label="Conforme o tipo" description={`${KIND_LABELS[kind]} ${byKind}.`} />
+            <RadioChoice
+              value="true"
+              label="Aparece mesmo sem marcação"
+              description="Para quem precisa bater o ponto. No dia em que não bater, aparece como “Sem marcação”."
             />
-            <span>Aparece no ponto do dia mesmo sem marcação</span>
-          </label>
-          <p id={descriptionId} className="text-sm text-muted-foreground">
-            Marque para quem precisa bater o ponto: no dia em que faltar, ele aparece sem marcação. Quem bate o ponto sempre aparece.
-          </p>
-        </Field>
+            <RadioChoice
+              value="false"
+              label="Aparece só quando bate o ponto"
+              description="Para quem não precisa bater o ponto todo dia. No dia em que não bater, não aparece."
+            />
+          </RadioGroup>
+        </FieldSet>
       )}
     />
   );

@@ -256,7 +256,7 @@ function DayView() {
         <EmptyState
           icon={CalendarClock}
           title="Nenhum funcionário neste dia"
-          description={`Nenhum funcionário estava ativo em ${formatCalendarDate(date)}.`}
+          description={`Ninguém bateu o ponto nem precisava bater em ${formatCalendarDate(date)}.`}
           action={canCreateEmployee ? <CreateLink href={NEW_EMPLOYEE_PATH}>Cadastrar funcionário</CreateLink> : null}
         />
       ) : (
