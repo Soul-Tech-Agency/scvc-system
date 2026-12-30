@@ -22,7 +22,7 @@ use crate::application::usecases::quality_standard::{
     QualityItemInput, items_json, personal_paths, quality_items,
 };
 use crate::application::usecases::{
-    Labels, Ports, Repositories, find_product, load_labels, require_partners, rule,
+    Labels, Ports, Repositories, find_product, invalid, load_labels, require_partners, rule,
 };
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::contract::{Contract, quantity_or_value};
