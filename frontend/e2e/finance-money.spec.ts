@@ -228,7 +228,7 @@ test.describe("Contas a pagar and a receber: the lists", () => {
 
     const filters = await openFilters(page);
     await filters.getByRole("combobox", { name: "Situação: Vencidas" }).click();
-    await expect(page.getByRole("option")).toHaveText(["Em aberto", "Vencidas", "Pagas", "Todas"]);
+    await expect(page.getByRole("option")).toHaveText(["Em aberto", "Vencidas", "Pagas", "Estornadas", "Todas"]);
     await page.getByRole("option", { name: "Pagas" }).click();
     await applyFilters(page);
     await expect(page.getByText(/\(na única conta do filtro\)/)).toHaveCount(0);

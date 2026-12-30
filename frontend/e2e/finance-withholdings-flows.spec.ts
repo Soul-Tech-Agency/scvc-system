@@ -79,7 +79,7 @@ test.describe("Registering and changing the taxes", () => {
     expect(await wcagViolations(page)).toEqual([]);
   });
 
-  test("changes a rate with the keyboard only and sends only the rate", async ({ page }) => {
+  test("changes a rate with the keyboard only and sends only the rate and its reason", async ({ page }) => {
     test.slow();
     let body: unknown = null;
     await openWithholdings(page, `${LIST}/${FUNRURAL_ID}`, {
@@ -89,13 +89,15 @@ test.describe("Registering and changing the taxes", () => {
       },
     });
 
-    await tabTo(page, page.getByRole("textbox", { name: "Percentual" }));
+    await tabTo(page, page.getByRole("textbox", { name: "Percentual", exact: true }));
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type("1,50");
+    await tabTo(page, page.locator('input[name="rateReason"]'));
+    await page.keyboard.type("Nova lei do Funrural");
     await page.keyboard.press("Enter");
 
     await expect(page.getByText("Alterações salvas.")).toBeVisible();
-    expect(body).toEqual({ rate: "1.50" });
+    expect(body).toEqual({ rate: "1.50", rate_reason: "Nova lei do Funrural" });
     await page.waitForURL(`**${LIST}`);
   });
 

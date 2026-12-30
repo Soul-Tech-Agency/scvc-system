@@ -484,7 +484,7 @@ test.describe("Fretes: the list", () => {
     await page.getByRole("menuitem", { name: "Remover" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Remover o frete de Transp. Alfa?" });
     await expect(dialog).toContainText(
-      "Ele sai da lista de fretes e a conta a pagar dele também é removida. Só é possível enquanto a conta não tem baixa. Esta ação não pode ser desfeita.",
+      "Ele sai da lista de fretes e a conta a pagar dele fica no histórico como Estornada. Só é possível enquanto a conta não tem baixa. Esta ação não pode ser desfeita.",
     );
     await dialog.getByRole("button", { name: "Remover" }).click();
     await expect(dialog.getByText("A conta a pagar do frete tem baixa.")).toBeVisible();

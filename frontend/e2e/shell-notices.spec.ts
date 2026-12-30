@@ -189,7 +189,7 @@ test.describe("the bell of the header", () => {
         return { status: 200, body: { data: [], meta: { page: 1, per_page: 1, total: isCounted ? 2 : 0 } } };
       },
     });
-    const notices = await openNotices(page, 6);
+    const notices = await openNotices(page, 7);
     await waitForAnimations(page);
     await expectAccessible(page);
 
