@@ -24586,6 +24586,122 @@
         ]
       }
     },
+    "/fiscal-notes/{invoice_id}/title-draft": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_fiscal_note_title_draft",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The fiscal note's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The preview of the title the note's duplicatas would make; nothing is created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleDraftBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner and missing `title:create` or `invoice:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The note has no duplicatas (`fiscal_note_without_duplicatas`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The fiscal module did not answer (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/fiscal-profile": {
       "get": {
         "tags": [
@@ -78392,6 +78508,142 @@
         ]
       }
     },
+    "/titles/from-fiscal-note": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_title_from_fiscal_note",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTitleFromFiscalNoteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The note already had a live title: that title, `created: false`; never a second one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleFromFiscalNoteBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The manual title made from the note's duplicatas (`created: true`), one installment per duplicata, numbered by due date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleFromFiscalNoteBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner and missing `title:create` or `invoice:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company or removed, or the category or the partner doesn't exist in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft changed since the preview (`fiscal_note_draft_changed`), a live title looks the same and `confirm_duplicate` was not sent (`possible_duplicate_title`, with `duplicates`), or the category was removed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The fiscal module did not answer (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/titles/{id}": {
       "get": {
         "tags": [
@@ -92369,6 +92621,42 @@
         },
         "additionalProperties": false
       },
+      "CreateTitleFromFiscalNoteBody": {
+        "type": "object",
+        "required": [
+          "invoice_id",
+          "category_id",
+          "draft_sha256"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An expense category for a payable, an income one for a receivable"
+          },
+          "confirm_duplicate": {
+            "type": "boolean",
+            "description": "`true`: the person saw the titles of `possible_duplicate_title` and saves anyway"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Defaults to \"NF-e {número} – {parceiro}\"",
+            "example": "NF-e 1234 – Posto Estrada"
+          },
+          "draft_sha256": {
+            "type": "string",
+            "description": "The `draft_sha256` of the preview the member confirmed"
+          },
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "CreditData": {
         "type": "object",
         "required": [
@@ -95708,12 +95996,36 @@
           }
         }
       },
+      "DraftInstallmentData": {
+        "type": "object",
+        "required": [
+          "number",
+          "due_on",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 150000
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-10"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          }
+        }
+      },
       "DraftPartnerData": {
         "type": "object",
         "required": [
           "id",
-          "name",
-          "removed"
+          "name"
         ],
         "properties": {
           "id": {
@@ -95721,10 +96033,49 @@
             "format": "uuid"
           },
           "name": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Posto Estrada"
+          }
+        }
+      },
+      "DraftPastDueData": {
+        "type": "object",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "Installments due before today (an old note)",
+            "example": 2,
+            "minimum": 0
+          }
+        }
+      },
+      "DraftWarningsData": {
+        "type": "object",
+        "required": [
+          "total_differs",
+          "past_due"
+        ],
+        "properties": {
+          "past_due": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftPastDueData",
+                "description": "`null` when no installment is past due"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "removed": {
-            "type": "boolean"
+          "total_differs": {
+            "type": "boolean",
+            "description": "The installments' sum differs from the note's total"
           }
         }
       },
@@ -97592,6 +97943,38 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ExistingTitleData": {
+        "type": "object",
+        "description": "The title already made from the note: `{ id, kind, description }`, or `{ hidden: true }`\nwithout `title:read` (or a payroll title without `payroll:read`).",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "payable"
           }
         }
       },
@@ -108334,7 +108717,7 @@
           "partner": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/DraftPartnerData"
+                "$ref": "#/components/schemas/PartnerDraftPartnerData"
               },
               {
                 "type": "null"
@@ -108405,6 +108788,26 @@
             "example": [
               "supplier"
             ]
+          }
+        }
+      },
+      "PartnerDraftPartnerData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "removed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
           }
         }
       },
@@ -128704,6 +129107,104 @@
           }
         }
       },
+      "TitleDraftBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TitleDraftData"
+          }
+        }
+      },
+      "TitleDraftData": {
+        "type": "object",
+        "required": [
+          "invoice_id",
+          "kind",
+          "partner",
+          "partner_missing",
+          "installments",
+          "total",
+          "note_total",
+          "description",
+          "note_mark",
+          "warnings",
+          "existing_title",
+          "draft_sha256"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "The default description, \"NF-e {número} – {parceiro}\"",
+            "example": "NF-e 1234 – Posto Estrada"
+          },
+          "draft_sha256": {
+            "type": "string",
+            "description": "Sent back by the confirm; a different draft answers 409 `fiscal_note_draft_changed`"
+          },
+          "existing_title": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExistingTitleData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftInstallmentData"
+            },
+            "description": "The duplicatas, by due date, numbered 1..n"
+          },
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`payable` when the company is the note's recipient, `receivable` when its issuer",
+            "example": "payable"
+          },
+          "note_mark": {
+            "type": "string",
+            "description": "The note's mark next to the installments: `verified`, `signature_not_verified`\n(\"Assinatura não verificada\"), or `without_xml` (\"Sem XML\")",
+            "example": "verified"
+          },
+          "note_total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 300000
+          },
+          "partner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftPartnerData",
+                "description": "The note's partner; `null` with `partner_missing`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partner_missing": {
+            "type": "boolean",
+            "description": "No partner of the company has the note's document: register it first"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 300000
+          },
+          "warnings": {
+            "$ref": "#/components/schemas/DraftWarningsData"
+          }
+        }
+      },
       "TitleEncontroCounterpartData": {
         "type": "object",
         "required": [
@@ -128817,6 +129318,30 @@
             "type": [
               "string",
               "null"
+            ]
+          }
+        }
+      },
+      "TitleFromFiscalNoteBody": {
+        "type": "object",
+        "required": [
+          "created",
+          "data"
+        ],
+        "properties": {
+          "created": {
+            "type": "boolean",
+            "description": "`false`: the note had a title already, answered instead of a second one"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitleDetailData",
+                "description": "The title; `null` only when it already existed and the caller may not see it (no\n`title:read`, or a payroll title without `payroll:read`)"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }

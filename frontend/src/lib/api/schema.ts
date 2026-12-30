@@ -2560,6 +2560,22 @@ export interface paths {
         patch: operations["finance_settings_update"];
         trace?: never;
     };
+    "/fiscal-notes/{invoice_id}/title-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_fiscal_note_title_draft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/fiscal-profile": {
         parameters: {
             query?: never;
@@ -7805,6 +7821,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/titles/from-fiscal-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_title_from_fiscal_note"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/titles/{id}": {
         parameters: {
             query?: never;
@@ -11618,6 +11650,24 @@ export interface components {
             /** @example Contrato de compra de grãos */
             name: string;
         };
+        CreateTitleFromFiscalNoteBody: {
+            /**
+             * Format: uuid
+             * @description An expense category for a payable, an income one for a receivable
+             */
+            category_id: string;
+            /** @description `true`: the person saw the titles of `possible_duplicate_title` and saves anyway */
+            confirm_duplicate?: boolean;
+            /**
+             * @description Defaults to "NF-e {número} – {parceiro}"
+             * @example NF-e 1234 – Posto Estrada
+             */
+            description?: string | null;
+            /** @description The `draft_sha256` of the preview the member confirmed */
+            draft_sha256: string;
+            /** Format: uuid */
+            invoice_id: string;
+        };
         CreditData: {
             /** Format: uuid */
             account_id: string;
@@ -12644,11 +12694,40 @@ export interface components {
             /** Format: uuid */
             partner_id: string;
         };
+        DraftInstallmentData: {
+            /**
+             * Format: int64
+             * @example 150000
+             */
+            amount: number;
+            /**
+             * Format: date
+             * @example 2026-12-10
+             */
+            due_on: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            number: number;
+        };
         DraftPartnerData: {
             /** Format: uuid */
             id: string;
-            name: string;
-            removed: boolean;
+            /** @example Posto Estrada */
+            name: string | null;
+        };
+        DraftPastDueData: {
+            /**
+             * @description Installments due before today (an old note)
+             * @example 2
+             */
+            count: number;
+        };
+        DraftWarningsData: {
+            past_due: components["schemas"]["DraftPastDueData"] | null;
+            /** @description The installments' sum differs from the note's total */
+            total_differs: boolean;
         };
         DroppedMatchData: {
             /** @example 1 */
@@ -13336,6 +13415,18 @@ export interface components {
             file_name: string;
             /** Format: uuid */
             id: string;
+        };
+        /**
+         * @description The title already made from the note: `{ id, kind, description }`, or `{ hidden: true }`
+         *     without `title:read` (or a payroll title without `payroll:read`).
+         */
+        ExistingTitleData: {
+            description?: string | null;
+            hidden?: boolean | null;
+            /** Format: uuid */
+            id?: string | null;
+            /** @example payable */
+            kind?: string | null;
         };
         /**
          * @description Cents. `offset_paid` is the part of `paid` that came from barter offsets; `paid_by_other`, the
@@ -16991,7 +17082,7 @@ export interface components {
             data: components["schemas"]["PartnerDraftData"];
         };
         PartnerDraftData: {
-            partner: components["schemas"]["DraftPartnerData"] | null;
+            partner: components["schemas"]["PartnerDraftPartnerData"] | null;
             partner_draft: components["schemas"]["PartnerDraftFieldsData"] | null;
         };
         PartnerDraftFieldsData: {
@@ -17008,6 +17099,12 @@ export interface components {
              *     ]
              */
             types: string[];
+        };
+        PartnerDraftPartnerData: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            removed: boolean;
         };
         PartnerListBody: {
             data: components["schemas"]["PartnerListItemData"][];
@@ -24050,6 +24147,48 @@ export interface components {
             /** @description A payroll title: its documents follow the Folha permission */
             payroll: boolean;
         };
+        TitleDraftBody: {
+            data: components["schemas"]["TitleDraftData"];
+        };
+        TitleDraftData: {
+            /**
+             * @description The default description, "NF-e {número} – {parceiro}"
+             * @example NF-e 1234 – Posto Estrada
+             */
+            description: string;
+            /** @description Sent back by the confirm; a different draft answers 409 `fiscal_note_draft_changed` */
+            draft_sha256: string;
+            existing_title: components["schemas"]["ExistingTitleData"] | null;
+            /** @description The duplicatas, by due date, numbered 1..n */
+            installments: components["schemas"]["DraftInstallmentData"][];
+            /** Format: uuid */
+            invoice_id: string;
+            /**
+             * @description `payable` when the company is the note's recipient, `receivable` when its issuer
+             * @example payable
+             */
+            kind: string;
+            /**
+             * @description The note's mark next to the installments: `verified`, `signature_not_verified`
+             *     ("Assinatura não verificada"), or `without_xml` ("Sem XML")
+             * @example verified
+             */
+            note_mark: string;
+            /**
+             * Format: int64
+             * @example 300000
+             */
+            note_total: number;
+            partner: components["schemas"]["DraftPartnerData"] | null;
+            /** @description No partner of the company has the note's document: register it first */
+            partner_missing: boolean;
+            /**
+             * Format: int64
+             * @example 300000
+             */
+            total: number;
+            warnings: components["schemas"]["DraftWarningsData"];
+        };
         TitleEncontroCounterpartData: {
             /** @description `null` on a payroll title for who can't see it */
             description: string | null;
@@ -24080,6 +24219,11 @@ export interface components {
             at: string;
             by_name: string | null;
             reason: string | null;
+        };
+        TitleFromFiscalNoteBody: {
+            /** @description `false`: the note had a title already, answered instead of a second one */
+            created: boolean;
+            data: components["schemas"]["TitleDetailData"] | null;
         };
         /** @description ADR 0016 Decision 3: derived, computed over every document (Folha-restricted included). */
         TitleIndicatorsData: {
@@ -44239,6 +44383,96 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_fiscal_note_title_draft: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The fiscal note's id */
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preview of the title the note's duplicatas would make; nothing is created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleDraftBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the owner and missing `title:create` or `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The note has no duplicatas (`fiscal_note_without_duplicatas`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The fiscal module did not answer (`gateway_error`) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -83331,6 +83565,115 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_title_from_fiscal_note: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTitleFromFiscalNoteBody"];
+            };
+        };
+        responses: {
+            /** @description The note already had a live title: that title, `created: false`; never a second one */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleFromFiscalNoteBody"];
+                };
+            };
+            /** @description The manual title made from the note's duplicatas (`created: true`), one installment per duplicata, numbered by due date */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TitleFromFiscalNoteBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the owner and missing `title:create` or `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company or removed, or the category or the partner doesn't exist in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The draft changed since the preview (`fiscal_note_draft_changed`), a live title looks the same and `confirm_duplicate` was not sent (`possible_duplicate_title`, with `duplicates`), or the category was removed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The fiscal module did not answer (`gateway_error`) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

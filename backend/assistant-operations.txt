@@ -206,6 +206,7 @@ finance_employee_payment_register          closed     -        Cadastrar pagamen
 finance_employee_payment_set_salary_lines  closed     -        Acréscimos e descontos do salário do mês
 finance_employee_payment_summary           closed     -        Resumo dos pagamentos de funcionários
 finance_expense_report_get                 read       -        Relatório de gastos
+finance_fiscal_note_title_draft            closed     -        Prévia da conta a partir das duplicatas
 finance_fixation_get                       read       -        Consultar fixação
 finance_fixation_list                      read       -        Listar fixações
 finance_fixation_register                  write      -        Cadastrar fixação
@@ -334,6 +335,7 @@ finance_statement_balance_set              closed     -        -
 finance_statement_match_create             closed     -        -
 finance_statement_match_remove             closed     soft     -
 finance_statement_upload                   closed     -        -
+finance_title_from_fiscal_note             closed     -        Criar conta a partir das duplicatas
 finance_title_get                          read       -        Consultar título
 finance_title_documents                    read       -        Listar documentos do título
 finance_title_list                         read       -        Listar títulos
