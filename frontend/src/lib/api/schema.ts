@@ -11249,7 +11249,7 @@ export interface components {
              * @example [{"target":"settlement","id":"0192f1c2-7a3b-7c4d-8e5f-60718293a4b5"}]
              */
             links: string;
-            /** @description `true`: a comprovante that the money of the linked settlements came back, sent before their reversal. Needs `settlement:delete` */
+            /** @description `true`: the money of the linked settlements came back; before their reversal. Needs `settlement:delete` */
             refund?: boolean | null;
             /**
              * @description `nota_fiscal`, `boleto`, `cupom`, `contrato`, `pedido`, `comprovante`, `recibo`, `outro`
@@ -14871,7 +14871,7 @@ export interface components {
             account_name: string;
         };
         LinkDocumentBody: {
-            /** @description `true`: the person saw the payments of `possible_duplicate` and wants this proof of a refund on these too */
+            /** @description `true`: links in spite of `possible_duplicate` */
             confirm_duplicate?: boolean;
             /** @description 1 to 50 targets */
             links: components["schemas"]["LinkTargetBody"][];
@@ -19612,7 +19612,7 @@ export interface components {
             reason: string;
         };
         RemoveIntercompanyPaymentBody: {
-            /** @description `true`: the person saw that the amount of the proof of the refund is not the payment's (`refund_proof_amount_differs`) and reverses anyway */
+            /** @description `true`: reverses in spite of `refund_proof_amount_differs` */
             confirm_refund_amount?: boolean;
             /**
              * @description Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies
@@ -19621,7 +19621,7 @@ export interface components {
             reason: string;
         };
         RemoveSettlementBody: {
-            /** @description `true`: the person saw that the amount of the proof of the refund is not the payment's (`refund_proof_amount_differs`) and reverses anyway */
+            /** @description `true`: reverses in spite of `refund_proof_amount_differs` */
             confirm_refund_amount?: boolean;
             /**
              * @description Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit
@@ -47443,7 +47443,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: the payment of a purchase, sale, withdrawal or fixation without the proof that the money came back, attached to the settlement in the paying company, or `refund_proof_is_payment_proof`: the file is the one of the payment */
+            /** @description `invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back, or `refund_proof_is_payment_proof` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -73960,7 +73960,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: a payment of a purchase, sale, withdrawal or fixation without the proof that the money came back (`POST /documents` with `refund=true`), or `refund_proof_is_payment_proof`: the file is the one of the payment; `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;

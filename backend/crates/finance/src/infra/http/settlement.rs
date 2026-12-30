@@ -33,7 +33,7 @@ pub struct RemoveSettlementBody {
     /// Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit
     #[schema(example = "Lançada em duplicidade.")]
     reason: String,
-    /// `true`: the person saw that the amount of the proof of the refund is not the payment's (`refund_proof_amount_differs`) and reverses anyway
+    /// `true`: reverses in spite of `refund_proof_amount_differs`
     #[serde(default)]
     confirm_refund_amount: bool,
 }
@@ -450,7 +450,7 @@ pub async fn get(
         (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: a payment of a purchase, sale, withdrawal or fixation without the proof that the money came back (`POST /documents` with `refund=true`), or `refund_proof_is_payment_proof`: the file is the one of the payment; `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

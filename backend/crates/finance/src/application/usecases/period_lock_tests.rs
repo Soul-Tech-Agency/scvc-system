@@ -707,6 +707,7 @@ fn only_the_catalog_s_writers_create_or_change_a_transaction() {
             "intercompany/remove.rs",
             "intercompany/remove_refund.rs",
             "intercompany/reverse_both_sides.rs",
+            "refund_proof.rs",
             "settlement/register.rs",
             "settlement/remove.rs",
             "transaction/register.rs",

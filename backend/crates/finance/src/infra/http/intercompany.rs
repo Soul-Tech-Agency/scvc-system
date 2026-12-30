@@ -42,7 +42,7 @@ pub struct RemoveIntercompanyPaymentBody {
     /// Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies
     #[schema(example = "Lançada em duplicidade.")]
     reason: String,
-    /// `true`: the person saw that the amount of the proof of the refund is not the payment's (`refund_proof_amount_differs`) and reverses anyway
+    /// `true`: reverses in spite of `refund_proof_amount_differs`
     #[serde(default)]
     confirm_refund_amount: bool,
 }
@@ -391,7 +391,7 @@ pub async fn get(
         (status = 403, description = "Side expense without `settlement:delete` or `shared_account:use`; side account and not an owner; an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Not a payment of the active company, or already reversed (`not_found`)", body = ErrorBody),
         (status = 409, description = "A change at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: the payment of a purchase, sale, withdrawal or fixation without the proof that the money came back, attached to the settlement in the paying company, or `refund_proof_is_payment_proof`: the file is the one of the payment", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back, or `refund_proof_is_payment_proof`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
