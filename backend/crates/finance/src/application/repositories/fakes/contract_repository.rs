@@ -11,7 +11,7 @@ use crate::application::repositories::traits::contract_repository::{
     LoadWatch, Removal,
 };
 use crate::enterprise::entities::contract::Contract;
-use crate::enterprise::entities::sale::{Sale, SaleItem};
+use crate::enterprise::entities::sale::SaleItem;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
@@ -89,7 +89,7 @@ impl ContractRepository for FakeFinance {
                         .iter()
                         .filter(|purchase| {
                             purchase.contract_id() == Some(contract.id())
-                                && counts(purchase.status())
+                                && counts(contract, purchase.status())
                         })
                         .collect();
                     let delivered = purchases.iter().map(|purchase| purchase.quantity()).sum();
@@ -179,7 +179,7 @@ impl ContractRepository for FakeFinance {
                     .purchases
                     .iter()
                     .filter(|purchase| {
-                        purchase.contract_id() == Some(id) && counts(purchase.status())
+                        purchase.contract_id() == Some(id) && counts(contract, purchase.status())
                     })
                     .map(|purchase| {
                         (
@@ -323,13 +323,14 @@ impl ContractRepository for FakeFinance {
                     .purchases
                     .iter()
                     .filter(|purchase| {
-                        purchase.contract_id() == Some(contract.id()) && counts(purchase.status())
+                        purchase.contract_id() == Some(contract.id())
+                            && counts(contract, purchase.status())
                     })
                     .map(|purchase| (purchase.purchased_on(), purchase.quantity()));
                 let sales = state
                     .sales
                     .iter()
-                    .filter(|sale| stands_in(sale, contract.id()))
+                    .filter(|sale| counts(contract, sale.status()))
                     .map(|sale| (sale.sold_on(), sale.allocated_quantity_of(contract.id())))
                     .filter(|(_, quantity)| *quantity > 0);
                 let loads: Vec<_> = purchases.chain(sales).collect();
@@ -383,49 +384,16 @@ impl ContractRepository for FakeFinance {
             .collect())
     }
 
-    async fn sale_candidates(
-        &self,
-        company_id: Uuid,
-        buyer_id: Uuid,
-        product_id: Uuid,
-        harvest_id: Uuid,
-        limit: i64,
-    ) -> Result<Vec<Contract>, RepositoryError> {
-        let mut found: Vec<Contract> = self
-            .state()
-            .contracts
-            .iter()
-            .filter(|contract| {
-                contract.company_id() == company_id
-                    && contract.deleted_at().is_none()
-                    && contract.closed_at().is_none()
-                    && contract.quantity().is_some()
-                    && contract.kind() == ContractKind::Sale
-                    && contract.product_id() == product_id
-                    && contract.harvest_id() == harvest_id
-                    && contract.is_buyer(buyer_id)
-            })
-            .cloned()
-            .collect();
-        found.sort_by_key(|contract| {
-            (
-                contract.delivery_from(),
-                contract.created_at(),
-                contract.id(),
-            )
-        });
-        found.truncate(usize::try_from(limit).unwrap_or(0));
-        Ok(found)
-    }
-
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {
         let state = self.state();
         Ok(state.purchases.iter().any(|purchase| {
             purchase.company_id() == company_id
                 && purchase.contract_id() == Some(id)
-                && counts(purchase.status())
+                && purchase.status() != CommercialStatus::Canceled
         }) || state.sales.iter().any(|sale| {
-            sale.company_id() == company_id && sale.is_allocated_to(id) && stands_in(sale, id)
+            sale.company_id() == company_id
+                && sale.is_allocated_to(id)
+                && sale.status() != CommercialStatus::Canceled
         }) || state
             .fixations
             .iter()
@@ -520,19 +488,13 @@ fn passes(state: &State, contract: &Contract, filter: &ContractFilter) -> bool {
         })
 }
 
-/// An undone load leaves the contract; a split sale keeps the parts its reversal kept.
-fn counts(status: CommercialStatus) -> bool {
-    !matches!(
-        status,
-        CommercialStatus::Canceled | CommercialStatus::Reverted
-    )
-}
-
-fn stands_in(sale: &Sale, contract_id: Uuid) -> bool {
-    sale.stands(
-        sale.allocation_of(contract_id)
-            .map(|allocation| allocation.id()),
-    )
+/// A reversed load counts in a contract by quantity, and not in one by value.
+fn counts(contract: &Contract, status: CommercialStatus) -> bool {
+    match status {
+        CommercialStatus::Canceled => false,
+        CommercialStatus::Reverted => contract.agreed_value().is_none(),
+        CommercialStatus::Pending | CommercialStatus::Priced => true,
+    }
 }
 
 fn delivered_value(state: &State, contract: &Contract) -> i64 {
@@ -541,7 +503,7 @@ fn delivered_value(state: &State, contract: &Contract) -> i64 {
             .purchases
             .iter()
             .filter(|purchase| {
-                purchase.contract_id() == Some(contract.id()) && counts(purchase.status())
+                purchase.contract_id() == Some(contract.id()) && counts(contract, purchase.status())
             })
             .filter_map(|purchase| purchase.value())
             .sum(),
@@ -559,7 +521,7 @@ fn delivered(state: &State, contract: &Contract) -> i64 {
             .filter(|purchase| {
                 purchase.company_id() == contract.company_id()
                     && purchase.contract_id() == Some(contract.id())
-                    && counts(purchase.status())
+                    && counts(contract, purchase.status())
             })
             .map(|purchase| purchase.quantity())
             .sum(),
@@ -567,7 +529,7 @@ fn delivered(state: &State, contract: &Contract) -> i64 {
             .sales
             .iter()
             .filter(|sale| {
-                sale.company_id() == contract.company_id() && stands_in(sale, contract.id())
+                sale.company_id() == contract.company_id() && counts(contract, sale.status())
             })
             .map(|sale| sale.allocated_quantity_of(contract.id()))
             .sum(),
@@ -581,7 +543,7 @@ fn allocated_items<'a>(
     state
         .sales
         .iter()
-        .filter(move |sale| stands_in(sale, contract.id()))
+        .filter(move |sale| counts(contract, sale.status()))
         .flat_map(move |sale| {
             sale.allocations()
                 .active()

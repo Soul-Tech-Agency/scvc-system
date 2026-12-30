@@ -222,12 +222,6 @@ impl CompanyDataRepository for FakeFinance {
             .brokerages
             .retain(|item| item.company_id() != company_id);
         state
-            .broker_debit_proposals
-            .retain(|item| item.company_id() != company_id);
-        state
-            .commission_reversals
-            .retain(|item| item.company_id() != company_id);
-        state
             .commissions
             .retain(|item| item.company_id() != company_id);
         state

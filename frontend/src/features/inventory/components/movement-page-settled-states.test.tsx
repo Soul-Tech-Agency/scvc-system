@@ -63,7 +63,6 @@ const inputEntry = aMovement({
 const SETTLED = aTitleSummary({ title_has_settlements: true, title_status: "partial" });
 const NOT_SETTLED = aTitleSummary({ title_has_settlements: false });
 const ADVICE = "Estorne a baixa antes, para a conta sair junto.";
-const SALE_ADVICE = "Estorne a baixa antes, para a conta ser estornada junto.";
 const WITH_AMOUNT = "tem baixa de R$ 109.800,00.";
 
 type Finance = { calls: string[] };
@@ -291,7 +290,6 @@ describe("MovementPage estorno, the warning about a baixa, by permission", () =>
       operationPermission: "purchase:read",
       operationCall: "/purchases/pu1",
       sentence: "A conta a pagar desta compra",
-      advice: ADVICE,
       link: "Ver a conta a pagar",
       href: `/financeiro/contas-a-pagar/${TITLE_ID}`,
     },
@@ -303,7 +301,6 @@ describe("MovementPage estorno, the warning about a baixa, by permission", () =>
       operationPermission: "input_purchase:read",
       operationCall: "/input-purchases/ip1",
       sentence: "A conta a pagar desta compra",
-      advice: ADVICE,
       link: "Ver a conta a pagar",
       href: `/financeiro/contas-a-pagar/${TITLE_ID}`,
     },
@@ -315,7 +312,6 @@ describe("MovementPage estorno, the warning about a baixa, by permission", () =>
       operationPermission: "sale:read",
       operationCall: "/sales?movement_id=m4&per_page=1",
       sentence: "A conta a receber desta venda",
-      advice: SALE_ADVICE,
       link: "Ver a conta a receber",
       href: `/financeiro/contas-a-receber/${TITLE_ID}`,
     },
@@ -331,7 +327,7 @@ describe("MovementPage estorno, the warning about a baixa, by permission", () =>
       const dialog = await openDialog(each.dialog);
 
       const warning = await within(dialog).findByRole("note");
-      expect(warning).toHaveTextContent(`${each.sentence} ${WITH_AMOUNT} ${each.advice}`);
+      expect(warning).toHaveTextContent(`${each.sentence} ${WITH_AMOUNT} ${ADVICE}`);
       expect(within(warning).getByRole("link", { name: each.link })).toHaveAttribute("href", each.href);
       expect(finance.calls).toEqual([each.operationCall, `/titles/${TITLE_ID}`]);
     });
@@ -343,7 +339,7 @@ describe("MovementPage estorno, the warning about a baixa, by permission", () =>
       const dialog = await openDialog(each.dialog);
 
       const warning = await within(dialog).findByRole("note");
-      expect(warning).toHaveTextContent(`${each.sentence} tem baixa. ${each.advice}`);
+      expect(warning).toHaveTextContent(`${each.sentence} tem baixa. ${ADVICE}`);
       expect(warning).not.toHaveTextContent("R$");
       expect(within(warning).queryByRole("link")).toBeNull();
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -402,7 +398,7 @@ describe("MovementPage estorno, the warning about a baixa, for a sale priced by 
       const dialog = await openDialog("Estornar a venda de Soja?");
 
       const warning = await within(dialog).findByRole("note");
-      expect(warning).toHaveTextContent(`A conta a receber desta venda tem baixa. ${SALE_ADVICE}`);
+      expect(warning).toHaveTextContent(`A conta a receber desta venda tem baixa. ${ADVICE}`);
       expect(within(warning).queryByRole("link")).toBeNull();
       expect(finance.calls.some((call) => call.startsWith("/titles/"))).toBe(false);
     },

@@ -47,7 +47,6 @@ fn reversed(kit: &Kit) -> (Title, Offset, Vec<Settlement>) {
             created_by: None,
             sale_id: None,
             amount: None,
-            due_on: None,
         })
         .unwrap();
     kit.store.seed(|state| {

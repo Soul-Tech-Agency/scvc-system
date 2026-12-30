@@ -67,8 +67,7 @@ export const COMMISSIONS_TEXTS = {
     "Nenhuma comissão corresponde aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.",
   revertedLine:
     "Revertida: a entrega foi desfeita depois de a comissão ser paga. O valor continua na conta do corretor, para você acertar à mão.",
-  canceledLine:
-    "Comissões de compras desfeitas antes do pagamento são canceladas e saem da conta do corretor. As de vendas canceladas ficam como Estornadas, e o que ainda não foi pago sai da conta.",
+  canceledLine: "Comissões de entregas desfeitas antes do pagamento são canceladas e saem da conta do corretor.",
   brokerageChip: "Só desta corretagem",
   purchase: "Compra",
   sale: "Venda",

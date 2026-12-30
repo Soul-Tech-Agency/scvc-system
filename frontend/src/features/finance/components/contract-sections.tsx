@@ -1,8 +1,7 @@
 "use client";
 
-import { Split } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, type RefObject } from "react";
+import { useId, type ReactNode, type RefObject } from "react";
 
 import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
@@ -20,16 +19,13 @@ import type { Contract } from "../api/contracts";
 import type { Fixation } from "../api/fixations";
 import type { Purchase } from "../api/purchases";
 import type { Sale } from "../api/sales";
-import { ticketText } from "../lib/commercial";
 import { CONTRACT_KIND_TEXTS, kindOfContract, otherKind } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { contractDeliveriesPath, contractPath, contractPurchasePath, purchasePath, salePath, titleHref } from "../lib/paths";
-import { OVER_CONTRACT_LABEL, isSplitSale, kgText } from "../lib/sale-split";
 import { MARGIN_TEXTS, MarginTotal, sacks, partOfText } from "./contract-parts";
 import {
   CommercialStatusBadge,
   ContractKindBadge,
-  OverContractBadge,
   PartialMarginBadge,
   TitleStatusBadge,
   ToBeFixedBadge,
@@ -47,8 +43,8 @@ export const SECTION_TEXTS = {
   noFixations: "Nenhuma fixação ainda.",
   noDeliveries: "Nenhuma entrega ainda.",
   noLinks: "Nenhuma ligação.",
+  fixationUsed: "Uma venda usa esta fixação.",
   register: "Registrar fixação",
-  splitTicket: "Dividir ticket",
   planning: "A ligação é só de planejamento: não muda estoque, compras, vendas nem contas.",
   afterCommissionNote: "Quando há corretor, a margem depois da comissão aparece ao lado.",
   averageHelp: "dos contratos ligados, pesado pela quantidade de cada ligação",
@@ -251,6 +247,8 @@ function RemoveFixationButton({
   wide: boolean;
   onRemove: () => void;
 }) {
+  const hintId = useId();
+  const used = fixation.used_quantity > 0;
   return (
     <span className={cn("inline-flex flex-col gap-1", wide ? "items-stretch" : "items-end")}>
       <Button
@@ -258,10 +256,20 @@ function RemoveFixationButton({
         variant={wide ? "outline" : "ghost"}
         size={wide ? "default" : "sm"}
         aria-label={`Remover a fixação de ${formatCalendarDate(fixation.fixed_on)}`}
-        onClick={onRemove}
+        aria-disabled={used || undefined}
+        aria-describedby={used ? hintId : undefined}
+        onClick={() => {
+          if (!used) onRemove();
+        }}
+        className={cn(used && "cursor-not-allowed opacity-60")}
       >
         Remover
       </Button>
+      {used ? (
+        <span id={hintId} className="text-xs text-muted-foreground">
+          {SECTION_TEXTS.fixationUsed}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -358,50 +366,6 @@ function salePrice(sale: Sale): number | null {
   return prices.length === 1 ? (prices[0] ?? null) : null;
 }
 
-type Delivery = { quantity: number; price: number | null; value: number | null; partial: boolean; over: boolean };
-
-function deliveryOf(sale: Sale, contract: Pick<Contract, "id">): Delivery {
-  const part = sale.allocations.find((each) => each.contract_id === contract.id);
-  if (!part) return { quantity: sale.quantity, price: salePrice(sale), value: sale.value, partial: false, over: false };
-  const toBeFixed = part.contract_pricing === "to_be_fixed";
-  const toBeFixedParts = sale.allocations.filter((each) => each.contract_pricing === "to_be_fixed").length;
-  const fixationPrices = new Set(
-    sale.items.filter((item) => item.fixation_id !== null).map((item) => item.price_per_sack),
-  );
-  const fixationPrice = toBeFixedParts === 1 && fixationPrices.size === 1 ? ([...fixationPrices][0] ?? null) : null;
-  return {
-    quantity: part.quantity,
-    price: !isSplitSale(sale) ? salePrice(sale) : toBeFixed ? fixationPrice : part.contract_price_per_sack,
-    value: part.value,
-    partial: part.quantity < sale.quantity,
-    over: part.over_contract,
-  };
-}
-
-function DeliveryQuantity({ sale, delivery }: { sale: Sale; delivery: Delivery }) {
-  if (!delivery.partial) return sacks(delivery.quantity);
-  const ticket = sale.ticket_id ? ticketText(sale.ticket_scale_code).toLowerCase() : null;
-  return (
-    <span className="flex flex-col items-end">
-      <span>{sacks(delivery.quantity)}</span>
-      <span className="text-sm text-muted-foreground">{kgText(delivery.quantity)}</span>
-      <span className="text-sm text-muted-foreground">
-        {`de ${kgText(sale.quantity)} `}
-        <TextLink href={salePath(sale.id)}>{ticket ? `do ${ticket}` : "da venda"}</TextLink>
-      </span>
-    </span>
-  );
-}
-
-function SaleSituation({ sale, delivery }: { sale: Sale; delivery: Delivery }) {
-  return (
-    <span className="flex flex-wrap items-center gap-1.5">
-      <CommercialStatusBadge status={sale.status} record="sale" />
-      {delivery.over ? <OverContractBadge label={OVER_CONTRACT_LABEL} /> : null}
-    </span>
-  );
-}
-
 function DeliveryLink({ href, date }: { href: string; date: string }) {
   return (
     <TextLink href={href}>
@@ -416,14 +380,12 @@ export function DeliveriesSection({
   sales,
   canRead,
   canRegister,
-  onSplitTicket,
 }: {
   contract: Contract;
   purchases: ListState<Purchase> & { total: number | undefined };
   sales: ListState<Sale> & { total: number | undefined };
   canRead: boolean;
   canRegister: boolean;
-  onSplitTicket?: () => void;
 }) {
   const kind = kindOfContract(contract.kind);
   const texts = CONTRACT_KIND_TEXTS[kind];
@@ -435,12 +397,6 @@ export function DeliveriesSection({
       <Link href={contractPurchasePath(contract.id)}>
         {purchaseFixations ? SECTION_TEXTS.register : "Registrar compra"}
       </Link>
-    </Button>
-  ) : null;
-  const splitButton = onSplitTicket ? (
-    <Button type="button" variant="outline" onClick={onSplitTicket}>
-      <Split aria-hidden="true" data-icon="inline-start" />
-      {SECTION_TEXTS.splitTicket}
     </Button>
   ) : null;
   const total = kind === "purchase" ? purchases.total : sales.total;
@@ -475,14 +431,10 @@ export function DeliveriesSection({
   ];
   const saleColumns: Column<Sale>[] = [
     { header: "Data", cell: (row) => <DeliveryLink href={salePath(row.id)} date={row.sold_on} /> },
-    {
-      header: "Quantidade",
-      align: "right",
-      cell: (row) => <DeliveryQuantity sale={row} delivery={deliveryOf(row, contract)} />,
-    },
-    { header: "Preço", align: "right", cell: (row) => <Money value={deliveryOf(row, contract).price} per="sc" /> },
-    { header: "Valor", align: "right", cell: (row) => <Money value={deliveryOf(row, contract).value} /> },
-    { header: "Situação", cell: (row) => <SaleSituation sale={row} delivery={deliveryOf(row, contract)} /> },
+    { header: "Quantidade", align: "right", cell: (row) => sacks(row.quantity) },
+    { header: "Preço", align: "right", cell: (row) => <Money value={salePrice(row)} per="sc" /> },
+    { header: "Valor", align: "right", cell: (row) => <Money value={row.value} /> },
+    { header: "Situação", cell: (row) => <CommercialStatusBadge status={row.status} record="sale" /> },
   ];
 
   let body: ReactNode;
@@ -532,12 +484,12 @@ export function DeliveriesSection({
             </h3>
             <Pairs
               items={[
-                { label: "Quantidade", value: <DeliveryQuantity sale={row} delivery={deliveryOf(row, contract)} /> },
-                { label: "Preço", value: <Money value={deliveryOf(row, contract).price} per="sc" /> },
-                { label: "Valor", value: <Money value={deliveryOf(row, contract).value} /> },
+                { label: "Quantidade", value: sacks(row.quantity) },
+                { label: "Preço", value: <Money value={salePrice(row)} per="sc" /> },
+                { label: "Valor", value: <Money value={row.value} /> },
               ]}
             />
-            <SaleSituation sale={row} delivery={deliveryOf(row, contract)} />
+            <CommercialStatusBadge status={row.status} record="sale" />
           </>
         )}
       />
@@ -545,7 +497,7 @@ export function DeliveriesSection({
   }
 
   return (
-    <Section id={purchaseFixations ? "fixacoes" : "entregas"} title={title} action={canRead ? (registerLink ?? splitButton) : null}>
+    <Section id={purchaseFixations ? "fixacoes" : "entregas"} title={title} action={canRead ? registerLink : null}>
       {body}
       {seeAll}
     </Section>

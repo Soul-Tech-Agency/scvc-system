@@ -222,9 +222,6 @@ mod tests {
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
                     due_on: None,
-                    version: None,
-                    confirm_end_allocations: None,
-                    confirm_over_contract: None,
                 },
             )
             .await

@@ -136,9 +136,9 @@ describe("ContractPage", () => {
       `/financeiro/contas-a-receber/${TITLE_ID}`,
     );
     expect(plain(rows[1])).toContain("Em aberto");
-    expect(
-      within(rows[1] as HTMLElement).getByRole("button", { name: "Remover a fixação de 10/03/2026" }),
-    ).not.toHaveAttribute("aria-disabled");
+    const blocked = within(rows[1] as HTMLElement).getByRole("button", { name: "Remover a fixação de 10/03/2026" });
+    expect(blocked).toHaveAttribute("aria-disabled", "true");
+    expect(blocked).toHaveAccessibleDescription("Uma venda usa esta fixação.");
     expect(plain(rows[2])).toContain("—");
 
     const deliveries = within(section("Entregas (vendas)")).getByRole("table", { name: "Entregas do contrato" });
@@ -276,7 +276,7 @@ describe("ContractPage", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
   });
 
-  it("removes a fixation and shows a refusal for money received", async () => {
+  it("removes a fixation and explains one a sale uses", async () => {
     const success = vi.spyOn(notify, "success");
     serveSaleContract();
     let call = 0;
@@ -284,7 +284,7 @@ describe("ContractPage", () => {
       http.delete("/fixations/{id}", ({ response }) => {
         call += 1;
         if (call === 1) {
-          return response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes."));
+          return response(422).json(errorBody("fixation_in_use", "Uma venda já usa esta fixação."));
         }
         return response(200).json({ data: freeFixation });
       }),
@@ -295,7 +295,11 @@ describe("ContractPage", () => {
     await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da remoção/ }), "Preço digitado errado.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent("A conta já tem baixas. Estorne as baixas antes.");
+    expect(alert).toHaveTextContent("Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda.");
+    expect(within(alert).getByRole("link", { name: "Ver as vendas deste contrato" })).toHaveAttribute(
+      "href",
+      `/comercial/vendas?contrato=${SALE_CONTRACT_ID}&periodo=todos`,
+    );
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Fixação removida."));
     await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Fixações" })).toHaveFocus());

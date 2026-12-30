@@ -68,7 +68,6 @@ finance_producer_withholding_update withholding_tax:update
 finance_purchase_register purchase:create
 finance_purchase_update purchase:update
 finance_quality_standard_update quality_standard:update
-finance_sale_allocations_set sale:update
 finance_sale_cancel sale:update
 finance_sale_update sale:update
 finance_service_contract_attachment_remove service_contract:update

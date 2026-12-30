@@ -92,9 +92,7 @@ describe("CommissionsPage", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "Comissões de compras desfeitas antes do pagamento são canceladas e saem da conta do corretor. As de vendas canceladas ficam como Estornadas, e o que ainda não foi pago sai da conta.",
-      ),
+      screen.getByText("Comissões de entregas desfeitas antes do pagamento são canceladas e saem da conta do corretor."),
     ).toBeInTheDocument();
   });
 

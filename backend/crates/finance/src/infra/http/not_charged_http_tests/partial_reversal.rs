@@ -10,7 +10,7 @@ use crate::enterprise::value_objects::calendar::today;
 use crate::infra::database::queries::find_category_expenses;
 use crate::infra::database::repositories;
 
-/// A fixation's receivable with a reversal of `parts` (installment, amount).
+/// A fixation's receivable with a reversal of `parts` (installment, amount), written as 1-0c2 will.
 async fn reversed_in_part(pool: &PgPool, amounts: &[i64], parts: &[(i16, i64)]) -> Http {
     let http = Http::new(pool, amounts).await;
     let (company_id, title_id, offset_id) = (http.kit.company_id, http.title.id(), Uuid::now_v7());

@@ -67,19 +67,16 @@ pub use infra::database::fiscal_note_titles::{
 pub use infra::database::installment_backfill::{
     InstallmentBackfill, backfill_installment_companies, installments_without_company,
 };
-pub use infra::database::legacy_link::{
-    LegacyLinkReport, LegacyLinkRun, LegacyLinking, legacy_link_report, link_legacy_money,
-};
 pub use infra::database::month_close_repository::find_closed_months;
 pub use infra::database::payroll_queries::{
     PayrollEmployeePayment, PayrollTitle, find_payroll_employee_payments, find_payroll_titles,
     find_unlinked_payroll_titles,
 };
 pub use infra::database::queries::{
-    DocumentNoteRef, claim_sale_version, find_board_prices_in_effect, find_categories,
-    find_category_expenses, find_closed_harvest_ids, find_document_by_access_key,
-    find_employee_payment_partner_ids, find_general_expenses, find_harvests_with_closing_in_force,
-    find_operation_ids, find_partner_open_items, find_payable_payments, find_payroll_category_ids,
+    DocumentNoteRef, find_board_prices_in_effect, find_categories, find_category_expenses,
+    find_closed_harvest_ids, find_document_by_access_key, find_employee_payment_partner_ids,
+    find_general_expenses, find_harvests_with_closing_in_force, find_operation_ids,
+    find_partner_open_items, find_payable_payments, find_payroll_category_ids,
     find_payroll_record_ids, find_payroll_title_ids, find_planting_expenses,
     find_salary_payment_months, find_salary_payments_since, find_sale_titles_by_movement,
     find_sales, find_scheduled_salary_payment_states, find_settings, find_settlement_title_id,
@@ -93,7 +90,7 @@ pub use infra::http::{
     ApiDoc, DocumentsApiDoc, NotChargedPreviewKey, StatementsApiDoc, attach_targets_router,
     card_preview_router, documents_router, intercompany_not_charged_router, not_charged_router,
     router, service_contracts_router, shareholder_router, sharing_router, statements_router,
-    upload_prechecks, with_fiscal_notes, with_owner_directory, with_staged_uploads,
+    upload_prechecks, with_owner_directory, with_staged_uploads,
 };
 
 /// Asked before the stock undoes an operation: 422 `title_has_settlements` while one of the targets

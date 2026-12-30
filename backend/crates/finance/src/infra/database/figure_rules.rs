@@ -160,8 +160,7 @@ macro_rules! left_value {
                  JOIN finance.sale_items i ON i.allocation_id = a.id
                  WHERE a.company_id = $1 AND a.contract_id = ",
             $contract,
-            ".id AND a.ended_at IS NULL AND s.status <> 'canceled'
-                   AND (s.status <> 'reverted' OR a.quantity < s.quantity))
+            ".id AND a.ended_at IS NULL AND s.status NOT IN ('canceled', 'reverted'))
                END, 0) END"
         )
     };

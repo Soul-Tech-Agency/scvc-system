@@ -51,9 +51,6 @@ const NOTE_BACK: &str = "Nota do produtor passa a \"com nota\": os impostos dele
 const MAX_REASON_BYTES: usize = 6 * 1024;
 /// Under the summary's cut of a line, the prefix included.
 const REASON_LINE_CHARS: usize = 900;
-const SALE_UPDATE: &str = "finance_sale_update";
-const SALE_SPLIT: &str = "finance_sale_allocations_set";
-pub const OVER_CONTRACT_UNREAD: &str = "Não foi possível conferir a quantidade do contrato agora. Se a carga passar do contrato, ela não será lançada.";
 const REQUEST_REGISTER: &str = "procurement_purchase_request_register";
 const TRANSACTION_REGISTER: &str = "finance_transaction_register";
 const TITLE_REGISTER: &str = "finance_title_register";
@@ -495,16 +492,6 @@ pub fn negative_line(names: &BalanceNames, balance: i64, quantity: i64) -> Optio
             sacks(balance)
         )
     })
-}
-
-/// CON-P1: the line of a load that takes its contract past its quantity.
-pub fn over_contract_line(number: Option<&str>, excess: i64) -> String {
-    format!(
-        "Acima do contrato: esta carga passa a quantidade do contrato {} em {} ({} sc). Ao confirmar, a carga é lançada mesmo assim.",
-        number.unwrap_or("sem número"),
-        kilograms(excess),
-        sacks(excess)
-    )
 }
 
 /// AC-3b: the line when the balance cannot be read; the write carries no
@@ -1211,9 +1198,6 @@ impl Assistant {
                     ..Enriched::default()
                 })
             }
-            SALE_UPDATE | SALE_SPLIT => Ok(self
-                .sale_over_contract(identity, employees, body, before, batch)
-                .await),
             REQUEST_REGISTER => {
                 self.request_task(identity, employees, &body["task_id"], batch)
                     .await
@@ -1396,95 +1380,6 @@ impl Assistant {
             body: Some(Value::Object(sent)),
             ..Enriched::default()
         }
-    }
-
-    /// CON-P1: by how much a whole load, or each part of a split one, passes its contract. The
-    /// model's `confirm_over_contract` is always dropped; it is set only with the lines. Items of
-    /// one batch on the same contract count in sequence.
-    async fn sale_over_contract(
-        &self,
-        identity: &Identity,
-        employees: &Employees,
-        body: &Value,
-        before: Option<&Value>,
-        batch: &mut Batch,
-    ) -> Enriched {
-        let mut sent = match body {
-            Value::Object(fields) => fields.clone(),
-            _ => Map::new(),
-        };
-        sent.remove(OVER_CONTRACT_FLAG);
-        let quantity = before.and_then(|sale| sale["quantity"].as_i64());
-        let parts: Vec<(Uuid, i64)> = before
-            .and_then(|sale| sale["allocations"].as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|part| uuid(&part["contract_id"]).zip(part["quantity"].as_i64()))
-            .collect();
-        let split = body["allocations"].as_array();
-        let targets: Vec<(Uuid, Option<i64>)> = match split {
-            Some(split) => split
-                .iter()
-                .filter_map(|part| Some((uuid(&part["contract_id"])?, part["quantity"].as_i64())))
-                .collect(),
-            None => uuid(&body["contract_id"])
-                .map(|contract| (contract, quantity))
-                .into_iter()
-                .collect(),
-        };
-        if split.is_some() || !targets.is_empty() || !body["price_per_sack"].is_null() {
-            for (contract, part) in &parts {
-                batch.load(*contract, part.saturating_neg());
-            }
-        }
-        let mut lines = Vec::new();
-        let mut unread = false;
-        for (contract, added) in targets {
-            if !added.is_some_and(|added| parts.contains(&(contract, added))) {
-                let after = added.map(|added| batch.loaded(contract).saturating_add(added));
-                match self.excess(identity, employees, contract, after).await {
-                    Some((number, excess)) if excess > 0 => {
-                        lines.push(over_contract_line(number.as_deref(), excess));
-                    }
-                    Some(_) => {}
-                    None => unread = true,
-                }
-            }
-            batch.load(contract, added.unwrap_or_default());
-        }
-        if unread {
-            lines = vec![OVER_CONTRACT_UNREAD.to_owned()];
-        } else if !lines.is_empty() {
-            sent.insert(OVER_CONTRACT_FLAG.to_owned(), Value::Bool(true));
-        }
-        Enriched {
-            lines,
-            body: Some(Value::Object(sent)),
-            ..Enriched::default()
-        }
-    }
-
-    /// The contract's number and how far `added` takes it past its quantity (0 for a contract by
-    /// value); `None` when it can't be read.
-    async fn excess(
-        &self,
-        identity: &Identity,
-        employees: &Employees,
-        contract: Uuid,
-        added: Option<i64>,
-    ) -> Option<(Option<String>, i64)> {
-        let contract = self
-            .record(identity, employees, &format!("/contracts/{contract}"))
-            .await
-            .ok()?;
-        let excess = match contract.get("quantity")? {
-            Value::Null => 0,
-            agreed => contract["delivered"]
-                .as_i64()?
-                .saturating_add(added?)
-                .saturating_sub(agreed.as_i64()?),
-        };
-        Some((shown_name(&contract["number"]), excess))
     }
 
     /// The line of a purchase above its contract. The model's `confirm_over_contract` is always

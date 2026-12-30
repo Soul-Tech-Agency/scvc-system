@@ -143,4 +143,4 @@ Fixation rules: the sum of a contract's fixations never exceeds its quantity (`f
 ## Open points
 
 - `unpriced_delivered` (Q42, answered) makes the line exact; the due date when a fixed date has passed (Q40) is previewed as the default of that question.
-- A fixation removed later (`contract.md`) takes its receivable with it, and only if no sale ever used it: the share of an undone sale stays reversed on that receivable.
+- A fixation removed later (`contract.md`) takes its receivable with it, and only while no sale uses it.

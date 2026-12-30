@@ -230,7 +230,7 @@ for (const dataset of DATASETS) {
       await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, dataset, {
         "DELETE /fixations/*": () => ({
           status: 422,
-          body: errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes."),
+          body: errorBody("fixation_in_use", "Esta fixação já foi usada por uma venda."),
         }),
       });
       await expect(page.getByRole("heading", { level: 2, name: "Fixações" })).toBeVisible();
@@ -240,7 +240,10 @@ for (const dataset of DATASETS) {
       expect(await wcagViolations(page)).toEqual([]);
       await confirm.getByRole("textbox", { name: /Motivo da remoção/ }).fill("Preço digitado errado.");
       await confirm.getByRole("button", { name: "Remover" }).click();
-      await expect(confirm.getByText("A conta já tem baixas. Estorne as baixas antes.")).toBeVisible();
+      await expect(confirm.getByText("Esta fixação já foi usada por uma venda.")).toBeVisible();
+      await expect(
+        confirm.getByText("Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda."),
+      ).toBeVisible();
       await expectReachable(page, confirm);
       expect(await wcagViolations(page)).toEqual([]);
     });

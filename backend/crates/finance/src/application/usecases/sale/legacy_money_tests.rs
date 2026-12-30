@@ -14,7 +14,6 @@ use crate::application::usecases::fixation::register::{
     RegisterFixationRequest, RegisterFixationUseCase,
 };
 use crate::application::usecases::fixtures::{Kit, date, sacks};
-use crate::application::usecases::reversal::asked_by;
 use crate::enterprise::entities::commission::{Commission, CommissionRecord};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
@@ -26,7 +25,6 @@ use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
-use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// Where the money of a sale given whole to a contract may be stored: ADR 0037 R2 moves no row, so
@@ -58,9 +56,6 @@ async fn allocate(kit: &Kit, sale_id: Uuid, contract: &Contract) -> Sale {
                 price_per_sack: None,
                 contract_id: Some(contract.id()),
                 due_on: None,
-                version: None,
-                confirm_end_allocations: None,
-                confirm_over_contract: None,
             },
         )
         .await
@@ -138,7 +133,8 @@ fn live_commissions(kit: &Kit, sale: &Sale) -> Vec<Commission> {
     kit.commissions()
         .into_iter()
         .filter(|commission| {
-            origins.contains(&commission.origin()) && commission.status().is_active()
+            origins.contains(&commission.origin())
+                && commission.status() != CommissionStatus::Canceled
         })
         .collect()
 }
@@ -181,13 +177,11 @@ fn rate(kit: &Kit, kind: &str, cents: i64) -> BrokeragePatch {
         }),
         due_on: None,
         on_net: None,
-        applies_to: None,
-        previous_due_on: None,
     })
 }
 
 #[tokio::test]
-async fn undoing_a_sale_reverses_its_receivable_wherever_it_is_stored() {
+async fn undoing_a_sale_removes_its_receivable_wherever_it_is_stored() {
     for under in BOTH {
         let kit = Kit::new();
         let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
@@ -195,30 +189,20 @@ async fn undoing_a_sale_reverses_its_receivable_wherever_it_is_stored() {
         store_under(&kit, &sale, under);
         let mut changes = Changes::default();
 
-        let undone = undo_sale(
-            &kit.repositories,
-            &kit.owner(),
-            sale,
-            asked_by(&kit.owner(), ReversalReason::TicketReversed),
-            &mut changes,
-        )
-        .await
-        .unwrap();
+        let undone = undo_sale(&kit.repositories, &kit.owner(), sale, &mut changes)
+            .await
+            .unwrap();
 
-        assert_eq!(
-            undone.sale.status(),
-            CommercialStatus::Canceled,
-            "{under:?}"
-        );
+        assert_eq!(undone.status(), CommercialStatus::Canceled, "{under:?}");
         assert!(
-            matches!(changes.titles.as_slice(), [Stored::Changed(title)] if title.is_reversed()),
+            matches!(changes.titles.as_slice(), [Stored::Changed(title)] if title.is_removed()),
             "{under:?}"
         );
     }
 }
 
 #[tokio::test]
-async fn canceling_a_sale_reverses_its_commission_wherever_it_is_stored() {
+async fn canceling_a_sale_cancels_its_commission_wherever_it_is_stored() {
     for under in BOTH {
         let kit = Kit::new();
         let to_be_fixed = contract(&kit, Pricing::ToBeFixed);
@@ -255,7 +239,7 @@ async fn moving_a_sale_to_another_contract_leaves_one_live_commission() {
         let commissions = kit.commissions();
         let live = commissions
             .iter()
-            .filter(|commission| commission.status().is_active())
+            .filter(|commission| commission.status() != CommissionStatus::Canceled)
             .count();
         assert_eq!((live, commissions.len()), (1, 2), "{under:?}");
     }

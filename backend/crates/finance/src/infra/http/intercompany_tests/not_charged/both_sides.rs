@@ -521,22 +521,3 @@ async fn the_screen_reads_the_other_company_s_accounts_only_with_the_permissions
     let (status, terms) = world.terms(member).await;
     assert_eq!(status, StatusCode::OK, "{terms}");
 }
-
-#[sqlx::test(migrations = false)]
-async fn the_payment_is_off_in_this_release(pool: PgPool) {
-    let mut world = World::new(&pool).await;
-    let api = &world.api;
-    let accounts = world.accounts().await;
-    let body = world.payment_body(api.grain, &accounts, 400).await;
-    let (grain, before) = (api.grain, api.rows().await);
-    (world.pairs, world.titles) = World::routers(&world.api, &pool);
-
-    let (status, refused) = world.post(world.owner(grain), BOTH, None, &body).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    assert_eq!(code(&refused), "both_sides_payment_off");
-    let (status, refused) = world.terms(world.owner(grain)).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-    assert_eq!(world.title(grain).await["can_settle_both_sides"], false);
-    assert_eq!(world.api.rows().await, before);
-    assert_eq!(world.pair_rows().await, 0);
-}

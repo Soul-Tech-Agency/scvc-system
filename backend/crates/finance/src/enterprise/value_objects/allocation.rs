@@ -90,8 +90,6 @@ pub struct AllocationChange {
     pub by: Option<Uuid>,
     pub reason: EndReason,
     pub note: Option<String>,
-    /// The allocations that end and are created again even when their line is asked for unchanged.
-    pub renew: Vec<Uuid>,
 }
 
 impl AllocationChange {
@@ -101,7 +99,6 @@ impl AllocationChange {
             by,
             reason: EndReason::Replaced,
             note: None,
-            renew: Vec::new(),
         }
     }
 }
@@ -239,9 +236,7 @@ impl<S: AllocationSource> Allocations<S> {
         for (index, line) in merged.iter().enumerate() {
             let position = i16::try_from(index + 1).map_err(|_| invalid("Alocações demais."))?;
             let unchanged = remaining.iter().position(|allocation| {
-                !change.renew.contains(&allocation.id)
-                    && allocation.target_id == line.target_id
-                    && allocation.quantity == line.quantity
+                allocation.target_id == line.target_id && allocation.quantity == line.quantity
             });
             match unchanged {
                 Some(found) => {
@@ -485,7 +480,6 @@ mod tests {
             by: Some(Uuid::now_v7()),
             reason: EndReason::Corrected,
             note: note.map(str::to_string),
-            renew: Vec::new(),
         };
 
         assert!(
