@@ -97,7 +97,7 @@ The screen prints it on A4, never cutting a line between pages, with a legend fo
 - **An Entrada without Saída**, in progress or incomplete, refuses the closing (`month_incomplete`). The message names the employee and lists the days.
 - **A pair over 12 hours that crosses midnight** (13:00 to 07:00: how a day with 3 punches looks once the next day's punch closes its last Entrada) must be corrected, or confirmed on its own with a reason, in `long_nights` (`long_nights_unconfirmed`). The reasons are kept in the closing's audit record, in `long_nights`.
 - **Any other pair over 12 hours** only asks for one confirmation, `confirm_long_days` (`long_days_unconfirmed`).
-- **A role the employee picked and nobody checked** asks for a confirmation with the count, `confirm_roles_to_check` (`roles_to_check_unconfirmed`); the count is kept in the audit record. Whether it must refuse the closing instead is with the user: `ROLES_TO_CHECK_REFUSE` in `close.rs`.
+- **A role the employee picked and nobody checked** refuses the closing, confirmed or not (`roles_to_check_unconfirmed`, with the count; user, 2026-12-30), until someone with `time_punch:update` accepts it or goes back to the order. `confirm_roles_to_check` is still accepted, from pages opened before, and lifts nothing. Months already closed stay closed. The switch is `ROLES_TO_CHECK_REFUSE` in `close.rs`, and the sheet tells the screen with `roles_to_check_refuse`.
 
 Months closed before this rule stay closed and unchanged. A punch recorded or adjusted while the month is being closed answers 409 `conflict` to whichever of the two comes second. So do a punch and a dismissal (or "Mudar tipo") that would leave the punch after the last day of the record; punching again goes to the new record. The closing compares the punches it read with the ones stored, under the employee's lock.
 
@@ -181,7 +181,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 | `month_incomplete` | 422 | Falta marcação de {nome} em: {dias}. Corrija antes de fechar o mês. | `close` of a month with an Entrada without Saída |
 | `long_nights_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas que passa da meia-noite em: {dias}. Corrija ou confirme cada uma com o motivo. | `close` with such a pair and no reason for it |
 | `long_days_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas em: {dias}. Confira e confirme para fechar o mês. | `close` with such a pair and without `confirm_long_days` |
-| `roles_to_check_unconfirmed` | 422 | {nome} tem {n} marcações com Entrada ou Saída escolhida no ponto e ainda sem conferir. Confira ou confirme para fechar o mês. | `close` with a picked role not checked and without `confirm_roles_to_check`. When the server refuses it even confirmed (`ROLES_TO_CHECK_REFUSE`, `roles_to_check_refuse` in the sheet) the message ends in "Confira antes de fechar o mês." |
+| `roles_to_check_unconfirmed` | 422 | {nome} tem {n} marcações com Entrada ou Saída escolhida no ponto e ainda sem conferir. Confira antes de fechar o mês. | `close` with a picked role not checked, with or without `confirm_roles_to_check` |
 | `invalid` (`reason`) | 422 | Informe o motivo da jornada. | `close` with a reason in `long_nights` empty or under 3 characters |
 | `month_already_closed` | 409 | Este mês já foi fechado. | `close` of a month already closed and not reopened |
 | `role_not_to_check` | 422 | Esta marcação não tem escolha para conferir. | `check_role` of a punch without a picked role, or already checked |

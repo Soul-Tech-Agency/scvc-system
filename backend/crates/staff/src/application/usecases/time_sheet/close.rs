@@ -41,8 +41,8 @@ pub struct CloseTimeSheetUseCase {
 }
 
 /// Whether a role the employee picked and nobody checked refuses the closing, confirmed or not
-/// (question open with the user; `false` only asks for the confirmation).
-pub const ROLES_TO_CHECK_REFUSE: bool = false;
+/// (user, 2026-12-30: it does; `false` only asks for the confirmation).
+pub const ROLES_TO_CHECK_REFUSE: bool = true;
 
 fn check_roles(
     pending: usize,
@@ -244,6 +244,9 @@ mod tests {
     use crate::application::usecases::fixtures::{
         World, at, conflict_code, days_ago, integration, invalid_field, member, owner, rule_code,
     };
+    use crate::application::usecases::time_punch::check_role::{
+        CheckRoleRequest, CheckRoleUseCase,
+    };
     use crate::enterprise::entities::time_punch::TimePunch;
     use crate::enterprise::value_objects::pairing::PunchRole;
     use crate::enterprise::value_objects::punch_origin::PunchOrigin;
@@ -321,9 +324,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_picked_role_not_checked_asks_for_a_confirmation_with_the_count() {
+    async fn a_picked_role_not_checked_holds_the_month_until_someone_checks_it() {
         let world = World::new();
-        world.punch_choosing(&world.jose, at(day(10), "07:00"), PunchRole::Entrada);
+        let picked = world.punch_choosing(&world.jose, at(day(10), "07:00"), PunchRole::Entrada);
         world.punch(&world.jose, at(day(10), "11:00"));
         let close = |confirm_roles_to_check| {
             let request = CloseTimeSheetRequest {
@@ -335,16 +338,37 @@ mod tests {
             async move { usecase.handle(&manager, request).await }
         };
 
-        let asked = message(close(false).await);
-        let closed = close(true).await;
+        for confirmed in [false, true] {
+            let refused = message(close(confirmed).await);
+            assert!(
+                refused.starts_with("José da Silva tem 1 marcação com")
+                    && refused.ends_with("Confira antes de fechar o mês."),
+                "{refused}"
+            );
+        }
+        assert!(world.store.closings().is_empty());
+        assert!(world.store.actions().is_empty());
 
-        assert!(
-            asked.starts_with("José da Silva tem 1 marcação com"),
-            "{asked}"
-        );
-        assert!(closed.is_ok());
-        let action = &world.store.actions()[0];
-        assert_eq!(action.after.as_ref().unwrap()["roles_to_check"], 1);
+        CheckRoleUseCase::new(
+            world.store.clone(),
+            world.store.clone(),
+            world.store.clone(),
+            Arc::new(world.memberships()),
+        )
+        .handle(
+            &world.manager(&["time_punch:update"]),
+            CheckRoleRequest {
+                id: picked.id(),
+                accept: true,
+                reason: None,
+                version: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(close(false).await.is_ok());
+        assert_eq!(world.store.closings().len(), 1);
     }
 
     #[test]
