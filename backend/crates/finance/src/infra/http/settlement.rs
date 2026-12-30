@@ -468,7 +468,7 @@ pub async fn remove(
     let response =
         RemoveSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .confirming_refund_amount(confirmed)
-            .to_correct(to_correct)
+            .stating_correction(to_correct)
             .handle(&actor, RemoveSettlementRequest { id, reason })
             .await?;
     Ok(Json(SettlementBody {

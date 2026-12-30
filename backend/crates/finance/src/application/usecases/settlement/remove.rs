@@ -66,7 +66,7 @@ impl RemoveSettlementUseCase {
 
     /// Whether another payment comes next, on the same bill ("Corrigir"). The bill of an undone
     /// operation needs the answer; any other one does without it.
-    pub fn to_correct(mut self, to_correct: Option<bool>) -> Self {
+    pub fn stating_correction(mut self, to_correct: Option<bool>) -> Self {
         self.to_correct = to_correct;
         self
     }
@@ -373,7 +373,7 @@ mod tests {
         kit.store.seed(|state| state.withdrawals[0].undo(true));
         let remove = async |id: Uuid| {
             RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .to_correct(Some(false))
+                .stating_correction(Some(false))
                 .handle(
                     &kit.owner(),
                     RemoveSettlementRequest {
@@ -450,7 +450,7 @@ mod tests {
                     .data;
 
             RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .to_correct(Some(false))
+                .stating_correction(Some(false))
                 .handle(
                     &kit.owner(),
                     RemoveSettlementRequest {
@@ -661,7 +661,7 @@ mod tests {
             let commits = kit.store.commits();
             let reverse = async |to_correct| {
                 RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                    .to_correct(to_correct)
+                    .stating_correction(to_correct)
                     .handle(
                         &kit.owner(),
                         RemoveSettlementRequest {
@@ -766,7 +766,7 @@ mod tests {
         let commits = kit.store.commits();
         let reverse = async |payment: &Settlement, to_correct| {
             RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .to_correct(to_correct)
+                .stating_correction(to_correct)
                 .handle(
                     &kit.owner(),
                     RemoveSettlementRequest {
