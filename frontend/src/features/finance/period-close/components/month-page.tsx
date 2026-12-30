@@ -48,6 +48,7 @@ import { MONTH_TEXTS, formatShortInstant, historyText, lockLines } from "../lib/
 import { CloseAccountDialog } from "./close-account-dialog";
 import { CloseMonthDialog } from "./close-month-dialog";
 import { CloseSettingsDialog } from "./close-settings-dialog";
+import { FunruralRecompute } from "./funrural-recompute";
 import { MissingAccounts } from "./missing-accounts";
 import { PERIOD_CLOSE_READ } from "./months-page";
 import { AccountStateBadge, ChangedMark, MonthStateBadge, NoStatementBadge, NotRequiredBadge } from "./period-badges";
@@ -391,6 +392,7 @@ function MonthSkeleton() {
 function MonthView({ month }: { month: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const isOwner = useIsOwner();
   const canOpenPage = useCanOpenReconciliation();
   const company = useActiveCompany();
   const withFunrural = company?.company.kind === "grain_merchant";
@@ -552,6 +554,7 @@ function MonthView({ month }: { month: string }) {
           )}
         />
       </section>
+      {isOwner && withFunrural && detail.state === "reopened" ? <FunruralRecompute key={month} month={month} /> : null}
       <LocksList detail={detail} withFunrural={withFunrural} />
       <History detail={detail} />
 

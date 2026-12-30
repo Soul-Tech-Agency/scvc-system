@@ -166,7 +166,7 @@ function SettingsForm({ settings }: { settings: FinanceSettings }) {
   const save = async (body: UpdateSettingsBody) => {
     try {
       const saved = await update.mutateAsync(body);
-      const waitingReopen = saved.meta.withdrawals_in_closed_months;
+      const waitingReopen = saved.meta?.withdrawals_in_closed_months ?? 0;
       if (waitingReopen > 0) notify.info(closedMonthsText(waitingReopen), { duration: LONG_TOAST_DURATION });
     } catch (error) {
       if (isApiError(error) && error.code === "conflict") {

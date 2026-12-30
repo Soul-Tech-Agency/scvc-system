@@ -1,6 +1,8 @@
 import { formatCalendarDate, formatCount, formatDate, formatMoney } from "@/lib/formatters";
 import { formatYearMonth, spokenMonth } from "@/lib/month";
 
+import type { KeptReason } from "./funrural";
+
 function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
 }
@@ -51,6 +53,43 @@ export const MONTHS_TEXTS = {
     "O fechamento confere cada conta com o extrato do banco, mês a mês. Cadastre as contas da companhia para começar.",
   newAccount: "Cadastrar conta",
   count: (count: number) => (count === 1 ? "1 mês." : `${count} meses.`),
+} as const;
+
+const KEPT_REASON_TEXTS: Record<Exclude<KeptReason, "paid">, string> = {
+  other_paid: "A compra continua no mês de hoje, porque a mudança mexeria em uma guia já paga.",
+  month_closed: "O outro mês da compra está fechado. Reabra-o e simule de novo.",
+  installments: "As parcelas da conta não permitem a mudança. Acerte as parcelas e simule de novo.",
+};
+
+export const FUNRURAL_TEXTS = {
+  title: "Funrural deste mês",
+  intro:
+    "Reabrir o mês não recalcula o Funrural. Simule para ver o que mudaria nas guias. Nada é alterado antes de você confirmar.",
+  simulate: "Simular recálculo",
+  simulating: "Simulando…",
+  nothing: "Nenhuma guia muda. O Funrural deste mês já está certo.",
+  onlyPurchases: "Nenhuma guia muda de valor. Só o mês registrado nas compras é acertado.",
+  changedCaption: "Guias que mudam",
+  keptCaption: "Guias que não serão alteradas",
+  keptIntro: "Estas guias ficam como estão. A diferença é só um aviso: confira com o contador.",
+  guide: "Guia",
+  before: "Antes",
+  after: "Depois",
+  today: "Hoje",
+  expected: "Pelo recálculo",
+  difference: "Diferença",
+  reason: "Motivo",
+  guideName: (tax: string, month: string) => `${tax} de ${formatYearMonth(month)}`,
+  keptReason: (reason: KeptReason, settled: number) =>
+    reason === "paid" ? `Guia já paga (${formatMoney(settled)}). Não é alterada.` : KEPT_REASON_TEXTS[reason],
+  apply: "Aplicar recálculo",
+  applying: "Aplicando…",
+  confirmTitle: "Aplicar o recálculo do Funrural?",
+  confirmBody: (changed: number) =>
+    changed === 0
+      ? "Nenhuma guia muda de valor. Guias já pagas, mesmo em parte, não são alteradas."
+      : `${changed === 1 ? "1 guia muda" : `${changed} guias mudam`} de valor, como mostrado na página. Guias já pagas, mesmo em parte, não são alteradas.`,
+  applied: "Funrural recalculado.",
 } as const;
 
 export const MONTH_TEXTS = {

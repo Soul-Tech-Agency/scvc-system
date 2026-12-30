@@ -1,5 +1,6 @@
 import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
@@ -133,6 +134,20 @@ describe("FinanceSettingsPage", () => {
         { duration: 10_000 },
       ),
     );
+  });
+
+  it("saves when the answer has no count of closed months yet", async () => {
+    serveSettings(someSettings());
+    server.use(
+      http.patch("/finance/settings", ({ response }) => response.untyped(HttpResponse.json({ data: someSettings() }))),
+    );
+    const success = vi.spyOn(notify, "success");
+    const info = vi.spyOn(notify, "info");
+    renderPage(<FinanceSettingsPage />);
+    await userEvent.type(await screen.findByRole("textbox", { name: MARKUP }), "0");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar retirada" }));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
+    expect(info).not.toHaveBeenCalled();
   });
 
   it("says nothing about waiting retiradas when none waits", async () => {
