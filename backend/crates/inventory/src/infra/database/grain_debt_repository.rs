@@ -1030,7 +1030,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_waiver_reason_is_refused_under_10_characters_after_the_trim_over_200_or_with_a_control_character(
+    async fn a_waiver_reason_is_refused_under_10_characters_after_the_trim_over_10000_or_with_a_control_character(
         pool: PgPool,
     ) {
         let stock = stock(&pool).await;
@@ -1042,7 +1042,7 @@ mod tests {
 
         for reason in [
             "\u{00a0}  curto   \u{3000}",
-            &"a".repeat(201),
+            &"a".repeat(10_001),
             "Motivo com\u{0007} sino",
             "Motivo com\u{200b} invisível",
         ] {
