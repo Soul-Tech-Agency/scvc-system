@@ -20,6 +20,7 @@ use shared_kernel::events::{
 use shared_kernel::{Actor, DomainError, PeriodScope, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::undo_check::UndoneOperations;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -41,6 +42,7 @@ pub const NEGATIVE_BALANCE_UNCONFIRMED: &str = "negative_balance_unconfirmed";
 pub const INVALID: &str = "invalid";
 pub const APPLICATION_REQUIRED: &str = "application_required";
 pub const PERIOD_CLOSED: &str = "period_closed";
+pub const HARVEST_CLOSING_IN_FORCE: &str = "harvest_closing_in_force";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -48,6 +50,41 @@ pub enum Outcome {
     Rejected(&'static str),
     AlreadyReversed(Uuid),
     Duplicate,
+}
+
+/// ADR 0032 D3.4, EST-P6: what is typed by hand is refused while a harvest it touches has a
+/// closing in force. Read just before the write; the race with a closing committed in the same
+/// instant is accepted (D8).
+async fn refuse_a_closed_harvest(
+    closings: &dyn HarvestClosingDirectory,
+    harvests: &dyn HarvestRepository,
+    company_id: Uuid,
+    movement: &Movement,
+    action: &str,
+) -> Result<(), UseCaseError> {
+    let touched = movement.touched_harvests();
+    if touched.is_empty() {
+        return Ok(());
+    }
+    let closed = closings.in_force(company_id, &touched).await?;
+    let Some(harvest_id) = touched.into_iter().find(|id| closed.contains(id)) else {
+        return Ok(());
+    };
+    let name = harvests
+        .find_any(company_id, harvest_id)
+        .await?
+        .map_or_else(
+            || harvest_id.to_string(),
+            |harvest| harvest.name().to_string(),
+        );
+    Err(UseCaseError::Refused {
+        code: HARVEST_CLOSING_IN_FORCE,
+        message: format!(
+            "A safra {name} está fechada. Reabra o fechamento da safra antes de {action} este movimento."
+        ),
+        reason: None,
+        harvest_id: Some(harvest_id),
+    })
 }
 
 /// The purchase of a transfer or of the entries of an input purchase goes by its own id: finance

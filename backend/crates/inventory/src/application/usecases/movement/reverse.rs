@@ -6,7 +6,10 @@ use shared_kernel::{Actor, CallerKind, Detailed, DetailedStatus, PathMessage, Us
 use uuid::Uuid;
 
 use super::register::refusal;
-use super::{movement_action, movement_labels, movement_registered, registered, undone_operations};
+use super::{
+    movement_action, movement_labels, movement_registered, refuse_a_closed_harvest, registered,
+    undone_operations,
+};
 use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::undo_check::UndoCheck;
@@ -21,7 +24,6 @@ use crate::enterprise::entities::product::Product;
 use crate::enterprise::value_objects::movement::origin::MovementOrigin;
 
 pub const MOVEMENT_NOT_REVERSIBLE: &str = "movement_not_reversible";
-pub const HARVEST_CLOSING_IN_FORCE: &str = "harvest_closing_in_force";
 pub const EXIT_COVERS_TICKET: &str = "exit_covers_ticket";
 
 pub struct ReverseMovementRequest {
@@ -184,7 +186,14 @@ impl ReverseMovementUseCase {
                 .collect(),
         };
         if manual {
-            self.refuse_a_closed_harvest(company_id, &movement).await?;
+            refuse_a_closed_harvest(
+                self.harvest_closings.as_ref(),
+                self.harvest_repository.as_ref(),
+                company_id,
+                &movement,
+                "estornar",
+            )
+            .await?;
         }
         let accounts = self
             .undo_check
@@ -255,40 +264,6 @@ impl ReverseMovementUseCase {
             .map(|id| found.get(id).cloned())
             .collect::<Option<Vec<_>>>()
             .ok_or(UseCaseError::NotFound("product"))
-    }
-
-    /// ADR 0032 D3.4: a manual reversal is refused while a harvest it touches
-    /// has a closing in force. Read just before the write; the race with a
-    /// closing committed in the same instant is accepted (D8).
-    async fn refuse_a_closed_harvest(
-        &self,
-        company_id: Uuid,
-        movement: &Movement,
-    ) -> Result<(), UseCaseError> {
-        let touched = movement.touched_harvests();
-        if touched.is_empty() {
-            return Ok(());
-        }
-        let closed = self.harvest_closings.in_force(company_id, &touched).await?;
-        let Some(harvest_id) = touched.into_iter().find(|id| closed.contains(id)) else {
-            return Ok(());
-        };
-        let name = self
-            .harvest_repository
-            .find_any(company_id, harvest_id)
-            .await?
-            .map_or_else(
-                || harvest_id.to_string(),
-                |harvest| harvest.name().to_string(),
-            );
-        Err(UseCaseError::Refused {
-            code: HARVEST_CLOSING_IN_FORCE,
-            message: format!(
-                "A safra {name} está fechada. Reabra o fechamento da safra antes de estornar este movimento."
-            ),
-            reason: None,
-            harvest_id: Some(harvest_id),
-        })
     }
 }
 

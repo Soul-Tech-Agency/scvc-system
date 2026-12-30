@@ -157,6 +157,7 @@ pub fn router(
             partners.clone(),
             memberships,
             companies,
+            harvest_closings.clone(),
         )
         .with_limits(limits),
         list_movements: ListMovementsUseCase::new(
@@ -450,6 +451,72 @@ mod tests {
 
     async fn api(pool: &PgPool) -> Api {
         api_with(pool, Arc::new(FakeClosedMonths::default())).await
+    }
+
+    impl Api {
+        /// The same company, with this harvest closed.
+        fn closing(self, pool: &PgPool, harvest_id: Uuid) -> Self {
+            Api {
+                router: router(
+                    pool.clone(),
+                    Arc::new(FakePartnerDirectory::default()),
+                    Arc::new(FakeMembershipDirectory::default()),
+                    Arc::new(FakeCompanyDirectory::default()),
+                    Arc::new(
+                        FakeHarvestClosingDirectory::default().closed(self.company_id, harvest_id),
+                    ),
+                    Arc::new(FakeCoveredTickets::default()),
+                    Arc::new(FakeUndoCheck::default()),
+                    Arc::new(FakeClosedMonths::default()),
+                    BatchLimits::default(),
+                    grain_debt_directories(),
+                    Arc::new(FakeStockChangeDirectory::default()),
+                ),
+                ..self
+            }
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn est_p6_a_movement_typed_into_a_closed_harvest_is_refused_alone_and_in_a_batch(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let soybean = api
+            .created("/products", json!({ "name": "Soja", "category": "grain", "subcategory": "soybean", "unit": "kilogram" }))
+            .await;
+        let harvest = api
+            .created("/harvests", json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" }))
+            .await;
+        let entry = |harvest_id: Value| json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "harvest_id": harvest_id, "quantity": 1_000 }] });
+        let inside = entry(harvest["id"].clone());
+        let batch = json!({ "movements": [entry(Value::Null), inside] });
+        let api = api.closing(&pool, harvest["id"].as_str().unwrap().parse().unwrap());
+        let refusal = |index: Option<u64>| {
+            let mut error = json!({
+                "code": "harvest_closing_in_force",
+                "message": "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de registrar este movimento.",
+                "harvest_id": harvest["id"],
+            });
+            if let Some(index) = index {
+                error["index"] = json!(index);
+            }
+            error
+        };
+
+        for (uri, body, index) in [
+            ("/movements", inside.clone(), None),
+            ("/movements/batch", batch.clone(), Some(1)),
+            ("/movements/batch/preview", batch, Some(1)),
+        ] {
+            let (status, answer) = api.owner(Method::POST, uri, Some(body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri} {answer}");
+            assert_eq!(answer["error"], refusal(index), "{uri}");
+        }
+        let (_, movements) = api.owner(Method::GET, "/movements", None).await;
+        assert_eq!(movements["meta"]["total"], 0);
+
+        api.created("/movements", entry(Value::Null)).await;
     }
 
     async fn api_with(pool: &PgPool, closed_months: Arc<dyn ClosedMonths>) -> Api {

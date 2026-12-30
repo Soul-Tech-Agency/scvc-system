@@ -90,6 +90,7 @@ Example: Soja 2025/26 as in [harvest-position](harvest-position.md), after the c
 - **AC-26** Given a soybean closing kept with a missing entry, when the owner reopens it, records the entry and closes again, then the same loads are proposed and posted; another grain of the same harvest keeps its sobra as before.
 - **AC-27** Given soybean of the harvest with only refused loads, and no purchase, sale, contract or balance, then "Fechar safra" and the closing show its "Falta entrada" with all of them; the harvest never closes in silence.
 - **AC-28** Given a soybean closing kept with a missing entry, then its page names each load that lacks it, with the ticket's code and link, apart from the loads posted again, and says what to do: record the entry and relaunch each ticket or, for a manual ticket, have an owner reopen the harvest, record the entry and close again.
+- **AC-29** (EST-P6, user, 2026-12-30) Given a harvest with a closing in force, when a person types a movement into it by hand, then 422 `harvest_closing_in_force` with the harvest's name and nothing is written, until it is reopened; a scale ticket is still accepted. The purchase typed by hand waits for its `finance` slice.
 
 ## Out of scope
 

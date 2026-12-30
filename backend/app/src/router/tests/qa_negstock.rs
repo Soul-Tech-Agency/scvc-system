@@ -710,13 +710,22 @@ async fn qa_harvest_closing_with_a_negative_owner_keeps_it_as_history(pool: PgPo
         .await;
     assert_eq!(status, StatusCode::CREATED, "{closing}");
     let id = closing["data"]["id"].as_str().unwrap().to_string();
-    // Resolving the debt after closing does not change the stored history.
-    world
-        .created(
-            "/movements",
-            world.transfer("correction", Some(&joao), Some(&maria), 10_000_000),
+    let settling = world.transfer("correction", Some(&joao), Some(&maria), 10_000_000);
+    let (status, refused) = world
+        .call("POST", "/movements", Some(settling.clone()))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "harvest_closing_in_force");
+    let (status, reopened) = world
+        .call(
+            "POST",
+            &format!("/harvest-closings/{id}/reopen"),
+            Some(json!({ "reason": "Acerto entre produtores" })),
         )
         .await;
+    assert_eq!(status, StatusCode::OK, "{reopened}");
+    // Resolving the debt after closing does not change the stored history.
+    world.created("/movements", settling).await;
     assert_eq!(world.balance_of(Some(&maria)).await, 0);
     let kept = world.get(&format!("/harvest-closings/{id}")).await;
     let product = &kept["data"]["products"][0];
