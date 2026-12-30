@@ -80766,6 +80766,15 @@
             "format": "date",
             "example": "2026-06-30"
           },
+          "previous_due_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "When the broker or rate is replaced and the current brokerage has earned commissions but\nno payment date: the date he is paid them. Refused without it (`brokerage_previous_due_on`)",
+            "example": "2026-06-30"
+          },
           "rate": {
             "oneOf": [
               {

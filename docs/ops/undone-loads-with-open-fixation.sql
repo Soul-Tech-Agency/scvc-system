@@ -37,6 +37,9 @@ JOIN finance.fixations f ON f.id = i.fixation_id
 JOIN finance.titles t ON t.origin = 'fixation' AND t.origin_id = f.id AND t.deleted_at IS NULL
 WHERE s.status = 'reverted'
   AND NOT EXISTS (
+    SELECT 1 FROM finance.offsets o
+    WHERE o.company_id = s.company_id AND o.sale_id = s.id AND o.purpose = 'reversal')
+  AND NOT EXISTS (
     SELECT 1 FROM finance.sale_allocations a
     WHERE a.id = i.allocation_id AND a.ended_at IS NULL AND a.quantity < s.quantity)
   AND EXISTS (

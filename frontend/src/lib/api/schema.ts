@@ -8588,6 +8588,13 @@ export interface components {
              * @example 2026-06-30
              */
             due_on?: string | null;
+            /**
+             * Format: date
+             * @description When the broker or rate is replaced and the current brokerage has earned commissions but
+             *     no payment date: the date he is paid them. Refused without it (`brokerage_previous_due_on`)
+             * @example 2026-06-30
+             */
+            previous_due_on?: string | null;
             rate?: components["schemas"]["RateBody"] | null;
         };
         BulkAllocationBody: components["schemas"]["SetAllocationBody"] & {

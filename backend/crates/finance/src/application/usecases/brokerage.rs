@@ -15,6 +15,7 @@ use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::sale::{Sale, SaleAllocation};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, title_has_settlements};
+use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_rate::{CommissionRate, RateValue, missing_rate};
@@ -40,6 +41,7 @@ pub enum RateValueInput {
 pub const BROKER_CHOICE_REQUIRED: &str = "Diga se é uma troca de corretor (as cargas já feitas ficam com o anterior) ou uma correção do cadastro.";
 pub const RATE_CHOICE_REQUIRED: &str =
     "Diga se a nova comissão vale só para as cargas novas ou também para as antigas não pagas.";
+pub const PREVIOUS_DUE_ON_REQUIRED: &str = "O corretor atual ainda não tem data de pagamento. Informe quando ele recebe as comissões que já são dele.";
 pub const ONLY_NEW_LOADS: &str =
     "Já há pagamento ao corretor: a mudança vale só para as cargas novas.";
 pub const NO_LEFTOVER: &str = "Só há sobra quando um corretor já pago sai ou é trocado.";
@@ -70,6 +72,8 @@ pub struct BrokerageInput {
     pub due_on: Option<Option<NaiveDate>>,
     pub on_net: Option<bool>,
     pub applies_to: Option<AppliesTo>,
+    /// The payment date of the brokerage that ends, when it has none yet.
+    pub previous_due_on: Option<NaiveDate>,
 }
 
 /// Which loads a new broker or rate takes: a replacement, or a correction of everything unpaid.
@@ -1017,31 +1021,48 @@ async fn uncovered_deliveries(
     brokerage_id: Uuid,
 ) -> Result<Vec<Delivery>, UseCaseError> {
     let company_id = contract.company_id();
-    let others: Vec<Uuid> = repositories
+    let brokerages = repositories
         .brokerages
         .of_contract(company_id, contract.id())
-        .await?
+        .await?;
+    let others: Vec<&Brokerage> = brokerages
         .iter()
-        .map(Brokerage::id)
-        .filter(|id| *id != brokerage_id)
+        .filter(|other| other.id() != brokerage_id)
         .collect();
-    let covered: HashSet<CommissionOrigin> = if others.is_empty() {
-        HashSet::new()
+    let commissions = if others.is_empty() {
+        Vec::new()
     } else {
+        let ids: Vec<Uuid> = others.iter().map(|other| other.id()).collect();
         repositories
             .commissions
-            .of_brokerages(company_id, &others)
+            .of_brokerages(company_id, &ids)
             .await?
-            .iter()
-            .filter(|commission| commission.status().is_active())
-            .map(Commission::origin)
-            .collect()
     };
+    let active: Vec<&Commission> = commissions
+        .iter()
+        .filter(|commission| commission.status().is_active())
+        .collect();
+    let covered: HashSet<CommissionOrigin> = active
+        .iter()
+        .map(|commission| commission.origin())
+        .collect();
+    // A fixed amount paid for every load up to the day its brokerage ended.
+    let fixed_until = others
+        .iter()
+        .filter(|other| {
+            active.iter().any(|commission| {
+                commission.brokerage_id() == other.id()
+                    && commission.origin() == CommissionOrigin::Fixed
+            })
+        })
+        .filter_map(|other| other.ended_at().map(date_of))
+        .max();
     Ok(contract_deliveries(repositories, contract)
         .await?
         .into_iter()
         .filter(|(delivery, stands)| {
             *stands
+                && fixed_until.is_none_or(|until| delivery.date > until)
                 && !covered.contains(&delivery.origin)
                 && delivery
                     .alternate
@@ -1365,6 +1386,20 @@ pub async fn change_brokerage(
     }
     if terms.rate.is_fixed() && input.rate.is_none() {
         return Err(missing_rate().into());
+    }
+    if before.due_on.is_none() && book.has_live_commissions() {
+        let Some(due_on) = input.previous_due_on else {
+            return Err(invalid(
+                "brokerage_previous_due_on",
+                PREVIOUS_DUE_ON_REQUIRED,
+            ));
+        };
+        let dated = BrokerageTerms {
+            due_on: Some(due_on),
+            ..before
+        };
+        book.retune(repositories, dated).await?;
+        book.settle(repositories, ports, actor).await?;
     }
     book.end();
     let mut next = Book::start(contract, terms);

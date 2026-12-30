@@ -158,8 +158,9 @@ fn settle_in_order(
 /// What a released load takes. Nothing stored ties an installment to its load, so the load's own is
 /// the one due on its date that is at least as big as what is taken, an untouched one first. What
 /// that leaves to take, and everything when no installment matches (the term or the date was
-/// changed), comes from the earliest due first: no unpaid amount ever becomes due sooner. None goes:
-/// the reversal settles it.
+/// changed), comes from the earliest due first. Known limit: when a changed term or a moved date
+/// leaves another load's installment, at least as big, on this load's date, that one is taken and
+/// what stays may fall due sooner. None goes: the reversal settles it.
 fn take_released(
     title: &mut Title,
     due_on: NaiveDate,

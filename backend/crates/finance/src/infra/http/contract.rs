@@ -81,6 +81,10 @@ pub struct BrokerageBody {
     /// stay as they are), `unpaid` corrects everything unpaid. The assistant and integration keys
     /// must say which; ignored when there is nothing to choose.
     applies_to: Option<AppliesToBody>,
+    /// When the broker or rate is replaced and the current brokerage has earned commissions but
+    /// no payment date: the date he is paid them. Refused without it (`brokerage_previous_due_on`)
+    #[schema(value_type = Option<NaiveDate>, example = "2026-06-30")]
+    previous_due_on: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
@@ -101,6 +105,7 @@ impl BrokerageBody {
                 AppliesToBody::NewLoads => AppliesTo::NewLoads,
                 AppliesToBody::Unpaid => AppliesTo::Unpaid,
             }),
+            previous_due_on: self.previous_due_on,
         }
     }
 }
