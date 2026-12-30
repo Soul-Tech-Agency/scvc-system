@@ -139,6 +139,26 @@ describe("Estornar o Não cobrado", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Não cobrado", level: 2 })).toHaveFocus());
   });
 
+  it("asks which load the amount was for, with nothing chosen", async () => {
+    const title = {
+      ...waived(),
+      payment_loads: [
+        { sale_id: "01960000-0000-7000-8000-0000000c0010", sold_on: "2026-11-05", quantity: 6_000_000, value: 150_000, undone: false },
+        { sale_id: "01960000-0000-7000-8000-0000000c0011", sold_on: "2026-11-06", quantity: 6_000_000, value: 150_000, undone: true },
+      ],
+    };
+    serveTitle(() => title);
+    const served = serveNotCharged({ title: () => title });
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    const dialog = await openReverse();
+    expect(within(dialog).getByRole("button", { name: "Estornar" })).toBeDisabled();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo do estorno" }), "Foi lançado na conta errada.");
+    await userEvent.click(within(dialog).getByRole("radio", { name: /^Carga de 06/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+    await waitFor(() => expect(served.reverses).toHaveLength(1));
+    expect(served.reverses[0]).toMatchObject({ body: { load_sale_id: "01960000-0000-7000-8000-0000000c0011" } });
+  });
+
   it("closes with a toast when it was already reversed", async () => {
     const error = vi.spyOn(notify, "error").mockImplementation(() => 1);
     serveTitle(() => waived());

@@ -36,6 +36,7 @@ pub mod not_charged;
 pub mod paid_by_other;
 pub mod partner_contract;
 pub mod partner_credit;
+pub mod payment_load;
 pub mod period_close;
 pub mod period_lock;
 #[cfg(test)]

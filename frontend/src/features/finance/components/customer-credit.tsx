@@ -59,6 +59,7 @@ import {
 } from "../schemas/customer-credit-schema";
 import { AccountSelect } from "./account-select";
 import { Footer, FormDialog, SHARED_CODES } from "./card-entry-dialogs";
+import { usePaymentLoad } from "./payment-load";
 
 const ALERT_CODES = {
   ...SHARED_CODES,
@@ -337,6 +338,7 @@ export function CustomerCreditNotice({
   const undo = useUndoCreditMove(companyId);
   const [undoing, setUndoing] = useState<{ creditId: string; move: CustomerCreditMove } | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
+  const load = usePaymentLoad(undoing?.move.title_id === title.id ? title.payment_loads : undefined);
   const credits = title.customer_credits ?? [];
   if (credits.length === 0) return null;
   const total = credits.reduce((sum, credit) => sum + credit.balance, 0);
@@ -376,16 +378,21 @@ export function CustomerCreditNotice({
         </ul>
         <ConfirmDialog
           open={undoOpen}
-          onOpenChange={setUndoOpen}
+          onOpenChange={(open) => {
+            if (!open) load.reset();
+            setUndoOpen(open);
+          }}
           title={undoing ? undoMoveTitle(undoing.move) : ""}
           description={undoing ? undoMoveDescription(undoing.move) : ""}
           confirmLabel={TEXTS.undo}
           pendingLabel={TEXTS.undoing}
+          notice={load.field}
+          confirmDisabled={load.missing}
           reason={TEXTS.undoReason}
           codes={["conflict", "invalid", "not_found", "customer_credit_move_undone", PERIOD_CLOSED]}
           onConfirm={async (reason) => {
             if (!undoing) return;
-            await undo.mutateAsync({ creditId: undoing.creditId, moveId: undoing.move.id, reason });
+            await undo.mutateAsync({ creditId: undoing.creditId, moveId: undoing.move.id, reason, ...load.body });
             notify.success(TEXTS.undone);
           }}
         />

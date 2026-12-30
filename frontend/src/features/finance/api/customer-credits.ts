@@ -51,11 +51,11 @@ export function useReturnCredit(creditId: string, companyId: string | undefined)
 }
 
 export function useUndoCreditMove(companyId: string | undefined) {
-  return useCreditMutation(async ({ creditId, moveId, reason }: { creditId: string; moveId: string; reason: string }) =>
+  return useCreditMutation(async ({ creditId, moveId, ...body }: { creditId: string; moveId: string; reason: string; load_sale_id?: string }) =>
     dataOf(
       await api.DELETE("/partner-credits/{id}/moves/{move_id}", {
         params: { path: { id: creditId, move_id: moveId } },
-        body: { reason },
+        body,
         headers: companyHeaders(companyId),
       }),
     ),

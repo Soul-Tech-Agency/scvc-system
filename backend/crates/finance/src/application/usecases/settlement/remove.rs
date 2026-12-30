@@ -15,6 +15,7 @@ use crate::application::usecases::paid_by_other::{check_reversal, settlement_pai
 use crate::application::usecases::partner_credit::{
     CUSTOMER_CREDIT_ACTIVE, require_person, settlement_of_credit, unavailable,
 };
+use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::refund_proof::{self, REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::reversal::{retire_undone, waits_only_for_its_payments};
@@ -52,6 +53,7 @@ pub struct RemoveSettlementUseCase {
     keep_as_credit: bool,
     credit_active: bool,
     to_correct: Option<bool>,
+    load: Option<Uuid>,
 }
 
 impl RemoveSettlementUseCase {
@@ -64,6 +66,7 @@ impl RemoveSettlementUseCase {
             keep_as_credit: false,
             credit_active: CUSTOMER_CREDIT_ACTIVE,
             to_correct: None,
+            load: None,
         }
     }
 
@@ -84,6 +87,19 @@ impl RemoveSettlementUseCase {
     pub fn stating_correction(mut self, to_correct: Option<bool>) -> Self {
         self.to_correct = to_correct;
         self
+    }
+
+    /// The load the payment was for, on a fixation's bill more than one load shares.
+    pub fn of_load(mut self, sale_id: Option<Uuid>) -> Self {
+        self.load = sale_id;
+        self
+    }
+
+    fn paid_load(&self) -> PaidLoad {
+        match self.to_correct {
+            Some(true) => PaidLoad::Unasked,
+            _ => PaidLoad::Named(self.load),
+        }
     }
 
     pub async fn handle(
@@ -156,7 +172,7 @@ impl RemoveSettlementUseCase {
             changes
                 .titles
                 .extend(titles.into_iter().map(Stored::Changed));
-            retire_undone(&self.repositories, actor, &mut changes).await?;
+            retire_undone(&self.repositories, actor, self.paid_load(), &mut changes).await?;
             let mut settlement = stored;
             settlement.remove(&reason);
             period_lock::commit(&self.repositories, changes).await?;
@@ -279,7 +295,7 @@ impl RemoveSettlementUseCase {
             entry.reverse();
             changes.credit.entries.push(Stored::Changed(entry));
         }
-        retire_undone(&self.repositories, actor, &mut changes).await?;
+        retire_undone(&self.repositories, actor, self.paid_load(), &mut changes).await?;
         if let Some(proof) = proof {
             period_lock::check(&self.repositories, &changes).await?;
             let files =

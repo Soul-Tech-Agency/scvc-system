@@ -474,8 +474,17 @@ async fn reverse_payment(pg: &Pg, payment: &Settlement) {
 }
 
 async fn try_reverse_payment(pg: &Pg, payment: &Settlement) -> Result<(), UseCaseError> {
+    reverse_payment_of(pg, payment, None).await
+}
+
+async fn reverse_payment_of(
+    pg: &Pg,
+    payment: &Settlement,
+    load: Option<Uuid>,
+) -> Result<(), UseCaseError> {
     RemoveSettlementUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
         .stating_correction(Some(false))
+        .of_load(load)
         .handle(
             &pg.owner,
             RemoveSettlementRequest {
@@ -752,6 +761,97 @@ async fn an_undo_that_read_a_payment_reversed_since_is_refused_and_retires_the_b
     let undone = reverse_ticket(&pg, saved).await;
     assert_eq!(undone.status(), CommercialStatus::Canceled);
     assert_eq!(bills(&pg, &[&bill]).await, [(true, 0)]);
+}
+
+/// Two whole loads of 100 sacks priced by one fixation, 1,200,000 cents each in its bill.
+async fn fixation_loads(pg: &Pg) -> (Contract, [Sale; 2], Title) {
+    let contract = pg.contract(Pricing::ToBeFixed).await;
+    let fixation = pg.fixation(&contract, 200, 12_000).await;
+    let mut sales = Vec::new();
+    for _ in 0..2 {
+        let sale = pg.sale(sacks(100)).await;
+        sales.push(pg.split(&sale, &[(&contract, sacks(100))]).await);
+    }
+    let bill = pg
+        .receivable(TitleOrigin::Fixation(fixation.id()))
+        .await
+        .unwrap();
+    assert_eq!(bill.amount(), 2_400_000);
+    (contract, sales.try_into().unwrap(), bill)
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_people_reversing_two_payments_of_one_fixation_take_its_undone_load_out_once(
+    pool: PgPool,
+) {
+    let pg = Pg::new(&pool).await;
+    let (_, [standing, load], bill) = fixation_loads(&pg).await;
+    let payments = pay(&pg, &bill, &[800_000, 700_000]).await;
+    let undone = reverse_ticket(&pg, load).await;
+    assert_eq!(undone.status(), CommercialStatus::Reverted);
+    assert!(matches!(
+        try_reverse_payment(&pg, &payments[0]).await,
+        Err(UseCaseError::Domain(DomainError::Invalid {
+            field: "load_sale_id",
+            ..
+        }))
+    ));
+
+    let named = Some(undone.id());
+    let (one, other) = tokio::join!(
+        reverse_payment_of(&pg, &payments[0], named),
+        reverse_payment_of(&pg, &payments[1], named)
+    );
+
+    assert!(one.is_ok() != other.is_ok(), "{one:?} {other:?}");
+    let late = if one.is_ok() {
+        &payments[1]
+    } else {
+        &payments[0]
+    };
+    assert_eq!(
+        pg.find_sale(undone.id()).await.status(),
+        CommercialStatus::Canceled
+    );
+    reverse_payment(&pg, late).await;
+    assert_eq!(bills(&pg, &[&bill]).await, [(false, 1_200_000)]);
+    assert_eq!(
+        pg.find_sale(standing.id()).await.status(),
+        CommercialStatus::Priced
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_undo_that_read_a_fixations_payment_reversed_since_is_refused(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let (_, [_, load], bill) = fixation_loads(&pg).await;
+    let payment = pay(&pg, &bill, &[1_500_000]).await;
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &Caller::system(None),
+        "finance.test",
+        "test",
+        load.id(),
+    ));
+    undo_sale(
+        &pg.repositories,
+        &pg.owner,
+        load.clone(),
+        asked_by(&pg.owner, ReversalReason::TicketReversed),
+        &mut changes,
+    )
+    .await
+    .unwrap();
+
+    reverse_payment(&pg, &payment[0]).await;
+    let late = pg.repositories.unit_of_work.commit(changes).await;
+
+    assert!(
+        matches!(late, Err(RepositoryError::Conflict(_))),
+        "{late:?}"
+    );
+    let undone = reverse_ticket(&pg, load).await;
+    assert_eq!(undone.status(), CommercialStatus::Canceled);
+    assert_eq!(bills(&pg, &[&bill]).await, [(false, 1_200_000)]);
 }
 
 async fn reverse_ticket(pg: &Pg, sale: Sale) -> Sale {
@@ -1289,6 +1389,27 @@ async fn a_legacy_whole_sale_keeps_its_rows_on_the_same_list_and_is_undone_throu
     assert!(items.contains(&(Some(share), sacks(60), true)));
     assert!(items.contains(&(None, sacks(40), false)));
     assert_eq!(items.iter().map(|item| item.1).sum::<i64>(), sacks(100));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_legacy_whole_sale_loses_its_commission_with_its_last_payment(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let (_, saved) = legacy_whole_sale(&pg).await;
+    let bill = pg.receivable(TitleOrigin::Sale(saved.id())).await.unwrap();
+    let payment = pay(&pg, &bill, &[5_000]).await;
+    let loaded = pg.find_sale(saved.id()).await;
+    let undone = reverse_ticket(&pg, loaded).await;
+    assert_eq!(undone.status(), CommercialStatus::Reverted);
+
+    reverse_payment(&pg, &payment[0]).await;
+
+    assert_eq!(bills(&pg, &[&bill]).await, [(true, 0)]);
+    let statuses: Vec<String> =
+        sqlx::query_scalar("SELECT status FROM finance.commissions WHERE origin = 'sale'")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(statuses, ["reversed"]);
 }
 
 #[sqlx::test(migrations = false)]

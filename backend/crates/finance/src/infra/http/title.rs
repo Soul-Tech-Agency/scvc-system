@@ -22,6 +22,7 @@ use crate::application::usecases::encontro::TitleEncontro;
 use crate::application::usecases::intercompany::both_sides::can_settle_both_sides;
 use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
 use crate::application::usecases::partner_credit::NamedPartnerCredit;
+use crate::application::usecases::payment_load::PaymentLoad;
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase, NamedAuthor};
 use crate::application::usecases::title::list::{
     ListTitlesRequest, ListTitlesUseCase, TitleTotals,
@@ -731,6 +732,37 @@ pub struct TitleWithPaymentAccountData {
     /// On a receivable, the customer's credits, from any bill; absent without one
     #[serde(skip_serializing_if = "Vec::is_empty")]
     customer_credits: Vec<TitleCustomerCreditData>,
+    /// On a fixation's receivable more than one load shares, one of them undone: whose payment is
+    /// reversed is chosen among them (`load_sale_id`); absent otherwise
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    payment_loads: Vec<TitlePaymentLoadData>,
+}
+
+/// A load a fixation's receivable charges
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitlePaymentLoadData {
+    sale_id: Uuid,
+    sold_on: NaiveDate,
+    /// Grams of it priced by the fixation
+    #[schema(example = 30000000)]
+    quantity: i64,
+    /// Cents of it in the receivable
+    #[schema(example = 6000000)]
+    value: i64,
+    /// Its exit was reversed: it leaves the contract once its payments are reversed
+    undone: bool,
+}
+
+impl From<PaymentLoad> for TitlePaymentLoadData {
+    fn from(load: PaymentLoad) -> Self {
+        Self {
+            sale_id: load.sale_id,
+            sold_on: load.sold_on,
+            quantity: load.quantity,
+            value: load.value,
+            undone: load.undone,
+        }
+    }
 }
 
 /// Money of a reversed payment the customer left as a credit
@@ -1134,6 +1166,11 @@ pub async fn get(
                 .customer_credits
                 .into_iter()
                 .map(TitleCustomerCreditData::from)
+                .collect(),
+            payment_loads: response
+                .payment_loads
+                .into_iter()
+                .map(TitlePaymentLoadData::from)
                 .collect(),
             partner_payment_account: response
                 .partner_payment_account

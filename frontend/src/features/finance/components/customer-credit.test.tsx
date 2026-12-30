@@ -380,3 +380,50 @@ describe("the customer's credit used, returned and undone", () => {
     expect(screen.queryByRole("button", { name: /^Corrigir/ })).not.toBeInTheDocument();
   });
 });
+
+describe("which load a payment of a fixation's conta was for", () => {
+  const STANDING = "01960000-0000-7000-8000-0000000c0010";
+  const UNDONE = "01960000-0000-7000-8000-0000000c0011";
+  const loads = [
+    { sale_id: STANDING, sold_on: "2026-11-05", quantity: 6_000_000, value: 1_250_000, undone: false },
+    { sale_id: UNDONE, sold_on: "2026-11-06", quantity: 6_000_000, value: 1_250_000, undone: true },
+  ];
+
+  function Loads({ again = false }: { again?: boolean }) {
+    return (
+      <ReverseSettlementDialog
+        settlement={paid}
+        receivable
+        again={again}
+        loads={loads}
+        open
+        onOpenChange={() => undefined}
+        undone={false}
+        onReversed={() => undefined}
+        onRefresh={() => undefined}
+      />
+    );
+  }
+
+  it("asks for the load with nothing chosen, by keyboard, and sends it", async () => {
+    renderPage(<Loads />);
+    const dialog = await screen.findByRole("alertdialog");
+    const group = within(dialog).getByRole("radiogroup", { name: "De qual carga é este valor?" });
+    for (const radio of within(group).getAllByRole("radio")) expect(radio).not.toBeChecked();
+    expect(within(dialog).getByRole("button", { name: "Estornar baixa" })).toBeDisabled();
+
+    const undone = within(group).getByRole("radio", { name: /^Carga de 06\/11\/2026, 100,00\ssc, R\$\s12\.500,00$/ });
+    expect(undone).toHaveAccessibleDescription(/Saída desfeita/);
+    undone.focus();
+    await userEvent.keyboard(" ");
+    await giveReason();
+    await confirm(dialog);
+    await waitFor(() => expect(sent).toEqual([expect.objectContaining({ to_correct: false, load_sale_id: UNDONE })]));
+  });
+
+  it("isn't asked when another payment comes next", async () => {
+    renderPage(<Loads again />);
+    await screen.findByRole("alertdialog");
+    expect(screen.queryByRole("radiogroup", { name: "De qual carga é este valor?" })).not.toBeInTheDocument();
+  });
+});

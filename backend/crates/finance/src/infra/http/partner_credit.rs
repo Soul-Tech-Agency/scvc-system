@@ -57,6 +57,8 @@ pub struct UndoCustomerCreditMoveBody {
     /// Trimmed; 10 to 200 characters
     #[schema(example = "Usado na conta errada", min_length = 10, max_length = 200)]
     reason: String,
+    /// One of the title's `payment_loads`
+    load_sale_id: Option<Uuid>,
 }
 
 /// What was used or returned; the title answers the credit's balance
@@ -195,6 +197,7 @@ pub async fn undo(
     ApiJson(body): ApiJson<UndoCustomerCreditMoveBody>,
 ) -> Result<Json<CustomerCreditMoveBody>, UseCaseError> {
     let entry = UndoCreditMoveUseCase::new(finance.repositories.clone())
+        .of_load(body.load_sale_id)
         .handle(
             &actor,
             UndoCreditMoveRequest {

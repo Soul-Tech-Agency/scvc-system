@@ -1249,6 +1249,7 @@ function TitleView({
         receivable={kind === "receivable"}
         settlement={reversing}
         again={redoing}
+        loads={title.payment_loads}
         companyId={companyId}
         open={reversing !== null && !reversing.both_sides}
         onOpenChange={(open) => {

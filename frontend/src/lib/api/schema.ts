@@ -19757,6 +19757,11 @@ export interface components {
             /** @description `true`: a sale's money stays in the account as the customer's credit */
             keep_as_credit?: boolean;
             /**
+             * Format: uuid
+             * @description One of the title's `payment_loads`
+             */
+            load_sale_id?: string | null;
+            /**
              * @description Why, with line breaks if any. Kept with the reversal and in the audit
              * @example Lançada em duplicidade.
              */
@@ -20298,6 +20303,11 @@ export interface components {
             reason?: string | null;
         };
         ReverseOffsetBody: {
+            /**
+             * Format: uuid
+             * @description One of the title's `payment_loads`
+             */
+            load_sale_id?: string | null;
             /**
              * @description The reason of the reversal, 10 to 200 characters
              * @example Lançado na conta errada.
@@ -23642,6 +23652,27 @@ export interface components {
             /** @example document */
             key_type: string;
         };
+        /** @description A load a fixation's receivable charges */
+        TitlePaymentLoadData: {
+            /**
+             * Format: int64
+             * @description Grams of it priced by the fixation
+             * @example 30000000
+             */
+            quantity: number;
+            /** Format: uuid */
+            sale_id: string;
+            /** Format: date */
+            sold_on: string;
+            /** @description Its exit was reversed: it leaves the contract once its payments are reversed */
+            undone: boolean;
+            /**
+             * Format: int64
+             * @description Cents of it in the receivable
+             * @example 6000000
+             */
+            value: number;
+        };
         /** @enum {string} */
         TitleRoleData: "purchase_payable" | "sale_receivable" | "withdrawal_fee" | "other";
         TitleSettlementData: components["schemas"]["SettlementData"] & {
@@ -23755,6 +23786,11 @@ export interface components {
             /** @description Every "Encontro de contas" of the title, live and reversed, oldest first */
             encontros: components["schemas"]["TitleEncontroData"][];
             partner_payment_account: components["schemas"]["TitlePaymentAccountData"] | null;
+            /**
+             * @description On a fixation's receivable more than one load shares, one of them undone: whose payment is
+             *     reversed is chosen among them (`load_sale_id`); absent otherwise
+             */
+            payment_loads?: components["schemas"]["TitlePaymentLoadData"][];
             shareholder_mark: components["schemas"]["TitleShareholderMark"] | null;
         };
         TokenBody: {
@@ -24008,6 +24044,11 @@ export interface components {
             data: components["schemas"]["TransferData"];
         };
         UndoCustomerCreditMoveBody: {
+            /**
+             * Format: uuid
+             * @description One of the title's `payment_loads`
+             */
+            load_sale_id?: string | null;
             /**
              * @description Trimmed; 10 to 200 characters
              * @example Usado na conta errada
@@ -74484,7 +74525,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it; with `keep_as_credit`, the transaction stays */
+            /** @description The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed, except with `keep_as_credit`; an offset (`kind: offset`) is reversed whole */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -74538,7 +74579,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;

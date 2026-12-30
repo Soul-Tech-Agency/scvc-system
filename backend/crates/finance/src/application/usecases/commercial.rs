@@ -516,7 +516,17 @@ pub async fn undo_sale(
             .iter()
             .any(|origin| settled.contains(origin));
         let items = sale.allocation_items(allocation.id());
-        if paid || release_fixation_items(items, sale.id(), &titles, cause, changes).is_err() {
+        let kept_by = if paid {
+            None
+        } else {
+            release_fixation_items(items, sale.id(), &titles, cause, changes).err()
+        };
+        if paid || kept_by.is_some() {
+            let kept = titles
+                .values()
+                .map(|(title, _)| title)
+                .filter(|title| Some(title.id()) == kept_by);
+            changes.titles.extend(kept.cloned().map(Stored::Changed));
             standing.push(allocation.id());
         } else {
             commissions.extend(allocation_commission_origins(&sale, allocation.id()));

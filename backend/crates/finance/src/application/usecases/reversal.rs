@@ -10,8 +10,9 @@ use super::Repositories;
 use super::brokerage::{
     bill_months, books_json, books_of_deliveries, brokers, take_back, write_books,
 };
-use super::commercial::add_reversals;
+use super::commercial::{add_reversals, allocation_commission_origins};
 use super::freight::freight_json;
+use super::payment_load::{PaidLoad, release_paid_loads};
 use super::sale::sale_json;
 use super::settlement::settlement_json;
 use super::title::title_json;
@@ -137,21 +138,24 @@ pub async fn waits_only_for_its_payments(
 
 /// The bill of an operation undone while paid stays until its last payment is reversed: the act
 /// that reverses that payment retires the bill in the same commit, removes the freight an undone
-/// input purchase had kept, and takes a part of a split sale out of its contract.
+/// input purchase had kept, takes a part of a split sale out of its contract, and undoes the
+/// commission of the load. In a fixation's bill, shared by loads, `load` says whose payment it was.
 pub async fn retire_undone(
     repositories: &Repositories,
     actor: &Actor,
+    load: PaidLoad,
     changes: &mut Changes,
 ) -> Result<(), UseCaseError> {
-    let mut parts: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+    let mut undone: BTreeMap<Uuid, UndoneShares> = BTreeMap::new();
+    let mut fixations: Vec<(Uuid, Uuid, Uuid)> = Vec::new();
     for change in std::mem::take(&mut changes.titles) {
         let title = change.entity();
-        let reason = undone_reason(title.origin()).filter(|_| {
-            matches!(change, Stored::Changed(_))
-                && !title.is_removed()
-                && !title.is_reversed()
-                && !title.has_settlements()
-        });
+        let live =
+            matches!(change, Stored::Changed(_)) && !title.is_removed() && !title.is_reversed();
+        if live && let TitleOrigin::Fixation(id) = title.origin() {
+            fixations.push((title.company_id(), id, title.id()));
+        }
+        let reason = undone_reason(title.origin()).filter(|_| live && !title.has_settlements());
         let Some(reason) = reason else {
             changes.titles.push(change);
             continue;
@@ -191,33 +195,66 @@ pub async fn retire_undone(
             changes.actions.push(action);
             changes.freights.push(Stored::Changed(freight));
         }
-        if let TitleOrigin::SaleAllocation(id) = title.origin() {
-            parts.entry(title.company_id()).or_default().push(id);
+        let shares = undone.entry(title.company_id()).or_default();
+        match title.origin() {
+            TitleOrigin::SaleAllocation(id) => shares.parts.push(id),
+            TitleOrigin::Sale(id) => shares.sales.push(id),
+            _ => {}
         }
         add_reversals(retired, changes);
     }
-    for (company_id, parts) in parts {
-        release_parts(repositories, actor, company_id, &parts, changes).await?;
+    if let PaidLoad::Named(load) = load {
+        for (company_id, fixation_id, title_id) in fixations {
+            let parts = release_paid_loads(
+                repositories,
+                actor,
+                company_id,
+                fixation_id,
+                title_id,
+                load,
+                changes,
+            )
+            .await?;
+            let shares = undone.entry(company_id).or_default();
+            shares.fixed.extend(&parts);
+            shares.parts.extend(parts);
+        }
+    }
+    for (company_id, shares) in undone {
+        release_parts(repositories, actor, company_id, &shares, changes).await?;
     }
     Ok(())
 }
 
-/// The parts of undone split sales whose bills were just retired leave their contracts, and their
-/// commissions are reversed: what the broker was already paid becomes a proposal of his debit. A
-/// whole load on one contract stays on it, with its commission.
+/// What was just retired of undone sales.
+#[derive(Default)]
+struct UndoneShares {
+    parts: Vec<Uuid>,
+    /// The sales whose own bill was: the one of a whole load from before its part had its own.
+    sales: Vec<Uuid>,
+    /// The parts, among those, priced by a fixation.
+    fixed: Vec<Uuid>,
+}
+
+/// The parts of undone split sales whose bills were just retired leave their contracts. A load given
+/// whole to a contract had already left it. The commissions of both are undone: what was paid of one
+/// becomes a proposal of the broker's debit, never a charge.
 async fn release_parts(
     repositories: &Repositories,
     actor: &Actor,
     company_id: Uuid,
-    parts: &[Uuid],
+    shares: &UndoneShares,
     changes: &mut Changes,
 ) -> Result<(), UseCaseError> {
-    let sale_ids: BTreeSet<Uuid> = repositories
-        .sales
-        .sales_of_allocations(company_id, parts)
-        .await?
-        .into_values()
-        .collect();
+    let parts = &shares.parts;
+    let mut sale_ids: BTreeSet<Uuid> = shares.sales.iter().copied().collect();
+    sale_ids.extend(
+        repositories
+            .sales
+            .sales_of_allocations(company_id, parts)
+            .await?
+            .into_values(),
+    );
     let mut released = Vec::new();
     let mut contract_ids = Vec::new();
     let mut origins = Vec::new();
@@ -225,7 +262,13 @@ async fn release_parts(
         let Some(stored) = repositories.sales.find(company_id, sale_id).await? else {
             continue;
         };
-        if stored.whole_allocation().is_some() {
+        if let Some(whole) = stored.whole_allocation() {
+            origins.extend(allocation_commission_origins(&stored, whole.id()));
+            let mut sale = stored.clone();
+            if shares.fixed.contains(&whole.id()) {
+                sale.undo(false);
+            }
+            released.push((stored, sale));
             continue;
         }
         let mut standing = Vec::new();
@@ -267,6 +310,9 @@ async fn release_parts(
             .await?,
     );
     for (stored, sale) in released {
+        if sale == stored && books.is_empty() {
+            continue;
+        }
         let mut action =
             ActionPerformed::new(actor, "finance.sale.allocations.set", "sale", sale.id())
                 .before(sale_json(&stored))
@@ -277,7 +323,9 @@ async fn release_parts(
                 .subject_ids(sale.buyer_id().into_iter().chain(brokers(&books)));
         action.company_id = Some(company_id);
         changes.actions.push(action);
-        changes.sales.push(Stored::Changed(sale));
+        if sale != stored {
+            changes.sales.push(Stored::Changed(sale));
+        }
     }
     write_books(&books, changes);
     Ok(())
