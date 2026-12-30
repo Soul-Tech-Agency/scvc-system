@@ -635,9 +635,12 @@ async fn allocating_a_sale_and_removing_its_fixation_at_once_never_leaves_a_pric
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
                     due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 }
             ),
-            remove.handle(&owner, RemoveFixationRequest { id: fixation.id() }),
+            remove.handle(&owner, RemoveFixationRequest { id: fixation.id(), reason: None }),
         );
 
         let exists = pg
@@ -7155,6 +7158,7 @@ mod barter {
 
     use super::*;
     use crate::application::usecases::commercial::undo_sale;
+    use crate::application::usecases::reversal::asked_by;
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
     use crate::application::usecases::settlement::remove::{
         RemoveSettlementRequest, RemoveSettlementUseCase,
@@ -7164,6 +7168,8 @@ mod barter {
     };
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
     use crate::enterprise::value_objects::category_kind::CategoryKind;
+    use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+    use crate::enterprise::value_objects::reversal_reason::ReversalReason;
     use shared_kernel::value_objects::MovementKind;
 
     use crate::application::repositories::traits::category_repository::CategoryTotals;
@@ -7402,6 +7408,9 @@ mod barter {
             price_per_sack: None,
             contract_id: Some(contract.id()),
             due_on: None,
+            version: None,
+            confirm_end_allocations: None,
+            confirm_over_contract: None,
         }
     }
 
@@ -7514,6 +7523,70 @@ mod barter {
         );
     }
 
+    #[sqlx::test(migrations = false)]
+    async fn the_ticket_reversal_of_a_barter_sale_undoes_the_offset_and_reverses_the_receivable(
+        pool: PgPool,
+    ) {
+        let pg = Pg::new(&pool).await;
+        let expense = expense(&pg).await;
+        let barter = barter(&pg, &expense, 12_000_000).await;
+        let delivered = sale(&pg, 600).await;
+        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+            .handle(&pg.owner(), priced(&delivered, &barter.contract))
+            .await
+            .unwrap();
+        assert_eq!(live_offsets(&pool, barter.contract.id()).await, 7_200_000);
+        let delivered = pg
+            .repositories
+            .sales
+            .find(pg.company_id(), delivered.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut changes = pg.audited(delivered.id());
+        undo_sale(
+            &pg.repositories,
+            &pg.owner(),
+            delivered.clone(),
+            asked_by(&pg.owner(), ReversalReason::TicketReversed),
+            &mut changes,
+        )
+        .await
+        .unwrap();
+
+        pg.save(changes).await;
+
+        assert_eq!(live_offsets(&pool, barter.contract.id()).await, 0);
+        let payable = pg
+            .repositories
+            .titles
+            .find(pg.company_id(), barter.payable.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(payable.open_amount(), 12_000_000);
+        let receivable: (bool, i64, i64, i64) = sqlx::query_as(
+            "SELECT t.reversed_by_offset_id IS NOT NULL, i.amount, i.settled,
+                    (SELECT sum(s.amount)::bigint FROM finance.settlements s
+                     WHERE s.title_id = t.id AND s.deleted_at IS NULL)
+             FROM finance.titles t JOIN finance.installments i ON i.title_id = t.id
+             WHERE t.company_id = $1 AND t.kind = 'receivable' AND t.deleted_at IS NULL",
+        )
+        .bind(pg.company_id())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(receivable, (true, 7_200_000, 7_200_000, 7_200_000));
+        let undone = pg
+            .repositories
+            .sales
+            .find(pg.company_id(), delivered.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(undone.status(), CommercialStatus::Canceled);
+    }
+
     /// The mark lands after the reversal read the payable to check it, and before it reads the
     /// contract, on the way to writing the payable.
     #[sqlx::test(migrations = false)]
@@ -7541,9 +7614,15 @@ mod barter {
         let (repositories, owner) = (pg.repositories.clone(), pg.owner());
         let mut changes = pg.audited(delivered.id());
         let reversal = tokio::spawn(async move {
-            undo_sale(&repositories, &owner, delivered, &mut changes)
-                .await
-                .unwrap();
+            undo_sale(
+                &repositories,
+                &owner,
+                delivered,
+                asked_by(&owner, ReversalReason::TicketReversed),
+                &mut changes,
+            )
+            .await
+            .unwrap();
             repositories.unit_of_work.commit(changes).await
         });
         wait_until_a_read_waits_on_a_lock(&pool).await;
@@ -8039,10 +8118,11 @@ mod barter {
             .unwrap();
         let delivered = sale(&pg, 600).await;
 
-        UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
+        let delivered = UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports())
             .handle(&pg.owner(), priced(&delivered, &barter.contract))
             .await
-            .unwrap();
+            .unwrap()
+            .data;
 
         let balance = pg
             .repositories
@@ -8087,7 +8167,12 @@ mod barter {
         let receivable = pg
             .repositories
             .titles
-            .by_origins(pg.company_id(), &[TitleOrigin::Sale(delivered.id())])
+            .by_origins(
+                pg.company_id(),
+                &[crate::application::usecases::commercial::sale_title_origin(
+                    &delivered,
+                )],
+            )
             .await
             .unwrap()
             .remove(0);

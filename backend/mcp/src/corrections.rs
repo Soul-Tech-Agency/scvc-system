@@ -64,6 +64,7 @@ pub struct Batch {
     pub ticket_codes: Vec<String>,
     /// The kind, partner, total and first due date of the new bills of the batch.
     pub new_titles: Vec<String>,
+    loaded: HashMap<Uuid, i64>,
     pub task_lines: HashMap<String, String>,
     pub purchase_request_lines: HashMap<String, String>,
 }
@@ -85,6 +86,16 @@ impl Batch {
 
     pub fn purchase(&mut self, key: (Uuid, Uuid, Option<Uuid>), quantity: i64) {
         let total = self.purchased.entry(key).or_default();
+        *total = total.saturating_add(quantity);
+    }
+
+    /// CON-P1: what earlier sales of the batch add to one contract, or take from it.
+    pub fn loaded(&self, contract: Uuid) -> i64 {
+        self.loaded.get(&contract).copied().unwrap_or_default()
+    }
+
+    pub fn load(&mut self, contract: Uuid, quantity: i64) {
+        let total = self.loaded.entry(contract).or_default();
         *total = total.saturating_add(quantity);
     }
 

@@ -4,8 +4,7 @@ pub enum CommissionStatus {
     Earned,
     Canceled,
     Reverted,
-    /// Taken back by its `finance.commission_reversals` row (ADR 0037 R2 12.2), for good. Only
-    /// read: nothing writes it yet.
+    /// Taken back by its `finance.commission_reversals` row (ADR 0037 R2 12.2), for good.
     Reversed,
 }
 

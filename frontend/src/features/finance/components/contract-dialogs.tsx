@@ -47,8 +47,8 @@ export const CONTRACT_DIALOG_TEXTS = {
   fixationReason: "Motivo da remoção",
   fixationReasonRequired: "Informe o motivo, com pelo menos 10 caracteres.",
   fixationText:
-    "Ela sai do contrato, e a conta a receber dela também. Só é possível enquanto nenhuma venda usa esta fixação. Esta ação não pode ser desfeita.",
-  fixationInUse: "Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda.",
+    "Ela sai do contrato, e a conta a receber dela também. Só é possível se nenhuma venda usou esta fixação. Esta ação não pode ser desfeita.",
+  fixationInUse: "Uma venda usa esta fixação. Mesmo se ela for desfeita, a fixação fica no contrato, porque o estorno fica no histórico da conta.",
   fixationSales: "Ver as vendas deste contrato",
   fixationRemoved: "Fixação removida.",
   linkText:

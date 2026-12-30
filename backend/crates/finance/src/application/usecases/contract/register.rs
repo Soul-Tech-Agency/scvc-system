@@ -404,6 +404,7 @@ impl RegisterContractUseCase {
                     commissions_total: book.total(),
                     payable: book.payable().cloned(),
                     payable_not_charged: 0,
+                    payable_reversed: 0,
                 }),
             shortfall_title_id: None,
             tolerated: None,

@@ -167,6 +167,7 @@ pub fn without_document(mut partner: PartnerInfo) -> PartnerInfo {
 pub fn sale(id: Uuid, buyer_id: Uuid, product_id: Uuid) -> SaleInfo {
     SaleInfo {
         id,
+        version: 0,
         buyer_id: Some(buyer_id),
         product_id,
         quantity: 30_000_000,

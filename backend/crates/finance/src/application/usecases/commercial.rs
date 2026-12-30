@@ -4,22 +4,29 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
+use super::brokerage::sale_commission_origins;
 use super::card::used::{CardUse, UsedCard};
+use super::reversal::reverse_title;
 use super::{Repositories, barter, invalid, rule};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::purchase::{Purchase, SpotPrice};
-use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::sale::{Sale, SaleItem};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
-use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
+use crate::enterprise::entities::title::{
+    InstallmentDraft, Title, TitleDraft, title_has_settlements,
+};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::entities::withdrawal::Withdrawal;
 use crate::enterprise::value_objects::calendar::{end_of, format_date, start_of};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::reversal_cause::ReversalCause;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
@@ -185,6 +192,29 @@ pub fn purchase_title(
     })?))
 }
 
+pub fn sale_title_origin(sale: &Sale) -> TitleOrigin {
+    sale.whole_allocation_id()
+        .map_or(TitleOrigin::Sale(sale.id()), TitleOrigin::SaleAllocation)
+}
+
+pub fn allocation_title_origins(sale: &Sale, allocation_id: Uuid) -> Vec<TitleOrigin> {
+    std::iter::once(TitleOrigin::SaleAllocation(allocation_id))
+        .chain(
+            sale.holds_legacy_money(allocation_id)
+                .then_some(TitleOrigin::Sale(sale.id())),
+        )
+        .collect()
+}
+
+pub fn allocation_commission_origins(sale: &Sale, allocation_id: Uuid) -> Vec<CommissionOrigin> {
+    std::iter::once(CommissionOrigin::SaleAllocation(allocation_id))
+        .chain(
+            sale.holds_legacy_money(allocation_id)
+                .then_some(CommissionOrigin::Sale(sale.id())),
+        )
+        .collect()
+}
+
 /// Every origin a live receivable of the sale may be under.
 pub fn sale_title_origins(sale: &Sale) -> Vec<TitleOrigin> {
     std::iter::once(TitleOrigin::Sale(sale.id()))
@@ -197,6 +227,17 @@ pub fn sale_title_origins(sale: &Sale) -> Vec<TitleOrigin> {
         .collect()
 }
 
+fn describe_sale(sale: &Sale, contract: Option<&Contract>, product_name: Option<&str>) -> String {
+    let description = describe("Venda", product_name, sale.sold_on());
+    match (
+        sale.whole_allocation_id(),
+        contract.and_then(Contract::number),
+    ) {
+        (Some(_), Some(number)) => format!("{description} · contrato {}", number.as_str()),
+        _ => description,
+    }
+}
+
 pub fn sale_title(
     sale: &Sale,
     contract: Option<&Contract>,
@@ -204,12 +245,13 @@ pub fn sale_title(
     category_id: Uuid,
 ) -> Result<Option<Title>, DomainError> {
     let due_on = contract.map_or(sale.sold_on(), |contract| contract.due_date(sale.sold_on()));
-    sale_title_due_on(sale, due_on, product_name, category_id)
+    sale_title_due_on(sale, contract, due_on, product_name, category_id)
 }
 
 /// The priced sale's receivable, due on `due_on`.
 pub fn sale_title_due_on(
     sale: &Sale,
+    contract: Option<&Contract>,
     due_on: chrono::NaiveDate,
     product_name: Option<&str>,
     category_id: Uuid,
@@ -227,9 +269,9 @@ pub fn sale_title_due_on(
         company_id: sale.company_id(),
         kind: TitleKind::Receivable,
         partner_id: buyer_id,
-        description: &describe("Venda", product_name, sale.sold_on()),
+        description: &describe_sale(sale, contract, product_name),
         category_id,
-        origin: TitleOrigin::Sale(sale.id()),
+        origin: sale_title_origin(sale),
         installments: vec![InstallmentDraft {
             due_on,
             amount: value,
@@ -318,36 +360,42 @@ pub async fn title_of(
         .next())
 }
 
-/// The fixation receivables a sale's items release, or the id of the first title that refuses
-/// (a settled one it would remove, or one it can't shrink).
-pub fn release_fixation_items(
-    sale: &Sale,
-    titles: &HashMap<Uuid, (Title, NaiveDate)>,
-) -> Result<Vec<Stored<Title>>, Uuid> {
+/// Reverses, on each fixation's receivable, the value of the sale's items it covered: a partial
+/// reversal, and the receivable stays for the fixation's other sales. Writes nothing and answers
+/// the first title without that much open.
+pub fn release_fixation_items<'a>(
+    items: impl Iterator<Item = &'a SaleItem>,
+    sale_id: Uuid,
+    titles: &HashMap<Uuid, Title>,
+    cause: ReversalCause,
+    changes: &mut Changes,
+) -> Result<(), Uuid> {
     let mut values: BTreeMap<Uuid, i64> = BTreeMap::new();
-    for item in sale.fixation_items() {
+    for item in items {
         if let (Some(fixation_id), Some(value)) = (item.fixation_id(), item.value()) {
             *values.entry(fixation_id).or_default() += value;
         }
     }
-    let mut released: Vec<Title> = Vec::new();
+    let mut released: Vec<(&Title, i64)> = Vec::new();
     for (fixation_id, value) in values {
-        let Some((title, due_on)) = titles.get(&fixation_id) else {
+        let Some(title) = titles.get(&fixation_id).filter(|_| value > 0) else {
             continue;
         };
-        let mut title = title.clone();
-        if value >= title.amount() {
-            if title.has_settlements() {
-                return Err(title.id());
-            }
-            title.remove();
-        } else if title.release(*due_on, value).is_err() {
+        let value = off_the_title(title, value);
+        if value > title.open_amount() {
             return Err(title.id());
         }
-        released.push(title);
+        released.push((title, value));
     }
-    released.sort_by_key(Title::id);
-    Ok(released.into_iter().map(Stored::Changed).collect())
+    released.sort_by_key(|(title, _)| title.id());
+    let cause = cause.because(ReversalReason::FixationReleased);
+    let mut reversed = Changes::default();
+    for (title, value) in released {
+        reverse_title(title.clone(), cause, sale_id, Some(value), &mut reversed)
+            .map_err(|_| title.id())?;
+    }
+    add_reversals(reversed, changes);
+    Ok(())
 }
 
 pub async fn fixation_titles(
@@ -393,49 +441,142 @@ pub async fn fixation_titles(
         .collect())
 }
 
+pub struct UndoneSale {
+    pub sale: Sale,
+    /// The commissions of the parts undone; a part kept keeps its commission.
+    pub commissions: Vec<CommissionOrigin>,
+}
+
+/// Undoes a sale whose exit was reversed, part by part: an open receivable is reversed, never
+/// removed, and a settled or partly settled one stays as it is, with the sale reverted (ADR 0037
+/// R2 9.4). In a reverted sale only the parts kept still count in their contracts.
 pub async fn undo_sale(
     repositories: &Repositories,
     actor: &Actor,
     mut sale: Sale,
+    cause: ReversalCause,
     changes: &mut Changes,
-) -> Result<Sale, UseCaseError> {
+) -> Result<UndoneSale, UseCaseError> {
     let company_id = actor.company_id();
-    if sale.is_priced_by_fixations() {
-        let titles = fixation_titles(repositories, company_id, &sale).await?;
-        match release_fixation_items(&sale, &titles) {
-            Ok(released) => {
-                changes.titles.extend(released);
-                sale.undo(false);
-            }
-            Err(_) => sale.undo(true),
-        }
-    } else {
-        let mut title = repositories
-            .titles
-            .by_origins(company_id, &sale_title_origins(&sale))
-            .await?
-            .into_iter()
-            .next();
-        let mut offset = false;
-        if let Some(title) = title.as_mut() {
-            offset = barter::undo_offsets(repositories, actor, &sale, title, changes).await?;
-        }
-        if offset && let Some(title) = title.as_ref().filter(|title| title.has_settlements()) {
-            changes.titles.push(Stored::Changed(title.clone()));
-        }
-        let kept = undo_title(title, changes);
-        sale.undo(kept);
+    let titles = fixation_titles(repositories, company_id, &sale).await?;
+    let mut receivables = repositories
+        .titles
+        .by_origins(company_id, &sale_title_origins(&sale))
+        .await?;
+    receivables.sort_by_key(Title::id);
+    let loaded = receivables.clone();
+    if !receivables.is_empty() {
+        barter::undo_offsets(repositories, actor, &sale, &mut receivables, changes).await?;
     }
+    let mut settled: Vec<TitleOrigin> = Vec::new();
+    for (title, before) in receivables.into_iter().zip(loaded) {
+        if title.has_settlements() {
+            settled.push(title.origin());
+            if title != before {
+                changes.titles.push(Stored::Changed(title));
+            }
+        } else {
+            reverse_title(title, cause, sale.id(), None, changes)?;
+        }
+    }
+    let mut standing = Vec::new();
+    let mut commissions = Vec::new();
+    for allocation in sale.allocations().active() {
+        let paid = allocation_title_origins(&sale, allocation.id())
+            .iter()
+            .any(|origin| settled.contains(origin));
+        let items = sale.allocation_items(allocation.id());
+        if paid || release_fixation_items(items, sale.id(), &titles, cause, changes).is_err() {
+            standing.push(allocation.id());
+        } else {
+            commissions.extend(allocation_commission_origins(&sale, allocation.id()));
+        }
+    }
+    let remainder_kept = settled.contains(&TitleOrigin::Sale(sale.id()))
+        || release_fixation_items(sale.remainder_items(), sale.id(), &titles, cause, changes)
+            .is_err();
+    let kept = remainder_kept || !standing.is_empty();
+    if kept {
+        sale.end_undone_shares(&standing, remainder_kept, actor.user_id())?;
+    } else {
+        commissions = sale_commission_origins(&sale);
+    }
+    sale.undo(kept);
     changes.sales.push(Stored::Changed(sale.clone()));
-    Ok(sale)
+    Ok(UndoneSale { sale, commissions })
+}
+
+/// Adds the reversals of `from`: their offsets, settlements, titles, and months.
+fn add_reversals(mut from: Changes, changes: &mut Changes) {
+    changes.periods.append(&mut from.periods);
+    changes.offsets.append(&mut from.offsets);
+    changes.settlements.append(&mut from.settlements);
+    changes.titles.append(&mut from.titles);
+}
+
+/// What was reversed of each title: a reversal is no money received.
+pub async fn reversed_amounts(
+    repositories: &Repositories,
+    company_id: Uuid,
+    title_ids: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, UseCaseError> {
+    let mut reversed: HashMap<Uuid, i64> = HashMap::new();
+    for share in repositories
+        .settlements
+        .not_charged_shares(company_id, title_ids)
+        .await?
+    {
+        *reversed.entry(share.title_id).or_default() += share.reversed;
+    }
+    Ok(reversed)
+}
+
+/// What leaves a fixation's receivable with `value` of its items: all of it at most, when nothing
+/// is settled on it.
+fn off_the_title(title: &Title, value: i64) -> i64 {
+    if title.has_settlements() {
+        value
+    } else {
+        value.min(title.amount())
+    }
 }
 
 struct Slot {
     fixation: Fixation,
     free: i64,
     title: Option<Title>,
+    received: bool,
+    added: Vec<(NaiveDate, i64)>,
+    released: i64,
     is_new: bool,
     changed: bool,
+}
+
+impl Slot {
+    fn new(fixation: Fixation, free: i64, title: Option<Title>, received: bool) -> Self {
+        Self {
+            fixation,
+            free,
+            title,
+            received,
+            added: Vec::new(),
+            released: 0,
+            is_new: false,
+            changed: false,
+        }
+    }
+
+    fn added(&self) -> i64 {
+        self.added.iter().map(|(_, value)| value).sum()
+    }
+
+    fn blocks(&self) -> bool {
+        let taken_off = self.released - self.added();
+        match &self.title {
+            Some(title) if taken_off > 0 => off_the_title(title, taken_off) > title.open_amount(),
+            _ => false,
+        }
+    }
 }
 
 pub struct FixationPool {
@@ -443,6 +584,8 @@ pub struct FixationPool {
     product_name: Option<String>,
     category_id: Uuid,
     slots: Vec<Slot>,
+    released_by: Option<(Uuid, ReversalCause)>,
+    reversals: Changes,
 }
 
 impl FixationPool {
@@ -484,20 +627,25 @@ impl FixationPool {
                 })
                 .collect()
         };
+        let title_ids: Vec<Uuid> = titles.values().map(Title::id).collect();
+        let reversed = reversed_amounts(repositories, company_id, &title_ids).await?;
         Ok(Self {
             contract: contract.clone(),
             product_name,
             category_id,
             slots: fixations
                 .into_iter()
-                .map(|fixation| Slot {
-                    free: fixation.quantity() - used.get(&fixation.id()).copied().unwrap_or(0),
-                    title: titles.remove(&fixation.id()),
-                    is_new: false,
-                    changed: false,
-                    fixation,
+                .map(|fixation| {
+                    let free = fixation.quantity() - used.get(&fixation.id()).copied().unwrap_or(0);
+                    let title = titles.remove(&fixation.id());
+                    let received = title.as_ref().is_some_and(|title| {
+                        title.settled() > reversed.get(&title.id()).copied().unwrap_or(0)
+                    });
+                    Slot::new(fixation, free, title, received)
                 })
                 .collect(),
+            released_by: None,
+            reversals: Changes::default(),
         })
     }
 
@@ -511,13 +659,14 @@ impl FixationPool {
             contract: contract.clone(),
             product_name,
             category_id,
-            slots: vec![Slot {
-                free: fixation.quantity(),
-                title: None,
-                is_new: false,
-                changed: false,
-                fixation,
-            }],
+            slots: vec![Slot::new(
+                fixation.clone(),
+                fixation.quantity(),
+                None,
+                false,
+            )],
+            released_by: None,
+            reversals: Changes::default(),
         }
     }
 
@@ -526,7 +675,8 @@ impl FixationPool {
             if slot.free <= 0 {
                 continue;
             }
-            let Some(item) = sale.take_from_fixation(
+            let Some(item) = sale.price_from_fixation(
+                self.contract.id(),
                 slot.fixation.id(),
                 slot.fixation.price_per_sack(),
                 slot.free,
@@ -535,27 +685,93 @@ impl FixationPool {
                 continue;
             };
             slot.free -= item.quantity();
-            let value = item.value().unwrap_or(0);
-            if value <= 0 {
-                continue;
-            }
+            let value = item.value().unwrap_or(0).max(0);
             let due_on = fixation_due(&self.contract, slot.fixation.fixed_on(), sale.sold_on());
-            match &mut slot.title {
-                Some(title) => {
-                    title.grow_due(due_on, value)?;
-                    slot.changed = true;
+            slot.added.push((due_on, value));
+        }
+        Ok(())
+    }
+
+    /// Takes a sale's items back from their fixations; [`finish`](Self::finish) reverses what that
+    /// takes off each receivable.
+    pub fn release<'a>(
+        &mut self,
+        items: impl Iterator<Item = &'a SaleItem>,
+        sale_id: Uuid,
+        cause: ReversalCause,
+    ) {
+        self.released_by = Some((sale_id, cause.because(ReversalReason::FixationReleased)));
+        for item in items {
+            let (Some(fixation_id), Some(value)) = (item.fixation_id(), item.value()) else {
+                continue;
+            };
+            if let Some(slot) = self
+                .slots
+                .iter_mut()
+                .find(|slot| slot.fixation.id() == fixation_id)
+            {
+                slot.free += item.quantity();
+                slot.released += value;
+            }
+        }
+    }
+
+    /// The receivables the released items were on, each with whether it has money received; empty
+    /// after [`finish`](Self::finish).
+    pub fn released_titles(&self) -> impl Iterator<Item = (Uuid, bool)> {
+        self.slots
+            .iter()
+            .filter(|slot| slot.released > 0)
+            .filter_map(|slot| slot.title.as_ref().map(|title| (title.id(), slot.received)))
+    }
+
+    pub fn blocking_title(&self) -> Option<Uuid> {
+        self.slots
+            .iter()
+            .filter(|slot| slot.blocks())
+            .filter_map(|slot| slot.title.as_ref().map(Title::id))
+            .min()
+    }
+
+    pub fn finish(&mut self) -> Result<(), UseCaseError> {
+        if self.blocking_title().is_some() {
+            return Err(title_has_settlements().into());
+        }
+        for slot in &mut self.slots {
+            let net = slot.added() - slot.released;
+            let mut back = std::mem::take(&mut slot.released);
+            let mut added = std::mem::take(&mut slot.added);
+            for (_, value) in added.iter_mut().rev() {
+                let take = (*value).min(back);
+                *value -= take;
+                back -= take;
+            }
+            if net > 0 {
+                for (due_on, value) in added.into_iter().filter(|(_, value)| *value > 0) {
+                    match &mut slot.title {
+                        Some(title) => {
+                            title.grow_due(due_on, value)?;
+                            slot.changed |= !slot.is_new;
+                        }
+                        None => {
+                            slot.title = Some(fixation_title(
+                                &slot.fixation,
+                                &self.contract,
+                                self.product_name.as_deref(),
+                                self.category_id,
+                                due_on,
+                                value,
+                            )?);
+                            slot.is_new = true;
+                        }
+                    }
                 }
-                None => {
-                    slot.title = Some(fixation_title(
-                        &slot.fixation,
-                        &self.contract,
-                        self.product_name.as_deref(),
-                        self.category_id,
-                        due_on,
-                        value,
-                    )?);
-                    slot.is_new = true;
-                }
+            } else if net < 0
+                && let Some((sale_id, cause)) = self.released_by
+                && let Some(title) = slot.title.take()
+            {
+                let amount = off_the_title(&title, -net);
+                reverse_title(title, cause, sale_id, Some(amount), &mut self.reversals)?;
             }
         }
         Ok(())
@@ -569,6 +785,7 @@ impl FixationPool {
     }
 
     pub fn write(self, changes: &mut Changes) {
+        add_reversals(self.reversals, changes);
         for slot in self.slots {
             match (slot.title, slot.is_new, slot.changed) {
                 (Some(title), true, _) => changes.titles.push(Stored::New(title)),
@@ -727,18 +944,26 @@ pub async fn price_purchase(
     }
 }
 
-pub fn check_sale_contract(sale: &Sale, contract: &Contract) -> Result<(), UseCaseError> {
+pub fn sale_contract_fit(sale: &Sale, contract: &Contract, open: bool) -> Result<(), DomainError> {
     if contract.kind() != ContractKind::Sale
         || !sale
             .buyer_id()
             .is_some_and(|buyer| contract.is_buyer(buyer))
         || contract.product_id() != sale.product_id()
     {
-        return Err(rule("contract_mismatch", CONTRACT_MISMATCH));
+        return Err(DomainError::Rule {
+            code: "contract_mismatch",
+            message: CONTRACT_MISMATCH.to_string(),
+        });
     }
-    contract.check_open()?;
+    if open {
+        contract.check_open()?;
+    }
     if sale.harvest_id() != Some(contract.harvest_id()) {
-        return Err(rule("contract_harvest_mismatch", CONTRACT_HARVEST_MISMATCH));
+        return Err(DomainError::Rule {
+            code: "contract_harvest_mismatch",
+            message: CONTRACT_HARVEST_MISMATCH.to_string(),
+        });
     }
     Ok(())
 }
@@ -747,6 +972,7 @@ pub fn check_sale_contract(sale: &Sale, contract: &Contract) -> Result<(), UseCa
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{Kit, sacks};
+    use crate::application::usecases::reversal::asked_by;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
 
     #[test]
@@ -772,26 +998,226 @@ mod tests {
             .iter()
             .rev()
             .map(|fixation| {
-                let due_on = sale.sold_on();
                 let title = fixation_title(
                     fixation,
                     &contract,
                     None,
                     Uuid::now_v7(),
-                    due_on,
+                    sale.sold_on(),
                     2_600_000,
                 )
                 .unwrap();
-                (fixation.id(), (title, due_on))
+                (fixation.id(), title)
             })
             .collect();
 
-        let released = release_fixation_items(&sale, &titles).unwrap();
+        let changes = released(&kit, &sale, &titles).unwrap();
 
-        let ids: Vec<Uuid> = released.iter().map(|stored| stored.entity().id()).collect();
+        let ids: Vec<Uuid> = changes
+            .titles
+            .iter()
+            .map(|stored| stored.entity().id())
+            .collect();
         let mut sorted = ids.clone();
         sorted.sort();
         assert_eq!(ids.len(), 3);
         assert_eq!(ids, sorted);
+    }
+
+    struct Fed {
+        kit: Kit,
+        sale: Sale,
+        fixation: Fixation,
+        contract: Contract,
+    }
+
+    fn fed(sacks_count: i64) -> Fed {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let mut sale = kit.sale(kit.buyer, 300, "2026-03-05T15:00:00Z");
+        let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+        sale.take_from_fixation(fixation.id(), 13_000, sacks(sacks_count))
+            .unwrap();
+        Fed {
+            kit,
+            sale,
+            fixation,
+            contract,
+        }
+    }
+
+    fn stored_title_of(fed: &Fed, value: i64) -> (Title, HashMap<Uuid, Title>) {
+        let title =
+            fixation_title(
+                &fed.fixation,
+                &fed.contract,
+                None,
+                Uuid::now_v7(),
+                fed.contract.due_date(fed.fixation.fixed_on()),
+                value,
+            )
+            .unwrap();
+        fed.kit.store_title(&title);
+        let titles = HashMap::from([(fed.fixation.id(), title.clone())]);
+        (title, titles)
+    }
+
+    fn released(kit: &Kit, sale: &Sale, titles: &HashMap<Uuid, Title>) -> Result<Changes, Uuid> {
+        let mut changes = Changes::default();
+        release_fixation_items(
+            sale.fixation_items(),
+            sale.id(),
+            titles,
+            asked_by(&kit.owner(), ReversalReason::SaleCanceled),
+            &mut changes,
+        )?;
+        Ok(changes)
+    }
+
+    #[test]
+    fn a_fixation_receivable_released_whole_is_reversed_and_stays() {
+        let fed = fed(100);
+        let (title, titles) = stored_title_of(&fed, 1_300_000);
+
+        let changes = released(&fed.kit, &fed.sale, &titles).unwrap();
+
+        assert_eq!(changes.titles.len(), 1);
+        let after = changes.titles[0].entity();
+        assert_eq!(after.id(), title.id());
+        assert!(!after.is_removed());
+        assert_eq!((after.amount(), after.open_amount()), (1_300_000, 0));
+        assert_eq!(changes.offsets.len(), 1);
+        assert_eq!(changes.offsets[0].entity().amount(), 1_300_000);
+    }
+
+    #[test]
+    fn a_fixation_receivable_released_in_part_is_reversed_by_the_value_taken() {
+        let fed = fed(100);
+        let (_, titles) = stored_title_of(&fed, 2_600_000);
+
+        let changes = released(&fed.kit, &fed.sale, &titles).unwrap();
+
+        let after = changes.titles[0].entity();
+        assert!(!after.is_removed());
+        assert_eq!(
+            (after.amount(), after.open_amount()),
+            (2_600_000, 1_300_000)
+        );
+    }
+
+    #[test]
+    fn a_settled_fixation_receivable_released_whole_names_its_id() {
+        let fed = fed(100);
+        let (title, _) = stored_title_of(&fed, 1_300_000);
+        let paid = fed.kit.pay(&title, 1_000);
+        let titles = HashMap::from([(fed.fixation.id(), paid)]);
+
+        let blocking = released(&fed.kit, &fed.sale, &titles);
+
+        assert_eq!(blocking.err(), Some(title.id()));
+    }
+
+    #[test]
+    fn a_fixation_receivable_without_that_much_open_names_its_id() {
+        let fed = fed(100);
+        let (title, _) = stored_title_of(&fed, 2_000_000);
+        let paid = fed.kit.pay(&title, 1_000_000);
+        let titles = HashMap::from([(fed.fixation.id(), paid)]);
+
+        let blocking = released(&fed.kit, &fed.sale, &titles);
+
+        assert_eq!(blocking.err(), Some(title.id()));
+    }
+
+    #[test]
+    fn a_fixation_without_a_receivable_releases_nothing() {
+        let fed = fed(100);
+
+        let changes = released(&fed.kit, &fed.sale, &HashMap::new()).unwrap();
+
+        assert!(changes.titles.is_empty());
+        assert!(changes.offsets.is_empty());
+    }
+
+    #[test]
+    fn two_items_of_one_fixation_release_their_values_together() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+        let mut sale = kit.sale(kit.buyer, 300, "2026-03-05T15:00:00Z");
+        sale.take_from_fixation(fixation.id(), 13_000, sacks(30))
+            .unwrap();
+        sale.take_from_fixation(fixation.id(), 13_000, sacks(20))
+            .unwrap();
+        let title = fixation_title(
+            &fixation,
+            &contract,
+            None,
+            Uuid::now_v7(),
+            contract.due_date(fixation.fixed_on()),
+            1_300_000,
+        )
+        .unwrap();
+        let titles = HashMap::from([(fixation.id(), title)]);
+
+        let changes = released(&kit, &sale, &titles).unwrap();
+
+        assert_eq!(changes.offsets.len(), 1);
+        assert_eq!(changes.offsets[0].entity().amount(), 650_000);
+        assert_eq!(changes.titles[0].entity().open_amount(), 650_000);
+    }
+
+    #[test]
+    fn the_receivable_due_on_a_date_keeps_the_date_and_names_the_contract() {
+        let kit = Kit::new();
+        let contract = kit.numbered(
+            kit.contract(
+                ContractKind::Sale,
+                1_000,
+                Pricing::Fixed(12_000),
+                PaymentModality::Term,
+                Some(30),
+                None,
+            ),
+            "007/2026",
+        );
+        let mut sale = kit.sale(kit.buyer, 10, "2026-03-05T15:00:00Z");
+        sale.price_by_fixed_contract(contract.id(), 12_000, None)
+            .unwrap();
+        let due_on = chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+
+        let title = sale_title_due_on(&sale, Some(&contract), due_on, Some("Soja"), Uuid::now_v7())
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(title.installments()[0].due_on(), due_on);
+        assert_ne!(contract.due_date(sale.sold_on()), due_on);
+        assert!(title.description().ends_with("· contrato 007/2026"));
+        assert_eq!(title.amount(), sale.value().unwrap());
+    }
+
+    #[test]
+    fn the_receivable_due_on_a_date_is_not_made_for_an_unpriced_sale() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 10, "2026-03-05T15:00:00Z");
+        let due_on = chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+
+        let title = sale_title_due_on(&sale, None, due_on, None, Uuid::now_v7()).unwrap();
+
+        assert!(title.is_none());
     }
 }

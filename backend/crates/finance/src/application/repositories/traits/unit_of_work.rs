@@ -15,6 +15,7 @@ use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
@@ -238,6 +239,12 @@ pub struct RecalculatedTax {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsettledTitles {
+    pub company_id: Uuid,
+    pub title_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsChange {
     pub before: Settings,
     pub after: Settings,
@@ -354,6 +361,7 @@ pub struct Changes {
     pub deleted_links: Vec<ContractLink>,
     pub purchases: Vec<Stored<Purchase>>,
     pub sales: Vec<Stored<Sale>>,
+    pub unsettled_titles: Option<UnsettledTitles>,
     pub withdrawals: Vec<Stored<Withdrawal>>,
     pub input_purchases: Vec<Stored<InputPurchase>>,
     pub employee_payments: Vec<Stored<EmployeePayment>>,
@@ -371,6 +379,10 @@ pub struct Changes {
     pub deleted_brokerages: Vec<Brokerage>,
     pub commissions: Vec<Stored<Commission>>,
     pub deleted_commissions: Vec<Commission>,
+    /// ADR 0037 R2 14.3: inserted before the commissions they mark `reversed`.
+    pub commission_reversals: Vec<CommissionReversal>,
+    /// Inserted after the reversals they name.
+    pub broker_debit_proposals: Vec<BrokerDebitProposal>,
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<Stored<HarvestClosing>>,

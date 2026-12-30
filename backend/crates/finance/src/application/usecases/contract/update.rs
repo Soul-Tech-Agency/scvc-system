@@ -14,7 +14,8 @@ use super::{
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::{barter_value, check_barter};
 use crate::application::usecases::brokerage::{
-    Book, BrokeragePatch, NO_LEFTOVER, books_json, brokers, change_brokerage, with_brokerage,
+    Book, BrokeragePatch, NO_LEFTOVER, books_json, brokers, change_brokerage, linked_refusal,
+    with_brokerage,
     write_books,
 };
 use crate::application::usecases::partner_contract::require_member;
@@ -413,7 +414,11 @@ impl UpdateContractUseCase {
             }
             changes.contract_qualities.extend(quality);
             write_books(&books, &mut changes);
-            self.repositories.unit_of_work.commit(changes).await?;
+            self.repositories
+                .unit_of_work
+                .commit(changes)
+                .await
+                .map_err(linked_refusal)?;
             let saved = self
                 .repositories
                 .contracts
@@ -1836,6 +1841,9 @@ mod tests {
                         price_per_sack: None,
                         contract_id: Some(contract.id()),
                         due_on: None,
+                        version: None,
+                        confirm_end_allocations: None,
+                        confirm_over_contract: None,
                     },
                 )
                 .await
@@ -2635,6 +2643,9 @@ mod tests {
                         price_per_sack: None,
                         contract_id: Some(contract.id()),
                         due_on: None,
+                        version: None,
+                        confirm_end_allocations: None,
+                        confirm_over_contract: None,
                     },
                 )
                 .await
@@ -2657,7 +2668,10 @@ mod tests {
 
             let commissions = kit.commissions();
             assert_eq!(commissions.len(), 1);
-            assert!(matches!(commissions[0].origin(), CommissionOrigin::Sale(_)));
+            assert!(matches!(
+                commissions[0].origin(),
+                CommissionOrigin::SaleAllocation(_)
+            ));
             assert_eq!(commissions[0].value(), Some(5_000));
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 5_000);
         }

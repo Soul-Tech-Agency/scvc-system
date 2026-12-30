@@ -296,7 +296,7 @@ describe("ContractPage", () => {
     await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da remoção/ }), "Preço digitado errado.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent("Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda.");
+    expect(alert).toHaveTextContent("Uma venda usa esta fixação. Mesmo se ela for desfeita, a fixação fica no contrato, porque o estorno fica no histórico da conta.");
     expect(within(alert).getByRole("link", { name: "Ver as vendas deste contrato" })).toHaveAttribute(
       "href",
       `/comercial/vendas?contrato=${SALE_CONTRACT_ID}&periodo=todos`,

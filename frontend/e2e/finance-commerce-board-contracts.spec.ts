@@ -242,7 +242,7 @@ for (const dataset of DATASETS) {
       await confirm.getByRole("button", { name: "Remover" }).click();
       await expect(confirm.getByText("Esta fixação já foi usada por uma venda.")).toBeVisible();
       await expect(
-        confirm.getByText("Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda."),
+        confirm.getByText("Uma venda usa esta fixação. Mesmo se ela for desfeita, a fixação fica no contrato, porque o estorno fica no histórico da conta."),
       ).toBeVisible();
       await expectReachable(page, confirm);
       expect(await wcagViolations(page)).toEqual([]);

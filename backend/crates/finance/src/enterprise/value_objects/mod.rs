@@ -108,6 +108,7 @@ pub mod pricing;
 pub mod producer_note;
 pub mod quality_limit;
 pub mod reopen_reason;
+pub mod reversal_cause;
 pub mod reversal_reason;
 pub mod service_pricing;
 pub mod service_statement_status;
