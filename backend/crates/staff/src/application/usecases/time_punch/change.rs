@@ -101,7 +101,7 @@ impl ChangePunchUseCase {
                 .read_permission("time_punch:read")
                 .subject_ids(subjects(&employee));
         self.time_punch_repository
-            .save(&punch, &adjustment, &months, &action)
+            .save(&punch, Some(&adjustment), &months, &action)
             .await?;
         punch.mark_saved();
 
@@ -112,7 +112,7 @@ impl ChangePunchUseCase {
             &[punch.id()],
         )
         .await?
-        .of_the_change(actor, &adjustment);
+        .of_the_change(actor, Some(&adjustment));
         Ok(ChangePunchResponse {
             data: punch,
             labels,

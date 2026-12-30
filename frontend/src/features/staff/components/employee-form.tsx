@@ -121,7 +121,7 @@ import { TextLink } from "@/components/shared/text-link";
 const TRAIL = [{ label: "Funcionários", href: EMPLOYEES_PATH }] as const;
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TITLE = "Cadastrar funcionário";
-const KIND_LINE = "O tipo não muda depois de salvo. Se um diarista for registrado, desligue-o e cadastre-o de novo como Registrado.";
+const KIND_LINE = "Para trocar o tipo depois de salvar, use Mudar tipo na página do funcionário.";
 const DAY_LABORER_LINE = "Ele continua ativo nos dias em que não vem. Desligue só quando ele não voltar.";
 const DOCUMENT_IN_USE =
   "Já existe um parceiro com este CPF nesta companhia. Confira o CPF; se estiver certo, peça a quem tem acesso a Parceiros para marcá-lo como Funcionário.";
@@ -920,7 +920,7 @@ function EmployeeEditForm({ employee }: { employee: Employee }) {
         <LabeledValueList>
           <LabeledValue label="Tipo" value={KIND_LABELS[employee.kind]} />
         </LabeledValueList>
-        <p className="text-sm text-muted-foreground">O tipo não muda depois de salvo.</p>
+        <p className="text-sm text-muted-foreground">Para trocar o tipo, use Mudar tipo na página do funcionário.</p>
         <div className="grid gap-4 md:grid-cols-2">
           <FormField
             control={form.control}

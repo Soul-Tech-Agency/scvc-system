@@ -1,6 +1,7 @@
 "use client";
 
 import { WalletCards } from "lucide-react";
+import { parseAsString, useQueryStates } from "nuqs";
 import { useId, useState, type ReactNode } from "react";
 
 import { EmptyState } from "@/components/shared/empty-state";
@@ -17,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { currentMonthInBrasilia, formatYearMonth, isYearMonth } from "@/lib/month";
+import { usePartnerChipName } from "@/lib/record-chip-names";
 
 import { useMonthSalaries, type EmployeePayment } from "../api/employee-payments";
 import { REMOVED_EMPLOYEE_LABEL } from "../lib/employee-payments";
@@ -103,9 +105,13 @@ function SalaryRow({
 function MonthSalaries() {
   const monthId = useId();
   const canWrite = useCan("employee_payment:create");
-  const [month, setMonth] = useState(() => currentMonthInBrasilia());
+  const [link, setLink] = useQueryStates({ mes: parseAsString, todo_mes: parseAsString });
+  const linkedName = usePartnerChipName(link.todo_mes);
+  const [month, setMonth] = useState(() => (isYearMonth(link.mes) ? link.mes : currentMonthInBrasilia()));
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [repeating, setRepeating] = useState<EmployeePayment | null>(null);
+  const [chosen, setChosen] = useState<Pick<EmployeePayment, "employee_id" | "employee_name"> | null>(null);
+  const linked = canWrite && link.todo_mes ? { employee_id: link.todo_mes, employee_name: linkedName ?? "Funcionário" } : null;
+  const repeating = chosen ?? linked;
   const valid = isYearMonth(month) ? month : null;
   const salaries = useMonthSalaries(valid);
   const editing = salaries.data?.find((payment) => payment.id === editingId);
@@ -155,7 +161,7 @@ function MonthSalaries() {
                     payment={payment}
                     canWrite={canWrite}
                     onEdit={() => setEditingId(payment.id)}
-                    onRepeat={() => setRepeating(payment)}
+                    onRepeat={() => setChosen(payment)}
                   />
                 ))}
             </TableBody>
@@ -175,7 +181,15 @@ function MonthSalaries() {
       </div>
       {content}
       {repeating && valid ? (
-        <RepeatingLinesDialog employee={repeating} month={valid} onClose={() => setRepeating(null)} />
+        <RepeatingLinesDialog
+          key={repeating.employee_id}
+          employee={repeating}
+          month={valid}
+          onClose={() => {
+            setChosen(null);
+            void setLink({ mes: null, todo_mes: null });
+          }}
+        />
       ) : null}
       {editing ? <SalaryLinesDialog payment={editing} onClose={() => setEditingId(null)} /> : null}
     </div>

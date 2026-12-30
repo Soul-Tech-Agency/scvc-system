@@ -1,3 +1,4 @@
+pub mod change_kind;
 pub mod clear_purged_partner;
 pub mod get;
 pub mod get_own;

@@ -43,7 +43,7 @@ export function anEmployee(
 }
 
 export function aMark(at: string, overrides: Partial<S["PunchMarkData"]> = {}): S["PunchMarkData"] {
-  return { punch_id: `punch-${at}`, at, adjusted: false, ...overrides };
+  return { punch_id: `punch-${at}`, at, adjusted: false, to_check: false, ...overrides };
 }
 
 export function aPair(entrada: string, saida: string | null, overrides: Partial<S["PairData"]> = {}): S["PairData"] {
@@ -54,6 +54,7 @@ export function aPair(entrada: string, saida: string | null, overrides: Partial<
     long: false,
     in_progress: false,
     incomplete: false,
+    without_entrada: false,
     ...overrides,
   };
 }
@@ -119,6 +120,8 @@ export function aPunch(id: string, punchedAt: string, overrides: Partial<S["Time
     origin: "employee",
     adjusted: false,
     adjustments: [],
+    chosen_role: null,
+    role_check: null,
     disregarded: false,
     created_at: punchedAt,
     version: 1,

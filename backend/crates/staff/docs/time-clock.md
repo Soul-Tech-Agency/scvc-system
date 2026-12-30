@@ -20,6 +20,7 @@ Decided by the user: the paper time clock becomes digital. Each employee punches
 | punched_at | `DateTime<Utc>` | its current time: for the employee's own punch, the server's time when it arrives; for a punch a manager adds or changes, the time typed (to the minute), not in the future, on a day between the employee's `admitted_on` and `terminated_on` (Brasília). A Saída after `terminated_on` (a night shift ending the morning after his last day) can be neither punched nor added: the manager extends `terminated_on` first (see Terminating in `docs/employees.md`), then adds it |
 | origin | `PunchOrigin` | `Employee` (his own punch) or `Manager` (added by a manager) |
 | disregarded | `bool` | set by a `Disregard` adjustment; a disregarded punch leaves the pairs and the hours, and stays on the sheet as "Desconsiderado" |
+| choice | `Option<RoleChoice>` | the role the employee picked against the suggestion, and the office's check of it (see The employee's choice); `None` for every punch before it existed |
 | version | `i64` | concurrency control |
 | created_at | `DateTime<Utc>` | set in `new` |
 
@@ -65,7 +66,11 @@ A month closed after the employee signed its printed sheet.
 
 ## Pairs and hours
 
-- **Pairs:** an employee's punches not disregarded, in the order of `punched_at`, form pairs, regardless of the day. The first is an `Entrada`. The next punch is its `Saída` when it comes at most 24 hours after it. Otherwise the Entrada stays open and that punch is a new Entrada. After a Saída, the next punch is an Entrada. The employee never chooses Entrada or Saída. Decided by the user: shifts over 12 hours happen. The window is the same for every company: no shift lasts a whole day, so a setting would add nothing.
+- **Pairs:** an employee's punches not disregarded, in the order of `punched_at`, form pairs, regardless of the day. The first is an `Entrada`. The next punch is its `Saída` when it comes at most 24 hours after it. Otherwise the Entrada stays open and that punch is a new Entrada. After a Saída, the next punch is an Entrada. That is the suggestion; the employee may pick the other role (see The employee's choice). Decided by the user: shifts over 12 hours happen. The window is the same for every company: no shift lasts a whole day, so a setting would add nothing.
+- **The employee's choice (FOL-08, user 2026-12-29):** the screen shows the suggestion and lets him pick the other role. Only a choice different from the suggestion at the server's time is stored (`chosen_role`), so the punches without one keep following the order. It decides the pair at once and is marked "Conferir":
+  - an Entrada he picked, with another Entrada open, leaves that one incomplete and starts a new pair;
+  - a Saída he picked closes the open Entrada under the usual rules (24 hours, closed month). With none to close, it stands alone: `without_entrada`, incomplete, zero hours, on its own day, and it blocks the closing like any incomplete pair.
+  - Who has `time_punch:update` checks it once: accepts it, or goes back to the system's order with a reason. What he picked stays recorded, with who checked it and when. A closed month refuses the check (`month_closed`).
 - **Long pair:** a pair over 12 hours is marked "Jornada com mais de 12 horas" on the screens, for the manager to check. It counts in full. The mark is how a forgotten Saída shows up: without it, the next punch would silently close the Entrada as a long shift and shift the order of the punches after it. Adding the missing punch (an `Add` adjustment) sets them right, because pairs are always computed again from the punches.
 - **The day of a pair** is the Brasília date of its Entrada, also when its Saída is on the next day (a night shift at the dryer counts on the night it began). A month's sheet shows the pairs whose Entrada is in that month.
 - **Hours:** a pair counts its Saída minus its Entrada, both truncated to the minute ("8h04"). A day sums its pairs, and a month sums its days.
@@ -107,6 +112,7 @@ Months closed before this rule stay closed and unchanged. A punch recorded or ad
 | add | owner or `time_punch:update` | `AddPunchUseCase`: a punch at the time typed, origin `Manager`, with its `Add` adjustment and reason |
 | change | owner or `time_punch:update` | `ChangePunchUseCase`: a new time, with its `Change` adjustment and reason; a disregarded punch can't change (`punch_disregarded`) |
 | disregard | owner or `time_punch:update` | `DisregardPunchUseCase`: with its `Disregard` adjustment and reason; once only (`punch_disregarded`). Without `time_punch:read`, `change` and `disregard` answer with their own adjustment only, never the earlier reasons |
+| check_role | owner or `time_punch:update` | `CheckRoleUseCase`: accepts the role the employee picked, or goes back to the order with a reason; once per choice (`role_not_to_check`) |
 | list | owner or `time_punch:read` | filters: `employee_id`, a period of dates (`from`, `to`, Brasília), `adjusted`; ordered by `punched_at, id`; each punch with its adjustments |
 | list_own | the employee himself | his own punches in a period, as `list` |
 | time_sheet get | owner or `time_punch:read` | `GetTimeSheetUseCase` (operation `staff_time_sheet_get`): an employee's sheet for a month |
@@ -121,10 +127,11 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 
 | Usecases | Routes |
 |---|---|
-| register_own | `POST /time-punches`, with an optional `last_punch_id` (201, or 200 for a retry; the answer is below) |
+| register_own | `POST /time-punches`, with an optional `last_punch_id` and `role` (`entrada` or `saida`) (201, or 200 for a retry; the answer is below) |
 | list_own, time_sheet get_own | `GET /employees/me/time-punches?from=&to=`, `GET /employees/me/time-sheets/{yyyy-mm}` |
 | add | `POST /employees/{id}/time-punches`, with `punched_at` and `reason` |
 | change, disregard | `PATCH /time-punches/{id}` with `punched_at`, `reason`, and an optional `version`; `POST /time-punches/{id}/disregard` with `reason` |
+| check_role | `POST /time-punches/{id}/check-role` with `accept`, `reason` and an optional `version` |
 | list | `GET /time-punches` |
 | time_sheet get, close, reopen | `GET /employees/{id}/time-sheets/{yyyy-mm}`; `POST /employees/{id}/time-sheets/{yyyy-mm}/close` with `signed_on`, and optional `confirm_long_days` and `long_nights` (`punch_id` of the pair's Entrada, `reason`); `POST /employees/{id}/time-sheets/{yyyy-mm}/reopen` with `reason` |
 | day | `GET /time-sheets/day?date=` (`yyyy-mm-dd`; Brasília's today when absent) |
@@ -134,7 +141,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 - **The server's time:** the punch lists, the sheets, and the day view carry `meta.server_time`, the server's time when it answered (the sheet and the day view are single answers, `{ "data", "meta" }`, an exception to `backend/docs/http.md`, where only lists have `meta`). Every screen rule that depends on "now" uses it, never the phone's clock: the 5-minute confirmation, "Em andamento desde {HH:mm}", and "Folha parcial" (a sheet of a month not ended yet).
 - **One tap, one punch:** `GET /employees/me/time-sheets/{yyyy-mm}` also carries `meta.last_punch_id`, his latest punch not disregarded, whatever the month, or `null`. The screen sends it back as read in `POST /time-punches`. `null` means none; an absent field isn't checked (a page opened before this rule). Any other field in the body is refused (400), so a misspelt one never turns the check off. After a `punches_changed` the screen reads the sheet again and shows it; it never punches by itself.
 - The screen asks to confirm a punch less than 5 minutes after the employee's previous one ("Você já registrou o ponto às {HH:mm}. Registrar outro?"). It asks too, whatever the time between them, when the tap before wasn't confirmed and the list brings a new punch. These are screen rules only: the API takes both.
-- **A pair**, in the sheets and the day view: `{ "entrada": { "punch_id", "at", "adjusted" }, "saida": { "punch_id", "at", "adjusted" } | null, "minutes", "long", "in_progress", "incomplete" }`. `long` is the mark of a pair over 12 hours; `saida` is `null` for an open Entrada, `in_progress` within 24 hours, `incomplete` after. A disregarded punch is listed apart, in its day's `disregarded`.
+- **A pair**, in the sheets and the day view: `{ "entrada": { "punch_id", "at", "adjusted" }, "saida": { "punch_id", "at", "adjusted" } | null, "minutes", "long", "in_progress", "incomplete", "without_entrada" }`, each mark also with `to_check`. `long` is the mark of a pair over 12 hours; `saida` is `null` for an open Entrada, `in_progress` within 24 hours, `incomplete` after. A disregarded punch is listed apart, in its day's `disregarded`.
 - **Names:** each adjustment carries `adjusted_by_name`, and a closing `closed_by_name` and `reopened_by_name`, the users' names (`MembershipDirectory.user_names`); `null` for a user no longer found.
 - **The sheet's header** carries `company_name`, `company_document`, `employee_name`, `employee_document`, `employee_kind` (`registered` or `day_laborer`, "Registrado" or "Diarista" on the screen), `job_title`, `admitted_on`, and `month`. The two documents (a farm's document can be its owner's CPF) go only to the employee himself, the owners, and members with `employee:read`; to anyone else (`time_punch:read` alone) they are `null`.
 
@@ -151,7 +158,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 `GET /time-sheets/day?date=` answers, for the manager's screen:
 
 - **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, and its minutes. Who punched that day always appears. Who didn't appears according to the choice made for the person (`expected_to_punch`, see `docs/employees.md`), so a missing one shows; without a choice, registered employees appear, and a PJ or a diarista doesn't, because a diarista who didn't come isn't missing. Ordered by name in pt-BR collation (case and accents ignored: "Álvaro" before "Bruno"), then by id.
-- **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore.
+- **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, or a picked role not checked, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete" | "chosen_role"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore.
 - Not paginated: a company's employees fit one answer. `meta.server_time` as above.
 
 ## The notices
@@ -175,19 +182,20 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 | `long_days_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas em: {dias}. Confira e confirme para fechar o mês. | `close` with such a pair and without `confirm_long_days` |
 | `invalid` (`reason`) | 422 | Informe o motivo da jornada. | `close` with a reason in `long_nights` empty or under 3 characters |
 | `month_already_closed` | 409 | Este mês já foi fechado. | `close` of a month already closed and not reopened |
+| `role_not_to_check` | 422 | Esta marcação não tem escolha para conferir. | `check_role` of a punch without a picked role, or already checked |
 | `punch_disregarded` | 422 | Esta marcação foi desconsiderada. | `change` or `disregard` of a disregarded punch |
 | `invalid` (`punched_at`) | 422 | O horário não pode ser no futuro nem fora do período de trabalho do funcionário. | `add` or `change` with such a time |
 | `invalid` (`signed_on`) | 422 | A data da assinatura deve ser depois do fim do mês e não pode ser no futuro. | `close` with such a date |
 
 ## Audit
 
-`staff.time_punch.register` (the own punch and an added one), `.change`, and `.disregard`; `staff.time_sheet_closing.register` and `.reopen`. The reasons are personal fields and need `time_punch:read` too (`read_permission`), because they can mention health; records written before 2026-12-29 stay as they were; the employee's partner and linked user are in `subject_ids`.
+`staff.time_punch.register` (the own punch and an added one), `.change`, `.disregard`, and `.check_role`; `staff.time_sheet_closing.register` and `.reopen`. The reasons are personal fields and need `time_punch:read` too (`read_permission`), because they can mention health; records written before 2026-12-29 stay as they were; the employee's partner and linked user are in `subject_ids`.
 
 ## Tables
 
 | Table | Description |
 |---|---|
-| `staff.time_punches` | punches; with `version`; index on `(company_id, employee_id, punched_at)` |
+| `staff.time_punches` | punches; with `version`; `chosen_role` and its check (`role_accepted`, `role_checked_by`, `role_checked_at`, `role_reason`), all `NULL` without a choice; index on `(company_id, employee_id, punched_at)` |
 | `staff.time_punch_adjustments` | each punch's adjustments; index on `punch_id` |
 | `staff.write_idempotency` | the `Idempotency-Key`s of the punches' registers (see Retries of a register) |
 | `staff.time_sheet_closings` | closed months; a partial unique index on `(employee_id, month)` among those not reopened; `CHECK` that `reopened_at`, `reopened_by`, and `reopen_reason` are set together |

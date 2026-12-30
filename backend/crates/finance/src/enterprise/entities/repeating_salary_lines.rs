@@ -72,6 +72,7 @@ impl RepeatingSalaryLines {
         }
     }
 
+    #[cfg(test)]
     pub fn company_id(&self) -> Uuid {
         self.company_id
     }

@@ -190,6 +190,7 @@ impl Api {
             punched_at: moment,
             origin: PunchOrigin::Employee,
             disregarded: false,
+            choice: None,
             version: 1,
             created_at: moment,
         })
@@ -200,6 +201,43 @@ impl Api {
             .unwrap();
         punch.id()
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_employee_picks_the_role_and_the_manager_checks_it(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    api.store_punch(jose, Utc::now() - Duration::hours(3)).await;
+
+    let (status, saved) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::POST,
+            "/time-punches",
+            Some(json!({ "role": "entrada" })),
+        )
+        .await;
+    let id = saved["data"]["id"].as_str().unwrap().to_string();
+    let uri = format!("/time-punches/{id}/check-role");
+    let (no_reason, refused) = api
+        .owner(Method::POST, &uri, Some(json!({ "accept": false })))
+        .await;
+    let (checked, punch) = api
+        .owner(
+            Method::POST,
+            &uri,
+            Some(json!({ "accept": false, "reason": "Era a saída" })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+    assert_eq!(saved["data"]["role"], "entrada");
+    assert_eq!(no_reason, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused["error"]["field"], "reason");
+    assert_eq!(checked, StatusCode::OK, "{punch}");
+    assert_eq!(punch["data"]["chosen_role"], "entrada");
+    assert_eq!(punch["data"]["role_check"]["accepted"], false);
+    assert_eq!(punch["data"]["role_check"]["reason"], "Era a saída");
 }
 
 fn last_month() -> Month {
@@ -326,6 +364,36 @@ async fn a_terminated_employee_with_another_record_of_the_account_is_told_as_reh
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(read().await, json!(false));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_of_kind_ends_one_record_and_opens_the_other_with_the_same_account(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let uri = format!("/employees/{jose}/change-kind");
+    let body = json!({ "kind": "day_laborer", "starts_on": days_ago(0) });
+
+    let (denied, _) = api
+        .call(
+            As::Member(&["employee:update"]),
+            Method::POST,
+            &uri,
+            Some(body.clone()),
+        )
+        .await;
+    let (status, started) = api.owner(Method::POST, &uri, Some(body)).await;
+    let (_, ended) = api
+        .owner(Method::GET, &format!("/employees/{jose}"), None)
+        .await;
+
+    assert_eq!(denied, StatusCode::FORBIDDEN);
+    assert_eq!(status, StatusCode::CREATED, "{started}");
+    assert_eq!(started["data"]["kind"], "day_laborer");
+    assert_eq!(started["data"]["user_id"], json!(api.world.jose_user));
+    assert_eq!(started["data"]["admitted_on"], json!(days_ago(0)));
+    assert!(started["data"]["launched_months"].is_array());
+    assert_eq!(ended["data"]["terminated_on"], json!(days_ago(1)));
+    assert_eq!(ended["data"]["user_rehired"], json!(true));
 }
 
 #[sqlx::test(migrations = false)]
@@ -1598,6 +1666,7 @@ fn own_routes_adjustments_and_closings_need_a_session() {
         ("/employees/{id}/time-punches", "post"),
         ("/time-punches/{id}", "patch"),
         ("/time-punches/{id}/disregard", "post"),
+        ("/time-punches/{id}/check-role", "post"),
         ("/employees/{id}/time-sheets/{month}/close", "post"),
         ("/employees/{id}/time-sheets/{month}/reopen", "post"),
         ("/employees/{id}/purge", "post"),

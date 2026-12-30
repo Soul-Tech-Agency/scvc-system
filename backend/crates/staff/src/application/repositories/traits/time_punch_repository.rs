@@ -114,7 +114,7 @@ pub trait TimePunchRepository: Send + Sync {
     async fn save(
         &self,
         punch: &TimePunch,
-        adjustment: &TimePunchAdjustment,
+        adjustment: Option<&TimePunchAdjustment>,
         closed_months: &[Month],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;

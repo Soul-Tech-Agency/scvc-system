@@ -109,8 +109,16 @@ export function paidListAsText(description: string, paid: PaidAtOldAmount): stri
   ].join("\n");
 }
 
+function yearMonthOf(referenceMonth: string): string {
+  return /^\d{2}\/\d{4}$/.test(referenceMonth) ? referenceMonth.split("/").reverse().join("-") : referenceMonth;
+}
+
+export function repeatingLinesHref(partnerId: string, referenceMonth: string): string {
+  return `/financeiro/pagamentos-a-funcionarios/salarios?mes=${yearMonthOf(referenceMonth)}&todo_mes=${partnerId}`;
+}
+
 export function paymentsOfMonthHref(partnerId: string, referenceMonth: string): string {
-  const month = /^\d{2}\/\d{4}$/.test(referenceMonth) ? referenceMonth.split("/").reverse().join("-") : referenceMonth;
+  const month = yearMonthOf(referenceMonth);
   return `/financeiro/pagamentos-a-funcionarios?funcionario=${partnerId}&periodo=personalizado&mes_de=${month}&mes_ate=${month}`;
 }
 

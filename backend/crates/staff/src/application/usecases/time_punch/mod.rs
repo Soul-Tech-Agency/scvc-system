@@ -1,5 +1,6 @@
 pub mod add;
 pub mod change;
+pub mod check_role;
 pub mod disregard;
 pub mod list;
 pub mod list_own;
@@ -30,6 +31,7 @@ pub struct PunchLabels {
     adjustments: HashMap<Uuid, Vec<TimePunchAdjustment>>,
     adjusted: HashSet<Uuid>,
     names: HashMap<Uuid, String>,
+    hides_role_reason: bool,
 }
 
 impl PunchLabels {
@@ -65,16 +67,22 @@ impl PunchLabels {
             adjustments,
             adjusted,
             names,
+            hides_role_reason: false,
         })
     }
 
     /// Earlier reasons are read only with `time_punch:read`: without it the answer of an
-    /// adjustment carries that adjustment alone.
-    pub(crate) fn of_the_change(mut self, actor: &Actor, made: &TimePunchAdjustment) -> Self {
+    /// adjustment carries that adjustment alone (`None`: the check of a role).
+    pub(crate) fn of_the_change(
+        mut self,
+        actor: &Actor,
+        made: Option<&TimePunchAdjustment>,
+    ) -> Self {
         if !actor.has("time_punch:read") {
-            self.adjustments
-                .values_mut()
-                .for_each(|all| all.retain(|adjustment| adjustment.id() == made.id()));
+            self.adjustments.values_mut().for_each(|all| {
+                all.retain(|adjustment| made.is_some_and(|made| made.id() == adjustment.id()));
+            });
+            self.hides_role_reason = made.is_some();
         }
         self
     }
@@ -85,6 +93,10 @@ impl PunchLabels {
 
     pub fn adjusted(&self, punch_id: Uuid) -> bool {
         self.adjusted.contains(&punch_id)
+    }
+
+    pub fn hides_role_reason(&self) -> bool {
+        self.hides_role_reason
     }
 
     pub fn user_name(&self, user_id: Uuid) -> Option<&str> {
@@ -99,6 +111,10 @@ pub fn punch_json(punch: &TimePunch, reason: Option<&str>) -> Value {
         "origin": punch.origin().as_str(),
         "disregarded": punch.disregarded(),
     });
+    if let Some(choice) = punch.choice() {
+        state["chosen_role"] = json!(choice.role.as_str());
+        state["role_accepted"] = json!(choice.check.as_ref().map(|check| check.accepted));
+    }
     if let Some(reason) = reason {
         state["reason"] = json!(reason);
     }

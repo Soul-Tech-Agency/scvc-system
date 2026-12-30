@@ -121,7 +121,7 @@ function TerminateFlow({
             label="Último dia de trabalho"
             description={
               dayLaborer
-                ? `Início em ${admitted}. Vai ser registrado (CLT)? Desligue na véspera do registro e cadastre-o de novo como Registrado.`
+                ? `Início em ${admitted}. Vai ser registrado (CLT)? Use Mudar tipo, na página dele, em vez de desligar.`
                 : `Admitido em ${admitted}.`
             }
             note={

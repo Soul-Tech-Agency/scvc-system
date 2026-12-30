@@ -2112,6 +2112,22 @@ export interface paths {
         patch: operations["staff_employee_update"];
         trace?: never;
     };
+    "/employees/{id}/change-kind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["staff_employee_change_kind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employees/{id}/purge": {
         parameters: {
             query?: never;
@@ -7304,6 +7320,22 @@ export interface paths {
         patch: operations["staff_time_punch_change"];
         trace?: never;
     };
+    "/time-punches/{id}/check-role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["staff_time_punch_check_role"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/time-punches/{id}/disregard": {
         parameters: {
             query?: never;
@@ -9507,6 +9539,30 @@ export interface components {
             /** Format: password */
             password: string;
         };
+        ChangeEmployeeKindBody: {
+            kind?: components["schemas"]["EmploymentKindData"] | null;
+            /**
+             * Format: int64
+             * @example 10
+             */
+            pay_day?: number | null;
+            /** @description As in the register. */
+            previous_month_paid?: boolean | null;
+            /**
+             * Format: int64
+             * @description As in the register, for the new kind.
+             * @example 250000
+             */
+            salary?: number | null;
+            /** Format: uuid */
+            salary_category_id?: string | null;
+            /**
+             * Format: date
+             * @description The first day in the new kind; the current record ends the day before.
+             * @example 2026-12-01
+             */
+            starts_on?: string | null;
+        };
         ChangePunchBody: {
             /** Format: date-time */
             punched_at?: string | null;
@@ -9698,7 +9754,18 @@ export interface components {
             social_security_thirteenth: components["schemas"]["SocialSecurityData"] | null;
         };
         /** @enum {string} */
-        CheckReasonData: "long_pair" | "incomplete";
+        CheckReasonData: "long_pair" | "incomplete" | "chosen_role";
+        CheckRoleBody: {
+            /** @description `true` keeps the role the employee picked; `false` goes back to the system's */
+            accept: boolean;
+            /**
+             * @description Required to go back to the system's
+             * @example Era a saída do almoço
+             */
+            reason?: string | null;
+            /** Format: int64 */
+            version?: number | null;
+        };
         ChoiceData: {
             /**
              * Format: int64
@@ -15509,6 +15576,8 @@ export interface components {
             /** Format: int64 */
             minutes: number;
             saida: components["schemas"]["PunchMarkData"] | null;
+            /** @description A Saída the employee picked with no Entrada to close: it is in `entrada`, and counts nothing */
+            without_entrada: boolean;
         };
         ParticipantAliasBody: {
             data: components["schemas"]["ParticipantAliasData"];
@@ -16832,6 +16901,8 @@ export interface components {
             at: string;
             /** Format: uuid */
             punch_id: string;
+            /** @description Its role was picked by the employee against the suggestion, and nobody checked it yet */
+            to_check: boolean;
         };
         /** @enum {string} */
         PunchOriginData: "employee" | "manager";
@@ -17905,7 +17976,7 @@ export interface components {
             category_id: string;
             /**
              * @description Required (`true`) to register a `salary` smaller than the automatic one of the month it
-             *     cancels
+             *     cancels, or that cancels any without `employee_payment:read`
              */
             confirm_smaller_salary?: boolean;
             /**
@@ -18275,6 +18346,7 @@ export interface components {
              * @description `meta.last_punch_id` of the caller's own sheet, as read; `null` for none; absent, it isn't checked
              */
             last_punch_id?: string | null;
+            role?: components["schemas"]["PunchRoleData"] | null;
         };
         RegisterPaidByOtherBody: {
             /**
@@ -19467,6 +19539,12 @@ export interface components {
         RevokeForm: {
             client_id?: string | null;
             token?: string | null;
+        };
+        RoleCheckData: {
+            accepted: boolean;
+            /** Format: date-time */
+            at: string;
+            reason: string | null;
         };
         RubricBody: {
             data: components["schemas"]["RubricData"];
@@ -22192,6 +22270,7 @@ export interface components {
         TimePunchData: {
             adjusted: boolean;
             adjustments: components["schemas"]["AdjustmentData"][];
+            chosen_role: components["schemas"]["PunchRoleData"] | null;
             /** Format: date-time */
             created_at: string;
             disregarded: boolean;
@@ -22202,6 +22281,7 @@ export interface components {
             origin: components["schemas"]["PunchOriginData"];
             /** Format: date-time */
             punched_at: string;
+            role_check: components["schemas"]["RoleCheckData"] | null;
             /** Format: int64 */
             version: number;
         };
@@ -38354,7 +38434,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` smaller than the automatic one it cancels without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
+            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` that cancels a bigger automatic one, or any for a caller without `employee_payment:read`, without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -39505,6 +39585,100 @@ export interface operations {
                 };
             };
             /** @description The account isn't a member (`not_a_member`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `job_title`, `notes`, `admitted_on`, `terminated_on`, `salary`, `salary_starts_reference_month` (not the first day of a month, or later than next month, message "A alteração do salário pode começar no mês atual, num mês passado ou no próximo mês."), `pay_day`, `salary_category_id`; the records of one person never overlap; a salary on a terminated employee or `salary: null` is invalid on `salary`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_employee_change_kind: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeEmployeeKindBody"];
+            };
+        };
+        responses: {
+            /** @description The new record, of the new kind and with the same account, with `launched_months`, and `canceled_months` of the one that ended; `partner_document` and `user_phone` are `null` unless the caller has `employee:read` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee:update` or `employee:create`, or `employee_payment:read` and `employee_payment:create` for a new kind `registered` or `contractor` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company, or removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The employee was changed at the same time (`conflict`), or a month is still being launched (`salary_launch_pending`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The record already has a last day (`employee_already_ended`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `kind`, also for the current one; `starts_on`, on or before the admission or the last punch, not the first day of the current or a later month when the employee has a salary, or with a paid salary from it on; `salary`, `pay_day`, `salary_category_id`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -78436,6 +78610,100 @@ export interface operations {
                 };
             };
             /** @description The punch was disregarded (`punch_disregarded`), it touches a closed month (`month_closed`), or invalid data (`invalid`, with `field`: `punched_at`, `reason`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_time_punch_check_role: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The punch's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckRoleBody"];
+            };
+        };
+        responses: {
+            /** @description The punch, with the check of the role the employee picked: accepted, it goes on deciding the pair; otherwise the order decides again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimePunchBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `time_punch:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such punch in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another `version`, or a month closed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The punch has no picked role to check (`role_not_to_check`), was disregarded (`punch_disregarded`), touches a closed month (`month_closed`), or has no reason to go back to the system's role (`invalid`, with `field` `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;

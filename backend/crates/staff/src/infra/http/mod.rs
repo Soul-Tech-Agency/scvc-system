@@ -22,6 +22,7 @@ use crate::application::repositories::traits::salary_ledger_repository::SalaryLe
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
 use crate::application::usecases::employee::SalaryPorts;
+use crate::application::usecases::employee::change_kind::ChangeEmployeeKindUseCase;
 use crate::application::usecases::employee::get::GetEmployeeUseCase;
 use crate::application::usecases::employee::get_own::GetOwnEmployeeUseCase;
 use crate::application::usecases::employee::list::ListEmployeesUseCase;
@@ -37,6 +38,7 @@ use crate::application::usecases::salary::resume::ResumeSalaryLaunchesUseCase;
 use crate::application::usecases::salary::stop::StopSalaryLaunchesUseCase;
 use crate::application::usecases::time_punch::add::AddPunchUseCase;
 use crate::application::usecases::time_punch::change::ChangePunchUseCase;
+use crate::application::usecases::time_punch::check_role::CheckRoleUseCase;
 use crate::application::usecases::time_punch::disregard::DisregardPunchUseCase;
 use crate::application::usecases::time_punch::list::ListTimePunchesUseCase;
 use crate::application::usecases::time_punch::list_own::ListOwnTimePunchesUseCase;
@@ -61,6 +63,7 @@ struct UseCases {
     get_own_employee: GetOwnEmployeeUseCase,
     update_employee: UpdateEmployeeUseCase,
     terminate_employee: TerminateEmployeeUseCase,
+    change_employee_kind: ChangeEmployeeKindUseCase,
     remove_employee: RemoveEmployeeUseCase,
     purge_employee: PurgeEmployeeUseCase,
     salary_preview: SalaryPreviewUseCase,
@@ -72,6 +75,7 @@ struct UseCases {
     add_punch: AddPunchUseCase,
     change_punch: ChangePunchUseCase,
     disregard_punch: DisregardPunchUseCase,
+    check_role: CheckRoleUseCase,
     list_time_punches: ListTimePunchesUseCase,
     list_own_time_punches: ListOwnTimePunchesUseCase,
     get_time_sheet: GetTimeSheetUseCase,
@@ -156,6 +160,13 @@ pub fn router_with_finance(
             memberships.clone(),
             salary.clone(),
         ),
+        change_employee_kind: ChangeEmployeeKindUseCase::new(
+            employees.clone(),
+            punches.clone(),
+            partners.clone(),
+            memberships.clone(),
+            salary.clone(),
+        ),
         remove_employee: RemoveEmployeeUseCase::new(
             employees.clone(),
             punches.clone(),
@@ -207,6 +218,12 @@ pub fn router_with_finance(
             closings.clone(),
             memberships.clone(),
         ),
+        check_role: CheckRoleUseCase::new(
+            employees.clone(),
+            punches.clone(),
+            closings.clone(),
+            memberships.clone(),
+        ),
         list_time_punches: ListTimePunchesUseCase::new(punches.clone(), memberships.clone()),
         list_own_time_punches: ListOwnTimePunchesUseCase::new(
             employees.clone(),
@@ -241,6 +258,7 @@ pub fn router_with_finance(
         )
         .route("/employees/{id}/purge", post(employee::purge))
         .route("/employees/{id}/terminate", post(employee::terminate))
+        .route("/employees/{id}/change-kind", post(employee::change_kind))
         .route("/employees/{id}/salary-launches", get(salary::launches))
         .route(
             "/employees/{id}/salary-launches/{launch_id}/amount",
@@ -270,6 +288,10 @@ pub fn router_with_finance(
             axum::routing::patch(time_punch::change),
         )
         .route("/time-punches/{id}/disregard", post(time_punch::disregard))
+        .route(
+            "/time-punches/{id}/check-role",
+            post(time_punch::check_role),
+        )
         .route("/time-sheets/day", get(time_sheet::day))
         .route("/time-sheets/notices", get(time_sheet::notices))
         .with_state(Arc::new(usecases))
@@ -284,6 +306,7 @@ pub fn router_with_finance(
         employee::get,
         employee::update,
         employee::terminate,
+        employee::change_kind,
         employee::remove,
         employee::purge,
         salary::preview,
@@ -297,6 +320,7 @@ pub fn router_with_finance(
         time_punch::add,
         time_punch::change,
         time_punch::disregard,
+        time_punch::check_role,
         time_sheet::get,
         time_sheet::get_own,
         time_sheet::day,
@@ -310,6 +334,7 @@ pub fn router_with_finance(
         employee::RegisterEmployeeBody,
         employee::UpdateEmployeeBody,
         employee::TerminateEmployeeBody,
+        employee::ChangeEmployeeKindBody,
         employee::EmployeeData,
         employee::EmployeeBody,
         employee::EmployeeListBody,
@@ -337,6 +362,8 @@ pub fn router_with_finance(
         time_punch::AddPunchBody,
         time_punch::ChangePunchBody,
         time_punch::DisregardPunchBody,
+        time_punch::CheckRoleBody,
+        time_punch::RoleCheckData,
         time_punch::AdjustmentData,
         time_punch::TimePunchData,
         time_punch::TimePunchBody,

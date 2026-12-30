@@ -717,6 +717,7 @@ mod tests {
                             "/time-punches",
                             "/time-sheets",
                             "/employee-payments",
+                            "/repeating-salary-lines",
                             "/payroll",
                         ]
                         .iter()
