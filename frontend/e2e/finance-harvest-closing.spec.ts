@@ -126,6 +126,7 @@ test.describe("Fechamento a partir de Estoque > Safras", () => {
     await page.getByRole("button", { name: "Ações de Soja 2025/26" }).click();
     await page.getByRole("menuitem", { name: "Fechar safra" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Fechar safra Soja 2025/26" })).toBeVisible();
+    await page.getByRole("radio", { name: "Sobra técnica" }).click();
     await page.getByRole("button", { name: "Fechar safra" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Fechar safra" }).click();
     await expect(page).toHaveURL(new RegExp(`/comercial/fechamentos-de-safra/${CLOSING_ID}$`));
@@ -175,6 +176,7 @@ test.describe("Fechar safra", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Fechar safra Soja 2025/26" })).toBeVisible();
     await expectAccessible(page);
     await page.getByRole("checkbox", { name: "Incluir o ticket 1202" }).click();
+    await page.getByRole("radio", { name: "Sobra técnica" }).click();
     await page.getByRole("button", { name: "Fechar safra" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Fechar a safra Soja 2025/26?" });
     await expect(dialog.getByRole("button", { name: "Cancelar" })).toBeFocused();
@@ -183,7 +185,7 @@ test.describe("Fechar safra", () => {
 
     await expect(page).toHaveURL(new RegExp(`/comercial/fechamentos-de-safra/${CLOSING_ID}$`));
     await expect(page.getByText("Safra fechada.")).toBeVisible();
-    expect(body).toMatchObject({ harvest_id: POSITION_HARVEST_ID, products: [{ excluded_ticket_ids: [TICKET_1202] }] });
+    expect(body).toMatchObject({ harvest_id: POSITION_HARVEST_ID, products: [{ beyond_stock: "technical_surplus", excluded_ticket_ids: [TICKET_1202] }] });
   });
 
   test("gives the unpriced link a 44 px target on a phone", { tag: "@visual" }, async ({ page }) => {

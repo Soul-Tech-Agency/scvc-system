@@ -40,27 +40,24 @@ fn surplus_event(closing: &HarvestClosing) -> Option<HarvestClosed> {
             .or_default()
             .push(ticket.ticket_id);
     }
-    if ticket_ids.is_empty() {
-        return None;
-    }
-    Some(HarvestClosed {
+    let surplus: Vec<HarvestSurplus> = closing
+        .products()
+        .iter()
+        .filter_map(|product| {
+            let ticket_ids = ticket_ids.remove(&product.product_id).unwrap_or_default();
+            (product.surplus.quantity > 0 || !ticket_ids.is_empty()).then(|| HarvestSurplus {
+                product_id: product.product_id,
+                quantity: product.surplus.quantity,
+                ticket_ids,
+            })
+        })
+        .collect();
+    (!surplus.is_empty()).then(|| HarvestClosed {
         closing_id: closing.id(),
         company_id: closing.company_id(),
         harvest_id: closing.harvest_id(),
         occurred_at: closing.closed_at(),
-        surplus: closing
-            .products()
-            .iter()
-            .filter_map(|product| {
-                ticket_ids
-                    .remove(&product.product_id)
-                    .map(|ticket_ids| HarvestSurplus {
-                        product_id: product.product_id,
-                        quantity: product.surplus.quantity,
-                        ticket_ids,
-                    })
-            })
-            .collect(),
+        surplus,
     })
 }
 

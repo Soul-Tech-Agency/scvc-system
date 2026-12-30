@@ -1801,3 +1801,9 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - No text a person writes shows a character limit; the server keeps a ceiling of 10,000 with a pt-BR message. This wins over the 200 or 500 still written in module docs and screen specs for the fields below.
 - Raised now (the column takes long text and the release before reads it): ticket correction reason; harvest closing reopening; interest or discount reason; payroll version, reversal and import reasons, charge profile notes; staff reasons and employee notes; farming application and colheita notes; drying shift notes; procurement notes and reasons; tasks description, notes, cancel reason, observation and "o que olhar". Broker leftover: the screen no longer stops at 500.
 - Not yet: notes and descriptions the release before refuses when it loads the row (contracts, partner and service contracts, salary payments, bills, entries, stock movement reason, party payment account) need a release that only reads longer text first. Fields the database limits need a widening migration first.
+
+## 2026-12-30: "Sobra técnica" for any grain, chosen by the owner at the closing (user)
+
+- Allowed for any grain, soybean included, only when the closing's own maths shows that more went out than there was, and only with the owner's confirmation. Otherwise "Cobrir com entrada". Nothing is preselected.
+- Replaces "Soja não tem sobra técnica" (2026-12-29) and the setting per product, which is not built.
+- Canonical doc: `backend/crates/finance/docs/harvest-position.md` (The sobra técnica).

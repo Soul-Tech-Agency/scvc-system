@@ -18,6 +18,7 @@ import { MoneyInput } from "@/components/shared/money-input";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PendingButton } from "@/components/shared/pending-button";
+import { RadioField } from "@/components/shared/radio-field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -32,7 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell, isNetworkError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatCalendarDate, formatDate, formatMoney, toCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
@@ -53,15 +54,16 @@ import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, HARVESTS_PATH, harvestClosingPath, harvestPath, ticketPath } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
+  awaitsChoice,
+  beyondStock,
   closingDefaults,
   harvestClosingSchema,
-  hasTechnicalSurplus,
   includedQuantity,
   missingOf,
+  NO_INPUT,
   priceIssue,
   surplusOf,
   type HarvestClosingFormInput,
-  stockToDiscount,
 } from "../schemas/harvest-closing-schema";
 import { HarvestProductFigures, unpricedListPath } from "./harvest-product-figures";
 import { TextLink } from "@/components/shared/text-link";
@@ -72,21 +74,29 @@ export const HARVEST_CLOSING_FORM_TEXTS = {
   harvests: "Safras",
   intro:
     "O fechamento guarda a posição da safra como ela está agora. Depois dele, compras, vendas, retiradas e tickets continuam sendo aceitos, mas o que foi guardado não muda.",
-  surplusExplanation:
-    "O grão que saiu do silo da companhia além do que o estoque tinha: cargas do estoque da companhia que o estoque recusou por falta de saldo.",
-  noLoads: "Nenhuma carga da companhia foi recusada por falta de saldo. Não há sobra técnica nesta safra.",
-  noneIncluded: "Nenhuma carga incluída: não há sobra técnica.",
-  missingExplanation:
-    "Este grão não tem sobra técnica. As cargas abaixo saíram do estoque da companhia e o estoque recusou por falta de saldo. Se a entrada do grão ainda não está no sistema, registre-a antes de fechar. Se a carga é de outra safra ou foi pesada errado, tire-a da lista.",
+  loadsExplanation:
+    "As cargas abaixo saíram do estoque da companhia e o estoque recusou por falta de saldo. Se a entrada do grão ainda não está no sistema, registre-a antes de fechar. Se a carga é de outra safra ou foi pesada errado, tire-a da lista.",
   noRefusedLoads: "Nenhuma carga da companhia foi recusada por falta de saldo.",
-  noneIncludedToRepost: "Nenhuma carga incluída.",
-  missing: "Falta entrada",
+  negativeStock:
+    "O estoque da companhia está negativo nesta safra: saiu mais grão do que entrou. Se a entrada do grão ainda não está no sistema, registre-a antes de fechar.",
+  noneIncluded: "Nenhuma carga incluída.",
+  choiceHelp: "Saiu mais grão do que o estoque tinha. Escolha o que fazer com ele neste fechamento.",
+  chooseSurplus: "Sobra técnica",
+  chooseSurplusHelp:
+    "Entra na sobra e no resultado da safra, ao preço da sobra. O saldo do estoque da companhia volta para 0,00 sc.",
+  chooseSurplusOwner: "Só o dono pode escolher: ela entra no resultado da safra sem entrada de dinheiro nem de grão.",
+  chooseEntry: "Cobrir com entrada",
+  chooseEntryLoads:
+    "Não entra na sobra nem no resultado. As cargas continuam recusadas e sem venda até você lançar a entrada que faltou.",
+  chooseEntryNegative:
+    "Não entra na sobra nem no resultado. O saldo continua negativo até você lançar a entrada que faltou.",
   missingHelp:
     "Você pode fechar assim: as cargas continuam recusadas e sem venda. Para elas virarem venda, registre a entrada que falta antes de fechar. Depois de fechar, registre a entrada e relance cada ticket; se a entrada ou a carga for um ticket manual, um dono precisa reabrir a safra antes.",
   leftOut: "Deixadas de fora: continuam recusadas e sem venda.",
   included: "Cargas incluídas",
   minusStock: "Menos o estoque da companhia na safra",
-  surplus: "Sobra técnica",
+  plusNegative: "Mais o estoque negativo da companhia na safra",
+  beyond: "Saiu além do estoque",
   price: "Preço da sobra",
   perSack: "por saca",
   priceHelp: "Entra no resultado do fechamento; o dinheiro de verdade vem das vendas das cargas.",
@@ -103,6 +113,7 @@ export const HARVEST_CLOSING_FORM_TEXTS = {
   viewClosing: "Ver o fechamento",
   viewHarvest: "Ver a safra",
   ticketsChanged: "As cargas propostas mudaram. A lista foi atualizada: confira e feche de novo.",
+  stockChanged: "O estoque da safra mudou. Os números foram atualizados: confira e feche de novo.",
   network: "Sem conexão com o servidor. Confira a internet e tente de novo.",
   notFoundTitle: "Safra não encontrada",
   notFoundText: "Ela pode ter sido removida. Escolha outra safra.",
@@ -155,8 +166,16 @@ export function resultParts({ gross, carried, surplus }: Totals): string {
   return parts.join("  +  ");
 }
 
+function listed(names: readonly string[]): string {
+  return new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(names);
+}
+
 export function missingPriceText(names: readonly string[]): string {
-  return `Falta o preço da sobra de ${new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(names)}.`;
+  return `Falta o preço da sobra de ${listed(names)}.`;
+}
+
+export function missingChoiceText(names: readonly string[]): string {
+  return `Falta escolher o que fazer com o grão que saiu além do estoque, de ${listed(names)}.`;
 }
 
 function NotComputed() {
@@ -206,7 +225,7 @@ function LoadsTable({ product, control }: { product: PreviewProduct; control: Fo
       control={control}
       name={`products.${product.product_id}.included`}
       render={({ field }) => {
-        const included: string[] = field.value;
+        const included = (field.value as string[] | undefined) ?? [];
         const toggle = (id: string, checked: boolean) =>
           field.onChange(checked ? [...included, id] : included.filter((value) => value !== id));
         const all = included.length === total;
@@ -297,37 +316,42 @@ function SurplusSection({
 }) {
   const name = product.product_name ?? "Produto";
   const id = product.product_id;
-  const included = useWatch({ control, name: `products.${id}.included` });
-  const price = useWatch({ control, name: `products.${id}.price` });
-  const surplus = surplusOf(product, included);
-  const missing = missingOf(product, included);
-  const withSurplus = hasTechnicalSurplus(product);
+  const isOwner = useIsOwner();
+  const input = useWatch({ control, name: "products" })[id] ?? NO_INPUT;
+  const { included, price } = input;
+  const beyond = beyondStock(product, included);
+  const surplus = surplusOf(product, input);
+  const hasLoads = product.tickets.length > 0;
+  const negative = product.company_stock < 0;
   const value = typeof price === "number" && price > 0 ? valueOf(surplus, price) : null;
-  const polite = usePoliteText(withSurplus ? `Sobra de ${name}: ${sacks(surplus)}.` : `Falta entrada de ${name}: ${sacks(missing)}.`);
+  const polite = usePoliteText(`Saiu além do estoque, de ${name}: ${sacks(beyond)}.`);
   const board = product.price_per_sack;
 
   return (
     <section aria-labelledby={`sobra-${id}`} className="flex flex-col gap-4">
-      <h3 id={`sobra-${id}`} className="font-semibold">{withSurplus ? `Sobra técnica de ${name}` : `Cargas recusadas de ${name}`}</h3>
+      <h3 id={`sobra-${id}`} className="font-semibold">{hasLoads || !negative ? `Cargas recusadas de ${name}` : `Estoque negativo de ${name}`}</h3>
       <CarriedSurplus product={product} help={HARVEST_CLOSING_FORM_TEXTS.carriedHelp} />
-      {product.tickets.length === 0 ? (
-        <p>{withSurplus ? HARVEST_CLOSING_FORM_TEXTS.noLoads : HARVEST_CLOSING_FORM_TEXTS.noRefusedLoads}</p>
+      {!hasLoads && !negative ? (
+        <p>{HARVEST_CLOSING_FORM_TEXTS.noRefusedLoads}</p>
       ) : (
         <>
           <div className="flex flex-col gap-1">
-            <p>{withSurplus ? HARVEST_CLOSING_FORM_TEXTS.surplusExplanation : HARVEST_CLOSING_FORM_TEXTS.missingExplanation}</p>
-            {harvestStart ? (
+            {hasLoads ? <p>{HARVEST_CLOSING_FORM_TEXTS.loadsExplanation}</p> : null}
+            {negative ? <p>{HARVEST_CLOSING_FORM_TEXTS.negativeStock}</p> : null}
+            {hasLoads && harvestStart ? (
               <p className="text-sm text-muted-foreground">
                 {`Entram só cargas de saída do estoque da companhia, pesadas desde ${formatCalendarDate(harvestStart)} e recusadas por falta de saldo. Retiradas de produtores e de sócios, pesagens avulsas e tickets recusados por outro motivo não entram.`}
               </p>
             ) : null}
           </div>
-          <LoadsTable product={product} control={control} />
+          {hasLoads ? <LoadsTable product={product} control={control} /> : null}
           <dl className="flex flex-col gap-1 tabular-nums">
             {[
               [HARVEST_CLOSING_FORM_TEXTS.included, includedQuantity(product, included)],
-              [HARVEST_CLOSING_FORM_TEXTS.minusStock, stockToDiscount(product)],
-              withSurplus ? [HARVEST_CLOSING_FORM_TEXTS.surplus, surplus] : [HARVEST_CLOSING_FORM_TEXTS.missing, missing],
+              negative
+                ? [HARVEST_CLOSING_FORM_TEXTS.plusNegative, -product.company_stock]
+                : [HARVEST_CLOSING_FORM_TEXTS.minusStock, product.company_stock],
+              [HARVEST_CLOSING_FORM_TEXTS.beyond, beyond],
             ].map(([label, grams]) => (
               <div key={label} className="flex items-baseline justify-between gap-3 last:font-semibold">
                 <dt>{label}</dt>
@@ -340,11 +364,31 @@ function SurplusSection({
           <p role="status" className="sr-only">
             {polite}
           </p>
-          {included.length === 0 ? (
-            <p>{withSurplus ? HARVEST_CLOSING_FORM_TEXTS.noneIncluded : HARVEST_CLOSING_FORM_TEXTS.noneIncludedToRepost}</p>
+          {hasLoads && included.length === 0 ? <p>{HARVEST_CLOSING_FORM_TEXTS.noneIncluded}</p> : null}
+          {included.length < product.tickets.length ? <p>{HARVEST_CLOSING_FORM_TEXTS.leftOut}</p> : null}
+          {beyond > 0 ? (
+            <RadioField
+              control={control}
+              name={`products.${id}.choice`}
+              legend={`O que fazer com o grão de ${name} que saiu além do estoque?`}
+              description={HARVEST_CLOSING_FORM_TEXTS.choiceHelp}
+              options={[
+                {
+                  value: "technical_surplus",
+                  label: HARVEST_CLOSING_FORM_TEXTS.chooseSurplus,
+                  description: isOwner ? HARVEST_CLOSING_FORM_TEXTS.chooseSurplusHelp : HARVEST_CLOSING_FORM_TEXTS.chooseSurplusOwner,
+                  disabled: !isOwner,
+                },
+                {
+                  value: "missing_entry",
+                  label: HARVEST_CLOSING_FORM_TEXTS.chooseEntry,
+                  description:
+                    included.length > 0 ? HARVEST_CLOSING_FORM_TEXTS.chooseEntryLoads : HARVEST_CLOSING_FORM_TEXTS.chooseEntryNegative,
+                },
+              ]}
+            />
           ) : null}
-          {missing > 0 ? <p>{HARVEST_CLOSING_FORM_TEXTS.missingHelp}</p> : null}
-          {!withSurplus && included.length < product.tickets.length ? <p>{HARVEST_CLOSING_FORM_TEXTS.leftOut}</p> : null}
+          {missingOf(product, input) > 0 && included.length > 0 ? <p>{HARVEST_CLOSING_FORM_TEXTS.missingHelp}</p> : null}
           {surplus > 0 ? (
             <div className="flex flex-col gap-2">
               <FormField
@@ -394,13 +438,22 @@ function FormTotal({ preview, control }: { preview: HarvestClosingPreview; contr
   const surplus = preview.products.reduce((sum, product) => {
     const input = products[product.product_id];
     if (!input || typeof input.price !== "number") return sum;
-    return sum + valueOf(surplusOf(product, input.included), input.price);
+    return sum + valueOf(surplusOf(product, input), input.price);
   }, 0);
   const unpriced = preview.products.filter((product) => {
     const input = products[product.product_id];
-    return input && surplusOf(product, input.included) > 0 && priceIssue(input.price) !== null;
+    return input && surplusOf(product, input) > 0 && priceIssue(input.price) !== null;
   });
-  const missing = unpriced.length > 0 ? missingPriceText(unpriced.map((product) => product.product_name ?? "Produto")) : null;
+  const undecided = preview.products.filter((product) => {
+    const input = products[product.product_id];
+    return input && awaitsChoice(product, input);
+  });
+  const names = (list: readonly PreviewProduct[]) => list.map((product) => product.product_name ?? "Produto");
+  const missing =
+    [
+      ...(undecided.length > 0 ? [missingChoiceText(names(undecided))] : []),
+      ...(unpriced.length > 0 ? [missingPriceText(names(unpriced))] : []),
+    ].join(" ") || null;
   const hasPart = gross !== null || carried > 0 || surplus > 0;
   const total = hasPart && missing === null ? (gross ?? 0) + carried + surplus : null;
   const waiting = missing === null ? "" : `Resultado total: ${HARVEST_CLOSING_FORM_TEXTS.notComputed}. ${missing}`;
@@ -433,17 +486,19 @@ function confirmationLines(
   }
   let withSurplus = false;
   for (const product of preview.products) {
-    const input = values.products[product.product_id];
-    const included = input?.included ?? [];
-    const surplus = surplusOf(product, included);
+    const input = values.products[product.product_id] ?? NO_INPUT;
+    const included = input.included;
+    const surplus = surplusOf(product, input);
     const name = product.product_name ?? "Produto";
     if (surplus > 0) {
       withSurplus = true;
       lines.push(`O estoque da companhia ganha ${sacks(surplus)} de ${name} (sobra técnica).`);
     }
-    const missing = missingOf(product, included);
+    const missing = missingOf(product, input);
     const codes = product.tickets.filter((ticket) => included.includes(ticket.ticket_id)).map((ticket) => codeOf(ticket.ticket_scale_code));
-    if (missing > 0) {
+    if (missing > 0 && codes.length === 0) {
+      lines.push(`Falta entrada de ${sacks(missing)} de ${name}: o saldo da companhia continua negativo até você lançá-la.`);
+    } else if (missing > 0) {
       lines.push(
         codes.length === 1
           ? `Falta entrada de ${sacks(missing)} de ${name}: o ticket ${codes[0]} continua recusado, sem venda.`
@@ -462,7 +517,7 @@ function confirmationLines(
           : `Os tickets ${ticketCodes(codes)} são lançados de novo e viram vendas: o estoque da companhia já cobre essas cargas.`,
       );
     }
-    const leftOut = hasTechnicalSurplus(product) ? [] : product.tickets.filter((ticket) => !included.includes(ticket.ticket_id));
+    const leftOut = product.tickets.filter((ticket) => !included.includes(ticket.ticket_id));
     if (leftOut.length > 0) {
       const left = ticketCodes(leftOut.map((ticket) => codeOf(ticket.ticket_scale_code)));
       lines.push(
@@ -725,6 +780,7 @@ function ClosingForm({
       }
       const priceMatch = error.code === "invalid" ? /^products\.(\d+)\.surplus_price_per_sack$/.exec(error.field ?? "") : null;
       const ticketsMatch = error.code === "invalid" ? /^products\.(\d+)\.excluded_ticket_ids/.exec(error.field ?? "") : null;
+      const stockMoved = error.code === "invalid" && /^products(\.\d+\.beyond_stock)?$/.test(error.field ?? "");
       const productId = (priceMatch ?? ticketsMatch) ? confirming.body.products?.[Number((priceMatch ?? ticketsMatch)?.[1])]?.product_id : undefined;
       if (priceMatch && productId) {
         const path = `products.${productId}.price` as const;
@@ -733,8 +789,11 @@ function ClosingForm({
         setOpen(false);
         return;
       }
-      if (ticketsMatch) {
-        setRefusal({ kind: "tickets", message: HARVEST_CLOSING_FORM_TEXTS.ticketsChanged });
+      if (ticketsMatch || stockMoved) {
+        setRefusal({
+          kind: "tickets",
+          message: stockMoved ? HARVEST_CLOSING_FORM_TEXTS.stockChanged : HARVEST_CLOSING_FORM_TEXTS.ticketsChanged,
+        });
         const prices = Object.fromEntries(
           Object.entries(form.getValues().products).map(([id, input]) => [id, input.price]),
         );
@@ -779,7 +838,7 @@ function ClosingForm({
               harvestName={preview.harvest_name ?? ""}
               mode="preview"
             />
-            {isMerchant ? (
+            {isMerchant || product.tickets.length > 0 || product.company_stock < 0 ? (
               <SurplusSection
                 product={product}
                 control={form.control}

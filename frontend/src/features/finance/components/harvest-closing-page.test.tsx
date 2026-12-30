@@ -67,7 +67,7 @@ describe("HarvestClosingPage", () => {
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
-  it("shows what lacked an entry for soybean, which has no sobra", async () => {
+  it("shows what was left to cover with an entry", async () => {
     serveClosing(() =>
       aClosing({
         products: [
@@ -100,7 +100,33 @@ describe("HarvestClosingPage", () => {
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
-  it("names a soybean load left out apart, and never asks for its entry", async () => {
+  it("shows the company's own negative left to cover with an entry, without any load", async () => {
+    serveClosing(() =>
+      aClosing({
+        products: [
+          aClosingProduct({
+            company_stock: -6_000_000,
+            missing_quantity: 6_000_000,
+            surplus_quantity: 0,
+            surplus_price_per_sack: null,
+            surplus_value: 0,
+            surplus_status: null,
+            surplus_movement_id: null,
+            tickets: [],
+          }),
+        ],
+      }),
+    );
+    serveClosings(() => [aClosing()]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    expect(await screen.findByRole("heading", { name: "Estoque negativo de Soja" })).toBeInTheDocument();
+    expect(text(screen.getByText(/^Falta entrada:/))).toBe("Falta entrada: 100,00 sc (6.000 kg)");
+    expect(screen.getByText(/o estoque da companhia estava negativo/)).toBeInTheDocument();
+    expect(screen.queryByText(/relance cada ticket/)).not.toBeInTheDocument();
+  });
+
+  it("names a load left out apart, and never asks for its entry", async () => {
     const [posted, left] = TWO_TICKETS;
     serveClosing(() =>
       aClosing({

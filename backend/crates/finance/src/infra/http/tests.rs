@@ -6997,9 +6997,7 @@ async fn the_receiving_capacity_answers_its_figures_with_the_permission(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
-async fn the_companys_own_negative_closes_discounted_from_the_house_and_out_of_the_sobra(
-    pool: PgPool,
-) {
+async fn the_companys_own_negative_closes_discounted_from_the_house_and_in_the_sobra(pool: PgPool) {
     use crate::application::ports::ticket_directory::RefusedExit;
 
     let api = api(&pool).await;
@@ -7040,14 +7038,14 @@ async fn the_companys_own_negative_closes_discounted_from_the_house_and_out_of_t
         .created(
             "/harvest-closings",
             json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "surplus_price_per_sack": 12_000 }
+                { "product_id": api.corn, "beyond_stock": "technical_surplus", "surplus_price_per_sack": 12_000 }
             ] }),
         )
         .await;
 
     let kept = &closing["products"][0];
     assert_eq!(kept["company_stock"], -6_000_000);
-    assert_eq!(kept["surplus_quantity"], 15_000_000);
+    assert_eq!(kept["surplus_quantity"], 21_000_000);
     for product in [&position["data"]["products"][0], kept] {
         assert_eq!(product["house_total"], -6_000_000);
         assert_eq!(product["third_party_total"], 0);
@@ -7094,10 +7092,11 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
     let preview = api.ok(Method::GET, &preview_path, None).await;
     assert_eq!(preview["data"]["tickets_in_review"], 0);
     let product = &preview["data"]["products"][0];
-    assert_eq!(product["surplus_quantity"], 15_000_000);
+    assert_eq!(product["missing_quantity"], 15_000_000);
+    assert_eq!(product["surplus_quantity"], 0);
     assert_eq!(product["price_per_sack"], Value::Null);
     assert_eq!(product["surplus_price_per_sack"], Value::Null);
-    assert_eq!(product.get("surplus_value"), Some(&Value::Null));
+    assert_eq!(product["surplus_value"], 0);
     assert_eq!(preview["data"].get("total_result"), Some(&Value::Null));
     assert_eq!(
         preview["data"]["totals"].get("total_result"),
@@ -7110,22 +7109,42 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
     );
     assert_eq!(preview["data"]["harvest_ends_on"], "2026-08-31");
 
-    let (status, body) = api
-        .owner(
+    for (beyond_stock, field) in [
+        (Value::Null, "products.0.beyond_stock"),
+        (json!("outro"), "products.0.beyond_stock"),
+        (
+            json!("technical_surplus"),
+            "products.0.surplus_price_per_sack",
+        ),
+    ] {
+        let (status, body) = api
+            .owner(
+                Method::POST,
+                "/harvest-closings",
+                Some(json!({ "harvest_id": api.corn_harvest, "products": [
+                    { "product_id": api.corn, "beyond_stock": beyond_stock, "surplus_price_per_sack": 0 }
+                ] })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["error"]["field"], field);
+    }
+    let (refused, _) = api
+        .call(
+            Some(&["harvest_closing:create"]),
             Method::POST,
             "/harvest-closings",
             Some(json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "surplus_price_per_sack": 0 }
+                { "product_id": api.corn, "beyond_stock": "technical_surplus", "surplus_price_per_sack": 12_000 }
             ] })),
         )
         .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(body["error"]["field"], "products.0.surplus_price_per_sack");
+    assert_eq!(refused, StatusCode::FORBIDDEN);
     let closing = api
         .created(
             "/harvest-closings",
             json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "surplus_price_per_sack": 12_000 }
+                { "product_id": api.corn, "beyond_stock": "technical_surplus", "surplus_price_per_sack": 12_000 }
             ] }),
         )
         .await;
@@ -7238,9 +7257,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_soybean_harvest_closes_naming_the_loads_without_an_entry_and_asks_no_price(
-    pool: PgPool,
-) {
+async fn a_harvest_closes_naming_the_loads_that_wait_for_an_entry_and_asks_no_price(pool: PgPool) {
     use crate::application::ports::ticket_directory::RefusedExit;
 
     let api = api(&pool).await;
@@ -7261,7 +7278,9 @@ async fn a_soybean_harvest_closes_naming_the_loads_without_an_entry_and_asks_no_
     let closing = api
         .created(
             "/harvest-closings",
-            json!({ "harvest_id": api.harvest, "products": [] }),
+            json!({ "harvest_id": api.harvest, "products": [
+                { "product_id": api.soybean, "beyond_stock": "missing_entry" }
+            ] }),
         )
         .await;
 
