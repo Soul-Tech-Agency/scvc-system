@@ -51,6 +51,7 @@ import {
   Sprout,
   Stamp,
   Tags,
+  Tractor,
   TrendingUp,
   Truck,
   UserRoundCog,
@@ -188,6 +189,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     kinds: FARMING_KINDS,
     requires: "field:read",
     alsoActiveFor: ["/lavoura/propriedades", "/lavoura/plantios"],
+  },
+  {
+    group: "farming",
+    label: "Máquinas",
+    href: "/lavoura/maquinas",
+    icon: Tractor,
+    kinds: FARMING_KINDS,
+    requires: "field:read",
   },
   {
     group: "weighing",

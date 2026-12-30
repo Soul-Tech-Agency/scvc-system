@@ -12,6 +12,7 @@ const PLANTINGS: &str = "lavoura/plantios.csv";
 const APPLICATIONS: &str = "lavoura/aplicacoes.csv";
 const APPLICATION_ITEMS: &str = "lavoura/itens_das_aplicacoes.csv";
 const HARVEST_RECORDS: &str = "lavoura/colheitas.csv";
+const MACHINES: &str = "lavoura/maquinas.csv";
 
 pub async fn export_company(
     pool: &PgPool,
@@ -23,7 +24,8 @@ pub async fn export_company(
         .await?;
     let has_data: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM farming.properties WHERE company_id = $1)
-             OR EXISTS (SELECT 1 FROM farming.fields WHERE company_id = $1)",
+             OR EXISTS (SELECT 1 FROM farming.fields WHERE company_id = $1)
+             OR EXISTS (SELECT 1 FROM farming.machines WHERE company_id = $1)",
     )
     .bind(company_id)
     .fetch_one(&mut *tx)
@@ -39,6 +41,7 @@ pub async fn export_company(
         applications(&mut tx, company_id).await?,
         application_items(&mut tx, company_id).await?,
         harvest_records(&mut tx, company_id).await?,
+        machines(&mut tx, company_id).await?,
     ];
     tx.commit().await?;
     Ok(files)
@@ -370,4 +373,59 @@ async fn harvest_records(
         ]);
     }
     csv.finish(HARVEST_RECORDS).map_err(corrupt)
+}
+
+fn machine_kind_label(kind: &str) -> &'static str {
+    match kind {
+        "tractor" => "Trator",
+        "harvester" => "Colheitadeira",
+        "sprayer" => "Pulverizador",
+        "planter" => "Plantadeira",
+        "truck" => "Caminhão",
+        "other" => "Outra",
+        _ => "",
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct MachineRow {
+    id: Uuid,
+    name: String,
+    kind: String,
+    identification: Option<String>,
+    active: bool,
+    created_at: DateTime<Utc>,
+}
+
+async fn machines(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+) -> Result<ExportEntry, RepositoryError> {
+    let rows: Vec<MachineRow> = sqlx::query_as(
+        "SELECT id, name, kind, identification, active, created_at FROM farming.machines
+         WHERE company_id = $1 ORDER BY created_at, id",
+    )
+    .bind(company_id)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut csv = CsvWriter::new([
+        "Id",
+        "Nome",
+        "Tipo",
+        "Placa ou número de série",
+        "Ativa",
+        "Criada em",
+    ]);
+    for row in rows {
+        csv.row([
+            CsvField::uuid(row.id),
+            CsvField::text(row.name),
+            CsvField::text(machine_kind_label(&row.kind)),
+            row.identification.map(CsvField::text).unwrap_or_default(),
+            CsvField::text(if row.active { "Sim" } else { "Não" }),
+            CsvField::date_time(row.created_at),
+        ]);
+    }
+    csv.finish(MACHINES).map_err(corrupt)
 }

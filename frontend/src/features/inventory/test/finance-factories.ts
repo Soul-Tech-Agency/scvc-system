@@ -82,6 +82,8 @@ export function anInputPurchase(overrides: Partial<InputPurchaseData> = {}): Inp
     category_name: "Insumos",
     barter_contract_id: null,
     created_at: "2026-10-14T17:32:00Z",
+    freight_id: null,
+    freight_value: null,
     invoice_number: null,
     items: [],
     purchased_on: "2026-10-14",

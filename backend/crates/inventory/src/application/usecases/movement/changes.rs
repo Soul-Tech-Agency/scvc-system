@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::TimeDelta;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, CallerKind, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::stock_change_directory::{StockChange, StockChangeDirectory};
@@ -20,6 +20,7 @@ pub struct NamedStockChange {
 
 pub struct ListStockChangesResponse {
     pub data: Vec<NamedStockChange>,
+    pub total: i64,
 }
 
 /// What the bell tells an owner: the losses, adjustments and corrections someone else registered.
@@ -58,14 +59,18 @@ impl ListStockChangesUseCase {
                 MAX_SHOWN,
             )
             .await?;
+        let (changes, total) = (changes.items, changes.total);
         if changes.is_empty() {
-            return Ok(ListStockChangesResponse { data: Vec::new() });
+            return Ok(ListStockChangesResponse {
+                data: Vec::new(),
+                total,
+            });
         }
 
         let products: Vec<Uuid> = changes.iter().map(|change| change.product_id).collect();
         let users: Vec<Uuid> = changes
             .iter()
-            .filter_map(|change| change.registered_by)
+            .filter_map(|change| user_of(change.registered_by))
             .collect();
         let product_names: HashMap<Uuid, String> = self
             .product_repository
@@ -81,13 +86,20 @@ impl ListStockChangesUseCase {
                 .into_iter()
                 .map(|change| NamedStockChange {
                     product_name: product_names.get(&change.product_id).cloned(),
-                    registered_by_name: change
-                        .registered_by
+                    registered_by_name: user_of(change.registered_by)
                         .and_then(|id| user_names.get(&id).cloned()),
                     change,
                 })
                 .collect(),
+            total,
         })
+    }
+}
+
+fn user_of(caller: CallerKind) -> Option<Uuid> {
+    match caller {
+        CallerKind::User(id) => Some(id),
+        _ => None,
     }
 }
 
@@ -101,7 +113,7 @@ mod tests {
     use crate::application::repositories::fakes::product_repository::FakeProductRepository;
     use crate::application::usecases::fixtures::{member, owner, soybean};
 
-    fn change(product_id: Uuid, registered_by: Option<Uuid>, days_ago: i64) -> StockChange {
+    fn change(product_id: Uuid, registered_by: CallerKind, days_ago: i64) -> StockChange {
         StockChange {
             movement_id: Uuid::now_v7(),
             kind: MovementKind::Loss,
@@ -119,22 +131,27 @@ mod tests {
         let owner = owner(company_id);
         let soybean = soybean(company_id);
         let ana = Uuid::now_v7();
-        let by_ana = change(soybean.id(), Some(ana), 1);
-        let by_a_key = change(soybean.id(), None, 2);
+        let by_ana = change(soybean.id(), CallerKind::User(ana), 1);
+        let by_a_key = change(soybean.id(), CallerKind::Integration(Uuid::now_v7()), 2);
         let changes = FakeStockChangeDirectory::default()
             .with(company_id, by_a_key.clone())
             .with(company_id, by_ana.clone())
-            .with(company_id, change(soybean.id(), owner.user_id(), 1))
-            .with(company_id, change(soybean.id(), Some(ana), 8))
-            .with(Uuid::now_v7(), change(soybean.id(), Some(ana), 1));
+            .with(company_id, change(soybean.id(), *owner.caller().kind(), 1))
+            .with(company_id, change(soybean.id(), CallerKind::User(ana), 8))
+            .with(
+                Uuid::now_v7(),
+                change(soybean.id(), CallerKind::User(ana), 1),
+            );
         let usecase = ListStockChangesUseCase::new(
             Arc::new(changes),
             Arc::new(FakeProductRepository::with(vec![soybean])),
             Arc::new(FakeUserDirectory::default().with(company_id, ana, "Ana")),
         );
 
-        let shown = usecase.handle(&owner).await.unwrap().data;
+        let response = usecase.handle(&owner).await.unwrap();
 
+        assert_eq!(response.total, 2);
+        let shown = response.data;
         let rows: Vec<_> = shown
             .iter()
             .map(|named| {
@@ -151,6 +168,31 @@ mod tests {
                 (by_ana, Some("Soja"), Some("Ana")),
                 (by_a_key, Some("Soja"), None)
             ]
+        );
+    }
+
+    #[tokio::test]
+    async fn shows_the_newest_twenty_and_tells_how_many_there_are() {
+        let company_id = Uuid::now_v7();
+        let soybean = soybean(company_id);
+        let batch = (0..23).fold(FakeStockChangeDirectory::default(), |changes, _| {
+            let by_a_former_member = CallerKind::User(Uuid::now_v7());
+            changes.with(company_id, change(soybean.id(), by_a_former_member, 1))
+        });
+        let usecase = ListStockChangesUseCase::new(
+            Arc::new(batch),
+            Arc::new(FakeProductRepository::with(vec![soybean])),
+            Arc::new(FakeUserDirectory::default()),
+        );
+
+        let response = usecase.handle(&owner(company_id)).await.unwrap();
+
+        assert_eq!((response.data.len(), response.total), (20, 23));
+        assert!(
+            response
+                .data
+                .iter()
+                .all(|named| named.registered_by_name.is_none())
         );
     }
 

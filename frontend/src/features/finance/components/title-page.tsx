@@ -32,7 +32,12 @@ import type { Settlement } from "../api/settlements";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
-import { installmentsForOther, peopleToReimburse, pendingReimbursementOf } from "../lib/paid-by-other";
+import {
+  NOT_REIMBURSED_ORIGINS,
+  installmentsForOther,
+  peopleToReimburse,
+  pendingReimbursementOf,
+} from "../lib/paid-by-other";
 import {
   PAID_BY_OTHER_TEXTS,
   paidToStoreText,
@@ -905,6 +910,13 @@ function useBaixaParam(title: TitleDetail, canEdit: boolean) {
   return [baixa, setBaixa] as const;
 }
 
+function authorText(author: NonNullable<TitleWithPaymentAccount["author"]>): string {
+  if (author.kind === "user") return author.name ?? "Alguém que não é membro desta empresa";
+  if (author.kind === "assistant") return `Pelo assistente, a pedido de ${author.name ?? "alguém que não é membro desta empresa"}`;
+  if (author.kind === "integration") return "Por uma chave de integração";
+  return "Autor desconhecido";
+}
+
 function TitleView({
   title,
   kind,
@@ -964,7 +976,7 @@ function TitleView({
   const removeHint = title.has_settlements ? (notCharged.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements) : null;
 
   const menu: RowAction[] = [
-    ...(CREDIT_CARDS_OFFERED && canSettle && installmentsForOther(title).length > 0
+    ...(canSettle && installmentsForOther(title).length > 0 && (CREDIT_CARDS_OFFERED || !NOT_REIMBURSED_ORIGINS.includes(title.origin))
       ? [{ kind: "select" as const, label: PAID_BY_OTHER_TEXTS.action, onSelect: () => setMarkingOther(true) }]
       : []),
     ...(shareholderMark.action ? [shareholderMark.action] : []),
@@ -1058,6 +1070,7 @@ function TitleView({
             />
           ) : null}
           {shareholderMark.row}
+          {title.author ? <LabeledValue label="Criada por" value={authorText(title.author)} /> : null}
           <LabeledValue label="Total" value={<Money value={title.amount} />} />
           <LabeledValue label={texts.settledAmount} value={<Money value={title.settled_amount} />} />
           {notCharged.row}

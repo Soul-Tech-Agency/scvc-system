@@ -14,6 +14,7 @@ import { hasPermission, type Membership } from "@/lib/permissions";
 import { isUnauthenticated } from "@/lib/query-client";
 import { possibleDuplicateCountQueryOptions } from "@/lib/records/possible-duplicates";
 import { canSeeScaleReviewCounter } from "@/lib/records/scale-review-summary";
+import { singleDiscountCountQueryOptions } from "@/lib/records/single-discount-tickets";
 import {
   NEGATIVE_NOTICE_PARAMS,
   dismissNegativeBalances,
@@ -59,6 +60,20 @@ function duplicateNotices(count: number): AppNotice[] {
   ];
 }
 
+function singleDiscountNotices(count: number): AppNotice[] {
+  if (count === 0) return [];
+  return [
+    {
+      id: "tickets-single-discount",
+      category: "tickets",
+      title: count === 1 ? "Ticket com um só desconto" : "Tickets com um só desconto",
+      detail: "Confira se não faltou outro",
+      count,
+      href: `${TICKETS_PATH}?desconto=conferir&periodo=todos`,
+    },
+  ];
+}
+
 function negativeNotices(count: number, dismiss: () => Promise<boolean>): AppNotice[] {
   if (count === 0) return [];
   return [
@@ -79,6 +94,13 @@ export function useDuplicateNotices(kind: CompanyKind, membership: Membership): 
   const isSoundOn = useNoticeSoundOn();
   const count = useQuery({ ...possibleDuplicateCountQueryOptions(), ...refreshing(allowed, isSoundOn) });
   return noticeSource(count, allowed, duplicateNotices, appearing("tickets-duplicates"));
+}
+
+export function useSingleDiscountNotices(kind: CompanyKind, membership: Membership): NoticeSource {
+  const allowed = canSeeScaleReviewCounter(kind, membership);
+  const isSoundOn = useNoticeSoundOn();
+  const count = useQuery({ ...singleDiscountCountQueryOptions(), ...refreshing(allowed, isSoundOn) });
+  return noticeSource(count, allowed, singleDiscountNotices, () => []);
 }
 
 export function useNegativeStockNotices(membership: Membership): NoticeSource {

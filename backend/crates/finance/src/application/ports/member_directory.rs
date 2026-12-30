@@ -11,4 +11,11 @@ pub trait MemberDirectory: Send + Sync {
         company_id: Uuid,
         user_ids: &[Uuid],
     ) -> Result<HashMap<Uuid, String>, UseCaseError>;
+
+    /// Only the current members of the company: nobody of another one, nobody removed.
+    async fn company_names(
+        &self,
+        company_id: Uuid,
+        user_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError>;
 }

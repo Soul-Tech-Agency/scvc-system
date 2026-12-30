@@ -17,7 +17,7 @@ Paths under `backend/crates/finance/src/` and `frontend/src/features/finance/`.
 | Harvest closing: `prepare`, `application/usecases/harvest_closing/mod.rs` | the preview reads the lousa; **the close doesn't**: it takes any price above 0 and keeps neither the lousa nor the difference |
 | Stored: `purchase_spot_prices` | lousa, adicional ≥ 0 (`CHECK`); a fixação keeps only `board_price_id` |
 | Screens: `purchase-form.tsx`, `purchase-price-dialog.tsx`, `harvest-closing-form-page.tsx` | lousa prefilled; the closing's price is free |
-| Permission | `price:negotiate` doesn't exist in the code |
+| Permission | `price:negotiate` is in the catalog and can be given (slice 1); nothing checks it |
 
 ## The rule in one table
 
@@ -70,6 +70,7 @@ Assistant and keys:
 | Where | Text |
 |---|---|
 | Permission | "Negociar preço" · "Usar um preço acima ou abaixo da lousa nas compras, nas fixações de compra e no fechamento de safra." |
+| Permission, until the refusal is turned on (slice 1; slices 3 and 4 replace it with the line above) | "Negociar preço" · "Dê a quem vai poder usar um preço acima ou abaixo da lousa nas compras, nas fixações de compra e no fechamento de safra. Por enquanto, o sistema ainda não bloqueia quem não tem esta permissão." |
 | Refusal | "Você não pode usar um preço diferente do sugerido pela lousa. Peça ao dono a permissão Negociar preço." (no value in it: the caller may lack `board_price:read`) |
 | Read-only price | "Preço da lousa. Para mudar, é preciso a permissão Negociar preço." |
 

@@ -70,6 +70,9 @@ pub struct TicketStockReversalRejected {
     pub ticket_id: Uuid,
     pub company_id: Uuid,
     pub code: String,
+    /// With `title_has_settlements`: the bill that still has money.
+    #[serde(default)]
+    pub title_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -378,7 +381,8 @@ mod tests {
         assert_round_trip(TicketStockReversalRejected {
             ticket_id: id(),
             company_id,
-            code: "insufficient_stock".to_string(),
+            code: "title_has_settlements".to_string(),
+            title_id: Some(id()),
         });
         assert_round_trip(MovementRegistered {
             origin: None,

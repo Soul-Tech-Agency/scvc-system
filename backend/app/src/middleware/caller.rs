@@ -669,6 +669,25 @@ mod tests {
     }
 
     #[test]
+    fn only_a_full_connection_of_a_member_who_holds_it_negotiates_prices() {
+        let negotiates = |granted: &[&str], owner: bool, follows_the_member: bool| {
+            assistant_permissions(
+                &codes(granted),
+                owner,
+                follows_the_member,
+                &read_scope(),
+                IMPLIED_PERMISSIONS,
+            )
+            .contains("price:negotiate")
+        };
+
+        assert!(negotiates(&["price:negotiate"], false, true));
+        assert!(!negotiates(&["purchase:create"], false, true));
+        assert!(!negotiates(&["price:negotiate"], false, false));
+        assert!(!negotiates(&[], true, false));
+    }
+
+    #[test]
     fn an_implication_never_brings_back_a_code_the_assistant_is_never_granted() {
         let never_granted = auth::ASSISTANT_NEVER_GRANTED
             .iter()

@@ -352,7 +352,13 @@ async fn removing_a_fixation_whose_receivable_has_a_live_not_charged_is_refused(
     let commits = kit.store.commits();
 
     let result = RemoveFixationUseCase::new(kit.repositories.clone())
-        .handle(&kit.owner(), RemoveFixationRequest { id: fixation.id() })
+        .handle(
+            &kit.owner(),
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
         .await
         .map(|_| ());
 

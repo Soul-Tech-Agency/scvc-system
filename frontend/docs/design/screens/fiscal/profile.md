@@ -26,9 +26,9 @@ Desktop, a company that already has a profile and a certificate, still in homolo
 | Os dados com que a companhia emite notas fiscais.                |
 |                                                                  |
 | +--------------------------------------------------------------+ |
-| | (i) Cadastro completo, em homologação                        | |
-| |     A emissão de notas por este sistema ainda não está       | |
-| |     disponível, nem a de teste.                              | |
+| | (i) Pronto para emitir notas de teste                        | |
+| |     A emissão de notas de teste está disponível para         | |
+| |     companhias do regime normal, com a regra fiscal, os…     | |
 | +--------------------------------------------------------------+ |
 |                                                                  |
 | Dados do emitente                                                |
@@ -92,8 +92,8 @@ One `Alert`, always first, whose title (`h2`) is the situation in words with the
 | Profile saved, no certificate | `warning` | "Falta o certificado digital" · "Sem um certificado válido, não é possível emitir notas fiscais." | "Enviar certificado" (opens the dialog) |
 | Certificate expired | `destructive` | "O certificado digital venceu" · "Venceu em {dd/mm/aaaa}. Envie um novo para voltar a emitir notas." | "Enviar novo certificado" |
 | Certificate valid, no payment means | `warning` | "Falta o meio de pagamento na nota" · "Sem ele, nenhuma nota é emitida. Escolha em Dados do emitente, no campo Meio de pagamento na nota." | none |
-| Ready, Homologação | `info` | "Cadastro completo, em homologação" · "A emissão de notas por este sistema ainda não está disponível, nem a de teste." (user, 2026-12-29: every issue is refused today; back to "Pronto para emitir" when issuing works) | none |
-| Ready, Produção | `info` | "Cadastro completo" · "A emissão de notas por este sistema ainda não está disponível, nem a de teste." (same decision) | none |
+| Ready, Homologação | `info` | "Pronto para emitir notas de teste" · "A emissão de notas de teste está disponível para companhias do regime normal, com a regra fiscal, os produtos e o comprador preenchidos. Elas não têm valor fiscal. A emissão real ainda não está disponível." (test issuing comes before the real one: user, 2026-12-29, FIS-29; the user reviews the text later) | none |
+| Ready, Produção, while real issuing is closed | `info` | "Emissão em produção ainda não liberada" · "A emissão real ainda não está disponível, e em produção nenhuma nota sai. As notas de teste são emitidas em homologação." | none |
 
 A certificate that expires within 30 days does not change the block; the certificate section shows the badge and the bell of the header shows the notice (`certificate-expiry-notice.md`).
 

@@ -4,7 +4,7 @@ use inventory::{STOCK_CHANGE_ACTIONS, StockChange};
 use serde::Deserialize;
 use serde_json::json;
 use shared_kernel::value_objects::MovementKind;
-use shared_kernel::{CallerKind, UseCaseError};
+use shared_kernel::{Page, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -50,8 +50,8 @@ impl inventory::StockChangeDirectory for AuditStockChanges {
         since: DateTime<Utc>,
         except_user_id: Uuid,
         limit: i64,
-    ) -> Result<Vec<StockChange>, UseCaseError> {
-        audit::changes_by_others(
+    ) -> Result<Page<StockChange>, UseCaseError> {
+        let changes = audit::changes_by_others(
             &self.pool,
             company_id,
             STOCK_CHANGE_ACTIONS,
@@ -65,29 +65,32 @@ impl inventory::StockChangeDirectory for AuditStockChanges {
             limit,
         )
         .await
-        .map_err(unreadable)?
-        .into_iter()
-        .map(|change| {
-            let movement: Registered =
-                serde_json::from_value(change.after.unwrap_or_default()).map_err(unreadable)?;
-            let line = movement
-                .lines
-                .first()
-                .ok_or_else(|| unreadable(std::io::Error::other("a movement without lines")))?;
-            Ok(StockChange {
-                movement_id: movement.id,
-                kind: movement.kind,
-                without_charge: movement.without_charge,
-                product_id: line.product_id,
-                reason: movement.reason,
-                registered_by: match change.actor {
-                    CallerKind::User(id) => Some(id),
-                    _ => None,
-                },
-                registered_at: change.at,
+        .map_err(unreadable)?;
+        let items = changes
+            .items
+            .into_iter()
+            .map(|change| {
+                let movement: Registered =
+                    serde_json::from_value(change.after.unwrap_or_default()).map_err(unreadable)?;
+                let line = movement
+                    .lines
+                    .first()
+                    .ok_or_else(|| unreadable(std::io::Error::other("a movement without lines")))?;
+                Ok(StockChange {
+                    movement_id: movement.id,
+                    kind: movement.kind,
+                    without_charge: movement.without_charge,
+                    product_id: line.product_id,
+                    reason: movement.reason,
+                    registered_by: change.actor,
+                    registered_at: change.at,
+                })
             })
+            .collect::<Result<_, UseCaseError>>()?;
+        Ok(Page {
+            items,
+            total: changes.total,
         })
-        .collect()
     }
 }
 
@@ -96,6 +99,7 @@ mod tests {
     use chrono::TimeDelta;
     use inventory::StockChangeDirectory as _;
     use serde_json::Value;
+    use shared_kernel::CallerKind;
 
     use super::*;
 
@@ -197,6 +201,8 @@ mod tests {
             .await
             .unwrap();
 
+        assert_eq!((told.total, newest.total), (3, 3));
+        let told = told.items;
         let rows: Vec<_> = told
             .iter()
             .map(|change| {
@@ -211,9 +217,9 @@ mod tests {
         assert_eq!(
             rows,
             [
-                (&free, true, Some(ana)),
-                (&adjustment, false, None),
-                (&loss, false, Some(ana))
+                (&free, true, by_ana),
+                (&adjustment, false, by_key),
+                (&loss, false, by_ana)
             ]
             .map(|(after, without_charge, by)| (
                 after["id"].clone(),
@@ -223,7 +229,7 @@ mod tests {
             ))
         );
         assert_eq!(told[0].reason.as_deref(), Some("Quebra"));
-        assert_eq!(newest, told[..1]);
+        assert_eq!(newest.items, told[..1]);
     }
 
     #[sqlx::test]

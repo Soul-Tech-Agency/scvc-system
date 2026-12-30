@@ -12,6 +12,7 @@ import { useCan } from "@/lib/account/active-company-context";
 import { formatDateTime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
+import { useRefusedBill } from "../api/refused-bill";
 import { isManualTicket } from "../lib/manual-ticket";
 import type { Ticket } from "../api/tickets";
 import { canBeCovered, duplicateLines, exitKindAndQuantity, exitWhenAndWho } from "../lib/do-not-post";
@@ -339,6 +340,7 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
           <AlertDescription>
             <p>Não foi possível desfazer o lançamento.</p>
             <p>{refusal.text}</p>
+            <RefusedBill id={ticket.stock_rejection_title_id} />
             {refusal.code ? <p className="text-muted-foreground">{`Código: ${refusal.code}`}</p> : null}
           </AlertDescription>
         </Alert>
@@ -352,6 +354,21 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
         </Buttons>
       ) : null}
     </>
+  );
+}
+
+function RefusedBill({ id }: { id: string | null }) {
+  const canReadBills = useCan("title:read");
+  const bill = useRefusedBill(id, { enabled: canReadBills });
+  if (!canReadBills || !bill.data) return null;
+  const path = bill.data.kind === "payable" ? "contas-a-pagar" : "contas-a-receber";
+  return (
+    <p>
+      {"Conta: "}
+      <TextLink href={`/financeiro/${path}/${bill.data.id}`} className="max-md:py-2">
+        {bill.data.description}
+      </TextLink>
+    </p>
   );
 }
 

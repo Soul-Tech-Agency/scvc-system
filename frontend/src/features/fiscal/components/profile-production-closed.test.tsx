@@ -75,7 +75,7 @@ describe("ProfilePage while production issuing is closed", () => {
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Ambiente alterado para homologação."));
     expect(sent).toEqual({ environment: "homologation" });
-    expect(await screen.findByRole("region", { name: "Situação: Cadastro completo, em homologação" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Situação: Pronto para emitir notas de teste" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("heading", { name: "Ambiente das notas" })).toHaveFocus());
     expect(screen.getByText("Ambiente: Homologação.")).toBeInTheDocument();
   });

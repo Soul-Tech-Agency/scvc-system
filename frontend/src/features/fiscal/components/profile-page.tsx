@@ -46,7 +46,9 @@ export const PROFILE_TEXTS = {
   sendCertificate: "Enviar certificado",
   sendNewCertificate: "Enviar novo certificado",
   replaceCertificate: "Trocar certificado",
-  notIssuingYet: "A emissão de notas por este sistema ainda não está disponível, nem a de teste.",
+  testIssuing:
+    "A emissão de notas de teste está disponível para companhias do regime normal, com a regra fiscal, os produtos e o comprador preenchidos. Elas não têm valor fiscal. A emissão real ainda não está disponível.",
+  realIssuingClosed: "A emissão real ainda não está disponível, e em produção nenhuma nota sai. As notas de teste são emitidas em homologação.",
   currentEnvironment: "Ambiente atual",
   homologation:
     "As notas vão para o ambiente de testes da SEFAZ e não têm valor fiscal. Antes de passar para produção, preencha as regras fiscais com o seu contador.",
@@ -137,14 +139,14 @@ function ProfileStatus({
       );
     case "homologation":
       return (
-        <StatusBlock variant="info" icon={Info} title="Cadastro completo, em homologação">
-          <p>{PROFILE_TEXTS.notIssuingYet}</p>
+        <StatusBlock variant="info" icon={Info} title="Pronto para emitir notas de teste">
+          <p>{PROFILE_TEXTS.testIssuing}</p>
         </StatusBlock>
       );
     case "production":
       return (
-        <StatusBlock variant="info" icon={Info} title="Cadastro completo">
-          <p>{PROFILE_TEXTS.notIssuingYet}</p>
+        <StatusBlock variant="info" icon={Info} title="Emissão em produção ainda não liberada">
+          <p>{PROFILE_TEXTS.realIssuingClosed}</p>
         </StatusBlock>
       );
   }

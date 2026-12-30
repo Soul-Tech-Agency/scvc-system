@@ -189,7 +189,9 @@ fn build_engine(state: &AppState) -> Result<Option<Engine>, String> {
         .get(SecretKey::SqlPassword)
         .map_err(|e| e.to_string())?;
     let api = HttpTicketApi::new(&settings.api_url, key).map_err(|e| e.to_string())?;
-    let source = scale_shell::sources::source_for(&settings, password)?;
+    let exact_weight_since =
+        settings::exact_weight_since(&store, Utc::now()).map_err(|e| e.to_string())?;
+    let source = scale_shell::sources::source_for(&settings, password, exact_weight_since)?;
     let data_dir = state.paths.data_dir.clone();
     Ok(Some(
         Engine::new(store, source, Box::new(api), settings.engine_config())

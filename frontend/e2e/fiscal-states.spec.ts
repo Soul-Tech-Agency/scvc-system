@@ -94,13 +94,13 @@ test.describe("Perfil fiscal, one situation at a time", () => {
     {
       name: "ready for test notes with the certificate close to its expiry",
       profile: aFiscalProfile({ certificate: { owner: CERTIFICATE_OWNER, expires_at: inDays(12) } }),
-      title: "Situação: Cadastro completo, em homologação",
+      title: "Situação: Pronto para emitir notas de teste",
       badge: /Vence em \d+ dias/,
     },
     {
       name: "production still closed",
       profile: aFiscalProfile({ environment: "production" }),
-      title: "Situação: Cadastro completo",
+      title: "Situação: Emissão em produção ainda não liberada",
       badge: "Válido",
     },
     {

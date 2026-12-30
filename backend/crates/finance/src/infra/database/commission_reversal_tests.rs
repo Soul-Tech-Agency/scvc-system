@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use shared_kernel::PageRequest;
+use shared_kernel::events::ActionPerformed;
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
@@ -11,13 +12,19 @@ use super::testing::{migrate, reapply_after, revert_after};
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage,
 };
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
 use crate::application::usecases::fixtures::{Kit, inbox};
+use crate::application::usecases::settlement::register::{
+    RegisterSettlementRequest, RegisterSettlementUseCase,
+};
+use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const BEFORE: &str = "20270108140100";
@@ -420,4 +427,96 @@ async fn the_export_carries_the_reversal_and_the_proposal(pool: PgPool) {
             .unwrap_or_else(|| panic!("{file}: {text}"));
         assert!(line.contains(&expected), "{file}: {line}");
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn two_payments_marking_one_commission_at_once_pay_it_once_and_the_list_counts_the_mark(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let repositories = pg_repositories(&pool);
+    let broker = Broker::new(&pool, kit.company_id).await;
+    let (newest, category, title) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let second = broker
+        .earn(newest)
+        .replace(&broker.sale.to_string(), &Uuid::now_v7().to_string())
+        .replace("2026-03-11", "2026-04-11");
+    run(
+        &pool,
+        format!(
+            "{second}
+             UPDATE finance.brokerages SET due_on = '2026-05-10';
+             INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+             VALUES ('{category}', '{0}', 'Categoria Exemplo', 'expense', now());
+             INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, origin_id,
+                created_at)
+             VALUES ('{title}', '{0}', 'payable', '{1}', 'Comissão', '{category}', 'brokerage',
+                     '{2}', now());
+             INSERT INTO finance.installments
+               (title_id, company_id, number, due_on, amount, settled)
+             VALUES ('{title}', '{0}', 1, '2026-05-10', 10000, 0);",
+            broker.company, broker.broker, broker.brokerage
+        ),
+    )
+    .await
+    .unwrap();
+    let account = kit.account("Caixa", 0);
+    let mut seed = Changes::audited(ActionPerformed::new(
+        &kit.owner(),
+        "test.seed",
+        "account",
+        account.id(),
+    ));
+    seed.accounts.push(Stored::New(account.clone()));
+    assert!(repositories.unit_of_work.commit(seed).await.unwrap());
+    let owner = kit.owner();
+    let pay = || async {
+        RegisterSettlementUseCase::new(repositories.clone(), kit.ports.clone())
+            .with_commissions(vec![(newest, 5_000)])
+            .handle(
+                &owner,
+                RegisterSettlementRequest {
+                    card_id: None,
+                    installments: None,
+                    retry: None,
+                    title_id: title,
+                    version: None,
+                    installment_number: 1,
+                    account_id: account.id(),
+                    amount: 5_000,
+                    interest: 0,
+                    discount: 0,
+                    settled_on: today(),
+                },
+            )
+            .await
+    };
+
+    let (first, other) = tokio::join!(pay(), pay());
+
+    assert_eq!(usize::from(first.is_ok()) + usize::from(other.is_ok()), 1);
+    let marks = repositories
+        .commissions
+        .paid_marks(kit.company_id, &[broker.brokerage])
+        .await
+        .unwrap();
+    assert_eq!(marks.len(), 1);
+    assert_eq!((marks[0].commission_id, marks[0].amount), (newest, 5_000));
+    let april = CommissionFilter {
+        period: DatePeriod::new("2026-04-01".parse().ok(), None).unwrap(),
+        ..CommissionFilter::default()
+    };
+    let totals = repositories
+        .commissions
+        .list(
+            kit.company_id,
+            &april,
+            &PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap()
+        .totals;
+    assert_eq!((totals.settled, totals.open), (5_000, 0));
 }

@@ -317,6 +317,15 @@ mod tests {
     }
 
     #[test]
+    fn negotiating_a_price_is_given_by_who_holds_it_and_comes_from_no_other_permission() {
+        assert!(!OWNER_GRANTED_PERMISSIONS.contains(&"price:negotiate"));
+        assert_eq!(key_forbidden_message("price:negotiate"), None);
+        for (implier, implied) in IMPLIED_PERMISSIONS {
+            assert!(!implied.contains(&"price:negotiate"), "{implier}");
+        }
+    }
+
+    #[test]
     fn the_watch_action_is_only_valid_for_what_the_catalog_lists() {
         assert_invalid("camera:watch", "Permissão desconhecida.");
         assert_invalid("camera: watch", "Permissão inválida.");

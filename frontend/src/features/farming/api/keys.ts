@@ -4,6 +4,13 @@ export { applicationKeys, plantingCostKeys, type ApplicationListParams } from "@
 
 export type HarvestRecordListParams = NonNullable<operations["farming_harvest_record_list"]["parameters"]["query"]>;
 
+export type MachineListParams = NonNullable<operations["farming_machine_list"]["parameters"]["query"]>;
+
+export const machineKeys = {
+  all: ["machines"] as const,
+  list: (params: MachineListParams) => [...machineKeys.all, "list", params] as const,
+};
+
 export const harvestRecordKeys = {
   all: ["harvest-records"] as const,
   lists: () => [...harvestRecordKeys.all, "list"] as const,

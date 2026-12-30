@@ -4,7 +4,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    Counterparties, OnTheirCard, may_refund, may_refund_now, refund_side_purged,
+    Counterparties, OnTheirCard, audit_readers, may_refund, may_refund_now, refund_side_purged,
     title_has_settlements,
 };
 use crate::application::repositories::traits::credit_card_repository::RefundChange;
@@ -174,6 +174,8 @@ impl RemoveIntercompanyRefundUseCase {
                 "amount": refund.amount,
                 "refunded_on": refund.refunded_on,
             }))
+            .personal_fields(["/amount"])
+            .read_permission(audit_readers(payment.payroll()))
         };
         changes.actions = match side {
             PaymentSide::Expense => both_companies(

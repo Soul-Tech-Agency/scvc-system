@@ -227,6 +227,13 @@ export const EXTRA_PERMISSIONS: readonly ExtraPermission[] = [
     label: "Montar e publicar",
     description: "Cria, edita, publica, copia e arquiva os modelos de documento.",
   },
+  {
+    code: "price:negotiate",
+    resource: "price",
+    label: "Negociar preço",
+    description:
+      "Dê a quem vai poder usar um preço acima ou abaixo da lousa nas compras, nas fixações de compra e no fechamento de safra. Por enquanto, o sistema ainda não bloqueia quem não tem esta permissão.",
+  },
 ];
 
 export const NOT_CONFIGURED_LABEL = "Ainda não ligadas";
@@ -428,6 +435,7 @@ export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = 
   withholding_tax: ["grain_merchant"],
   harvest_closing: ["grain_merchant"],
   shareholder_account: ["grain_merchant"],
+  price: ["grain_merchant"],
 };
 
 export function servesKind(

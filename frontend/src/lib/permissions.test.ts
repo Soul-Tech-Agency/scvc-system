@@ -292,3 +292,21 @@ describe("the sócio permissions (#128 S0)", () => {
     expect(permissionsForKind(catalog, "grain_merchant")).toEqual(catalog);
   });
 });
+
+describe("Negociar preço (#97)", () => {
+  it("has its own label and line, is not owner-granted, and is kept only for a grain merchant", () => {
+    const catalog = ["partner:read", "price:negotiate"];
+
+    expect(permissionLabel("price:negotiate")).toBe("Negociar preço");
+    expect(permissionLines(catalog)).toEqual(["Parceiros: Ver", "Negociar preço"]);
+    expect(isOwnerGrantedPermission("price:negotiate")).toBe(false);
+    expect(permissionsForKind(catalog, "farm")).toEqual(["partner:read"]);
+    expect(permissionsForKind(catalog, "grain_merchant")).toEqual(catalog);
+  });
+
+  it("is always the owner's, and a restricted member's only when granted", () => {
+    expect(hasPermission({ role: "owner", permissions: [] }, "price:negotiate")).toBe(true);
+    expect(hasPermission({ role: "restricted", permissions: ["purchase:create"] }, "price:negotiate")).toBe(false);
+    expect(hasPermission({ role: "restricted", permissions: ["price:negotiate"] }, "price:negotiate")).toBe(true);
+  });
+});

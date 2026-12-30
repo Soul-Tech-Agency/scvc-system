@@ -282,6 +282,7 @@ Farming (backlog #39), **farms only**. The routes and bodies are the modules' do
 | Talhões | `/lavoura/talhoes` | `screens/farming/fields.md` |
 | Cadastrar ou editar talhão (with the talhão's plantios) | `/lavoura/talhoes/novo`, `/lavoura/talhoes/{id}` | `screens/farming/field-form.md` |
 | Propriedades (with the dialog to create and rename) | `/lavoura/propriedades` | `screens/farming/properties.md` |
+| Máquinas (with the dialog to create and edit) | `/lavoura/maquinas` | `screens/farming/machines.md` |
 | Adicionar, editar e remover plantio (dialogs opened from the talhão, the comparison, and the plantio) | none | `screens/farming/planting-dialog.md` |
 | Um plantio (costs, applications with their dates, expenses, colheitas) | `/lavoura/plantios/{id}` | `screens/farming/planting.md` |
 | Aplicações | `/lavoura/aplicacoes` | `screens/farming/applications.md` |

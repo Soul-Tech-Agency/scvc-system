@@ -13,6 +13,7 @@ use crate::enterprise::entities::discount_alias::DiscountAlias;
 pub struct UpdateDiscountAliasRequest {
     pub id: Uuid,
     pub moisture: Option<bool>,
+    pub impurity: Option<bool>,
 }
 
 pub struct UpdateDiscountAliasResponse {
@@ -49,10 +50,12 @@ impl UpdateDiscountAliasUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("discount_alias"))?;
         let previous = alias.clone();
-        let moisture = request.moisture.unwrap_or(alias.moisture());
+        alias.mark(
+            request.moisture.unwrap_or(alias.moisture()),
+            request.impurity.unwrap_or(alias.impurity()),
+        )?;
 
-        if moisture != previous.moisture() {
-            alias.mark_moisture(moisture);
+        if alias != previous {
             let action = ActionPerformed::new(
                 actor,
                 "weighing.discount_alias.update",
@@ -79,6 +82,8 @@ impl UpdateDiscountAliasUseCase {
 
 #[cfg(test)]
 mod tests {
+    use shared_kernel::DomainError;
+
     use super::*;
     use crate::application::usecases::fixtures::{World, member, owner};
 
@@ -90,6 +95,7 @@ mod tests {
         world: &World,
         alias: &DiscountAlias,
         moisture: Option<bool>,
+        impurity: Option<bool>,
     ) -> Result<UpdateDiscountAliasResponse, UseCaseError> {
         usecase(world)
             .handle(
@@ -97,6 +103,7 @@ mod tests {
                 UpdateDiscountAliasRequest {
                     id: alias.id(),
                     moisture,
+                    impurity,
                 },
             )
             .await
@@ -108,8 +115,8 @@ mod tests {
         world.import(&owner(world.company_id)).await;
         let alias = world.store.discount_aliases()[0].clone();
 
-        let marked = mark(&world, &alias, Some(true)).await.unwrap();
-        let unmarked = mark(&world, &alias, Some(false)).await.unwrap();
+        let marked = mark(&world, &alias, Some(true), None).await.unwrap();
+        let unmarked = mark(&world, &alias, Some(false), None).await.unwrap();
 
         assert!(marked.data.moisture());
         assert_eq!(
@@ -130,14 +137,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn marks_a_code_as_impurity_and_never_together_with_moisture() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let alias = world.store.discount_aliases()[0].clone();
+
+        let marked = mark(&world, &alias, None, Some(true)).await.unwrap();
+        let before = world.store.actions().len();
+        let refused = mark(&world, &alias, Some(true), None).await;
+        assert_eq!(world.store.actions().len(), before);
+        let swapped = mark(&world, &alias, Some(true), Some(false)).await.unwrap();
+
+        assert!(marked.data.impurity() && !marked.data.moisture());
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "discount_mark_conflict",
+                ..
+            }))
+        ));
+        assert!(swapped.data.moisture() && !swapped.data.impurity());
+        let after = world.store.actions().last().unwrap().after.clone().unwrap();
+        assert_eq!(after["moisture"], true);
+        assert_eq!(after["impurity"], false);
+    }
+
+    #[tokio::test]
     async fn an_absent_or_unchanged_mark_writes_nothing() {
         let world = World::new();
         world.import(&owner(world.company_id)).await;
         let alias = world.store.discount_aliases()[0].clone();
         let before = world.store.actions().len();
 
-        mark(&world, &alias, None).await.unwrap();
-        mark(&world, &alias, Some(false)).await.unwrap();
+        mark(&world, &alias, None, None).await.unwrap();
+        mark(&world, &alias, Some(false), None).await.unwrap();
 
         assert_eq!(world.store.actions().len(), before);
     }
@@ -154,7 +187,8 @@ mod tests {
                     &member(world.company_id, &["discount_alias:read"]),
                     UpdateDiscountAliasRequest {
                         id: alias.id(),
-                        moisture: Some(true)
+                        moisture: Some(true),
+                        impurity: None
                     }
                 )
                 .await,
@@ -166,7 +200,8 @@ mod tests {
                     &owner(Uuid::now_v7()),
                     UpdateDiscountAliasRequest {
                         id: alias.id(),
-                        moisture: Some(true)
+                        moisture: Some(true),
+                        impurity: None
                     }
                 )
                 .await,

@@ -194,7 +194,6 @@ A `ConfirmDialog` (`simple`, with a required reason; user, 2026-12-29). Describe
 | Editar a baixa | opens the dialog; the URL's `?baixa={settlement_id}` opens it on load | see `settlement-edit-dialog.md` |
 | Editar | goes to the form | none |
 | Remover | `simple` `ConfirmDialog` as in `titles.md`; success: toast "Conta removida." and back to the list | `DELETE /titles/{id}` |
-| Pago em nome do sócio | `MarkBillDialog` (`shareholder-position.md` section 3) | `POST /shareholder-bill-marks` (`finance_shareholder_bill_mark_register`) |
 | Desmarcar | `UnmarkBillDialog`, reason required | `POST /shareholder-bill-marks/{id}/unmark` (`finance_shareholder_bill_mark_unmark`) |
 | Ver a origem; Ver o histórico | navigate | none |
 
@@ -262,3 +261,7 @@ Derived: `Installment.status` is computed (Open, Partial, Settled) and overdue w
 - `service_statement`: "Para tirar, estorne a medição.", link "Ver a medição" (`service_statement:read`).
 - `waiver_shortfall_charge`: the approval has no undo; the notice says so and names "Não cobrar"; link "Ver o contrato de serviço" (`withdrawal:read` and `service_contract:read`).
 - `contract_shortfall`: the closing has no undo (the contract cannot be reopened or removed while the charge exists); the notice names "Não cobrar" and "Dívida perdoada pelo credor"; link "Ver o contrato" (`contract:read`).
+
+## Who created the bill
+
+A "Criada por" line in the bill's data, from `author`, absent when the field is absent: the member's name; "Alguém que não é membro desta empresa"; "Pelo assistente, a pedido de {nome}" (or "a pedido de alguém que não é membro desta empresa"); "Por uma chave de integração"; "Autor desconhecido" for an old bill or one the system wrote. There is no "Pago em nome do sócio" action; "Desmarcar" stays for old marks.

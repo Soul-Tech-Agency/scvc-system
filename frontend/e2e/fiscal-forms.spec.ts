@@ -102,7 +102,7 @@ test.describe("Perfil fiscal", () => {
   test("keeps Passar para produção closed with its reason", { tag: "@visual" }, async ({ page }) => {
     await open(page, "/fiscal/perfil", profileApi(aFiscalProfile({ next_production_number: 1235 })));
 
-    await expect(page.getByRole("heading", { name: "Situação: Cadastro completo, em homologação" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Situação: Pronto para emitir notas de teste" })).toBeVisible();
     const button = page.getByRole("button", { name: "Passar para produção" });
     await expect(button).toBeDisabled();
     await expect(button).toHaveAccessibleDescription("A emissão em produção ainda não está liberada neste sistema.");

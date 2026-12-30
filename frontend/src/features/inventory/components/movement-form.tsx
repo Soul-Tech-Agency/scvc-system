@@ -954,6 +954,7 @@ function MovementForm() {
         { tipo: valid.kind, produto: null, dono: null, safra: null, usada_na_safra: null },
         new Date(),
         canPriceSale,
+        kinds,
       ),
       owner: valid.owner,
       usedInHarvest: valid.kind === "exit" || valid.kind === "loss" ? valid.usedInHarvest : null,

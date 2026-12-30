@@ -82,7 +82,7 @@ In the header, the long form is shown ("Excluído na balança · para revisar").
 
 ## 2. The scale block
 
-An `Alert` above the stock block (6.7 `variant` by state). Its title (`h2`) is "Excluído na balança" with the hidden prefix "Situação na balança: ". Then the sentence, the reason lines, the buttons. The sentences are the user's texts (AC-61, AC-65, AC-72); `{data hora}` is `DateTime`; "por {usuário}" is added after the first date when the scale told who deleted it (AC-88).
+An `Alert` above the stock block (6.7 `variant` by state). Its title (`h2`) is "Excluído na balança" ("Mantido no sistema" when `kept`, "Voltou na balança" when `returned`) with the hidden prefix "Situação na balança: ". Then the sentence, the reason lines, the buttons. The sentences are the user's texts (AC-61, AC-65, AC-72); `{data hora}` is `DateTime`; "por {usuário}" is added after the first date when the scale told who deleted it (AC-88).
 
 | State | Variant | Sentence | Buttons (all `outline`; no primary) |
 |---|---|---|---|

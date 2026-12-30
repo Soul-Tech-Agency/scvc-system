@@ -147,6 +147,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
   },
   "/lavoura/colheitas": { ...PERIOD, safra: "id", talhao: "id", propriedade: "id", destino: "id" },
   "/lavoura/comparacao": { safra: "id", unidade: "option" },
+  "/lavoura/maquinas": { ...PAGE_SIZE, ativa: "option" },
   "/lavoura/talhoes": { propriedade: "id" },
   "/parceiros": { tipo: "option", incompletos: "option" },
   "/tarefas": {

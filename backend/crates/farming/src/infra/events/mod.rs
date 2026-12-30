@@ -41,6 +41,14 @@ mod tests {
     async fn seed(pool: &PgPool, company_id: Uuid) {
         let (property, field, planting) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         sqlx::query(
+            "INSERT INTO farming.machines (id, company_id, name, kind, created_at)
+             VALUES (gen_random_uuid(), $1, 'Trator azul', 'tractor', now())",
+        )
+        .bind(company_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
             "INSERT INTO farming.properties (id, company_id, name, created_at)
              VALUES ($1, $2, 'Paraúna', now());
              ",
@@ -100,6 +108,7 @@ mod tests {
         sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM farming.properties WHERE company_id = $1)
                   + (SELECT count(*) FROM farming.fields WHERE company_id = $1)
+                  + (SELECT count(*) FROM farming.machines WHERE company_id = $1)
                   + (SELECT count(*) FROM farming.plantings WHERE company_id = $1)
                   + (SELECT count(*) FROM farming.applications WHERE company_id = $1)
                   + (SELECT count(*) FROM farming.application_items i
@@ -127,7 +136,7 @@ mod tests {
 
         assert_eq!(subscriber.name(), "farming.CompanyPurged");
         assert_eq!(rows(&pool, purged).await, 0);
-        assert_eq!(rows(&pool, kept).await, 5);
+        assert_eq!(rows(&pool, kept).await, 6);
         let purges: Vec<_> = actions(&pool)
             .await
             .into_iter()

@@ -15,8 +15,10 @@ use crate::application::usecases::harvest_record::HarvestRecordDeps;
 use crate::application::usecases::planting::PlantingDeps;
 use crate::enterprise::entities::field::Field;
 use crate::enterprise::entities::harvest_record::{HarvestRecord, NewHarvestRecord};
+use crate::enterprise::entities::machine::Machine;
 use crate::enterprise::entities::planting::{NewPlanting, Planting};
 use crate::enterprise::entities::property::Property;
+use crate::enterprise::value_objects::machine_kind::MachineKind;
 
 pub fn system(company_id: Uuid) -> Actor {
     Actor::system(Some(Uuid::now_v7()), company_id)
@@ -128,6 +130,12 @@ impl World {
         field.remove(chrono::Utc::now());
         self.store.add_field(field.clone());
         field
+    }
+
+    pub fn machine(&self, name: &str) -> Machine {
+        let machine = Machine::new(self.company_id, name, MachineKind::Tractor, None).unwrap();
+        self.store.add_machine(machine.clone());
+        machine
     }
 
     pub fn soybean(&self) -> CatalogHarvest {

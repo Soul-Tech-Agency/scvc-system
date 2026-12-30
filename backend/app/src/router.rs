@@ -1394,6 +1394,7 @@ mod tests {
         assert!(catalog.contains(&"stock_balance:read"));
         assert!(catalog.contains(&"ticket:create"));
         assert!(catalog.contains(&"sale:update"));
+        assert!(catalog.contains(&"price:negotiate"));
         assert!(catalog.contains(&"invoice:create"));
         assert!(catalog.contains(&"payroll:read"));
         assert!(catalog.contains(&"payroll_summary:read"));
@@ -4981,6 +4982,7 @@ mod tests {
     mod qa_negative_manual;
     mod qa_negative_manual_s2;
     mod qa_negstock;
+    mod undo_with_money;
 
     fn code_in(message: &notification::Message) -> String {
         message

@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{FakeFinance, paginate};
 use crate::application::repositories::traits::title_repository::{
-    TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
+    TitleAuthor, TitleFilter, TitlePage, TitleRepository, TitleStatusFilter,
 };
 use crate::enterprise::entities::title::{Title, title_status};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
@@ -61,6 +61,20 @@ fn matches(
 
 #[async_trait]
 impl TitleRepository for FakeFinance {
+    async fn author(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TitleAuthor>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .titles
+            .iter()
+            .any(|title| title.company_id() == company_id && title.id() == id)
+            .then(|| state.title_authors.get(&id).copied())
+            .flatten())
+    }
+
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError> {
         Ok(self
             .find_any(company_id, id)

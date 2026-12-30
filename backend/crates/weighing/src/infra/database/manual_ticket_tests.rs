@@ -149,14 +149,16 @@ async fn manual_objects(pool: &PgPool) -> (i64, i64, i64) {
 
 const SNAPSHOT: [&str; 10] = [
     "SELECT (to_jsonb(s) - 'kind')::text FROM weighing.scales s ORDER BY id",
-    "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id')::text
+    "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
+                           'single_discount_approved_at', 'single_discount_approved_by_user_id',
+                           'single_discount_reason'])::text
      FROM weighing.tickets t ORDER BY id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_products r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_participants r ORDER BY ticket_id, partner_type",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_discounts r ORDER BY ticket_id, alias_id",
     "SELECT (to_jsonb(r) - 'not_posted_at' - 'not_posted_by_user_id' - 'not_posted_reason'
              - 'covered_by' - 'covered_by_id' - 'covered_quantity_grams'
-             - 'posted_anyway_for' - 'ever_posted')::text
+             - 'posted_anyway_for' - 'ever_posted' - 'stock_rejection_title_id')::text
      FROM weighing.ticket_stock r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_corrections r ORDER BY ticket_id",
     "SELECT to_jsonb(a)::text FROM weighing.participant_aliases a ORDER BY id",

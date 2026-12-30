@@ -10,6 +10,15 @@ use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
+/// Who inserted the title; a title with none was written before this or by the system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleAuthor {
+    User(Uuid),
+    /// The assistant, at this member's request.
+    Assistant(Uuid),
+    Integration,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TitleStatusFilter {
     Open,
@@ -95,6 +104,12 @@ pub struct TitlePage {
 
 #[async_trait]
 pub trait TitleRepository: Send + Sync {
+    async fn author(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<TitleAuthor>, RepositoryError>;
+
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError>;
 
     async fn find_any(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError>;

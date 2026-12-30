@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::{NaiveDate, TimeZone};
+use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use rust_decimal::Decimal;
 use scale_core::{
     DEFAULT_TIME_ZONE, Direction, PartnerType, ReadNote, SkipReason, SourceRead, TicketProblem,
@@ -23,7 +23,14 @@ fn options() -> MapOptions {
     MapOptions {
         zone: DEFAULT_TIME_ZONE,
         skip_product_ids: vec!["2".to_owned()],
-        final_total_tolerance_kg: Decimal::ONE,
+        exact_weight_since: DateTime::<Utc>::MAX_UTC,
+    }
+}
+
+fn exact() -> MapOptions {
+    MapOptions {
+        exact_weight_since: DateTime::<Utc>::MIN_UTC,
+        ..options()
     }
 }
 
@@ -1000,25 +1007,68 @@ fn a_held_ticket_carries_the_ticket_that_reenviar_sends() {
 }
 
 #[test]
-fn the_final_weight_tolerance_is_a_setting() {
+fn a_ticket_weighed_after_the_update_has_no_tolerance() {
     let mut raw = inbound();
-    raw.final_total = Some(dec("31998"));
-    assert!(held(map_ticket(&raw, &related(), &options())).starts_with("o peso final não bate"));
-    let mut wide = options();
-    wide.final_total_tolerance_kg = dec("2");
-    finished(map_ticket(&raw, &related(), &wide));
-    let mut strict = options();
-    strict.final_total_tolerance_kg = Decimal::ZERO;
-    raw.final_total = Some(dec("32000"));
-    finished(map_ticket(&raw, &related(), &strict));
     raw.final_total = Some(dec("32000.001"));
-    assert!(held(map_ticket(&raw, &related(), &strict)).starts_with("o peso final não bate"));
+    finished(map_ticket(&raw, &related(), &options()));
+    assert!(held(map_ticket(&raw, &related(), &exact())).starts_with("o peso final não bate"));
+    raw.final_total = Some(dec("32000"));
+    finished(map_ticket(&raw, &related(), &exact()));
+}
+
+fn discounts_kg(raw: &RawTicket, rel: &Related, options: &MapOptions) -> Vec<Decimal> {
+    let (t, _) = finished(map_ticket(raw, rel, options));
+    t.discounts.iter().map(|d| d.weight_kg).collect()
 }
 
 #[test]
-fn a_zero_tolerance_never_holds_float_noise() {
-    let mut strict = options();
-    strict.final_total_tolerance_kg = Decimal::ZERO;
+fn the_discounts_add_up_to_the_scale_final_weight_to_the_gram() {
+    let mut raw = inbound();
+    raw.net = 33333;
+    raw.gross = raw.net + raw.tare;
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "1.125"), discount(2, "1.375")];
+    raw.final_total = Some(dec("32499.675"));
+    let sent = discounts_kg(&raw, &rel, &exact());
+    assert_eq!(sent, [dec("374.996"), dec("458.329")]);
+    assert_eq!(
+        Decimal::from(raw.net) - sent.iter().sum::<Decimal>(),
+        dec("32499.675")
+    );
+}
+
+#[test]
+fn the_largest_discount_takes_the_gram_left_over_only_after_the_update() {
+    let mut raw = inbound();
+    raw.net = 33340;
+    raw.gross = raw.net + raw.tare;
+    let mut rel = related();
+    rel.discounts = vec![
+        discount(1, "2.001"),
+        discount(2, "1.001"),
+        discount(3, "1.001"),
+    ];
+    // 667.1334 + 333.7334 + 333.7334 = 1334.6002: the final is 32005.3998, 32005.4 to the gram
+    raw.final_total = Some(dec("32005.3998"));
+    let old = [dec("667.133"), dec("333.733"), dec("333.733")];
+    assert_eq!(discounts_kg(&raw, &rel, &options()), old);
+    assert_eq!(
+        discounts_kg(&raw, &rel, &exact()),
+        [dec("667.134"), dec("333.733"), dec("333.733")]
+    );
+    let mut since = options();
+    since.exact_weight_since = DEFAULT_TIME_ZONE
+        .with_ymd_and_hms(2026, 10, 13, 14, 35, 0)
+        .unwrap()
+        .to_utc();
+    assert_eq!(discounts_kg(&raw, &rel, &since)[0], dec("667.134"));
+    since.exact_weight_since += chrono::Duration::seconds(1);
+    assert_eq!(discounts_kg(&raw, &rel, &since), old);
+}
+
+#[test]
+fn float_noise_never_holds_a_ticket_weighed_after_the_update() {
+    let strict = exact();
     let mut raw = inbound();
     raw.net = 3540;
     raw.gross = 3540 + raw.tare;
