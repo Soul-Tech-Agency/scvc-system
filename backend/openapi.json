@@ -39258,7 +39258,6 @@
           {
             "name": "created_by",
             "in": "query",
-            "description": "Who recorded the encontro",
             "required": false,
             "schema": {
               "type": "string",
@@ -39268,7 +39267,6 @@
           {
             "name": "payable_created_by",
             "in": "query",
-            "description": "Who entered the payable",
             "required": false,
             "schema": {
               "type": "string",
@@ -39278,7 +39276,7 @@
           {
             "name": "payable_author",
             "in": "query",
-            "description": "The payable's author against who recorded the encontro",
+            "description": "vs. recorder",
             "required": false,
             "schema": {
               "type": "string",
@@ -39294,7 +39292,6 @@
           {
             "name": "status",
             "in": "query",
-            "description": "Default `all`",
             "required": false,
             "schema": {
               "type": "string",
@@ -39308,7 +39305,6 @@
           {
             "name": "page",
             "in": "query",
-            "description": "Ignored by the CSV",
             "required": false,
             "schema": {
               "type": "integer",
@@ -39320,7 +39316,6 @@
           {
             "name": "per_page",
             "in": "query",
-            "description": "Ignored by the CSV",
             "required": false,
             "schema": {
               "type": "integer",
@@ -39661,7 +39656,6 @@
           {
             "name": "created_by",
             "in": "query",
-            "description": "Who recorded the encontro",
             "required": false,
             "schema": {
               "type": "string",
@@ -39671,7 +39665,6 @@
           {
             "name": "payable_created_by",
             "in": "query",
-            "description": "Who entered the payable",
             "required": false,
             "schema": {
               "type": "string",
@@ -39681,7 +39674,7 @@
           {
             "name": "payable_author",
             "in": "query",
-            "description": "The payable's author against who recorded the encontro",
+            "description": "vs. recorder",
             "required": false,
             "schema": {
               "type": "string",
@@ -39697,7 +39690,6 @@
           {
             "name": "status",
             "in": "query",
-            "description": "Default `all`",
             "required": false,
             "schema": {
               "type": "string",
@@ -39711,7 +39703,6 @@
           {
             "name": "page",
             "in": "query",
-            "description": "Ignored by the CSV",
             "required": false,
             "schema": {
               "type": "integer",
@@ -39723,7 +39714,6 @@
           {
             "name": "per_page",
             "in": "query",
-            "description": "Ignored by the CSV",
             "required": false,
             "schema": {
               "type": "integer",
@@ -39736,7 +39726,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The same list as a CSV file, cut at 10,000 lines with a last line `truncado`",
+            "description": "The same list, without paging, as a CSV file, cut at 10,000 lines with a last line `truncado`",
             "content": {
               "text/csv": {
                 "schema": {

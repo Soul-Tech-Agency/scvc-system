@@ -54041,23 +54041,14 @@ export interface operations {
                 from?: string;
                 to?: string;
                 partner_id?: string;
-                /** @description Who recorded the encontro */
                 created_by?: string;
-                /** @description Who entered the payable */
                 payable_created_by?: string;
-                /** @description The payable's author against who recorded the encontro */
+                /** @description vs. recorder */
                 payable_author?: "same" | "different" | "unknown" | "system" | "integration";
-                /** @description Default `all` */
                 status?: "live" | "reversed" | "all";
-                /**
-                 * @description Ignored by the CSV
-                 * @example 1
-                 */
+                /** @example 1 */
                 page?: number;
-                /**
-                 * @description Ignored by the CSV
-                 * @example 20
-                 */
+                /** @example 20 */
                 per_page?: number;
             };
             header?: {
@@ -54295,23 +54286,14 @@ export interface operations {
                 from?: string;
                 to?: string;
                 partner_id?: string;
-                /** @description Who recorded the encontro */
                 created_by?: string;
-                /** @description Who entered the payable */
                 payable_created_by?: string;
-                /** @description The payable's author against who recorded the encontro */
+                /** @description vs. recorder */
                 payable_author?: "same" | "different" | "unknown" | "system" | "integration";
-                /** @description Default `all` */
                 status?: "live" | "reversed" | "all";
-                /**
-                 * @description Ignored by the CSV
-                 * @example 1
-                 */
+                /** @example 1 */
                 page?: number;
-                /**
-                 * @description Ignored by the CSV
-                 * @example 20
-                 */
+                /** @example 20 */
                 per_page?: number;
             };
             header?: {
@@ -54323,7 +54305,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The same list as a CSV file, cut at 10,000 lines with a last line `truncado` */
+            /** @description The same list, without paging, as a CSV file, cut at 10,000 lines with a last line `truncado` */
             200: {
                 headers: {
                     [name: string]: unknown;
