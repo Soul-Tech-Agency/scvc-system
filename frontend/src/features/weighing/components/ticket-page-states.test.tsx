@@ -303,20 +303,33 @@ describe("TicketPage status block by situation", () => {
     expect(await findStatus("No estoque")).toHaveTextContent("Resíduo gerado: 600,5 kg de Resíduo de Milho");
     recorded.unmount();
 
-    const unset = show(aTicket({ residue_skipped: "no_residue_product" }));
-    expect(await findStatus("No estoque")).toHaveTextContent(
-      "Resíduo não lançado: defina o produto do resíduo de Milho.",
-    );
-    unset.unmount();
-
-    const unavailable = show(aTicket({ residue_skipped: "residue_product_unavailable" }));
-    expect(await findStatus("No estoque")).toHaveTextContent(
-      "Resíduo não lançado: o produto do resíduo de Milho foi removido ou não é medido em quilos. Escolha outro.",
-    );
-    unavailable.unmount();
-
     show(aTicket());
     expect(await findStatus("No estoque")).not.toHaveTextContent("Resíduo");
+  });
+
+  it.each([
+    [
+      "no_residue_product",
+      "Resíduo não lançado: defina o produto do resíduo de Milho na página «Resíduo da limpeza», em Estoque.",
+    ],
+    [
+      "residue_product_unavailable",
+      "Resíduo não lançado: o produto do resíduo de Milho foi removido ou não é medido em quilos. Escolha outro na página «Resíduo da limpeza», em Estoque.",
+    ],
+  ] as const)("says where to fix %s and links the page for who can open it", async (residue_skipped, text) => {
+    const reader = show(aTicket({ residue_skipped }), { membership: restrictedTo("ticket:read", "product:read") });
+    const block = await findStatus("No estoque");
+    expect(block).toHaveTextContent(text);
+    expect(within(block).getByRole("link", { name: "Abrir Resíduo da limpeza" })).toHaveAttribute(
+      "href",
+      "/estoque/residuo-da-limpeza",
+    );
+    reader.unmount();
+
+    show(aTicket({ residue_skipped }), { membership: restrictedTo("ticket:read") });
+    const withoutLink = await findStatus("No estoque");
+    expect(withoutLink).toHaveTextContent(text);
+    expect(within(withoutLink).queryByRole("link", { name: "Abrir Resíduo da limpeza" })).not.toBeInTheDocument();
   });
 
   it("falls back to the names on the ticket when the linked product or partner was removed", async () => {

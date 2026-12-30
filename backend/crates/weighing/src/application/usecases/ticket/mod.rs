@@ -45,7 +45,9 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use serde_json::{Value, json};
-use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockRequested};
+use shared_kernel::events::{
+    ActionPerformed, EventEnvelope, TicketStockRequested, TicketStockReversalRequested,
+};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{
     Actor, Detailed, DetailedStatus, DomainError, PathMessage, PeriodScope, UseCaseError,
@@ -1159,6 +1161,19 @@ pub fn stock_requested(actor: &Actor, ticket: &Ticket, request: StockRequest) ->
     )
 }
 
+/// Asks the stock to undo the ticket's movement, with the entry of residue that came with it.
+pub fn reversal_requested(actor: &Actor, ticket: &Ticket, movement_id: Uuid) -> EventEnvelope {
+    EventEnvelope::new(
+        actor,
+        &TicketStockReversalRequested {
+            residue_movement_id: ticket.stock().residue_movement_id(),
+            ticket_id: ticket.id(),
+            company_id: ticket.company_id(),
+            movement_id,
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1218,6 +1233,52 @@ mod tests {
         request.direction = "outbound".to_string();
         let outbound = world.import_request(request).await;
         assert_eq!(aliases.impurity_grams(&outbound, true), None);
+    }
+
+    #[tokio::test]
+    async fn a_load_relaunched_after_its_impurity_was_corrected_sends_the_new_weight() {
+        use crate::application::usecases::fixtures::decimal;
+        use crate::application::usecases::ticket::update::{
+            DiscountChoice, UpdateTicketRequest, UpdateTicketUseCase,
+        };
+        use crate::enterprise::value_objects::stock_status::StockStatus;
+
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Reverted).await;
+        let clerk = owner(world.company_id);
+        UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &clerk,
+                UpdateTicketRequest {
+                    discounts: Some(vec![DiscountChoice {
+                        alias_id: ticket.discounts()[0].alias_id(),
+                        measured_value: None,
+                        discount_percentage: Some(decimal("2.125")),
+                        weight_kg: decimal("382.5"),
+                    }]),
+                    ..UpdateTicketRequest::new(ticket.id(), "Impureza digitada errada")
+                },
+            )
+            .await
+            .unwrap();
+        let mut ticket = world.store.ticket(ticket.id()).unwrap();
+        let mut aliases = TicketAliasMap::load(&world.aliases(), world.company_id, &[&ticket])
+            .await
+            .unwrap();
+        for alias in aliases.discounts.values_mut() {
+            alias.mark(false, true).unwrap();
+        }
+        let links = TicketLinks {
+            impurity_grams: aliases.impurity_grams(&ticket, true),
+            ..aliases.links(&ticket)
+        };
+
+        let request = ticket.repost(None, &links).unwrap().unwrap();
+
+        let sent: TicketStockRequested =
+            stock_requested(&clerk, &ticket, request).decode().unwrap();
+        assert_eq!(sent.impurity_grams, Some(382_500));
+        assert_eq!(sent.quantity_grams, 17_617_500);
     }
 
     #[tokio::test]

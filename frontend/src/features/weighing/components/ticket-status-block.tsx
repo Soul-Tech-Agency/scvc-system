@@ -361,20 +361,30 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
   );
 }
 
+const RESIDUE_SETTINGS = "na página «Resíduo da limpeza», em Estoque.";
+
 function ResidueText({ ticket, productText }: { ticket: Ticket; productText: string }) {
+  const canOpenSettings = useCan("product:read");
   if (ticket.residue) {
     const { weight_kg, product_name } = ticket.residue;
     return <p>{`Resíduo gerado: ${kilos(weight_kg)} de ${product_name ?? "um produto removido"}`}</p>;
   }
-  if (ticket.residue_skipped === "no_residue_product") {
-    return <p>{`Resíduo não lançado: defina o produto do resíduo de ${productText}.`}</p>;
-  }
-  if (ticket.residue_skipped === "residue_product_unavailable") {
-    return (
-      <p>{`Resíduo não lançado: o produto do resíduo de ${productText} foi removido ou não é medido em quilos. Escolha outro.`}</p>
-    );
-  }
-  return null;
+  if (!ticket.residue_skipped) return null;
+  return (
+    <p>
+      {ticket.residue_skipped === "no_residue_product"
+        ? `Resíduo não lançado: defina o produto do resíduo de ${productText} ${RESIDUE_SETTINGS}`
+        : `Resíduo não lançado: o produto do resíduo de ${productText} foi removido ou não é medido em quilos. Escolha outro ${RESIDUE_SETTINGS}`}
+      {canOpenSettings ? (
+        <>
+          {" "}
+          <TextLink href="/estoque/residuo-da-limpeza" className="max-md:py-2">
+            Abrir Resíduo da limpeza
+          </TextLink>
+        </>
+      ) : null}
+    </p>
+  );
 }
 
 function RefusedBill({ id }: { id: string | null }) {

@@ -35,7 +35,7 @@ import { ticketKeys } from "../api/keys";
 import { useRepostTicket, type RepostTicketBody, type Ticket } from "../api/tickets";
 import { duplicateLines } from "../lib/do-not-post";
 import { POSSIBLE_DUPLICATE, REFRESH_LABEL, situationOf, type SituationTicket } from "../lib/labels";
-import { manualOf } from "../lib/manual-ticket";
+import { MANUAL_APPROVAL_OFFERED, isManualTicket, manualOf } from "../lib/manual-ticket";
 import { isNotFound } from "../lib/page-errors";
 import { settledText } from "../lib/use-waited-ticket";
 import { kilos, movementWord } from "./stock-dialogs";
@@ -70,6 +70,13 @@ export function repostToast(ticket: SituationTicket): string {
 function defaultHarvest(ticket: Ticket): string {
   if (ticket.without_harvest) return KEEP_WITHOUT_HARVEST;
   return ticket.harvest_id !== null && ticket.harvest_name !== null ? ticket.harvest_id : LET_STOCK_CHOOSE;
+}
+
+function harvestAsksApproval(ticket: Ticket, harvest: string): boolean {
+  const status = manualOf(ticket)?.approval?.status;
+  if (!isManualTicket(ticket) || status === "waiting") return false;
+  if (!MANUAL_APPROVAL_OFFERED && status !== "approved") return false;
+  return harvest !== (ticket.without_harvest ? KEEP_WITHOUT_HARVEST : (ticket.harvest_id ?? LET_STOCK_CHOOSE));
 }
 
 function useBalances(ticket: Ticket, enabled: boolean): Map<string, number> {
@@ -317,9 +324,7 @@ export function RepostTicketDialog({
                 )}
               </Field>
               <p role="status" className="text-sm empty:hidden">
-                {manualOf(ticket)?.approval?.status === "approved" && harvest !== defaultHarvest(ticket)
-                  ? HARVEST_ASKS_APPROVAL
-                  : null}
+                {harvestAsksApproval(ticket, harvest) ? HARVEST_ASKS_APPROVAL : null}
               </p>
             </fieldset>
           ) : null}

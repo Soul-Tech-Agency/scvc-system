@@ -32,6 +32,7 @@ use crate::application::usecases::fixtures::{
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::entities::ticket_change::{CorrectionSource, FieldValue};
+use crate::enterprise::value_objects::residue::{ResidueAnswer, TicketResidue};
 use crate::enterprise::value_objects::scale_review::{
     RedoMatch, RedoStatus, ReviewReason, ScaleChangeStatus,
 };
@@ -1180,6 +1181,35 @@ async fn applying_on_a_posted_ticket_reverts_it_and_the_answer_applies_and_repos
     assert_eq!(
         applied.corrections().last().unwrap().source(),
         CorrectionSource::Scale
+    );
+}
+
+#[tokio::test]
+async fn applying_a_change_of_the_scale_on_a_posted_ticket_takes_its_residue_back_too() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let residue = TicketResidue::new(Uuid::now_v7(), Uuid::now_v7(), 600_000).unwrap();
+    bench.world.store.update_ticket(ticket.id(), |ticket| {
+        ticket.record_residue(Some(ResidueAnswer::Recorded(residue)));
+    });
+
+    bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Apply,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        bench
+            .world
+            .store
+            .published::<TicketStockReversalRequested>()[0]
+            .residue_movement_id,
+        Some(residue.movement_id())
     );
 }
 

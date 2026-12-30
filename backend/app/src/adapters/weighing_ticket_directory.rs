@@ -514,6 +514,49 @@ mod tests {
         );
     }
 
+    #[sqlx::test]
+    async fn finance_counts_the_manual_tickets_awaiting_approval_of_the_company_only(pool: PgPool) {
+        weighing::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let another = Uuid::now_v7();
+        let soy = Uuid::now_v7();
+        refused_own_stock_exit(&pool, company_id, soy).await;
+        for company in [company_id, another] {
+            let waiting = refused_own_stock_exit(&pool, company, soy).await;
+            sqlx::query(
+                "WITH manual AS (
+                   INSERT INTO weighing.manual_tickets
+                     (ticket_id, company_id, number, reason, created_by_user_id, approval_required)
+                   VALUES ($1, $2, 1, 'paper_ticket', $3, true))
+                 UPDATE weighing.ticket_stock SET stock_rejection = 'awaiting_approval'
+                 WHERE ticket_id = $1",
+            )
+            .bind(waiting)
+            .bind(company)
+            .bind(Uuid::now_v7())
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let directory = WeighingTicketDirectory::new(pool);
+
+        for (company, count) in [(company_id, 1), (another, 1), (Uuid::now_v7(), 0)] {
+            assert_eq!(
+                finance::TicketDirectory::manual_tickets_awaiting_approval(
+                    &directory,
+                    company,
+                    &[soy],
+                    Uuid::now_v7(),
+                    "2026-03-01T00:00:00-03:00".parse().unwrap(),
+                    "2026-03-31T23:59:59-03:00".parse().unwrap(),
+                )
+                .await
+                .unwrap(),
+                count
+            );
+        }
+    }
+
     struct ServiceSeed {
         ticket_id: Uuid,
         partner_id: Uuid,

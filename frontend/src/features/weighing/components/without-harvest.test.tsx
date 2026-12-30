@@ -20,10 +20,16 @@ import {
 } from "./without-harvest";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
-const flag = vi.hoisted(() => ({ active: true }));
+const flag = vi.hoisted(() => ({ active: true, approval: true }));
 vi.mock("../lib/without-harvest", () => ({
   get WITHOUT_HARVEST_ACTIVE() {
     return flag.active;
+  },
+}));
+vi.mock("../lib/manual-ticket", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/manual-ticket")>()),
+  get MANUAL_APPROVAL_OFFERED() {
+    return flag.approval;
   },
 }));
 
@@ -38,6 +44,7 @@ describe("tickets left without a harvest", () => {
   beforeEach(() => {
     resetNavigation();
     flag.active = true;
+    flag.approval = true;
     serveScales([aScale()]);
   });
 
@@ -79,7 +86,7 @@ describe("tickets left without a harvest", () => {
     await waitFor(() => expect(screen.getByRole("region", { name: "Tickets marcados" })).toHaveFocus());
   });
 
-  it("says that a manual ticket already approved waits for approval again", async () => {
+  it("says that the manual tickets wait for approval again only while the approval is on", async () => {
     serveTickets(() => [waiting, aManualTicket({ id: "t5", stock_status: "reverted" })]);
     renderPage(<TicketsPage />);
 
@@ -91,7 +98,13 @@ describe("tickets left without a harvest", () => {
 
     await mark("M-12");
     await userEvent.click(screen.getByRole("button", { name: LEAVE_WITHOUT_HARVEST }));
-    expect(await screen.findByRole("alertdialog", { name: "Deixar 2 tickets sem safra?" })).toHaveTextContent(
+    const both = await screen.findByRole("alertdialog", { name: "Deixar 2 tickets sem safra?" });
+    expect(both).toHaveTextContent(ASKS_APPROVAL_AGAIN);
+    await userEvent.click(within(both).getByRole("button", { name: "Cancelar" }));
+
+    flag.approval = false;
+    await userEvent.click(await screen.findByRole("button", { name: LEAVE_WITHOUT_HARVEST }));
+    expect(await screen.findByRole("alertdialog", { name: "Deixar 2 tickets sem safra?" })).not.toHaveTextContent(
       ASKS_APPROVAL_AGAIN,
     );
   });
