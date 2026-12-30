@@ -10323,6 +10323,11 @@ export interface components {
         };
         ContractNoticeBody: {
             kind: string;
+            /**
+             * Format: int64
+             * @description Grams on the notice the person saw; required for `over` and `outside_period`.
+             */
+            quantity?: number | null;
         };
         ContractNoticeData: {
             /** Format: uuid */
@@ -32330,7 +32335,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The notice leaves the bell until more loads add to it */
+            /** @description The notice leaves the bell until its quantity changes */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32375,7 +32380,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A `kind` other than `over`, `outside_period`, or `removed` (`invalid`, `kind`) */
+            /** @description A `kind` other than `over`, `outside_period`, or `removed` (`invalid`, `kind`), or no `quantity` above 0 for the first two (`invalid`, `quantity`) */
             422: {
                 headers: {
                     [name: string]: unknown;

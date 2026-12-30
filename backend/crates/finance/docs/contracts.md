@@ -221,11 +221,13 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 - **Errors:** 403 without owner or `contract:read`; 404 for a `harvest_id`, `product_id`, `partner_id`, or `broker_id` of another company or missing. This differs from `GET /contracts`, which answers an empty page for those ids; the list stays as it is (AC-12). 422 `invalid` for a malformed filter.
 - Tested with a priced purchase only: through the entities a purchase gets a `contract_id` only when priced, so the delivered-and-unpriced purchase case is handled by the SQL and the fake but not built in a test.
 
-A removal takes an optional `reason` (10 to 200 characters; the screen asks for it), kept in the history as personal data with who removed it and when.
+A fixation's removal takes an optional `reason` (10 to 200 characters; the screen asks for it), kept in the history as personal data with who removed it and when.
 
 ## Notices
 
-`GET /contracts/notices` (`contract:read`) answers, for open contracts, the sacks delivered above the quantity and the sacks loaded outside the delivery period, and the contracts removed in the last 30 days with who removed them. `POST /contracts/{id}/notice-seen` (`contract:update`) takes one off for the company; more loads bring it back. A contract by value has no notice above it.
+`GET /contracts/notices` (`contract:read`) answers, for open contracts, the sacks delivered above the quantity and the sacks loaded outside the delivery period, and the contracts removed in the last 30 days with who removed them. `POST /contracts/{id}/notice-seen` (`contract:update`) takes one off for the company; `over` and `outside_period` send the `quantity` the person saw, and the notice comes back when the current quantity differs from it, larger or smaller. A removal by an integration key is noticed too, with no name. A contract by value has no notice above it.
+
+A fixation above the contract's quantity stays after the extra load is undone, until someone removes it. The receiving capacity counts a contract's free fixations only up to what is left of the quantity, oldest first.
 
 ## Errors
 

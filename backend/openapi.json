@@ -13443,7 +13443,7 @@
         },
         "responses": {
           "200": {
-            "description": "The notice leaves the bell until more loads add to it",
+            "description": "The notice leaves the bell until its quantity changes",
             "content": {
               "application/json": {
                 "schema": {
@@ -13493,7 +13493,7 @@
             }
           },
           "422": {
-            "description": "A `kind` other than `over`, `outside_period`, or `removed` (`invalid`, `kind`)",
+            "description": "A `kind` other than `over`, `outside_period`, or `removed` (`invalid`, `kind`), or no `quantity` above 0 for the first two (`invalid`, `quantity`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -84193,6 +84193,14 @@
         "properties": {
           "kind": {
             "type": "string"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Grams on the notice the person saw; required for `over` and `outside_period`."
           }
         },
         "additionalProperties": false

@@ -184,10 +184,13 @@ mod tests {
         let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
 
         RemoveFixationUseCase::new(kit.repositories.clone())
-            .handle(&kit.owner(), RemoveFixationRequest {
+            .handle(
+                &kit.owner(),
+                RemoveFixationRequest {
                     id: fixation.id(),
                     reason: None,
-                })
+                },
+            )
             .await
             .unwrap();
 
@@ -221,10 +224,13 @@ mod tests {
 
         assert!(matches!(
             RemoveFixationUseCase::new(kit.repositories.clone())
-                .handle(&kit.owner(), RemoveFixationRequest {
-                    id: fixation.id(),
-                    reason: None,
-                })
+                .handle(
+                    &kit.owner(),
+                    RemoveFixationRequest {
+                        id: fixation.id(),
+                        reason: None,
+                    }
+                )
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "fixation_in_use",

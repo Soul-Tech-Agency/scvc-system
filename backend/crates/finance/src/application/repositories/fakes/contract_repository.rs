@@ -341,6 +341,9 @@ impl ContractRepository for FakeFinance {
                     .unwrap_or_default();
                 LoadWatch {
                     contract_id: contract.id(),
+                    over: contract.quantity().map_or(0, |quantity| {
+                        loads.iter().map(|(_, grams)| grams).sum::<i64>() - quantity
+                    }),
                     outside: loads
                         .iter()
                         .filter(|(on, _)| {

@@ -19,6 +19,6 @@ export function useContractNoticesQuery(enabled: boolean, inHiddenTab: boolean) 
   });
 }
 
-export async function markContractNoticeSeen({ id, kind }: { id: string; kind: string }) {
-  await api.POST("/contracts/{id}/notice-seen", { params: { path: { id } }, body: { kind } });
+export async function markContractNoticeSeen({ id, ...body }: { id: string; kind: string; quantity?: number | null }) {
+  await api.POST("/contracts/{id}/notice-seen", { params: { path: { id } }, body });
 }

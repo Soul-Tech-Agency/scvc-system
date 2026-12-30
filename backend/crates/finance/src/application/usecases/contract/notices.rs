@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{Days, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
@@ -8,6 +10,7 @@ use crate::application::repositories::traits::unit_of_work::{
     Changes, ContractMark, ContractNoticeMark,
 };
 use crate::application::usecases::{LabelIds, Labels, Ports, Repositories, invalid, load_labels};
+use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 
@@ -71,17 +74,22 @@ impl ContractNoticesUseCase {
         Ok(ContractNoticesResponse { data, labels })
     }
 
-    /// Takes a notice off the bell; loads that add to it bring it back.
+    /// Takes a notice off the bell until its quantity is no longer the one the person saw.
     pub async fn seen(
         &self,
         actor: &Actor,
         contract_id: Uuid,
         kind: &str,
+        quantity: Option<i64>,
     ) -> Result<(), UseCaseError> {
         actor.require("contract:update")?;
         let company_id = actor.company_id();
         if !["over", "outside_period", "removed"].contains(&kind) {
             return Err(invalid("kind", "Aviso inválido."));
+        }
+        let grams = quantity.filter(|grams| *grams > 0);
+        if kind != "removed" && grams.is_none() {
+            return Err(invalid("quantity", "Informe a quantidade do aviso."));
         }
         let notice = self
             .notices(company_id)
@@ -91,7 +99,7 @@ impl ContractNoticesUseCase {
         let Some(notice) = notice else {
             return Ok(());
         };
-        let grams = notice.quantity.unwrap_or(0);
+        let grams = grams.unwrap_or(0);
         let mark = match notice.kind {
             NoticeKind::Over => ContractMark::OverSeen(grams),
             NoticeKind::OutsidePeriod => ContractMark::OutsideSeen(grams),
@@ -112,7 +120,7 @@ impl ContractNoticesUseCase {
             "contract",
             contract_id,
         )
-        .after(serde_json::json!({ "notice": kind, "grams": notice.quantity, "contract": record }))
+        .after(serde_json::json!({ "notice": kind, "grams": quantity, "contract": record }))
         .personal_fields(["/contract/notes"])
         .subject_ids([notice.partner_id]);
         let mut changes = Changes::audited(action);
@@ -128,23 +136,30 @@ impl ContractNoticesUseCase {
     async fn notices(&self, company_id: Uuid) -> Result<Vec<ContractNotice>, UseCaseError> {
         let contracts = &self.repositories.contracts;
         let watch = contracts.load_watch(company_id).await?;
-        let ids: Vec<Uuid> = watch.iter().map(|entry| entry.contract_id).collect();
-        let totals = contracts.totals(company_id, &ids).await?;
-        let open = contracts.find_many(company_id, &ids).await?;
+        let pending = |grams: i64, seen: i64| grams > 0 && grams != seen;
+        let ids: Vec<Uuid> = watch
+            .iter()
+            .filter(|entry| {
+                pending(entry.over, entry.over_seen) || pending(entry.outside, entry.outside_seen)
+            })
+            .map(|entry| entry.contract_id)
+            .collect();
+        let found: HashMap<Uuid, Contract> = contracts
+            .find_many(company_id, &ids)
+            .await?
+            .into_iter()
+            .map(|contract| (contract.id(), contract))
+            .collect();
         let mut notices = Vec::new();
         for entry in watch {
-            let Some(contract) = open.iter().find(|one| one.id() == entry.contract_id) else {
+            let Some(contract) = found.get(&entry.contract_id) else {
                 continue;
             };
-            let delivered = totals.get(&contract.id()).map_or(0, |total| total.delivered);
-            let over = contract
-                .quantity()
-                .map_or(0, |quantity| delivered - quantity);
             for (kind, grams, seen) in [
-                (NoticeKind::Over, over, entry.over_seen),
+                (NoticeKind::Over, entry.over, entry.over_seen),
                 (NoticeKind::OutsidePeriod, entry.outside, entry.outside_seen),
             ] {
-                if grams > 0 && grams > seen {
+                if pending(grams, seen) {
                     notices.push(ContractNotice {
                         contract_id: contract.id(),
                         kind,
@@ -178,7 +193,10 @@ impl ContractNoticesUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, sacks};
+    use crate::application::usecases::contract::remove::{
+        RemoveContractRequest, RemoveContractUseCase,
+    };
+    use crate::application::usecases::fixtures::{Kit, owner, sacks};
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
@@ -218,12 +236,146 @@ mod tests {
 
         let before = usecase.list(&kit.owner()).await.unwrap().data;
         usecase
-            .seen(&kit.owner(), contract.id(), "over")
+            .seen(&kit.owner(), contract.id(), "over", Some(sacks(50)))
             .await
             .unwrap();
         let after = usecase.list(&kit.owner()).await.unwrap().data;
 
         assert_eq!(over(&before), Some(sacks(50)));
         assert_eq!(over(&after), None);
+    }
+
+    fn link(kit: &Kit, contract: Uuid, sacks_count: i64, on: &str) {
+        let mut sale = kit.sale(kit.buyer, sacks_count, on);
+        sale.allocate_to_be_fixed(contract, None).unwrap();
+        kit.store_sale(&sale);
+    }
+
+    fn contract(kit: &Kit) -> Contract {
+        kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        )
+    }
+
+    fn usecase(kit: &Kit) -> ContractNoticesUseCase {
+        ContractNoticesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+    }
+
+    async fn listed(kit: &Kit, actor: &Actor) -> Vec<(NoticeKind, Option<i64>)> {
+        usecase(kit)
+            .list(actor)
+            .await
+            .unwrap()
+            .data
+            .iter()
+            .map(|notice| (notice.kind, notice.quantity))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_load_outside_the_period_warns_again_when_the_quantity_is_not_the_one_seen() {
+        let kit = Kit::new();
+        let contract = contract(&kit);
+        link(&kit, contract.id(), 100, "2030-01-10T15:00:00Z");
+        let outside = |grams| vec![(NoticeKind::OutsidePeriod, Some(sacks(grams)))];
+        assert_eq!(listed(&kit, &kit.owner()).await, outside(100));
+
+        usecase(&kit)
+            .seen(
+                &kit.owner(),
+                contract.id(),
+                "outside_period",
+                Some(sacks(60)),
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed(&kit, &kit.owner()).await, outside(100));
+
+        usecase(&kit)
+            .seen(
+                &kit.owner(),
+                contract.id(),
+                "outside_period",
+                Some(sacks(100)),
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed(&kit, &kit.owner()).await, []);
+
+        kit.store.seed(|state| state.sales.clear());
+        link(&kit, contract.id(), 40, "2030-01-10T15:00:00Z");
+        assert_eq!(listed(&kit, &kit.owner()).await, outside(40));
+    }
+
+    #[tokio::test]
+    async fn a_contract_removed_by_a_person_or_a_key_is_noticed_until_seen() {
+        let kit = Kit::new();
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            kit.company_id,
+            ["contract:delete".to_string()].into(),
+        );
+        for actor in [kit.owner(), key] {
+            let contract = contract(&kit);
+            RemoveContractUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.storage.clone(),
+            )
+            .handle(&actor, RemoveContractRequest { id: contract.id() })
+            .await
+            .unwrap();
+            assert_eq!(
+                listed(&kit, &kit.owner()).await,
+                [(NoticeKind::Removed, None)]
+            );
+
+            usecase(&kit)
+                .seen(&kit.owner(), contract.id(), "removed", None)
+                .await
+                .unwrap();
+            assert_eq!(listed(&kit, &kit.owner()).await, []);
+        }
+    }
+
+    #[tokio::test]
+    async fn another_company_neither_sees_nor_marks_a_notice() {
+        let kit = Kit::new();
+        let contract = contract(&kit);
+        link(&kit, contract.id(), 100, "2030-01-10T15:00:00Z");
+        let other = owner(Uuid::now_v7());
+
+        assert_eq!(listed(&kit, &other).await, []);
+        usecase(&kit)
+            .seen(&other, contract.id(), "outside_period", Some(sacks(100)))
+            .await
+            .unwrap();
+        assert_eq!(listed(&kit, &kit.owner()).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn listing_and_marking_need_their_permissions() {
+        let kit = Kit::new();
+        let none = kit.member(&[]);
+
+        let list = usecase(&kit).list(&none).await.err();
+        let seen = usecase(&kit)
+            .seen(
+                &kit.member(&["contract:read"]),
+                Uuid::now_v7(),
+                "removed",
+                None,
+            )
+            .await
+            .err();
+
+        assert!(matches!(list, Some(UseCaseError::Forbidden(_))));
+        assert!(matches!(seen, Some(UseCaseError::Forbidden(_))));
     }
 }

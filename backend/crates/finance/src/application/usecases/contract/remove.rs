@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use super::figures::{ContractView, view};
 use super::{contract_json, label_ids};
-use crate::application::repositories::traits::unit_of_work::{ContractMark, ContractNoticeMark};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::repositories::traits::unit_of_work::{ContractMark, ContractNoticeMark};
 use crate::application::usecases::brokerage::{
     books_json, brokers, remove_brokerages, write_books,
 };
@@ -114,11 +114,11 @@ impl RemoveContractUseCase {
                 .subject_ids(std::iter::once(contract.partner_id()).chain(brokers(&books)));
         let mut changes = Changes::audited(action);
         changes.contracts.push(Stored::Changed(contract.clone()));
-        if let Some(user) = actor.user_id() {
+        if let Ok(by) = remover(actor) {
             changes.contract_marks.push(ContractNoticeMark {
                 company_id: actor.company_id(),
                 contract_id: contract.id(),
-                mark: ContractMark::RemovedBy(user),
+                mark: ContractMark::RemovedBy(by),
             });
         }
         write_books(&books, &mut changes);
