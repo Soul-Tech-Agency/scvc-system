@@ -3353,6 +3353,12 @@ mod tests {
     fn every_operation_documents_the_answers_its_usecase_can_give() {
         let spec = spec();
         for (path, methods) in spec["paths"].as_object().unwrap() {
+            if path == "/tickets/{id}/purge" {
+                let refused = methods["post"]["responses"].as_object().unwrap();
+                assert!(refused.contains_key("422"));
+                assert!(!refused.contains_key("200"));
+                continue;
+            }
             for (method, operation) in methods.as_object().unwrap() {
                 let responses = operation["responses"].as_object().unwrap();
                 let documented = |status: &str| responses.contains_key(status);
