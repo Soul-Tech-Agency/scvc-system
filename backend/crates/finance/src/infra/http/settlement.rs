@@ -33,6 +33,10 @@ pub struct RemoveSettlementBody {
     /// Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit
     #[schema(example = "Lançada em duplicidade.")]
     reason: String,
+    /// A page of the newer release, left open, sends it on every reversal: accepted and ignored.
+    #[serde(rename = "to_correct")]
+    #[schema(ignore)]
+    _to_correct: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

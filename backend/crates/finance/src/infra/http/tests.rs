@@ -626,7 +626,7 @@ async fn a_title_is_settled_listed_with_totals_and_its_estorno_reopens_it(pool: 
     api.ok(
         Method::DELETE,
         &format!("/settlements/{}", id(&settlement)),
-        reversal(),
+        Some(json!({ "reason": "Lançada em duplicidade.", "to_correct": false })),
     )
     .await;
     let reopened = api
