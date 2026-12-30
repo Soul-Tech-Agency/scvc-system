@@ -2898,15 +2898,49 @@ impl PgUnitOfWork {
                 return Err(conflict("contract_attachments"));
             }
         }
+        for change in &changes.tolerance_percents {
+            let updated = sqlx::query(
+                "UPDATE finance.contracts SET tolerance_hundredths = $3
+                 WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
+            )
+            .bind(change.contract_id)
+            .bind(change.company_id)
+            .bind(change.hundredths)
+            .execute(&mut *tx)
+            .await?;
+            expect_one(updated.rows_affected(), "contracts")?;
+        }
+        for reopening in &changes.reopenings {
+            let updated = sqlx::query(
+                "UPDATE finance.contracts
+                 SET closed_at = NULL, shortfall_owed_by = NULL, shortfall_quantity = NULL,
+                     shortfall_contract_price = NULL, shortfall_board_price = NULL,
+                     shortfall_suggested_amount = NULL, shortfall_amount = NULL,
+                     reopened_at = now(), reopened_by = $4, reopen_reason = $5,
+                     version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3
+                   AND closed_at IS NOT NULL AND deleted_at IS NULL",
+            )
+            .bind(reopening.contract.id())
+            .bind(reopening.contract.company_id())
+            .bind(reopening.contract.version())
+            .bind(reopening.by)
+            .bind(&reopening.reason)
+            .execute(&mut *tx)
+            .await?;
+            expect_one(updated.rows_affected(), "contracts")?;
+        }
         for tolerance in &changes.tolerances {
             let updated = sqlx::query(
-                "UPDATE finance.contracts SET tolerated_at = $3, tolerated_by = $4
+                "UPDATE finance.contracts
+                 SET tolerated_at = $3, tolerated_by = $4, tolerated_missing = $5
                  WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL",
             )
             .bind(tolerance.contract_id)
             .bind(tolerance.company_id)
-            .bind(tolerance.stamp.map(|stamp| stamp.at))
-            .bind(tolerance.stamp.map(|stamp| stamp.by))
+            .bind(tolerance.tolerated.map(|(stamp, _)| stamp.at))
+            .bind(tolerance.tolerated.map(|(stamp, _)| stamp.by))
+            .bind(tolerance.tolerated.map(|(_, missing)| missing))
             .execute(&mut *tx)
             .await?;
             expect_one(updated.rows_affected(), "contracts")?;

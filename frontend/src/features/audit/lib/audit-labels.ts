@@ -85,6 +85,8 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "finance.account.restore": "Conta restaurada",
   "finance.account.transfer": "Transferência entre contas",
   "finance.contract.close": "Encerramento de contrato",
+  "finance.contract.tolerance_percent": "Tolerância do contrato em percentual",
+  "finance.contract.reopen": "Reabertura de contrato",
   "finance.contract.tolerate": "Diferença do contrato tolerada",
   "finance.contract.tolerance_remove": "Tolerância do contrato retirada",
   "finance.sale.cancel": "Cancelamento de venda",

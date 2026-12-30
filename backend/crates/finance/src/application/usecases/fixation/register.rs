@@ -296,6 +296,18 @@ mod tests {
         let receivables = kit.store.live_titles();
         assert_eq!(receivables.len(), 1);
         assert_eq!(receivables[0].amount(), 13_000_000);
+        let dues: Vec<(NaiveDate, i64)> = receivables[0]
+            .installments()
+            .iter()
+            .map(|installment| (installment.due_on(), installment.amount()))
+            .collect();
+        assert_eq!(
+            dues,
+            [
+                (date("2026-04-09"), 7_800_000),
+                (date("2026-04-19"), 5_200_000)
+            ]
+        );
     }
 
     #[tokio::test]

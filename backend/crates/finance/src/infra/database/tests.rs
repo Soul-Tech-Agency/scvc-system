@@ -2074,6 +2074,7 @@ mod purge_and_defaults {
             &selling,
             Some("Soja"),
             category(SystemCategory::GrainSale),
+            selling.due_date(fixation.fixed_on()),
             by_fixation.value().unwrap(),
         )
         .unwrap();

@@ -172,7 +172,9 @@ finance_contract_list                      read       -        Listar contratos
 finance_contract_next_number               read       -        Consultar próximo número de contrato
 finance_contract_register                  write      -        Cadastrar contrato
 finance_contract_remove                    write      soft     Remover contrato
+finance_contract_reopen                    closed     -        -
 finance_contract_tolerance                 write      -        Tolerar diferença do contrato
+finance_contract_tolerance_percent         write      -        Definir a tolerância do contrato em percentual
 finance_contract_update                    write      -        Atualizar contrato
 finance_document_create                    closed     -        -
 finance_document_duplicates                closed     -        -

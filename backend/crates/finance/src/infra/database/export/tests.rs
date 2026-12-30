@@ -1790,7 +1790,7 @@ const CONTRACTS_HEADER: &str = "Id;Tipo;Número;Id do parceiro;Id do produto;Id 
                                 Modalidade de pagamento;Prazo (dias);Data de pagamento;\
                                 Entrega de;Entrega até;Observações;Encerrado em;Criado em;\
                                 Removido em;Contrato por;Valor do contrato;Preço de cada carga;\
-                                Diferença tolerada em;Id de quem tolerou";
+                                Diferença tolerada em;Id de quem tolerou;Falta tolerada (kg ou R$);Tolerância (%);Reaberto em;Id de quem reabriu;Motivo da reabertura";
 const FIXATIONS_HEADER: &str =
     "Id;Id do contrato;Quantidade (kg);Preço por saca;Data da fixação;Criada em";
 const LINKS_HEADER: &str =

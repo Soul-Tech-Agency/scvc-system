@@ -803,6 +803,64 @@ impl Title {
         Ok(())
     }
 
+    /// Adds `value` to the unsettled installment due on `due_on`, or appends one. The others keep
+    /// their numbers, dates and amounts.
+    pub fn grow_due(&mut self, due_on: NaiveDate, value: i64) -> Result<(), DomainError> {
+        if self.is_reimbursed() {
+            return Err(title_has_reimbursement());
+        }
+        cents(i128::from(self.amount()) + i128::from(value))?;
+        let same = self
+            .installments
+            .iter_mut()
+            .find(|installment| installment.due_on == due_on && installment.settled == 0);
+        if let Some(installment) = same {
+            installment.amount += value;
+            return Ok(());
+        }
+        let number = self
+            .installments
+            .iter()
+            .map(Installment::number)
+            .max()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or_else(|| invalid_installments("Parcelas demais."))?;
+        self.installments.push(Installment {
+            number,
+            due_on,
+            amount: value,
+            settled: 0,
+            reimbursement: None,
+        });
+        Ok(())
+    }
+
+    /// Takes `value` off what is not settled: untouched installments before paid ones, those due
+    /// on `due_on` first, then from the last. One left with nothing goes.
+    pub fn release(&mut self, due_on: NaiveDate, value: i64) -> Result<(), DomainError> {
+        if self.is_reimbursed() {
+            return Err(title_has_reimbursement());
+        }
+        if value > self.amount() - self.settled() {
+            return Err(title_has_settlements());
+        }
+        let mut order: Vec<usize> = (0..self.installments.len()).rev().collect();
+        order.sort_by_key(|&index| {
+            let installment = &self.installments[index];
+            (installment.settled > 0, installment.due_on != due_on)
+        });
+        let mut left = value;
+        for index in order {
+            let installment = &mut self.installments[index];
+            let take = (installment.amount - installment.settled).min(left);
+            installment.amount -= take;
+            left -= take;
+        }
+        self.installments.retain(|installment| installment.amount > 0);
+        Ok(())
+    }
+
     pub fn can_shrink(&self, value: i64) -> bool {
         if self.is_reimbursed() {
             return false;

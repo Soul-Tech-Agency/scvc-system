@@ -1360,6 +1360,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contracts/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_reopen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contracts/{id}/tolerance": {
         parameters: {
             query?: never;
@@ -1370,6 +1386,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["finance_contract_tolerance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/contracts/{id}/tolerance-percent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_contract_tolerance_percent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10042,6 +10074,13 @@ export interface components {
             status: string;
             /** @description Absent while the difference is not tolerated. */
             tolerated?: components["schemas"]["ContractToleranceData"] | null;
+            /**
+             * @description The percentage of the contract that may be missing without a warning; absent when none.
+             * @example 0.50
+             */
+            tolerance_percent?: string | null;
+            /** @description Only when something is missing and it fits in `tolerance_percent`. */
+            within_tolerance?: boolean;
             /** Format: int64 */
             uncovered: number | null;
             /** Format: int64 */
@@ -10185,6 +10224,14 @@ export interface components {
             /** Format: date-time */
             at: string;
             by: components["schemas"]["AttachmentMemberData"];
+        };
+        ContractTolerancePercentBody: {
+            /** @example 0.50 */
+            percent?: string | null;
+        };
+        ContractReopenBody: {
+            /** @description Why it is opened again, 10 to 200 characters. */
+            reason: string;
         };
         ContractsTotalsBody: {
             company_kind: components["schemas"]["CompanyKind"];
@@ -32753,6 +32800,101 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_contract_reopen: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional: no body, `{}`, or `charge: null` closes without charging. `charge`, on a purchase contract closed with less delivered than agreed, creates one account receivable from the producer with the closing: `amount` in cents, above 0, and `due_on`, today or later, both always typed (the server never fills an amount) */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractReopenBody"];
+            };
+        };
+        responses: {
+            /** @description The contract, open again: `shortfall` is gone and the unpaid account of the difference is removed. Reopening an open contract changes nothing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractBody"];
+                };
+            };
+            /** @description Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not the owner, an integration key, or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A reason out of 10 to 200 characters (`invalid`, `reason`), or the account of the difference has a payment or a write-off (`contract_shortfall_paid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     finance_contract_tolerance: {
         parameters: {
             query?: never;
@@ -32818,6 +32960,91 @@ export interface operations {
                 };
             };
             /** @description Nothing is missing (`contract_nothing_missing`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_contract_tolerance_percent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The contract's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractTolerancePercentBody"];
+            };
+        };
+        responses: {
+            /** @description The contract with its `tolerance_percent`: a shortage within it gives no warning (`within_tolerance`). No quantity, value, or account changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractBody"];
+                };
+            };
+            /** @description Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `contract:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such contract in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A percentage of 0 or less, above 100, or with more than 2 decimals (`invalid`, `percent`) */
             422: {
                 headers: {
                     [name: string]: unknown;

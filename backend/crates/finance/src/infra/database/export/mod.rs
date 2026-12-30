@@ -894,6 +894,11 @@ struct ContractRow {
     deleted_at: Option<DateTime<Utc>>,
     tolerated_at: Option<DateTime<Utc>>,
     tolerated_by: Option<Uuid>,
+    tolerated_missing: Option<i64>,
+    tolerance_hundredths: Option<i32>,
+    reopened_at: Option<DateTime<Utc>>,
+    reopened_by: Option<Uuid>,
+    reopen_reason: Option<String>,
 }
 
 async fn contracts(
@@ -925,13 +930,19 @@ async fn contracts(
         "Preço de cada carga",
         "Diferença tolerada em",
         "Id de quem tolerou",
+        "Falta tolerada (kg ou R$)",
+        "Tolerância (%)",
+        "Reaberto em",
+        "Id de quem reabriu",
+        "Motivo da reabertura",
     ]);
     each_row(
         conn,
         "SELECT id, kind, number, partner_id, product_id, harvest_id, quantity, agreed_value, pricing,
                 price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
                 delivery_from, delivery_until, notes, closed_at, created_at, deleted_at,
-                tolerated_at, tolerated_by
+                tolerated_at, tolerated_by, tolerated_missing,
+                tolerance_hundredths, reopened_at, reopened_by, reopen_reason
          FROM finance.contracts
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -977,6 +988,20 @@ async fn contracts(
                     .map(CsvField::date_time)
                     .unwrap_or_default(),
                 row.tolerated_by.map(CsvField::uuid).unwrap_or_default(),
+                row.tolerated_missing
+                    .map(|missing| match row.agreed_value {
+                        Some(_) => CsvField::money(missing),
+                        None => kilograms(missing),
+                    })
+                    .unwrap_or_default(),
+                row.tolerance_hundredths
+                    .map(percentage)
+                    .unwrap_or_default(),
+                row.reopened_at.map(CsvField::date_time).unwrap_or_default(),
+                row.reopened_by.map(CsvField::uuid).unwrap_or_default(),
+                row.reopen_reason
+                    .map(CsvField::text)
+                    .unwrap_or_default(),
             ]);
             Ok(())
         },

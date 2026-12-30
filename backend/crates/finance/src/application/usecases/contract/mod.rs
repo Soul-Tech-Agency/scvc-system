@@ -5,6 +5,7 @@ pub mod list;
 pub mod next_number;
 pub mod register;
 pub mod remove;
+pub mod reopen;
 pub mod tolerate;
 pub mod update;
 

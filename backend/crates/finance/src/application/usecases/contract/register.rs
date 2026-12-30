@@ -407,6 +407,8 @@ impl RegisterContractUseCase {
                 }),
             shortfall_title_id: None,
             tolerated: None,
+            tolerance_percent: None,
+            within_tolerance: false,
             brokerage,
             quality_items: quality
                 .map(|quality| quality.items().clone())

@@ -100,7 +100,10 @@ async fn held_by_sale(
         let titles = fixation_titles(repositories, company_id, sale).await?;
         return Ok(match release_fixation_items(sale, &titles) {
             Ok(_) => None,
-            Err(blocking) => titles.into_values().find(|title| title.id() == blocking),
+            Err(blocking) => titles
+                .into_values()
+                .map(|(title, _)| title)
+                .find(|title| title.id() == blocking),
         });
     }
     let mut titles = repositories

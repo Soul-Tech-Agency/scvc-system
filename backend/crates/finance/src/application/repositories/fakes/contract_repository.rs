@@ -283,12 +283,26 @@ impl ContractRepository for FakeFinance {
         &self,
         _company_id: Uuid,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, crate::enterprise::entities::partner_contract::Stamp>, RepositoryError>
-    {
+    ) -> Result<
+        HashMap<Uuid, (crate::enterprise::entities::partner_contract::Stamp, i64)>,
+        RepositoryError,
+    > {
         let state = self.state();
         Ok(ids
             .iter()
             .filter_map(|id| state.tolerances.get(id).map(|stamp| (*id, *stamp)))
+            .collect())
+    }
+
+    async fn tolerance_percents(
+        &self,
+        _company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i32>, RepositoryError> {
+        let state = self.state();
+        Ok(ids
+            .iter()
+            .filter_map(|id| state.tolerance_percents.get(id).map(|value| (*id, *value)))
             .collect())
     }
 

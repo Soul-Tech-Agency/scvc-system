@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isHandledByTheShell } from "@/lib/api/api-error";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { formatCalendarDate, formatDateTime, formatMoney } from "@/lib/formatters";
@@ -75,10 +75,18 @@ import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { PrintContractButton } from "./print-contract-button";
 import { BrokerDueDateDialog } from "./broker-due-date-dialog";
 import { BrokerageSection } from "./contract-brokerage-section";
-import { CloseContractDialog, RemoveContractDialog, RemoveFixationDialog, RemoveLinkDialog } from "./contract-dialogs";
+import {
+  CloseContractDialog,
+  REOPEN_TEXTS,
+  RemoveContractDialog,
+  RemoveFixationDialog,
+  RemoveLinkDialog,
+  ReopenContractDialog,
+} from "./contract-dialogs";
 import { BUYERS_DIALOG_TEXTS, ContractBuyersDialog } from "./contract-buyers-dialog";
 import { BUYERS_TEXTS, rootDiffers } from "./contract-buyers-editor";
 import { ContractNumberDialog } from "./contract-number-dialog";
+import { ContractToleranceDialog, TOLERANCE_PERCENT_TEXTS } from "./contract-tolerance-dialog";
 import { QualityItemsList } from "./quality-items-list";
 import { ContractLinkDialog } from "./contract-link-dialog";
 import { ProgressBar, SackAbbr, invoiceText, partOfText, sacks } from "./contract-parts";
@@ -151,6 +159,16 @@ const TOLERANCE_TEXTS = {
 
 function Notices({ contract, today, onUndo }: { contract: Contract; today: string; onUndo: (() => void) | null }) {
   const notices: ReactNode[] = [];
+  if (contract.within_tolerance) {
+    notices.push(
+      <Alert key="within" variant="info" role="status">
+        <Info aria-hidden="true" />
+        <AlertDescription>
+          {`A falta está dentro da tolerância de ${contract.tolerance_percent?.replace(".", ",")}% do contrato. Os números não mudam.`}
+        </AlertDescription>
+      </Alert>,
+    );
+  }
   if (contract.tolerated) {
     notices.push(
       <Alert key="tolerated" variant="info" role="status">
@@ -613,10 +631,12 @@ type Opened =
   | { kind: "fix" }
   | { kind: "link"; link: ContractLink | null }
   | { kind: "close" }
+  | { kind: "reopen" }
   | { kind: "remove" }
   | { kind: "remove-fixation"; fixation: Fixation }
   | { kind: "remove-link"; link: ContractLink }
   | { kind: "number" }
+  | { kind: "tolerance" }
   | { kind: "buyers" }
   | { kind: "broker-date" };
 
@@ -631,6 +651,7 @@ function ContractView({ contract }: { contract: Contract }) {
   const byValue = progress !== null;
   const toBeFixed = contract.pricing === "to_be_fixed" && !byValue;
   const saleToBeFixed = kind === "sale" && toBeFixed;
+  const isOwner = useIsOwner();
   const can = {
     fix: useCan("fixation:create"),
     removeFixation: useCan("fixation:delete"),
@@ -719,8 +740,14 @@ function ContractView({ contract }: { contract: Contract }) {
     ...(open && can.update
       ? [{ kind: "select" as const, label: "Encerrar contrato", onSelect: () => show({ kind: "close" }) }]
       : []),
-    ...(can.update && short && !contract.tolerated
+    ...(isOwner && contract.closed_at
+      ? [{ kind: "select" as const, label: REOPEN_TEXTS.menu, onSelect: () => show({ kind: "reopen" }) }]
+      : []),
+    ...(can.update && short && !contract.tolerated && !contract.within_tolerance
       ? [{ kind: "select" as const, label: TOLERANCE_TEXTS.tolerate, onSelect: () => void setTolerated(true) }]
+      : []),
+    ...(can.update
+      ? [{ kind: "select" as const, label: TOLERANCE_PERCENT_TEXTS.title, onSelect: () => show({ kind: "tolerance" }) }]
       : []),
     ...(canReadDeliveries
       ? [
@@ -853,7 +880,7 @@ function ContractView({ contract }: { contract: Contract }) {
       {contract.barter ? <BarterSection contract={contract} barter={contract.barter} /> : null}
       <SignedCopiesSection contract={contract} headingRef={copiesHeading} />
       {kind === "sale" ? <QualitySection contract={contract} /> : null}
-      {progress ? <ValueProgressSection progress={progress} open={open} tolerated={Boolean(contract.tolerated)} /> : <ProgressSection contract={contract} />}
+      {progress ? <ValueProgressSection progress={progress} open={open} tolerated={Boolean(contract.tolerated || contract.within_tolerance)} /> : <ProgressSection contract={contract} />}
       {contract.brokerage ? (
         <BrokerageSection
           contract={contract}
@@ -914,6 +941,12 @@ function ContractView({ contract }: { contract: Contract }) {
         onGone={refreshAll}
         onCloseAutoFocus={closeAutoFocus}
       />
+      <ReopenContractDialog
+        target={opened?.kind === "reopen" ? contract : null}
+        open={visible && opened?.kind === "reopen"}
+        onOpenChange={changeVisible}
+        onCloseAutoFocus={closeAutoFocus}
+      />
       <RemoveContractDialog
         target={opened?.kind === "remove" ? contract : null}
         open={visible && opened?.kind === "remove"}
@@ -930,6 +963,11 @@ function ContractView({ contract }: { contract: Contract }) {
         }}
         onGone={refreshAll}
         onCloseAutoFocus={closeAutoFocus}
+      />
+      <ContractToleranceDialog
+        open={visible && opened?.kind === "tolerance"}
+        onOpenChange={changeVisible}
+        contract={opened?.kind === "tolerance" ? contract : null}
       />
       <ContractNumberDialog
         open={visible && opened?.kind === "number"}

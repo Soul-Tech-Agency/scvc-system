@@ -76,7 +76,7 @@ The title a purchase generates (a payable to the producer, of the purchase's net
 | Priced by | The title | Due |
 |---|---|---|
 | A spot price or a typed price, no contract | one per purchase or sale | its date |
-| A contract `Term` (a prazo) | one per purchase or sale; one per fixation for a `ToBeFixed` sale contract | the contract's `payment_due_on` when set, otherwise its date plus `payment_term_days`; never before its date |
+| A contract `Term` (a prazo) | one per purchase or sale; one per fixation for a `ToBeFixed` sale contract | the contract's `payment_due_on` when set, otherwise its date plus `payment_term_days`; never before its date. For a fixation's receivable the date is the later of the fixation and the delivery |
 | A contract `OnFixation` (por fixação) | one per purchase (each one is a fixation of the purchase contract); one per fixation of a sale contract | its date plus `payment_term_days` |
 | A sale's allocation to a `Fixed` contract (#121, not built; see Allocations of a sale in `docs/purchases-sales-withdrawals.md`) | one per allocation; the unallocated remainder priced by hand, one per sale | by the allocation's contract, as the rows below; the remainder, its date |
 | A contract `OnDelivery` (sobre rodas) | one per purchase or sale; one per fixation for a `ToBeFixed` sale contract | its date |
@@ -87,7 +87,7 @@ The title a purchase generates (a payable to the producer, of the purchase's net
 | A service statement (`docs/service-contracts.md`) | one per statement with a total above 0 | the service contract's `Term` (`payment_due_on`, or `issued_on` plus `payment_term_days`, never before `issued_on`) or `OnDelivery` (`issued_on`) |
 
 - A purchase registered with installments keeps them instead (see Registering a purchase).
-- A fixation's receivable has one installment, for the value of the sale items it prices; when a later sale takes quantity from the fixation, the installment grows by that item's value, in the same transaction.
+- A fixation's receivable has one installment per due date, for the value of the sale items it prices. A sale's due date counts from the later of the fixation and its delivery, so no bill starts overdue. A later sale adds to the unsettled installment of its due date, or appends one; installments with a payment, or with a date changed by hand, stay as they are. Undoing a sale takes its value off the unsettled installments first, those of its due date before the others. Bills created before keep their dates.
 - Installments are numbered in due date order.
 - Titles are described in pt-BR, as `Compra de {product} em {dd/mm/aaaa}`, `Venda de {product} em {dd/mm/aaaa}`, `Fixação de {product} em {dd/mm/aaaa}`, `Taxa de secagem e limpeza de {product} em {dd/mm/aaaa}`, `Comissão de corretagem: contrato de {compra|venda} de {product} ({harvest})`, `{tax} retido em {mm/aaaa}`, or `Prestação de serviço de {product} em {dd/mm/aaaa}` (a service statement, in the income category the user chose on it, not a system one).
 - They get the system category (`GrainPurchase` for a purchase, `GrainSale` for a sale or a fixation, `DryingCleaningFee` for a withdrawal or an approved waiver shortfall charge, `BrokerCommission` for a brokerage, `WithheldTax` for a month of a withheld tax).

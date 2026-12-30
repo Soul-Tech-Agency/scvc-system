@@ -226,6 +226,26 @@ describe("ContractPage", () => {
     expect(within(menu).queryByRole("menuitem", { name: "Encerrar contrato" })).not.toBeInTheDocument();
   });
 
+  it("lets the owner reopen a closed contract with a reason", async () => {
+    const bodies: unknown[] = [];
+    serveSaleContract({ ...saleContract, status: "closed", closed_at: "2026-04-02T13:00:00Z" });
+    server.use(
+      http.post("/contracts/{id}/reopen", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: saleContract });
+      }),
+    );
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Reabrir contrato" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Reabrir o contrato?" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da reabertura/ }), "Encerrado por engano.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reabrir contrato" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ reason: "Encerrado por engano." }]));
+  });
+
   it("warns about a past due date and deliveries above the contract", async () => {
     serveContract(() =>
       aContract({
@@ -360,6 +380,26 @@ describe("ContractPage", () => {
     expect(await screen.findByText(/^Diferença tolerada por Ana em /)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Voltar a avisar" })).toBeInTheDocument();
     expect(plain(section("Andamento"))).toContain("Falta entregar9.000,00 de 10.000,00 sc");
+  });
+
+  it("saves the tolerated percentage from the menu", async () => {
+    const bodies: unknown[] = [];
+    serveSaleContract();
+    server.use(
+      http.post("/contracts/{id}/tolerance-percent", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: saleContract });
+      }),
+    );
+    renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Mais ações" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Tolerância em percentual" }));
+    const dialog = await screen.findByRole("dialog", { name: "Tolerância em percentual" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Percentual tolerado/ }), "0,5");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ percent: "0.50" }]));
   });
 
   it("shows dashes, and no warning, for a contract without a quantity", async () => {
