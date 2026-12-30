@@ -8302,6 +8302,8 @@ export interface components {
         };
         /** @enum {string} */
         ApplicationStockStatusData: "requested" | "posted" | "rejected" | "reversal_requested" | "canceled";
+        /** @enum {string} */
+        AppliesToBody: "new_loads" | "unpaid";
         ApprovalData: {
             /**
              * Format: int64
@@ -8834,8 +8836,6 @@ export interface components {
             keeps: number;
             reason: string;
         };
-        /** @enum {string} */
-        AppliesToBody: "new_loads" | "unpaid";
         BrokerageBody: {
             /** @description On a change of broker or rate with nothing paid: `new_loads` replaces (earlier commissions stay as they are), `unpaid` corrects everything unpaid. The assistant and integration keys must say which; ignored when there is nothing to choose. */
             applies_to?: null | components["schemas"]["AppliesToBody"];

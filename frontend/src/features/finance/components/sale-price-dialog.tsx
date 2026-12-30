@@ -92,7 +92,6 @@ export const SALE_PRICE_TEXTS = {
 };
 
 const FAR_FROM_BOARD_PERCENT = 10;
-const PRICE_NOT_CONFIRMED = "price_not_confirmed";
 
 export function farFromBoardText(price: number, board: number): string | null {
   const percent = (Math.abs(price - board) * 100) / board;
@@ -320,7 +319,7 @@ function SalePriceForm({
     const sent = changed.price_per_sack ?? null;
     if (sent !== null && farText(sent) && sent !== confirmedPrice) {
       setConfirmedPrice(sent);
-      throw new ApiError({ status: 0, code: PRICE_NOT_CONFIRMED, message: "" });
+      throw new ApiError({ status: 0, code: UNCONFIRMED_CODE, message: "" });
     }
     const saved = (updated: Sale) => {
       const priced = updated.buyer_id === body.buyer_id ? SALE_PRICE_TEXTS.priced : pricedForText(updated.buyer_name);

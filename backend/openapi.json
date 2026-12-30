@@ -81354,6 +81354,13 @@
           "canceled"
         ]
       },
+      "AppliesToBody": {
+        "type": "string",
+        "enum": [
+          "new_loads",
+          "unpaid"
+        ]
+      },
       "ApprovalData": {
         "type": "object",
         "required": [
@@ -82796,26 +82803,19 @@
         },
         "additionalProperties": false
       },
-      "AppliesToBody": {
-        "type": "string",
-        "enum": [
-          "new_loads",
-          "unpaid"
-        ]
-      },
       "BrokerageBody": {
         "type": "object",
         "properties": {
           "applies_to": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/AppliesToBody"
+                "$ref": "#/components/schemas/AppliesToBody",
+                "description": "On a change of broker or rate with nothing paid: `new_loads` replaces (earlier commissions\nstay as they are), `unpaid` corrects everything unpaid. The assistant and integration keys\nmust say which; ignored when there is nothing to choose."
               },
               {
                 "type": "null"
               }
-            ],
-            "description": "On a change of broker or rate with nothing paid: `new_loads` replaces (earlier commissions stay as they are), `unpaid` corrects everything unpaid. The assistant and integration keys must say which; ignored when there is nothing to choose."
+            ]
           },
           "broker_id": {
             "type": [
