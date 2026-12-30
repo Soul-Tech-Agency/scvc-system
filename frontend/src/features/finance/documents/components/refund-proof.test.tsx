@@ -179,4 +179,53 @@ describe("the proof that the money came back", () => {
     expect(bodies[0]).not.toContain('name="confirm_duplicate"');
     expect(bodies[1]).toContain('name="confirm_duplicate"');
   });
+
+  it("sends the file again when the server no longer finds the proof", async () => {
+    answerUploads(stored);
+    let attempts = 0;
+    server.use(
+      http.delete("/settlements/{id}", ({ response }) => {
+        attempts += 1;
+        calls.push("reverse");
+        return attempts === 1
+          ? response(422).json(errorBody("refund_proof_required", "Anexe o comprovante."))
+          : response(200).json({ data: aSettlement() });
+      }),
+    );
+    const dialog = await show();
+    await choose(dialog);
+    await giveReason();
+    await confirm(dialog);
+    expect(await within(dialog).findByText("Anexe o comprovante.")).toBeInTheDocument();
+
+    await confirm(dialog);
+    await waitFor(() => expect(calls).toEqual(["upload", "reverse", "upload", "reverse"]));
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it("warns of another amount and reverses when it is confirmed again", async () => {
+    const warning = "O comprovante da devolução é de R$ 9,00, e a baixa foi de R$ 10,00. Se está certo, confirme o estorno de novo.";
+    const sent: unknown[] = [];
+    answerUploads(stored);
+    server.use(
+      http.delete("/settlements/{id}", async ({ request, response }) => {
+        sent.push(await request.json());
+        return sent.length === 1
+          ? response(409).json(errorBody("refund_proof_amount_differs", warning))
+          : response(200).json({ data: aSettlement() });
+      }),
+    );
+    const onReversed = vi.fn();
+    const dialog = await show({ onReversed });
+    await choose(dialog);
+    await giveReason("Venda desfeita.");
+    await confirm(dialog);
+    expect(await within(dialog).findByText(warning)).toBeInTheDocument();
+    expect(onReversed).not.toHaveBeenCalled();
+
+    await confirm(dialog);
+    await waitFor(() => expect(onReversed).toHaveBeenCalledOnce());
+    expect(calls).toEqual(["upload"]);
+    expect(sent).toEqual([{ reason: "Venda desfeita." }, { reason: "Venda desfeita.", confirm_refund_amount: true }]);
+  });
 });

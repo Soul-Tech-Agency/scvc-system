@@ -5,6 +5,7 @@ use shared_kernel::{PeriodScope, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::credit_card_repository::CreditChanges;
+use crate::application::repositories::traits::document_repository::RefundFile;
 use crate::application::repositories::traits::paid_by_other_repository::PaidByOtherChanges;
 use crate::application::repositories::traits::service_contract_repository::ServiceChanges;
 use crate::application::repositories::traits::shareholder_repository::ShareholderChanges;
@@ -382,9 +383,7 @@ pub struct Changes {
     /// live mark refuses the purge (`TITLE_HAS_SHAREHOLDER_MARK`), any other mark is a conflict.
     pub purged_title_marks: Vec<Uuid>,
     pub settlements: Vec<Stored<Settlement>>,
-    /// The company and the id of each settlement reversed on the proof that its money came back:
-    /// the commit holds that proof.
-    pub refund_proofs: Vec<(Uuid, Uuid)>,
+    pub refund_proofs: Vec<HeldRefundProof>,
     pub offsets: Vec<Stored<Offset>>,
     pub board_prices: Vec<BoardPrice>,
     pub deleted_board_prices: Vec<BoardPrice>,
@@ -562,6 +561,14 @@ impl Changes {
             ..Self::default()
         }
     }
+}
+
+/// The files a settlement is reversed on: the commit refuses when they are no longer the same.
+#[derive(Debug, Clone)]
+pub struct HeldRefundProof {
+    pub company_id: Uuid,
+    pub settlement_id: Uuid,
+    pub files: Vec<RefundFile>,
 }
 
 #[async_trait]

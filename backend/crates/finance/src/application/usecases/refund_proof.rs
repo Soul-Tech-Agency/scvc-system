@@ -4,8 +4,10 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::commercial::payment_month;
-use super::{Repositories, period_lock, rule};
-use crate::application::repositories::traits::document_repository::{DocumentView, RefundProof};
+use super::{Repositories, brl, period_lock, rule};
+use crate::application::repositories::traits::document_repository::{
+    DocumentView, RefundFile, RefundProof,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::document::LinkTarget;
 use crate::enterprise::entities::settlement::Settlement;
@@ -29,10 +31,29 @@ pub fn asks_proof(origin: TitleOrigin, settlement: &Settlement) -> bool {
 }
 
 /// The proofs of the settlement, or the refusal that asks for one. `there` names the company of
-/// the bill, for who reverses from the company of the account.
-pub fn require(proof: RefundProof, there: Option<&str>) -> Result<Vec<Uuid>, UseCaseError> {
+/// the bill, for who reverses from the company of the account. An amount other than the
+/// payment's is only a warning: the person confirms it.
+pub fn require(
+    proof: RefundProof,
+    there: Option<&str>,
+    paid: i64,
+    confirmed: bool,
+) -> Result<Vec<RefundFile>, UseCaseError> {
     match (proof, there) {
-        (RefundProof::Attached(ids), _) => Ok(ids),
+        (RefundProof::Attached(files), _) => {
+            let proved: Option<i64> = files.iter().map(|file| file.amount).sum();
+            match proved.filter(|proved| *proved != paid && !confirmed) {
+                Some(proved) => Err(UseCaseError::Conflict {
+                    code: "refund_proof_amount_differs",
+                    message: format!(
+                        "O comprovante da devolução é de {}, e a baixa foi de {}. Se está certo, confirme o estorno de novo.",
+                        brl(proved),
+                        brl(paid)
+                    ),
+                }),
+                None => Ok(files),
+            }
+        }
         (RefundProof::OfThePayment, _) => Err(proof_of_the_payment()),
         (RefundProof::Missing, None) => Err(rule(
             "refund_proof_required",
@@ -120,7 +141,7 @@ pub fn refuse_kept(view: &DocumentView, link_id: Option<Uuid>) -> Result<(), Use
     if kept {
         return Err(rule(
             "refund_proof_kept",
-            "Este é o comprovante da devolução de uma baixa estornada. Ele não pode ser desvinculado nem trocado.",
+            "Este é o comprovante da devolução de uma baixa estornada. Ele não pode ser desvinculado, trocado nem alterado.",
         ));
     }
     Ok(())
@@ -273,12 +294,48 @@ mod tests {
 
     #[test]
     fn the_company_of_the_account_is_told_where_the_proof_goes() {
-        let Err(UseCaseError::Domain(DomainError::Rule { code, message })) =
-            require(RefundProof::Missing, Some("Cerealista Pioneiro"))
-        else {
+        let Err(UseCaseError::Domain(DomainError::Rule { code, message })) = require(
+            RefundProof::Missing,
+            Some("Cerealista Pioneiro"),
+            1_000,
+            false,
+        ) else {
             panic!("a missing proof was accepted");
         };
         assert_eq!(code, "refund_proof_required");
         assert!(message.contains("na companhia Cerealista Pioneiro"));
+    }
+
+    fn file(amount: Option<i64>) -> RefundFile {
+        RefundFile {
+            document_id: Uuid::now_v7(),
+            sha256: "a".repeat(64),
+            amount,
+        }
+    }
+
+    #[test]
+    fn an_amount_other_than_the_payment_asks_to_confirm() {
+        let differs = RefundProof::Attached(vec![file(Some(900))]);
+        let Err(UseCaseError::Conflict { code, message }) =
+            require(differs.clone(), None, 1_000, false)
+        else {
+            panic!("another amount passed with no warning");
+        };
+        assert_eq!(code, "refund_proof_amount_differs");
+        assert!(message.contains(&brl(900)) && message.contains(&brl(1_000)));
+        assert!(require(differs, None, 1_000, true).is_ok());
+    }
+
+    #[test]
+    fn the_amounts_of_several_proofs_are_added_and_one_unknown_warns_of_nothing() {
+        for files in [
+            vec![file(Some(1_000))],
+            vec![file(Some(400)), file(Some(600))],
+            vec![file(Some(400)), file(None)],
+            vec![file(None)],
+        ] {
+            assert!(require(RefundProof::Attached(files), None, 1_000, false).is_ok());
+        }
     }
 }

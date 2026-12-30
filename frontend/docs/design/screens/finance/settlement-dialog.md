@@ -132,6 +132,10 @@ COR K6 (user, 2026-12-29). On a broker's payable, with `commission:read` and not
   - Missing: "Anexe o comprovante para continuar." under the field, which takes the focus; nothing is sent. The alert says "A baixa não foi estornada."
   - An upload refused or lost shows its message under the field, and the baixa stays. Confirming again sends the same `Idempotency-Key`. When only the reversal failed, the file is not sent again.
   - A file already attached elsewhere: "Este arquivo já está anexado em outro lugar. Se é mesmo o comprovante da devolução, confirme o estorno de novo.", with the places; the next confirm attaches it anyway.
+  - "Dados do comprovante" (collapsed, optional: date, amount, bank, transaction) below it, closed to edits once the file is sent.
+  - Another amount than the baixa's: the alert says both amounts and "Se está certo, confirme o estorno de novo."; the next confirm reverses.
+  - When the server no longer finds a file already sent, the next confirm sends it again.
+  - "Estornar e lançar de novo" never offers this proof to the new baixa.
   - The same field in "Estornar e lançar de novo" and in the estorno of a baixa paid with another company's account (`intercompany-payment.md`). From the side of the account's company there is no field: the API's message names the company where the proof goes.
 
 **Corrigir uma baixa** is reversing it and opening this dialog filled: `settlement-edit-dialog.md`.

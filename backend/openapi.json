@@ -15809,7 +15809,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on a field, or `field_read_from_file`",
+            "description": "`invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof of a reversed payment)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16012,6 +16012,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The proof of a refund already on another payment, and `confirm_duplicate` was not sent (`possible_duplicate`, with `duplicates` and `restricted_count`), or a change at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PossibleDuplicateBody"
                 }
               }
             }
@@ -30239,7 +30249,7 @@
             }
           },
           "409": {
-            "description": "A change at the same time (`conflict`)",
+            "description": "A change at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -66524,7 +66534,7 @@
             }
           },
           "409": {
-            "description": "The title changed at the same time (`conflict`)",
+            "description": "The title changed at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -100847,6 +100857,10 @@
           "links"
         ],
         "properties": {
+          "confirm_duplicate": {
+            "type": "boolean",
+            "description": "`true`: the person saw the payments of `possible_duplicate` and wants this proof of a refund on these too"
+          },
           "links": {
             "type": "array",
             "items": {
@@ -114419,6 +114433,10 @@
           "reason"
         ],
         "properties": {
+          "confirm_refund_amount": {
+            "type": "boolean",
+            "description": "`true`: the person saw that the amount of the proof of the refund is not the payment's (`refund_proof_amount_differs`) and reverses anyway"
+          },
           "reason": {
             "type": "string",
             "description": "Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies",
@@ -114433,6 +114451,10 @@
           "reason"
         ],
         "properties": {
+          "confirm_refund_amount": {
+            "type": "boolean",
+            "description": "`true`: the person saw that the amount of the proof of the refund is not the payment's (`refund_proof_amount_differs`) and reverses anyway"
+          },
           "reason": {
             "type": "string",
             "description": "Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit",

@@ -7,7 +7,7 @@ import { TextLink } from "@/components/shared/text-link";
 import { useCan } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
 
-import { REFUND_PROOF_CODES } from "../../documents/components/refund-proof";
+import { REFUND_PROOF_CODES, useRefundConfirmation, type RefundProof } from "../../documents/components/refund-proof";
 import { isNotFound } from "../../lib/page-errors";
 import { REVERSAL_REASON } from "../../lib/reversal-reason";
 import { PERIOD_CLOSED } from "../../period-close/lib/errors";
@@ -24,7 +24,7 @@ export type ReverseIntercompanyProps = {
   description: string;
   notice?: ReactNode;
   confirmDisabled?: boolean;
-  beforeReverse?: () => Promise<void>;
+  proof?: RefundProof;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onReversed: () => void;
@@ -41,14 +41,19 @@ export function ReverseIntercompanyDialog({
   description,
   notice,
   confirmDisabled,
-  beforeReverse,
+  proof,
   open,
-  onOpenChange,
+  onOpenChange: changeOpen,
   onReversed,
   onRefresh,
   onCloseAutoFocus,
 }: ReverseIntercompanyProps) {
   const remove = useRemoveIntercompanyPayment(companyId);
+  const confirmation = useRefundConfirmation(proof);
+  const onOpenChange = (next: boolean) => {
+    if (!next) confirmation.reset();
+    changeOpen(next);
+  };
   const canSeeTitles = useCan("title:read");
   const expense = side === "expense";
   const settlementLink =
@@ -86,9 +91,8 @@ export function ReverseIntercompanyDialog({
       reason={REVERSAL_REASON}
       onConfirm={async (reason) => {
         if (!paymentId) return;
-        await beforeReverse?.();
         try {
-          await remove.mutateAsync({ id: paymentId, reason });
+          await confirmation.reverse((flag) => remove.mutateAsync({ id: paymentId, reason, ...flag }));
         } catch (error) {
           if (!isNotFound(error)) throw error;
           notify.info(expense ? REVERSE_TEXTS.expenseGone : REVERSE_TEXTS.accountGone);

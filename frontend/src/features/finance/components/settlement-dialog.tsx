@@ -99,7 +99,7 @@ import {
   receiptSignature,
   type ReceiptFailure,
 } from "../documents/components/receipt-part";
-import { REFUND_PROOF_CODES, useRefundProof } from "../documents/components/refund-proof";
+import { REFUND_PROOF_CODES, useRefundConfirmation, useRefundProof } from "../documents/components/refund-proof";
 import {
   OFFERED_KEY,
   useIntercompanyPayment,
@@ -324,7 +324,7 @@ function SettlementForm({
   const oldDocuments = useTitleDocuments(title.id, {
     enabled: showReceipt && again !== null && (settlementInfoOf(again).documents_count ?? 0) > 0,
   });
-  const oldProofs = oldDocuments.data?.settlements.find((each) => each.settlement_id === again?.id)?.documents ?? [];
+  const oldProofs = oldDocuments.data?.settlements.find((each) => each.settlement_id === again?.id)?.documents.filter((document) => !document.refund) ?? [];
   const [keepProofs, setKeepProofs] = useState(true);
   const keepProofsId = useId();
   const link = useLinkDocument();
@@ -1058,8 +1058,9 @@ export function ReverseSettlementDialog({
 }) {
   const remove = useRemoveSettlement(companyId);
   const proof = useRefundProof(settlement?.refund_proof_required ? settlement.id : null, companyId);
+  const confirmation = useRefundConfirmation(proof);
   const onOpenChange = (next: boolean) => {
-    if (!next) proof.reset();
+    if (!next) confirmation.reset();
     changeOpen(next);
   };
   const offset = settlement?.offset != null;
@@ -1097,7 +1098,7 @@ export function ReverseSettlementDialog({
         }
         notice={failed ? <ErrorAlert message={REVERSE_TEXTS.loadError} onRetry={() => void payment.refetch()} /> : proof.field}
         confirmDisabled={unread || proof.preparing}
-        beforeReverse={proof.send}
+        proof={proof}
         open={open}
         onOpenChange={onOpenChange}
         onReversed={onReversed}
@@ -1143,9 +1144,8 @@ export function ReverseSettlementDialog({
       reason={REVERSAL_REASON}
       onConfirm={async (reason) => {
         if (!settlement) return;
-        await proof.send();
         try {
-          await remove.mutateAsync({ id: settlement.id, reason });
+          await confirmation.reverse((flag) => remove.mutateAsync({ id: settlement.id, reason, ...flag }));
         } catch (error) {
           if (!isNotFound(error)) throw error;
           notify.info(offset ? SETTLEMENT_TEXTS.offsetGone : SETTLEMENT_TEXTS.gone);

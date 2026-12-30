@@ -23,9 +23,8 @@ use crate::application::usecases::refund_proof;
 use crate::application::usecases::staged_upload::document_key;
 use crate::application::usecases::{conflict, rule};
 use crate::enterprise::entities::document::{
-    Document, DocumentLink, FieldInput, InvoiceFields, LIMIT_PER_TARGET, LinkTarget, Satellite,
-    VersionUpload, check_targets, description, file_name, limit_reached, offset_has_no_payment,
-    target_reversed,
+    Document, DocumentLink, FieldInput, InvoiceFields, LinkTarget, Satellite, VersionUpload,
+    check_targets, description, file_name, limit_reached, offset_has_no_payment, target_reversed,
 };
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::doc_type::DocType;
@@ -173,7 +172,7 @@ pub async fn checked_targets(
         if target.settlement_offset && doc_type.is_payment_proof() {
             return Err(offset_has_no_payment().into());
         }
-        if target.visible_links >= LIMIT_PER_TARGET {
+        if target.is_full(refund) {
             return Err(limit_reached().into());
         }
     }

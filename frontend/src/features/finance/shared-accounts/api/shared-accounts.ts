@@ -173,10 +173,10 @@ export function useRemoveIntercompanyRefund(companyId?: string) {
 export function useRemoveIntercompanyPayment(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, reason }: Reversal) => {
+    mutationFn: async ({ id, ...body }: Reversal) => {
       await api.DELETE("/intercompany-payments/{id}", {
         params: { path: { id } },
-        body: { reason },
+        body,
         headers: companyHeaders(companyId),
       });
     },
