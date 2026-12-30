@@ -234,6 +234,13 @@ impl SalaryMonthGuard {
     }
 }
 
+pub fn launches_salary(changes: &Changes) -> bool {
+    changes
+        .employee_payments
+        .iter()
+        .any(|change| matches!(change, Stored::New(payment) if payment.is_scheduled_salary()))
+}
+
 /// The employee's repeating lines a decision was made on. The unit of work takes their lock before
 /// the salary month's and refuses the commit with `SALARY_MONTH_CHANGED` when they are no longer
 /// at `version` (`None`: the employee had none).

@@ -10,7 +10,7 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::repositories::traits::time_sheet_closing_repository::TimeSheetClosingRepository;
-use crate::application::usecases::subjects;
+use crate::application::usecases::{closed_months_of, subjects};
 use crate::enterprise::entities::time_punch::TimePunch;
 
 pub struct CheckRoleRequest {
@@ -74,15 +74,27 @@ impl CheckRoleUseCase {
             .ok_or(UseCaseError::NotFound("employee"))?;
         let before = punch.clone();
         punch.check_role(request.accept, request.reason.as_deref(), user_id, now)?;
-        let months = closed_months_untouched(
-            self.time_punch_repository.as_ref(),
-            self.time_sheet_closing_repository.as_ref(),
-            &employee,
-            Some(&before),
-            &punch,
-            now,
-        )
-        .await?;
+        let months = if request.accept {
+            closed_months_of(
+                self.time_sheet_closing_repository.as_ref(),
+                actor.company_id(),
+                &[employee.id()],
+            )
+            .await?
+            .remove(&employee.id())
+            .unwrap_or_default()
+            .months()
+        } else {
+            closed_months_untouched(
+                self.time_punch_repository.as_ref(),
+                self.time_sheet_closing_repository.as_ref(),
+                &employee,
+                Some(&before),
+                &punch,
+                now,
+            )
+            .await?
+        };
 
         let reason = punch
             .choice()
@@ -222,25 +234,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_closed_month_never_changes() {
+    async fn a_closed_month_accepts_the_choice_and_never_changes_its_hours() {
         let world = World::new();
         let punch = picked(&world, at(date("2025-10-16"), "07:00"));
         world.close_month(&world.jose, "2025-10");
 
-        for accept in [true, false] {
-            assert_eq!(
-                rule_code(
-                    usecase(&world)
-                        .handle(
-                            &owner(world.company_id),
-                            request(punch.id(), accept, Some("Era a saída"))
-                        )
-                        .await
-                ),
-                "month_closed"
-            );
-        }
+        let hours = minutes(&world);
+        let owner = owner(world.company_id);
+
+        let back = usecase(&world)
+            .handle(&owner, request(punch.id(), false, Some("Era a saída")))
+            .await;
+        assert_eq!(rule_code(back), "month_closed");
         assert!(world.store.punch(punch.id()).unwrap().role_to_check());
+
+        usecase(&world)
+            .handle(&owner, request(punch.id(), true, None))
+            .await
+            .unwrap();
+        assert!(!world.store.punch(punch.id()).unwrap().role_to_check());
+        assert_eq!(minutes(&world), hours);
     }
 
     #[tokio::test]

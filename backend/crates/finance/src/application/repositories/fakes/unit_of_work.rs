@@ -23,7 +23,7 @@ use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_G
 use crate::application::repositories::traits::unit_of_work::{
     ACCOUNT_NAME_IN_USE, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE, Changes,
     PURCHASE_REQUEST_HAS_EXPENSE, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard,
-    Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
+    Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, launches_salary,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -1162,18 +1162,19 @@ fn check_salary_month(
     if seen != *guard {
         return Err(changed());
     }
-    let settled = changes.employee_payments.iter().any(|change| match change {
-        Stored::Changed(payment) if payment.is_canceled() => {
-            let origin = TitleOrigin::EmployeePayment(payment.id());
-            state.titles.iter().any(|title| {
-                title.origin() == origin
-                    && state.settlements.iter().any(|settlement| {
-                        settlement.title_id() == title.id() && !settlement.is_removed()
-                    })
-            })
-        }
-        _ => false,
-    });
+    let paid = |payment_id: uuid::Uuid| {
+        let origin = TitleOrigin::EmployeePayment(payment_id);
+        state.titles.iter().any(|title| {
+            title.origin() == origin
+                && state.settlements.iter().any(|settlement| {
+                    settlement.title_id() == title.id() && !settlement.is_removed()
+                })
+        })
+    };
+    let settled = (launches_salary(changes) && seen.scheduled.iter().any(|(id, _)| paid(*id)))
+        || changes.employee_payments.iter().any(|change| {
+            matches!(change, Stored::Changed(payment) if payment.is_canceled() && paid(payment.id()))
+        });
     if settled {
         return Err(changed());
     }

@@ -47,10 +47,17 @@ impl SheetDay {
         self.pairs.iter().any(Pair::long)
     }
 
-    pub fn has_role_to_check(&self) -> bool {
+    pub fn roles_to_check(&self) -> usize {
         self.pairs
             .iter()
-            .any(|pair| pair.entrada().to_check || pair.saida().is_some_and(|saida| saida.to_check))
+            .flat_map(|pair| [Some(pair.entrada()), pair.saida()])
+            .flatten()
+            .filter(|mark| mark.to_check)
+            .count()
+    }
+
+    pub fn has_role_to_check(&self) -> bool {
+        self.roles_to_check() > 0
     }
 
     pub fn worked(&self) -> bool {

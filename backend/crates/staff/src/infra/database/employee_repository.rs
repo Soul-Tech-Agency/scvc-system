@@ -13,6 +13,7 @@ use crate::application::repositories::traits::employee_repository::{
     EmployeeFilter, EmployeeRepository, StatusFilter,
 };
 use crate::enterprise::entities::employee::{Employee, EmployeeRecord};
+use crate::enterprise::value_objects::calendar::end_of;
 use crate::enterprise::value_objects::employment_kind::EmploymentKind;
 use crate::enterprise::value_objects::salary::{SalaryTerms, SalaryTermsRecord};
 
@@ -456,6 +457,8 @@ pub(super) async fn insert_employee(
 
 /// The `UPDATE` with the version read; it also takes the employee row's lock. A changed or undone
 /// `terminated_on` clears `termination_published_at`, so the date in force is published again.
+/// Under the row's lock, a punch after his last day, made since the dismissal was decided, is a
+/// conflict.
 pub(super) async fn update_employee(
     conn: &mut PgConnection,
     employee: &Employee,
@@ -482,6 +485,25 @@ pub(super) async fn update_employee(
     .await?;
     if updated.rows_affected() != 1 {
         return Err(conflict("staff.employees"));
+    }
+    if let Some(last_day) = employee
+        .terminated_on()
+        .filter(|_| employee.deleted_at().is_none())
+    {
+        let punched_after: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM staff.time_punches
+               WHERE company_id = $1 AND employee_id = $2 AND NOT disregarded
+                 AND punched_at >= $3)",
+        )
+        .bind(employee.company_id())
+        .bind(employee.id())
+        .bind(end_of(last_day))
+        .fetch_one(&mut *conn)
+        .await?;
+        if punched_after {
+            return Err(conflict("staff.employees"));
+        }
     }
     Ok(())
 }

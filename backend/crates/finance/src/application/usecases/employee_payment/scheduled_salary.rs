@@ -34,8 +34,8 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 /// The code of a business refusal, from the set ADR 0015 gives `staff`: `partner_not_employee`,
 /// `not_found` (the partner or the category, in the event's company), `category_kind_mismatch`,
-/// `invalid` (any field), and `paid_by_hand` (decided in `attempt`, ADR 0015 C1-S1b). Anything
-/// else (the database, a port that failed) is transient and
+/// `invalid` (any field), and `paid_by_hand` (ADR 0015 C1-S1b) and `another_salary_paid`, both
+/// decided in `attempt`. Anything else (the database, a port that failed) is transient and
 /// returned so the outbox redelivers.
 fn refusal_code(error: &UseCaseError) -> Option<String> {
     match error {
@@ -148,11 +148,17 @@ impl RegisterScheduledSalaryUseCase {
                     payment.reference_month(),
                     &registered,
                 );
-                let paid_by_hand = guard.manual_registered;
+                let refusal = if guard.manual_registered {
+                    Some("paid_by_hand")
+                } else if self.another_paid(company_id, &guard).await? {
+                    Some("another_salary_paid")
+                } else {
+                    None
+                };
                 changes.salary_month = Some(guard);
-                if paid_by_hand {
+                if let Some(code) = refusal {
                     Prepared::Rejected {
-                        code: "paid_by_hand".to_string(),
+                        code: code.to_string(),
                     }
                 } else {
                     deducted = undeducted(&registered);
@@ -286,6 +292,29 @@ impl RegisterScheduledSalaryUseCase {
             return Ok(RegisterScheduledSalaryOutcome::Duplicate);
         }
         Ok(outcome)
+    }
+
+    /// Whether another automatic salary of the month has a payment: launching one more would pay
+    /// the month twice (a kind changed while the old record's salary was being paid).
+    async fn another_paid(
+        &self,
+        company_id: Uuid,
+        month: &SalaryMonthGuard,
+    ) -> Result<bool, UseCaseError> {
+        let origins: Vec<TitleOrigin> = month
+            .scheduled
+            .iter()
+            .map(|(id, _)| TitleOrigin::EmployeePayment(*id))
+            .collect();
+        if origins.is_empty() {
+            return Ok(false);
+        }
+        let titles = self
+            .repositories
+            .titles
+            .by_origins(company_id, &origins)
+            .await?;
+        Ok(titles.iter().any(Title::has_settlements))
     }
 
     /// A redelivered request: the payment exists, so its ids are answered again.
