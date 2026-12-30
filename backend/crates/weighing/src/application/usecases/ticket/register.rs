@@ -1706,6 +1706,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_plate_corrected_by_hand_on_a_ticket_never_posted_waits_and_the_rest_enters() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Rejected).await;
+        UpdateTicketUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &member(world.company_id, &["ticket:update"]),
+                UpdateTicketRequest {
+                    tractor_plate: Some(Some("XYZ9A87".to_string())),
+                    ..UpdateTicketRequest::new(ticket.id(), "Placa digitada errada")
+                },
+            )
+            .await
+            .unwrap();
+        let mut request = world.request();
+        request.tractor_plate = Some("DEF4G56".into());
+        request.scale_code = "48299".into();
+
+        assert_in_stock(usecase(&world).handle(&scale_key(&world), request).await);
+
+        let held = world.store.ticket(ticket.id()).unwrap();
+        assert_eq!(held.tractor_plate().unwrap().as_str(), "XYZ9A87");
+        assert_eq!(held.scale_code(), "48299");
+        let changes = held.pending_scale_change().unwrap().changes();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].field, "tractor_plate");
+
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .send_scale_change_to_review(&[], Vec::new(), Utc::now())
+                .unwrap();
+        });
+        let accepted = accept_change(&world, &ticket).await;
+        assert_eq!(accepted.tractor_plate().unwrap().as_str(), "DEF4G56");
+    }
+
+    #[tokio::test]
     async fn a_resend_of_the_last_version_sent_keeps_a_later_hand_correction() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Rejected).await;

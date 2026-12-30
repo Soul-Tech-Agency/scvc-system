@@ -658,4 +658,5 @@ weighing_ticket_scale_change_decline       write      -        Manter a versão 
 weighing_ticket_scale_removal_keep         write      -        Manter no sistema o ticket excluído na balança
 weighing_ticket_scale_removal_reason_set   write      -        Informar o motivo da exclusão na balança
 weighing_ticket_scale_removal_revert       write      soft     Estornar do estoque o ticket excluído na balança
+weighing_ticket_single_discount_approve    closed     -        -
 weighing_ticket_update                     write      -        Atualizar ticket de pesagem

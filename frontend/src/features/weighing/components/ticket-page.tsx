@@ -47,6 +47,7 @@ import {
   TransportSection,
   WeightsSection,
 } from "./ticket-sections";
+import { SingleDiscountNotice } from "./single-discount";
 import { TicketStatusBlock } from "./ticket-status-block";
 import { ManualTicketSection, manualCreatedLine } from "./manual-ticket-section";
 import { correctionsOf, sourceOf } from "../api/scale-changes";
@@ -288,6 +289,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
       <TicketFacts ticket={ticket} />
       <TransportSection ticket={ticket} onLink={link} />
       <WeightsSection ticket={ticket} />
+      <SingleDiscountNotice ticket={ticket} onRefresh={onRefresh} />
       <DiscountsSection ticket={ticket} />
       <ParticipantsSection ticket={ticket} onLink={link} />
       <HistorySection key={ticket.id} ticket={ticket} />

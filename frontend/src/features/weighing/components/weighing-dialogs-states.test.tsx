@@ -11,6 +11,7 @@ import { server } from "@/test/msw/server";
 import type { Ticket } from "../api/tickets";
 import { aTicket, aTicketParticipant, aTicketProduct } from "../test/factories";
 import { renderPage } from "../test/helpers";
+import { RemoveTicketDialog } from "./stock-dialogs";
 import { ThirdPartyDialog } from "./third-party-dialog";
 import { TicketStatusBlock } from "./ticket-status-block";
 
@@ -366,5 +367,20 @@ describe("TicketStatusBlock waiting", () => {
   it("keeps a non-refusal situation as 'status' even when the person just acted", () => {
     block(aTicket({ stock_status: "reverted" }), { urgent: true });
     expect(screen.getByRole("heading", { level: 2 }).closest("[data-slot='alert']")).toHaveAttribute("role", "status");
+  });
+});
+
+describe("RemoveTicketDialog", () => {
+  const twin = { ticket_id: "t-2", scale_code: "M-1", removed_at_scale: false };
+
+  it.each([
+    ["warns about the next trips beside a typed ticket", false, true],
+    ["says nothing about them beside a marked one", true, false],
+  ])("%s", async (_name, do_not_post, warns) => {
+    const ticket = aTicket({ ...rejected, possible_duplicates: [{ ...twin, do_not_post }] });
+    renderPage(<RemoveTicketDialog ticket={ticket} open onOpenChange={vi.fn()} onRefresh={vi.fn()} onRemoved={vi.fn()} />);
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent?.includes("as próximas viagens deste caminhão")).toBe(warns);
   });
 });

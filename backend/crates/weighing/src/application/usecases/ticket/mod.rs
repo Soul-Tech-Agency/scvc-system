@@ -1,5 +1,6 @@
 pub mod alert_awaiting;
 pub mod apply_stock_result;
+pub mod approve_single_discount;
 pub mod awaiting_alert;
 pub mod check_duplicates;
 pub mod covering_exits;
@@ -357,6 +358,12 @@ impl TicketLabels {
                     tickets
                         .iter()
                         .filter_map(|ticket| ticket.removed_by_user_id()),
+                )
+                .chain(
+                    tickets
+                        .iter()
+                        .filter_map(|ticket| ticket.single_discount_approval())
+                        .map(|approval| approval.user_id),
                 ),
         );
 

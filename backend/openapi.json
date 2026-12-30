@@ -69465,6 +69465,15 @@
             }
           },
           {
+            "name": "single_discount_waiting",
+            "in": "query",
+            "description": "`true`: only the tickets with a single kind of discount that nobody approved yet",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "removed",
             "in": "query",
             "description": "`true`: only the removed tickets; otherwise they are left out",
@@ -71287,6 +71296,130 @@
           },
           "422": {
             "description": "`reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `in_review` (`scale_removal_not_in_review`); or the stock has not answered the ticket yet (`ticket_not_posted`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tickets/{id}/single-discount/approve": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_ticket_single_discount_approve",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`reason`: the description, required, at least 3 characters, technical ceiling of 10.000",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveSingleDiscountBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The ticket with who approved its single discount, when and why; the stock does not change. A later change to the weight of a discount clears the approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:update`, or an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket was changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid `reason` (`invalid`, with `field`), or nothing to approve (`single_discount_not_waiting`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -77677,6 +77810,19 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ApproveSingleDiscountBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Conferido: esta carga só teve umidade"
           }
         },
         "additionalProperties": false
@@ -115920,7 +116066,8 @@
             ]
           },
           "removal": {
-            "$ref": "#/components/schemas/TicketRemovalData"
+            "$ref": "#/components/schemas/TicketRemovalData",
+            "description": "Why and by whom the ticket was removed; absent on a ticket that was not removed"
           },
           "scale_change": {
             "oneOf": [
@@ -116002,6 +116149,10 @@
             "type": "string",
             "format": "date-time"
           },
+          "single_discount": {
+            "$ref": "#/components/schemas/TicketSingleDiscountData",
+            "description": "Only on an inbound ticket with one kind of discount above 0 kg: without an `approval` it waits to be checked"
+          },
           "stock_movement_id": {
             "type": [
               "string",
@@ -116032,7 +116183,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`"
+            "description": "With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`; `null` without `title:read`"
           },
           "stock_status": {
             "$ref": "#/components/schemas/StockStatusData"
@@ -116692,6 +116843,54 @@
               "null"
             ],
             "example": "Ana Souza"
+          }
+        }
+      },
+      "TicketSingleDiscountApprovalData": {
+        "type": "object",
+        "required": [
+          "approved_at",
+          "user_id",
+          "user_name",
+          "reason"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Conferido: esta carga só teve umidade"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          }
+        }
+      },
+      "TicketSingleDiscountData": {
+        "type": "object",
+        "required": [
+          "approval"
+        ],
+        "properties": {
+          "approval": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TicketSingleDiscountApprovalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

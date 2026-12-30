@@ -15,6 +15,7 @@ use super::{WeighingState, present};
 use crate::application::repositories::traits::ticket_repository::{
     PossibleDuplicate, RedoView, ScaleReviewSummary,
 };
+use crate::application::usecases::ticket::approve_single_discount::ApproveSingleDiscountRequest;
 use crate::application::usecases::ticket::covering_exits::ListCoveringExitsRequest;
 use crate::application::usecases::ticket::decide_scale_change::DecideScaleChangeRequest;
 use crate::application::usecases::ticket::get::GetTicketRequest;
@@ -346,6 +347,13 @@ pub struct RemoveTicketBody {
 #[serde(deny_unknown_fields)]
 pub struct UndoDoNotPostBody {
     #[schema(example = "A venda digitada era de outra carga")]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApproveSingleDiscountBody {
+    #[schema(example = "Conferido: esta carga só teve umidade")]
     reason: Option<String>,
 }
 
@@ -1237,6 +1245,22 @@ pub struct TicketRemovalData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct TicketSingleDiscountApprovalData {
+    approved_at: DateTime<Utc>,
+    user_id: Uuid,
+    #[schema(required = true, example = "Ana Souza")]
+    user_name: Option<String>,
+    #[schema(example = "Conferido: esta carga só teve umidade")]
+    reason: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketSingleDiscountData {
+    #[schema(required = true)]
+    approval: Option<TicketSingleDiscountApprovalData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct TicketData {
     id: Uuid,
     #[schema(required = true)]
@@ -1281,7 +1305,7 @@ pub struct TicketData {
     stock_movement_id: Option<Uuid>,
     #[schema(required = true, example = "insufficient_stock")]
     stock_rejection: Option<String>,
-    /// With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`
+    /// With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`; `null` without `title:read`
     #[schema(required = true)]
     stock_rejection_title_id: Option<Uuid>,
     #[schema(required = true)]
@@ -1320,6 +1344,10 @@ pub struct TicketData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     removal: Option<TicketRemovalData>,
+    /// Only on an inbound ticket with one kind of discount above 0 kg: without an `approval` it waits to be checked
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    single_discount: Option<TicketSingleDiscountData>,
     origin: TicketOriginData,
     #[schema(required = true)]
     manual: Option<TicketManualData>,
@@ -1442,7 +1470,9 @@ impl TicketData {
             stock_status: stock.status().into(),
             stock_movement_id: stock.movement_id(),
             stock_rejection: stock.rejection().map(str::to_string),
-            stock_rejection_title_id: stock.rejection_title_id(),
+            stock_rejection_title_id: stock
+                .rejection_title_id()
+                .filter(|_| actor.has("title:read")),
             harvest_id: stock.harvest_id(),
             harvest_name: stock
                 .harvest_id()
@@ -1495,6 +1525,18 @@ impl TicketData {
                     .and_then(|id| labels.user_name(id))
                     .map(str::to_string),
             }),
+            single_discount: ticket
+                .has_single_discount()
+                .then(|| TicketSingleDiscountData {
+                    approval: ticket.single_discount_approval().map(|approval| {
+                        TicketSingleDiscountApprovalData {
+                            approved_at: approval.at,
+                            user_id: approval.user_id,
+                            user_name: labels.user_name(approval.user_id).map(str::to_string),
+                            reason: approval.reason.clone(),
+                        }
+                    }),
+                }),
             origin: match manual {
                 Some(_) => TicketOriginData::Manual,
                 None => TicketOriginData::Scale,
@@ -1602,6 +1644,8 @@ pub struct TicketListQuery {
     origin: Option<String>,
     possible_duplicate: Option<bool>,
     do_not_post: Option<bool>,
+    /// `true`: only the tickets with a single kind of discount that nobody approved yet
+    single_discount_waiting: Option<bool>,
     /// `true`: only the removed tickets; otherwise they are left out
     removed: Option<bool>,
 }
@@ -1798,6 +1842,7 @@ pub async fn list(
                 origin: query.origin,
                 possible_duplicate: query.possible_duplicate,
                 do_not_post: query.do_not_post,
+                single_discount_waiting: query.single_discount_waiting,
                 removed: query.removed,
             },
         )
@@ -2192,6 +2237,48 @@ pub async fn undo_do_not_post(
         .handle(
             &actor,
             UndoDoNotPostRequest {
+                id,
+                reason: body.reason.unwrap_or_default(),
+            },
+        )
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/tickets/{id}/single-discount/approve",
+    operation_id = "weighing_ticket_single_discount_approve",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    request_body(content = ApproveSingleDiscountBody, description = "`reason`: the description, required, at least 3 characters, technical ceiling of 10.000"),
+    responses(
+        (status = 200, description = "The ticket with who approved its single discount, when and why; the stock does not change. A later change to the weight of a discount clears the approval", body = TicketBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "Invalid `reason` (`invalid`, with `field`), or nothing to approve (`single_discount_not_waiting`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn approve_single_discount(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ApproveSingleDiscountBody>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .approve_single_discount
+        .handle(
+            &actor,
+            ApproveSingleDiscountRequest {
                 id,
                 reason: body.reason.unwrap_or_default(),
             },

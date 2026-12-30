@@ -94,10 +94,16 @@ pub(super) async fn possible_duplicates(
                     AND k.posted_anyway_for IS DISTINCT FROM compared.load_key
                     AND (s.kind <> 'scale'
                          OR (SELECT count(*) FILTER (WHERE rs.kind = 'scale'
-                                     AND r.deleted_at IS NOT NULL AND rk.stock_status = 'rejected'
-                                     AND rk.stock_rejection = $3)
+                                     AND r.deleted_at > o.created_at
+                                     AND rk.stock_status = 'rejected'
+                                     AND rk.stock_rejection = $3
+                                     AND NOT EXISTS (
+                                       SELECT 1 FROM weighing.ticket_scale_removals sr
+                                       WHERE sr.ticket_id = r.id AND sr.returned_at IS NULL
+                                         AND sr.reason IS DISTINCT FROM 'duplicate'))
                                     < count(*) FILTER (WHERE rs.kind <> 'scale'
                                      AND r.deleted_at IS NULL
+                                     AND r.created_at >= o.created_at
                                      AND rk.stock_status
                                          IN ('requested', 'posted', 'reversal_requested'))
                              FROM weighing.tickets r

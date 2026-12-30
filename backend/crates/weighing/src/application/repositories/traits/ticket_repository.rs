@@ -384,6 +384,8 @@ pub struct TicketFilter {
     pub origin: Option<OriginFilter>,
     pub possible_duplicate: Option<bool>,
     pub do_not_post: Option<bool>,
+    /// `Some(true)`: only the tickets with a single kind of discount nobody approved yet.
+    pub single_discount_waiting: Option<bool>,
     /// `false` hides the removed tickets; `true` shows only them.
     pub removed: bool,
 }

@@ -557,6 +557,63 @@ async fn once_the_weighed_twin_is_removed_the_next_trips_of_the_truck_go_to_the_
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_ticket_removed_for_another_reason_does_not_free_the_next_trip(pool: PgPool) {
+    let pg = with_linked_codes(&pool).await;
+    let trip = |external_id: &str| RegisterTicketRequest {
+        external_id: external_id.to_string(),
+        ..another(&pg)
+    };
+    let before = pg.import(trip("9002")).await;
+    sqlx::query(
+        "UPDATE weighing.ticket_stock
+         SET stock_status = 'rejected', stock_rejection = 'possible_duplicate'
+         WHERE ticket_id = $1",
+    )
+    .bind(before.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let remove = async |id: Uuid, minutes: i32| {
+        sqlx::query(
+            "UPDATE weighing.tickets SET deleted_at = now() + make_interval(mins => $2)
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(minutes)
+        .execute(&pool)
+        .await
+        .unwrap();
+    };
+    remove(before.id(), -60).await;
+    create(&pg, manual(&pg)).await;
+    let tried = pg.import(trip("9003")).await;
+    assert_waits(&tried);
+
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, status, detected_at, reason, reason_set_at, created_at)
+         VALUES ($1, $2, 'in_review', now(), 'test', now(), now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tried.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    remove(tried.id(), 0).await;
+    assert_waits(&pg.import(trip("9004")).await);
+
+    sqlx::query(
+        "UPDATE weighing.ticket_scale_removals SET reason = 'duplicate' WHERE ticket_id = $1",
+    )
+    .bind(tried.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let next = pg.import(trip("9005")).await;
+    assert_eq!(next.stock().status(), StockStatus::Requested);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_typed_ticket_without_a_plate_of_another_day_or_company_holds_nothing(pool: PgPool) {
     let elsewhere = with_linked_codes(&pool).await;
     create(&elsewhere, manual(&elsewhere)).await;

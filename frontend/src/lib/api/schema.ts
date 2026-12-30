@@ -7000,6 +7000,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tickets/{id}/single-discount/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_ticket_single_discount_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/time-punches": {
         parameters: {
             query?: never;
@@ -7870,6 +7886,10 @@ export interface components {
             fee_per_sack?: number | null;
             /** Format: int64 */
             version: number;
+        };
+        ApproveSingleDiscountBody: {
+            /** @example Conferido: esta carga só teve umidade */
+            reason?: string | null;
         };
         AreaBody: {
             data: components["schemas"]["AreaData"];
@@ -20897,6 +20917,7 @@ export interface components {
             participants: components["schemas"]["TicketParticipantData"][];
             possible_duplicates?: components["schemas"]["TicketPossibleDuplicateData"][];
             product: components["schemas"]["TicketProductData"] | null;
+            /** @description Why and by whom the ticket was removed; absent on a ticket that was not removed */
             removal?: components["schemas"]["TicketRemovalData"];
             scale_change: components["schemas"]["ScaleChangeData"] | null;
             scale_changes?: components["schemas"]["ScaleChangeData"][];
@@ -20916,6 +20937,8 @@ export interface components {
             scale_responsible_user_id: string | null;
             /** Format: date-time */
             second_weighing_at: string;
+            /** @description Only on an inbound ticket with one kind of discount above 0 kg: without an `approval` it waits to be checked */
+            single_discount?: components["schemas"]["TicketSingleDiscountData"];
             /** Format: uuid */
             stock_movement_id: string | null;
             stock_negative_balance: components["schemas"]["TicketNegativeBalanceData"] | null;
@@ -20923,7 +20946,7 @@ export interface components {
             stock_rejection: string | null;
             /**
              * Format: uuid
-             * @description With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`
+             * @description With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`; `null` without `title:read`
              */
             stock_rejection_title_id: string | null;
             stock_status: components["schemas"]["StockStatusData"];
@@ -21128,6 +21151,19 @@ export interface components {
             user_id: string | null;
             /** @example Ana Souza */
             user_name: string | null;
+        };
+        TicketSingleDiscountApprovalData: {
+            /** Format: date-time */
+            approved_at: string;
+            /** @example Conferido: esta carga só teve umidade */
+            reason: string;
+            /** Format: uuid */
+            user_id: string;
+            /** @example Ana Souza */
+            user_name: string | null;
+        };
+        TicketSingleDiscountData: {
+            approval: components["schemas"]["TicketSingleDiscountApprovalData"] | null;
         };
         TicketSummaryData: {
             /** Format: int64 */
@@ -73959,6 +73995,8 @@ export interface operations {
                 origin?: string;
                 possible_duplicate?: boolean;
                 do_not_post?: boolean;
+                /** @description `true`: only the tickets with a single kind of discount that nobody approved yet */
+                single_discount_waiting?: boolean;
                 /** @description `true`: only the removed tickets; otherwise they are left out */
                 removed?: boolean;
             };
@@ -75357,6 +75395,101 @@ export interface operations {
                 };
             };
             /** @description `reason` or `note` invalid (`invalid`, with `field`); no deletion reason (`scale_removal_reason_required`); the episode is not `in_review` (`scale_removal_not_in_review`); or the stock has not answered the ticket yet (`ticket_not_posted`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_single_discount_approve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `reason`: the description, required, at least 3 characters, technical ceiling of 10.000 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveSingleDiscountBody"];
+            };
+        };
+        responses: {
+            /** @description The ticket with who approved its single discount, when and why; the stock does not change. A later change to the weight of a discount clears the approval */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:update`, or an integration key (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid `reason` (`invalid`, with `field`), or nothing to approve (`single_discount_not_waiting`) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -340,23 +340,27 @@ impl Book {
         }
     }
 
-    /// The taxes of a priced purchase changed: a net commission follows them until its payable
-    /// has a payment.
-    pub fn restate(&mut self, delivery: &Delivery) -> Result<(), UseCaseError> {
+    /// The taxes of a priced purchase changed: a net commission follows them. When that would
+    /// leave the brokerage below what was paid, nothing changes and the new total is returned.
+    pub fn restate(&mut self, delivery: &Delivery) -> Result<Option<i64>, UseCaseError> {
         let Some(index) = self.delivery_index(delivery) else {
-            return Ok(());
+            return Ok(None);
         };
-        if !self.brokerage.on_net()
-            || self.has_settlements()
-            || self.commissions[index].is_pending()
-        {
-            return Ok(());
+        if !self.brokerage.on_net() || self.commissions[index].is_pending() {
+            return Ok(None);
         }
         let delivery = self.based(delivery);
+        let before = self.commissions[index].clone();
         self.commissions[index].revalue(self.brokerage.rate(), &delivery)?;
-        let id = self.commissions[index].id();
-        self.changed.insert(id);
-        Ok(())
+        let total = self.total();
+        if total < self.paid() && self.commissions[index].counted() < before.counted() {
+            self.commissions[index] = before;
+            return Ok(Some(total));
+        }
+        if self.commissions[index] != before {
+            self.changed.insert(before.id());
+        }
+        Ok(None)
     }
 
     pub fn earn(&mut self, delivery: &Delivery) -> Result<Option<Commission>, UseCaseError> {
@@ -923,7 +927,9 @@ pub async fn restate(
         .collect();
     let mut books = books_of_deliveries(repositories, company_id, &origins).await?;
     for book in &mut books {
-        book.restate(delivery)?;
+        if let Some(total) = book.restate(delivery)? {
+            return Err(below_paid(repositories, book, total).await);
+        }
     }
     books.retain(Book::has_changes);
     Ok(books)
@@ -1022,13 +1028,11 @@ pub async fn change_brokerage(
     let mut current = current_book(repositories, contract).await?;
     if current
         .as_ref()
-        .is_some_and(|book| book.owes_a_choice() && leaves(book, patch))
+        .is_some_and(|book| (keeps.is_some() || book.owes_a_choice()) && leaves(book, patch))
     {
         let refused = if actor.caller().assistant_connection_id().is_some() {
             Some(LEFTOVER_ON_SCREEN)
-        } else if actor.user_id().is_some()
-            && !(actor.has("title:read") && actor.has("commission:read"))
-        {
+        } else if !(actor.has("title:read") && actor.has("commission:read")) {
             Some(LEFTOVER_NEEDS_BILLS)
         } else {
             keeps.is_none().then_some(LEFTOVER_REQUIRED)
@@ -1162,10 +1166,13 @@ pub async fn remove_brokerages(
 
 #[cfg(test)]
 mod basis_tests {
+    use shared_kernel::DomainError;
+
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, sacks};
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
 
     #[test]
     fn a_net_percentage_is_taken_on_the_gross_less_the_taxes() {
@@ -1201,5 +1208,93 @@ mod basis_tests {
 
             assert_eq!(commission.value(), Some(wanted));
         }
+    }
+
+    fn net_book(kit: &Kit) -> (Book, Delivery) {
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            1_000,
+            Pricing::Fixed(10_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let mut book = Book::start(
+            &contract,
+            BrokerageTerms {
+                broker_id: kit.broker,
+                rate: CommissionRate::Percentage(50),
+                due_on: None,
+                on_net: true,
+            },
+        );
+        let delivery = Delivery {
+            origin: CommissionOrigin::Purchase(Uuid::now_v7()),
+            date: date("2026-03-10"),
+            quantity: sacks(100),
+            gross: Some(1_000_000),
+            withheld: 15_000,
+            alternate: None,
+        };
+        book.earn(&delivery).unwrap().unwrap();
+        (book, delivery)
+    }
+
+    #[test]
+    fn taxes_removed_after_a_payment_still_restate_a_net_commission_never_below_the_paid() {
+        let kit = Kit::new();
+        let (mut book, delivery) = net_book(&kit);
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 4_925);
+        book.payable = Some(kit.pay(&title, 100));
+        let untaxed = Delivery {
+            withheld: 0,
+            ..delivery
+        };
+
+        assert_eq!(book.restate(&untaxed).unwrap(), None);
+        assert_eq!(book.total(), 5_000);
+
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 5_000);
+        book.payable = Some(kit.pay(&title, 5_000));
+
+        assert_eq!(book.restate(&delivery).unwrap(), Some(4_925));
+        assert_eq!(book.total(), 5_000);
+    }
+
+    #[test]
+    fn undoing_a_purchase_takes_off_its_net_commission() {
+        let kit = Kit::new();
+        let (mut book, delivery) = net_book(&kit);
+
+        book.undo(delivery.origin).unwrap();
+
+        assert_eq!(book.total(), 0);
+    }
+
+    #[test]
+    fn a_net_percentage_is_refused_on_a_sale_contract() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(10_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let terms = BrokerageTerms {
+            broker_id: kit.broker,
+            rate: CommissionRate::Percentage(50),
+            due_on: None,
+            on_net: true,
+        };
+
+        assert!(matches!(
+            check_basis(&contract, terms),
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "on_net",
+                ..
+            }))
+        ));
     }
 }

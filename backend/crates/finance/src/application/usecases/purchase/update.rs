@@ -269,6 +269,7 @@ impl UpdatePurchaseUseCase {
                     .after(json!({
                         "purchase": purchase_json(&purchase),
                         "title_id": title.as_ref().map(|title| title.entity().id()),
+                        "over_contract_excess": excess,
                         "withholding_months": months_json(&months),
                         "commissions": books_json(&books),
                     }))
@@ -348,6 +349,39 @@ mod tests {
         kit.store
             .seed(|state| state.purchases.push(purchase.clone()));
         purchase
+    }
+
+    #[tokio::test]
+    async fn pricing_above_the_contract_asks_and_the_audit_keeps_the_excess() {
+        let kit = Kit::new();
+        let purchase = pending(&kit, Some(kit.harvest.id));
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            60,
+            Pricing::Fixed(6_000),
+            PaymentModality::Term,
+            Some(30),
+            None,
+        );
+        let above = || UpdatePurchaseRequest {
+            id: purchase.id(),
+            contract: Some(ContractInput {
+                contract_id: contract.id(),
+                board_price_id: None,
+            }),
+            ..UpdatePurchaseRequest::default()
+        };
+        let usecase = || UpdatePurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(usecase().handle(&kit.owner(), above()).await.is_err());
+        usecase()
+            .confirming_over_contract(true)
+            .handle(&kit.owner(), above())
+            .await
+            .unwrap();
+
+        let audit = kit.store.actions().pop().unwrap().after.unwrap();
+        assert_eq!(audit["over_contract_excess"], serde_json::json!(sacks(40)));
     }
 
     #[tokio::test]

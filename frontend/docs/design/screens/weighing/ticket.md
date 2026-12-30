@@ -267,6 +267,8 @@ The "Sacas" column exists only when the ticket's product is linked to a grain pr
 
 ### Descontos
 
+**A single discount** (2026-12-29, texts proposed). Above the section, a `warning` alert "Este ticket tem só um tipo de desconto. Confira se não faltou outro." with "Está certo" (`ticket:update`), which opens a dialog that asks for the reason. After it, the alert is neutral: "Desconto único conferido por {nome} em {data}. Motivo: {motivo}". While it waits, the badge "Um só desconto" (`warning`, `TriangleAlert`) sits beside the situation here and in the list. Only when the API sends `single_discount`.
+
 Shown only when the ticket has discounts. One row per discount:
 
 | Column | Content | API field |
@@ -390,7 +392,7 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 
 ### Remover (`ConfirmDialog`, `simple`)
 
-- Title "Remover o ticket {código}?"; text "Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita."; field "Motivo" (required: "Informe o motivo."); buttons "Cancelar" and "Remover".
+- Title "Remover o ticket {código}?"; text "Ele sai da lista de tickets e nunca entra no estoque. A balança não consegue enviá-lo de novo. Esta ação não pode ser desfeita."; on one waiting beside a typed ticket, also "Remova só se for a mesma carga do ticket digitado: depois, as próximas viagens deste caminhão no mesmo dia entram no estoque sem esperar."; field "Motivo" (required: "Informe o motivo."); buttons "Cancelar" and "Remover".
 - Success: toast "Ticket removido." and the page goes to `/balanca/tickets`.
 - Error: `ticket_in_stock` (422) as an `Alert` inside the dialog with the API's message, which already says what to do: "Desfaça o lançamento do ticket no estoque antes de removê-lo."; 409 `conflict` the same way, with the API's message.
 - Call: `DELETE /tickets/{id}` with `{ reason }` (`weighing_ticket_remove`) → 200 with the ticket. The scale's `external_id` stays taken, which is why the confirmation says the scale cannot send it again. A ticket is never deleted for good; the removed ones are in the list's "Removidos" filter.
