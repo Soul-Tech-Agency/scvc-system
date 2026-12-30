@@ -133,6 +133,7 @@ impl finance::StockDirectory for InventoryStockDirectory {
                JOIN inventory.movements m ON m.id = l.movement_id
                WHERE l.company_id = $1
                  AND l.harvest_id = closed.harvest_id
+                 AND l.harvest_id = ANY($2)
                  AND m.created_at > closed.closed_at
                  AND m.origin <> 'harvest_closing'
                  AND NOT (m.origin = 'ticket'
@@ -278,7 +279,7 @@ mod tests {
         }
     }
 
-    async fn line(pool: &PgPool, company_id: Uuid, movement_id: Uuid, harvest_id: Uuid) {
+    async fn line(pool: &PgPool, company_id: Uuid, movement_id: Uuid, harvest_id: Option<Uuid>) {
         sqlx::query(
             "INSERT INTO inventory.movement_lines
                (movement_id, line, company_id, product_id, harvest_id, quantity, cost)
@@ -314,8 +315,11 @@ mod tests {
             (Uuid::now_v7(), "exit", "ticket", Uuid::now_v7(), foreign),
         ] {
             let id = movement(&pool, company, kind, origin, Some(origin_id)).await;
-            line(&pool, company, id, harvest).await;
+            line(&pool, company, id, Some(harvest)).await;
         }
+        let without_harvest =
+            movement(&pool, company_id, "exit", "ticket", Some(Uuid::now_v7())).await;
+        line(&pool, company_id, without_harvest, None).await;
         let now = chrono::Utc::now();
         let closed = |harvest_id, minutes, posted_ticket_ids| finance::ClosedHarvest {
             harvest_id,
@@ -338,7 +342,7 @@ mod tests {
         assert_eq!(found, HashSet::from([moved, again]));
 
         let undone = movement(&pool, company_id, "reversal", "reversal", Some(posted)).await;
-        line(&pool, company_id, undone, own).await;
+        line(&pool, company_id, undone, Some(own)).await;
         let found = directory
             .harvests_moved_since(company_id, &all)
             .await
