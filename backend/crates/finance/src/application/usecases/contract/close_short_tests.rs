@@ -510,3 +510,26 @@ async fn a_contract_whose_charge_was_paid_stays_closed() {
     assert!(message.contains("Estorne o pagamento"), "{message}");
     assert_eq!(charges(&kit).len(), 1);
 }
+
+#[tokio::test]
+async fn a_contract_whose_charge_was_partly_not_charged_stays_closed() {
+    let kit = Kit::new();
+    lousa(&kit, 12_500);
+    let contract = purchase(&kit, PRICE);
+    receive(&kit, contract.id(), 700).await;
+    close(&kit, &kit.owner(), contract.id(), charge(400_000))
+        .await
+        .unwrap();
+    not_charge(&kit, &charges(&kit)[0], 100_000).await;
+    let commits = kit.store.commits();
+
+    let refused = reopen(&kit, &kit.owner(), contract.id()).await;
+
+    let (code, message) = refusal(refused);
+    assert_eq!(code, "contract_shortfall_paid");
+    assert!(message.contains("a baixa"), "{message}");
+    assert_eq!(kit.store.commits(), commits);
+    let [kept]: [Title; 1] = charges(&kit).try_into().unwrap();
+    assert!(!kept.is_reversed());
+    assert_eq!(kept.open_amount(), 300_000);
+}
