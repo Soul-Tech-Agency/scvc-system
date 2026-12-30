@@ -161,12 +161,72 @@ impl SourceDocument {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManualDecision {
+    pub at: DateTime<Utc>,
+    pub user_id: Uuid,
+}
+
+/// What a responsible person decided about a manual ticket.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ManualApproval {
+    /// Typed before the rule existed, which counts as approved.
+    #[default]
+    NotRequired,
+    Waiting,
+    Approved(ManualDecision),
+    Refused(ManualDecision, String),
+}
+
+impl ManualApproval {
+    pub fn restore(
+        required: bool,
+        decision: Option<ManualDecision>,
+        refusal_reason: Option<String>,
+    ) -> Self {
+        match (required, decision, refusal_reason) {
+            (false, ..) => Self::NotRequired,
+            (true, None, _) => Self::Waiting,
+            (true, Some(decision), None) => Self::Approved(decision),
+            (true, Some(decision), Some(reason)) => Self::Refused(decision, reason),
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::NotRequired => "not_required",
+            Self::Waiting => "waiting",
+            Self::Approved(_) => "approved",
+            Self::Refused(..) => "refused",
+        }
+    }
+
+    pub fn is_required(&self) -> bool {
+        *self != Self::NotRequired
+    }
+
+    pub fn decision(&self) -> Option<&ManualDecision> {
+        match self {
+            Self::Approved(decision) | Self::Refused(decision, _) => Some(decision),
+            Self::NotRequired | Self::Waiting => None,
+        }
+    }
+
+    pub fn refusal_reason(&self) -> Option<&str> {
+        match self {
+            Self::Refused(_, reason) => Some(reason),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManualTicketData {
     pub number: i64,
     pub reason: ManualReason,
     pub source_document: Option<SourceDocument>,
     pub created_by_user_id: Uuid,
     pub via_assistant: bool,
+    pub approval: ManualApproval,
 }
 
 impl ManualTicketData {

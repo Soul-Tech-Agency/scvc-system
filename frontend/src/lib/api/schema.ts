@@ -3572,6 +3572,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/manual-tickets/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_manual_ticket_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/manual-tickets/{id}/refuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["weighing_manual_ticket_refuse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me": {
         parameters: {
             query?: never;
@@ -8468,6 +8500,13 @@ export interface components {
             quote_id: string | null;
             /** @example Loja C */
             store_name: string;
+        };
+        ApproveManualTicketBody: {
+            /**
+             * Format: int32
+             * @example 3
+             */
+            version: number;
         };
         ApproveShortfallChargeBody: {
             /**
@@ -15146,6 +15185,29 @@ export interface components {
             data: components["schemas"]["MachineData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /** @description Where a manual ticket is in the approval by a responsible person. */
+        ManualApprovalData: {
+            /** Format: date-time */
+            decided_at: string | null;
+            /** @example Ana Souza */
+            decided_by_name: string | null;
+            /** Format: uuid */
+            decided_by_user_id: string | null;
+            /**
+             * @description Why it was refused
+             * @example O peso não confere com o papel
+             */
+            reason: string | null;
+            status: components["schemas"]["ManualApprovalStatusData"];
+            /**
+             * Format: int32
+             * @description What the approval or the refusal sends back: who decides answers for what they read
+             * @example 3
+             */
+            version: number;
+        };
+        /** @enum {string} */
+        ManualApprovalStatusData: "waiting" | "approved" | "refused";
         /** @description Percentages of the net weight; the system works out the kilograms. */
         ManualDiscountsBody: {
             broken?: string | null;
@@ -18350,6 +18412,15 @@ export interface components {
         ReferencePriceResponseBody: {
             data: components["schemas"]["ReferencePrice"];
         };
+        RefuseManualTicketBody: {
+            /** @example O peso não confere com o papel */
+            reason: string;
+            /**
+             * Format: int32
+             * @example 3
+             */
+            version: number;
+        };
         RegisterAccountBody: {
             bank?: components["schemas"]["BankBody"] | null;
             /** @example bank */
@@ -21045,6 +21116,12 @@ export interface components {
         ScaleReviewSummaryData: {
             /**
              * Format: int64
+             * @description Absent without any
+             * @example 1
+             */
+            awaiting_approval?: number;
+            /**
+             * Format: int64
              * @example 2
              */
             awaiting_links: number;
@@ -23021,6 +23098,8 @@ export interface components {
          *     field.
          */
         TicketManualData: {
+            /** @description Absent on a ticket typed before the approval existed, which counts as approved */
+            approval?: components["schemas"]["ManualApprovalData"];
             /** @example Ana Souza */
             created_by_name?: string | null;
             /** Format: uuid */
@@ -51292,7 +51371,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), or never goes (`skipped`, final weight 0) */
+            /** @description The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), waits for the approval of a responsible person (`rejected` with `awaiting_approval`), or never goes (`skipped`, final weight 0) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -51431,6 +51510,196 @@ export interface operations {
             };
             /** @description More than 60 checks a minute by the user (`too_many_requests`) */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_manual_ticket_approve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `version`: the one in `manual.approval` of the ticket the person read */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveManualTicketBody"];
+            };
+        };
+        responses: {
+            /** @description The manual ticket, approved by the caller, and on its way to the stock (`requested`), unless it needs a person for another reason. A ticket refused before can be approved too */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `manual_ticket:manage` or `ticket:read`, or not a person: an integration key or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket changed since `version` was read, or someone decided at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket is not waiting (`manual_ticket_not_waiting`), or its date or harvest has a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_manual_ticket_refuse: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description `version`: the one in `manual.approval` of the ticket the person read; `reason`: 3 to 10.000 characters */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefuseManualTicketBody"];
+            };
+        };
+        responses: {
+            /** @description The manual ticket, refused with its reason; it is kept, out of the stock, and any correction puts it back to wait */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `manual_ticket:manage` or `ticket:read`, or not a person: an integration key or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket changed since `version` was read, or someone decided at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The ticket is not waiting (`manual_ticket_not_waiting`), or invalid reason (`invalid`, with `field`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -71130,7 +71399,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the ones in `months_closed` and the possible duplicates (`stock_status=rejected&possible_duplicate=false&awaiting_month=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide`: the caller is a user who can decide them (owner or `ticket:update`) */
+            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without closed months, possible duplicates and manual tickets not approved (`stock_status=rejected&possible_duplicate=false&awaiting_month=false&manual_approval=none`); `possible_duplicates` (`possible_duplicate=true`) and `awaiting_approval` (`manual_approval=waiting`) count those, whatever `can_decide` says; `can_decide`: the caller is a user who can decide them (owner or `ticket:update`) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -79322,6 +79591,8 @@ export interface operations {
                 /** @example manual */
                 origin?: string;
                 possible_duplicate?: boolean;
+                /** @example waiting */
+                manual_approval?: string;
                 awaiting_month?: boolean;
                 do_not_post?: boolean;
                 /** @description `true`: only the tickets with one kind of discount, or none, that nobody approved yet */

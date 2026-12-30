@@ -91,6 +91,7 @@ mod tests {
                 awaiting_links: 3,
                 rejected: 0,
                 possible_duplicates: 0,
+                awaiting_approval: 0,
             }
         );
         let other = usecase(&world)

@@ -12,6 +12,9 @@ A ticket a person types with no scale ("Ticket manual", #132). The business rule
 | Motivo do ticket manual | `ManualReason` |
 | Lançado manualmente por | `created_by_user_id` |
 | Criar ticket manual (the permission) | `manual_ticket:create` |
+| Aprovar ticket manual (the permission) | `manual_ticket:manage` |
+| Esperando aprovação | `awaiting_approval` (`ManualApproval::Waiting`) |
+| Recusado na aprovação | `approval_refused` (`ManualApproval::Refused`) |
 | Conferir duplicado | `possible_duplicate` (`docs/stock.md`) |
 
 ## The model
@@ -88,6 +91,21 @@ User, 2026-12-30 (replaces Q-6 and Q-16 (manual)): an inbound manual ticket take
 
   Undo the posting first if the ticket is in the stock. "Corrigir" sends only what changed, so when the weights and percentages are already right there is nothing to send: save a different gross weight and then the right one (two corrections), or send the same `gross_weight_kg` again through the API (`PATCH /tickets/{id}`). Either works all the kilograms out again, and clears them on an exit.
 - The screen shows the same kilograms while the person types (`frontend/src/features/weighing/lib/manual-discounts.ts`, the same cases in both tests); the API's are the ones stored.
+
+## Approval (`DecideManualTicketUseCase`)
+
+User, 2026-12-30: a ticket typed by hand enters the stock only after someone responsible approves it ("Apenas os responsáveis"): an owner, or a member with `manual_ticket:manage` ("Aprovar ticket manual", owner-granted, given to nobody automatically). Each may approve a ticket they typed.
+
+- **Off until no older version runs.** `MANUAL_APPROVAL_ACTIVE` (`register_manual.rs`) is `false`: a manual ticket still goes to the stock at once. Everything else below is on. The version before this one reads a waiting ticket as "Recusado pelo estoque" and its "Relançar" would post it with no approval, so the constant becomes `true` only in a release after this one.
+- **Storage:** `manual_tickets.approval_required`, `approval_decided_at`, `approval_decided_by_user_id`, `approval_refusal_reason`. A ticket created before the rule has `approval_required = false` and counts as approved; no row is rewritten, and correcting it later asks for no approval.
+- **Waiting:** where the ticket would be `Requested` it is `Rejected` with `awaiting_approval`, and no `TicketStockRequested` is published. A ticket that never goes to the stock (final weight 0) doesn't wait.
+- **Approving,** `POST /manual-tickets/{id}/approve` `{ version }`: records who and when and asks for the stock in the same transaction. The possible-duplicate check still runs, so an approved ticket may stop in "Conferir duplicado". It takes the harvest and "Sem safra" the ticket already has; a closed harvest is 422 `manual_ticket_harvest_closed` and the ticket keeps waiting. A closed month is accepted: `inventory` answers `period_closed`, and the ticket enters by itself when the month reopens, with no second approval.
+- **Refusing,** `POST /manual-tickets/{id}/refuse` `{ version, reason }`: the reason follows the "Não cobrar" rule. The ticket stays, `Rejected` with `approval_refused`, and can still be approved.
+- **After a correction,** a refused ticket waits again whatever changed, and an approved one waits again when the correction changes what goes to the stock. `repost` never replaces an approval: 422 `manual_ticket_awaiting_approval` or `manual_ticket_refused`.
+- **Two people at once:** `version` is the ticket's, from `manual.approval.version`. The second gets 409 `conflict` and nothing is written.
+- **Who can't:** the decider also needs `ticket:read`. An integration key gets 403. The assistant gets 403 and the two operations are closed to it.
+- **Reading:** `manual.approval` (`status`, `version`, who, when, the reason) is present only on a ticket that needs approval; `GET /tickets?manual_approval=waiting|refused|none`; `awaiting_approval` in `GET /scale-reviews/summary`, whose `rejected` leaves both codes out.
+- **Audit:** `weighing.ticket.manual_approved` and `weighing.ticket.manual_refused`; the reason is a personal field.
 
 ## Correcting (`UpdateTicketUseCase`, `PATCH /tickets/{id}`)
 

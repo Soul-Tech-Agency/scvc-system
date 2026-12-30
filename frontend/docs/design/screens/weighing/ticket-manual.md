@@ -107,6 +107,8 @@ The same table as `ticket.md`, with these changes:
 | `application_required` | "Defensivo e fertilizante da companhia só saem por aplicação no talhão. Se for venda ou devolução ao fornecedor, corrija o ticket e informe o comprador; se foi usado na lavoura, registre a aplicação." "Corrigir ticket" |
 | `owner_not_found` | "O produtor do ticket não existe mais no sistema. Corrija o ticket, escolha outro produtor e relance." "Corrigir ticket" |
 | the others (`insufficient_stock`, `harvest_not_found`, `invalid`, any other) | as today; where today's text says "Vincule o código…", the manual wording is the one above |
+| Esperando aprovação | "Este ticket foi digitado à mão. Ele só entra no estoque depois que um responsável aprovar." Buttons "Aprovar" (`default`) and "Recusar ticket" (`outline`) for the owner and `manual_ticket:manage`; for the others, "Peça ao dono ou a quem tem a permissão «Aprovar ticket manual»." No "Relançar no estoque" |
+| Recusado na aprovação | "Um responsável recusou este ticket. Ele não entra no estoque.", "Recusado por" (name and time), "Motivo", "Quando alguém corrigir o ticket, ele volta a esperar aprovação."; "Aprovar" for who may |
 | No estoque, Aguardando o estoque, Desfazendo, Lançamento desfeito | as today |
 
 ### New section "Lançamento manual" (AC-17)
@@ -119,6 +121,7 @@ Right under the status block, before "O ticket". A `dl` of `LabeledValue`:
 | Lançado em | `DateTime` | `created_at` |
 | Motivo | the reason's words ("Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel") or, for "Outro", "Outro: {texto}" | `manual.reason`, `manual.reason_text` |
 | Nº do documento de origem | the text, or "—" with the hidden text "não informado" | `manual.source_document` |
+| Aprovado por | the name and the time, only on an approved ticket | `manual.approval` |
 
 The reason's text and the plates are personal fields: they are on this page only, never in a toast or a live message.
 
@@ -135,6 +138,9 @@ The reason's text and the plates are personal fields: they are on this page only
 
 | Dialog | Manual ticket |
 |---|---|
+| Aprovar | `ConfirmDialog` "Aprovar o ticket manual M-12?": what the stock records, and the product, producer, customer, date, plates, weights, discounts and harvest to check against the paper. `POST /manual-tickets/{id}/approve`. Toast "Ticket M-12 aprovado e enviado ao estoque." or, when it stops elsewhere, "Ticket M-12 aprovado. Situação do ticket: Conferir duplicado." |
+| Recusar ticket | `ConfirmDialog` "Recusar o ticket manual M-12?" with "Motivo da recusa", required. `POST /manual-tickets/{id}/refuse`. Toast "Ticket M-12 recusado." |
+| Both, answered 409 `conflict`, 422 `manual_ticket_not_waiting` or 404 | the message in the dialog, only "Fechar", and the page reads the ticket again. After deciding, focus goes to the situation's heading |
 | Desfazer lançamento | as today |
 | Relançar no estoque | as today (the safra picker, the weight line) |
 | Remover | text "Ele sai da lista de tickets e nunca entra no estoque. O número M-12 não será usado de novo. Esta ação não pode ser desfeita." (the sentence about the scale not sending it again is a scale ticket's); the rest as today |

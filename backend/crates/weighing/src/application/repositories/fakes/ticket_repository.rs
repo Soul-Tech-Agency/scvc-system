@@ -13,12 +13,12 @@ use super::paginate;
 use super::store::{FakeAlert, FakeStore};
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    Admission, Admit, AdmitManual, AlertBatch, AlertRequest, AlertSettlement, AutoReversalDigest,
-    AwaitingScale, CapNotice, CoveredTicket, CoveringExit, Decide, DecideMark, DueAlert,
-    DueRemoval, DueScale, DuplicateMatch, Duplicates, ExitChoice, ManualChoices, ManualSlot,
-    NearestExits, OriginFilter, PossibleDuplicate, PresenceVerdict, Recorded, RedoView, RedoWrite,
-    ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
-    TicketKey, TicketRepository,
+    Admission, Admit, AdmitManual, AlertBatch, AlertRequest, AlertSettlement, ApprovalFilter,
+    AutoReversalDigest, AwaitingScale, CapNotice, CoveredTicket, CoveringExit, Decide, DecideMark,
+    DueAlert, DueRemoval, DueScale, DuplicateMatch, Duplicates, ExitChoice, ManualChoices,
+    ManualSlot, NearestExits, OriginFilter, PossibleDuplicate, PresenceVerdict, Recorded, RedoView,
+    RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
+    TicketFilter, TicketKey, TicketRepository,
 };
 use crate::application::usecases::ticket::month_of;
 use crate::enterprise::entities::discount_alias::DiscountAlias;
@@ -340,6 +340,16 @@ impl FakeStore {
             && filter
                 .possible_duplicate
                 .is_none_or(|wanted| ticket.waits_as_possible_duplicate() == wanted)
+            && filter.manual_approval.is_none_or(|wanted| {
+                let found = if ticket.waits_for_approval() {
+                    ApprovalFilter::Waiting
+                } else if ticket.is_refused_in_approval() {
+                    ApprovalFilter::Refused
+                } else {
+                    ApprovalFilter::Clear
+                };
+                found == wanted
+            })
             && filter
                 .awaiting_month
                 .is_none_or(|wanted| ticket.awaits_open_month() == wanted)
@@ -1357,6 +1367,8 @@ impl TicketRepository for FakeStore {
                     ticket.stock().status() == status
                         && !ticket.waits_as_possible_duplicate()
                         && !ticket.awaits_open_month()
+                        && !ticket.waits_for_approval()
+                        && !ticket.is_refused_in_approval()
                 })
                 .count() as i64
         };
@@ -1382,6 +1394,12 @@ impl TicketRepository for FakeStore {
                 .iter()
                 .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
                 .filter(|ticket| ticket.waits_as_possible_duplicate())
+                .count() as i64,
+            awaiting_approval: self
+                .tickets()
+                .iter()
+                .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
+                .filter(|ticket| ticket.waits_for_approval())
                 .count() as i64,
         })
     }

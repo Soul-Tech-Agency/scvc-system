@@ -72,10 +72,14 @@ impl RequestTicketStockUseCase {
         };
         let aliases = TicketAliasMap::load(&self.alias_readers, key.company_id, &[&ticket]).await?;
         let before = stock_json(&ticket);
-        let Some(request) = ticket.request_stock(&aliases.links(&ticket)) else {
+        let request = ticket.request_stock(&aliases.links(&ticket));
+        if request.is_none() && !ticket.waits_for_approval() {
             return Ok(None);
-        };
-        let event = stock_requested(&actor, &ticket, request);
+        }
+        let events: Vec<_> = request
+            .map(|request| stock_requested(&actor, &ticket, request))
+            .into_iter()
+            .collect();
         let action = ActionPerformed::new(
             &actor,
             "weighing.ticket.request_stock",
@@ -84,11 +88,7 @@ impl RequestTicketStockUseCase {
         )
         .before(before)
         .after(stock_json(&ticket));
-        match self
-            .ticket_repository
-            .save(&ticket, &action, &[event])
-            .await
-        {
+        match self.ticket_repository.save(&ticket, &action, &events).await {
             Ok(held) => Ok(Some(held.unwrap_or(ticket))),
             Err(RepositoryError::Conflict(_)) => {
                 tracing::warn!(ticket_id = %ticket.id(), "ticket changed while being sent to the stock");

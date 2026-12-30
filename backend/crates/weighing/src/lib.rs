@@ -57,6 +57,7 @@ pub const PERMISSIONS: &[&str] = &[
     "discount_alias:read",
     "discount_alias:update",
     "manual_ticket:create",
+    "manual_ticket:manage",
 ];
 
 pub const COMPANY_KINDS: &[CompanyKind] = &[CompanyKind::GrainMerchant];
@@ -94,6 +95,7 @@ mod tests {
                 "discount_alias:read",
                 "discount_alias:update",
                 "manual_ticket:create",
+                "manual_ticket:manage",
             ]
         );
     }

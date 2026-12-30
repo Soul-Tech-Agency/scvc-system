@@ -5,6 +5,7 @@ pub mod awaiting_alert;
 pub mod check_duplicates;
 pub mod check_weight;
 pub mod covering_exits;
+pub mod decide_manual;
 pub mod decide_scale_change;
 pub mod dispatch_awaiting_alerts;
 #[cfg(test)]
@@ -78,7 +79,9 @@ use crate::enterprise::entities::ticket_change::FieldValue;
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
 use crate::enterprise::value_objects::manual_discount::ManualDiscount;
-use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, SourceDocument};
+use crate::enterprise::value_objects::manual_ticket::{
+    ManualApproval, ManualTicketData, SourceDocument,
+};
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::weights::kilograms;
@@ -432,7 +435,12 @@ impl TicketLabels {
                     tickets
                         .iter()
                         .filter_map(|ticket| ticket.manual())
-                        .map(|manual| manual.created_by_user_id),
+                        .flat_map(|manual| {
+                            let decision = manual.approval.decision();
+                            [manual.created_by_user_id]
+                                .into_iter()
+                                .chain(decision.map(|decision| decision.user_id))
+                        }),
                 )
                 .chain(
                     tickets
@@ -607,13 +615,27 @@ pub fn manual_ticket_discounts(
 }
 
 pub fn manual_json(manual: &ManualTicketData) -> Value {
-    json!({
+    let mut value = json!({
         "number": manual.number,
         "reason": manual.reason.code(),
         "reason_text": manual.reason.text(),
         "source_document": manual.source_document.as_ref().map(SourceDocument::text),
         "created_by_user_id": manual.created_by_user_id,
         "via_assistant": manual.via_assistant,
+    });
+    if manual.approval.is_required() {
+        value["approval"] = approval_json(&manual.approval);
+    }
+    value
+}
+
+pub fn approval_json(approval: &ManualApproval) -> Value {
+    let decision = approval.decision();
+    json!({
+        "status": approval.as_str(),
+        "decided_at": decision.map(|decision| decision.at),
+        "decided_by_user_id": decision.map(|decision| decision.user_id),
+        "reason": approval.refusal_reason(),
     })
 }
 
@@ -1030,7 +1052,11 @@ fn stock_and_mark_json(ticket: &Ticket) -> Value {
     value
 }
 
-pub const MANUAL_PERSONAL_FIELDS: [&str; 2] = ["/manual/reason_text", "/manual/source_document"];
+pub const MANUAL_PERSONAL_FIELDS: [&str; 3] = [
+    "/manual/reason_text",
+    "/manual/source_document",
+    "/manual/approval/reason",
+];
 
 pub fn personal_fields(tickets: &[&Ticket]) -> Vec<String> {
     if tickets.iter().any(|ticket| ticket.manual().is_some()) {

@@ -61,7 +61,7 @@ const REPOST_TOASTS: Partial<Record<Ticket["stock_status"], string>> = {
 
 export function repostToast(ticket: SituationTicket): string {
   const situation = situationOf(ticket);
-  if (situation === "conferir_duplicado") return settledText(situation);
+  if (situation === "conferir_duplicado" || situation === "esperando_aprovacao") return settledText(situation);
   return REPOST_TOASTS[ticket.stock_status] ?? "Ticket enviado ao estoque.";
 }
 
