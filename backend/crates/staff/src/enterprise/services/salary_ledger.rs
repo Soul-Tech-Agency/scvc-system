@@ -321,7 +321,10 @@ impl Working<'_> {
         }
         for index in 0..self.rows.len() {
             let month = self.rows[index].0.due_month();
-            if self.within(month) && self.rows[index].0.keep_requested() {
+            let stopped = self
+                .history
+                .is_stopped(self.rows[index].0.reference_month());
+            if self.within(month) && !stopped && self.rows[index].0.keep_requested() {
                 self.rows[index].1 = true;
             }
         }
@@ -419,7 +422,13 @@ impl Working<'_> {
         let first = first_due_month(terms.starts_month(), self.employee.admitted_on());
         for index in 0..self.rows.len() {
             let month = self.rows[index].0.due_month();
-            if month < first || !self.within(month) || !due(&self.rows[index].0, now) {
+            if month < first
+                || !self.within(month)
+                || !due(&self.rows[index].0, now)
+                || self
+                    .history
+                    .is_stopped(self.rows[index].0.reference_month())
+            {
                 continue;
             }
             if self.rows[index].0.status() == SalaryLaunchStatus::Rejected
@@ -463,7 +472,8 @@ impl Working<'_> {
             .map(|(row, _)| row.due_month())
             .collect();
         for planned in planned_months(terms.due_rule(), window)? {
-            if held.contains(&planned.due_month) {
+            if held.contains(&planned.due_month) || self.history.is_stopped(planned.reference_month)
+            {
                 continue;
             }
             if paid.contains(&planned.reference_month) {
@@ -534,6 +544,9 @@ impl Working<'_> {
                 continue;
             }
             let reference_month = reference_month_for(month);
+            if self.history.is_stopped(reference_month) {
+                continue;
+            }
             if paid.contains(&reference_month) {
                 // `schedule` already counts the months of the window (up to C + 1); count
                 // each month beyond it once, however many settled months reach it.

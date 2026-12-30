@@ -31,6 +31,8 @@ pub const COMMISSION_BELOW_PAID: &str =
 const COMMISSION_LINK_KEY: &str = "sale_allocation_legacy_links_commission_fkey";
 const COMMISSION_LINKED: &str = "Este contrato tem comissão de uma venda antiga, que fica no histórico. Por enquanto não dá para tirar o corretor, trocar entre valor fixo e comissão por entrega, nem excluir o contrato. Você pode trocar por outro corretor, corrigir o valor da comissão sem mudar o tipo ou encerrar o contrato.";
 
+const ON_NET_UNAVAILABLE: &str = "Esta corretagem é calculada sobre o valor líquido, e esta versão do sistema não faz essa conta. Nada foi salvo.";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RateValueInput {
     Cents(i64),
@@ -374,7 +376,17 @@ impl Book {
             .position(|commission| commission.origin() == origin && commission.status().is_active())
     }
 
+    /// Never computes on the gross what was agreed on the net.
+    fn refuse_on_net(&self) -> Result<(), UseCaseError> {
+        if self.brokerage.on_net() && matches!(self.brokerage.rate(), CommissionRate::Percentage(_))
+        {
+            return Err(rule("brokerage_on_net_unavailable", ON_NET_UNAVAILABLE));
+        }
+        Ok(())
+    }
+
     pub fn earn(&mut self, delivery: &Delivery) -> Result<Option<Commission>, UseCaseError> {
+        self.refuse_on_net()?;
         let Some(commission) = Commission::on_delivery(&self.brokerage, delivery)? else {
             return Ok(None);
         };
@@ -389,6 +401,7 @@ impl Book {
         if !self.commissions[index].is_pending() {
             return Ok(None);
         }
+        self.refuse_on_net()?;
         self.commissions[index].price(gross)?;
         let commission = self.commissions[index].clone();
         self.changed.insert(commission.id());
@@ -531,6 +544,7 @@ impl Book {
         if old == rate {
             return Ok(());
         }
+        self.refuse_on_net()?;
         if old.is_fixed() != rate.is_fixed() {
             self.drop_live();
             if rate.is_fixed() {
@@ -1218,4 +1232,60 @@ pub async fn remove_brokerages(
         books.push(book);
     }
     Ok(books)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::usecases::fixtures::Kit;
+    use crate::enterprise::entities::brokerage::BrokerageRecord;
+    use crate::enterprise::value_objects::payment_modality::PaymentModality;
+    use crate::enterprise::value_objects::pricing::Pricing;
+
+    #[test]
+    fn a_percentage_on_the_net_is_refused_instead_of_computed_on_the_gross() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            2_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        let terms = BrokerageTerms {
+            broker_id: kit.broker,
+            rate: CommissionRate::Percentage(100),
+            due_on: None,
+        };
+        let mut book = Book::start(&contract, terms);
+        book.brokerage = Brokerage::restore(BrokerageRecord {
+            id: Uuid::now_v7(),
+            company_id: contract.company_id(),
+            contract_id: contract.id(),
+            broker_id: kit.broker,
+            rate: terms.rate,
+            due_on: None,
+            ended_at: None,
+            created_at: "2026-03-01T12:00:00Z".parse().unwrap(),
+            on_net: true,
+        });
+
+        let refused = book.earn(&Delivery {
+            origin: CommissionOrigin::Purchase(Uuid::now_v7()),
+            date: "2026-03-10".parse().unwrap(),
+            quantity: 60_000,
+            gross: Some(10_000),
+            alternate: None,
+        });
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "brokerage_on_net_unavailable",
+                ..
+            }))
+        ));
+        assert!(book.commissions.is_empty());
+    }
 }

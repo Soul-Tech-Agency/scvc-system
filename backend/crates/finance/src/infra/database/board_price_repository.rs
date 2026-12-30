@@ -194,7 +194,8 @@ impl BoardPriceRepository for PgBoardPriceRepository {
         Ok(sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM finance.purchase_spot_prices WHERE board_price_id = $1)
                  OR EXISTS (SELECT 1 FROM finance.purchase_items WHERE board_price_id = $1)
-                 OR EXISTS (SELECT 1 FROM finance.sale_items WHERE board_price_id = $1)",
+                 OR EXISTS (SELECT 1 FROM finance.sale_items WHERE board_price_id = $1)
+                 OR EXISTS (SELECT 1 FROM finance.purchase_lousa_references WHERE board_price_id = $1)",
         )
         .bind(id)
         .fetch_one(&self.pool)

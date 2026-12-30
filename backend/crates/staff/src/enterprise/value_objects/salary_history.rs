@@ -10,12 +10,27 @@ use super::month::Month;
 pub struct SalaryHistory {
     /// Ascending by `until`; at most one row per month.
     rows: Vec<(Month, i64)>,
+    /// Reference months a newer version stopped: `(first, last)`, open without a last one.
+    stops: Vec<(Month, Option<Month>)>,
 }
 
 impl SalaryHistory {
     pub fn new(mut rows: Vec<(Month, i64)>) -> Self {
         rows.sort_by_key(|(until, _)| *until);
-        Self { rows }
+        Self {
+            rows,
+            stops: Vec::new(),
+        }
+    }
+
+    pub fn with_stops(self, stops: Vec<(Month, Option<Month>)>) -> Self {
+        Self { stops, ..self }
+    }
+
+    pub fn is_stopped(&self, reference: Month) -> bool {
+        self.stops
+            .iter()
+            .any(|(first, last)| *first <= reference && last.is_none_or(|last| reference <= last))
     }
 
     pub fn rows(&self) -> &[(Month, i64)] {
@@ -45,7 +60,10 @@ impl SalaryHistory {
         if before != new_amount {
             rows.push((start, before));
         }
-        Self { rows }
+        Self {
+            rows,
+            stops: self.stops.clone(),
+        }
     }
 }
 
@@ -70,6 +88,23 @@ mod tests {
             .iter()
             .map(|(month, amount)| (month.to_string(), *amount))
             .collect()
+    }
+
+    #[test]
+    fn a_stop_covers_its_months_and_survives_a_raise() {
+        let history = SalaryHistory::default()
+            .with_stops(vec![
+                (month("2026-02"), Some(month("2026-03"))),
+                (month("2026-06"), None),
+            ])
+            .raised(100, month("2026-04"), 150);
+
+        let stopped: Vec<bool> = ["2026-01", "2026-02", "2026-03", "2026-04", "2027-01"]
+            .iter()
+            .map(|text| history.is_stopped(month(text)))
+            .collect();
+
+        assert_eq!(stopped, [false, true, true, false, true]);
     }
 
     #[test]

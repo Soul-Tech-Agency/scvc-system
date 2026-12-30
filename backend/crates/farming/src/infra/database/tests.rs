@@ -559,6 +559,15 @@ async fn a_colheita_on_a_plantio_removed_meanwhile_is_a_conflict_and_the_company
             .await,
         Err(RepositoryError::Conflict(what)) if what == "plantings_active"
     ));
+    sqlx::query(
+        "INSERT INTO farming.machines (id, company_id, name, kind, created_at)
+         VALUES ($1, $2, 'Trator', 'tractor', now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(s.company_id)
+    .execute(&pool)
+    .await
+    .unwrap();
     let companies = PgCompanyDataRepository::new(pool.clone());
     assert_eq!(
         companies.count(s.company_id).await.unwrap().harvest_records,
@@ -579,6 +588,11 @@ async fn a_colheita_on_a_plantio_removed_meanwhile_is_a_conflict_and_the_company
         .await
         .unwrap();
     assert_eq!(left, 0);
+    let machines: i64 = sqlx::query_scalar("SELECT count(*) FROM farming.machines")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(machines, 0);
 }
 
 #[sqlx::test(migrations = false)]

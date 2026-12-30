@@ -67,6 +67,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                SELECT id FROM farming.applications WHERE company_id = $1
              )",
             "DELETE FROM farming.applications WHERE company_id = $1",
+            "DELETE FROM farming.machines WHERE company_id = $1",
             "DELETE FROM farming.plantings WHERE company_id = $1",
             "DELETE FROM farming.fields WHERE company_id = $1",
             "DELETE FROM farming.properties WHERE company_id = $1",

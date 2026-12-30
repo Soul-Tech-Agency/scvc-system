@@ -95,6 +95,8 @@ impl CompanyStockRepository for PgCompanyStockRepository {
         ) = sqlx::query_as(concat!(
             "WITH actions AS (
                         DELETE FROM inventory.grain_debt_actions WHERE company_id = $1),
+                      dismissals AS (
+                        DELETE FROM inventory.negative_balance_dismissals WHERE company_id = $1),
                       movements AS (DELETE FROM inventory.movements m WHERE ",
             own_movements!(),
             " RETURNING 1),
@@ -218,6 +220,18 @@ mod tests {
         }
         let repository = PgCompanyStockRepository::new(pool.clone());
         let entry_inbox = inbox("inventory.CompanyPurged");
+        for company_id in [purged.company_id(), other.company_id()] {
+            sqlx::query(
+                "INSERT INTO inventory.negative_balance_dismissals
+                   (id, company_id, user_id, product_id, quantity, dismissed_at)
+                 VALUES ($1, $2, $2, $2, -1, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(company_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
 
         let record = |_: &CompanyStockCounts| action(purged.company_id());
         let counts = repository.count(purged.company_id()).await.unwrap();
@@ -242,6 +256,12 @@ mod tests {
         );
         assert_eq!(first, Some(counts));
         assert_eq!(again, None);
+        let dismissed: Vec<Uuid> =
+            sqlx::query_scalar("SELECT company_id FROM inventory.negative_balance_dismissals")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(dismissed, [other.company_id()]);
         assert!(
             repository
                 .count(purged.company_id())

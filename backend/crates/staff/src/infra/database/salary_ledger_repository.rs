@@ -231,7 +231,24 @@ async fn load_history(
         .into_iter()
         .map(|(until, amount)| Ok((Month::restore(until).map_err(corrupt)?, amount)))
         .collect::<Result<Vec<_>, RepositoryError>>()?;
-    Ok(SalaryHistory::new(rows))
+    let stops: Vec<(NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT first_month, last_month FROM staff.salary_stops
+         WHERE company_id = $1 AND employee_id = $2",
+    )
+    .bind(company_id)
+    .bind(employee_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let stops = stops
+        .into_iter()
+        .map(|(first, last)| {
+            Ok((
+                Month::restore(first).map_err(corrupt)?,
+                last.map(Month::restore).transpose().map_err(corrupt)?,
+            ))
+        })
+        .collect::<Result<Vec<_>, RepositoryError>>()?;
+    Ok(SalaryHistory::new(rows).with_stops(stops))
 }
 
 /// Replaces the employee's history by the one a raise computed, under his row's lock.

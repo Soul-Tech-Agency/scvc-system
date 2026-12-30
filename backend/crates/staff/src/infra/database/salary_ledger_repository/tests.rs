@@ -428,6 +428,7 @@ async fn a_removed_employee_gets_his_cancellations_and_is_then_purged(pool: PgPo
         let launch = pg.launch(&carlos, month).await;
         pg.deliver(&pg.registered(&launch)).await;
     }
+    stop_everything(&pg, &carlos).await;
     let purge = PurgeEmployeeUseCase::new(
         pg.employees(),
         pg.punches(),
@@ -482,6 +483,7 @@ async fn a_removed_employee_gets_his_cancellations_and_is_then_purged(pool: PgPo
     ));
     assert_eq!(pg.count("salary_launches").await, 0);
     assert_eq!(pg.count("employee_salaries").await, 0);
+    assert_eq!(pg.count("salary_stops").await, 0);
     let audit = actions(&pool, "staff.employee.purge").await;
     assert_eq!(audit[0]["after"]["salary_launches"], 2);
     let cancels = actions(&pool, "staff.employee.salary_launch_cancel").await;
@@ -563,10 +565,45 @@ async fn the_job_asks_again_a_request_stuck_for_a_day(pool: PgPool) {
     );
 }
 
+async fn stop_everything(pg: &Pg, employee: &Employee) {
+    sqlx::query(
+        "INSERT INTO staff.salary_stops (employee_id, company_id, first_month, reason)
+         VALUES ($1, $2, '2026-01-01', 'x')",
+    )
+    .bind(employee.id())
+    .bind(pg.world.company_id)
+    .execute(&pg.pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_job_launches_no_stopped_month(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    stop_everything(&pg, &carlos).await;
+
+    let run = LaunchSalariesUseCase::new(
+        Arc::new(pg.ledger()),
+        pg.employees(),
+        Arc::new(FakeFinanceDirectory::default()),
+        Arc::new(pg.world.companies()),
+        Arc::new(FixedClock(moment("2026-12-01"))),
+    )
+    .handle(&Caller::system(None), LaunchSalariesRequest)
+    .await
+    .unwrap()
+    .data;
+
+    assert_eq!(run.launched, 0);
+    assert_eq!(pg.count("salary_launches").await, 2);
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_partner_purge_drops_the_terms_and_keeps_the_ledger(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let carlos = pg.carlos().await;
+    stop_everything(&pg, &carlos).await;
 
     pg.deliver(&PartnerPurged {
         partner_id: pg.world.carlos_partner,
@@ -575,6 +612,7 @@ async fn a_partner_purge_drops_the_terms_and_keeps_the_ledger(pool: PgPool) {
     .await;
 
     assert_eq!(pg.count("employee_salaries").await, 0);
+    assert_eq!(pg.count("salary_stops").await, 0);
     assert_eq!(pg.count("salary_launches").await, 2);
     let stored = pg
         .employees()
@@ -588,6 +626,7 @@ async fn a_partner_purge_drops_the_terms_and_keeps_the_ledger(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn a_company_purge_deletes_the_terms_and_the_ledger(pool: PgPool) {
     let pg = Pg::new(&pool).await;
+    stop_everything(&pg, &pg.world.jose).await;
     pg.carlos().await;
     let other = Pg {
         pool: pool.clone(),
@@ -613,6 +652,7 @@ async fn a_company_purge_deletes_the_terms_and_the_ledger(pool: PgPool) {
     let records = actions(&pool, "staff.company_purged").await;
     assert_eq!(records[0]["after"]["salary_launches"], 2);
     assert_eq!(records[0]["after"]["employee_salaries"], 1);
+    assert_eq!(pg.count("salary_stops").await, 0);
 }
 
 // ---------------------------------------------------------------------------------------

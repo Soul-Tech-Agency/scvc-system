@@ -4,10 +4,12 @@ use shared_kernel::PageRequest;
 use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
+use super::board_price_repository::PgBoardPriceRepository;
 use super::company_data_repository::PgCompanyDataRepository;
 use super::export::export_company;
 use super::repositories as pg_repositories;
 use super::testing::{migrate, reapply_after, revert_after};
+use crate::application::repositories::traits::board_price_repository::BoardPriceRepository;
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage,
 };
@@ -500,6 +502,16 @@ async fn the_company_purge_removes_reversals_and_proposals_and_keeps_another_one
         .await;
     let kept = Broker::new(&pool, Uuid::now_v7()).await;
     kept.reverse(&pool).await;
+    for company_id in [kit.company_id, kept.company] {
+        sqlx::query(
+            "INSERT INTO finance.repeating_salary_lines (company_id, employee_id, periods)
+             VALUES ($1, $1, '[]')",
+        )
+        .bind(company_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
 
     PurgeCompanyFinanceUseCase::new(
         Arc::new(PgCompanyDataRepository::new(pool.clone())),
@@ -520,11 +532,42 @@ async fn the_company_purge_removes_reversals_and_proposals_and_keeps_another_one
         "commission_reversals",
         "commissions",
         "titles",
+        "repeating_salary_lines",
     ] {
         let left = rows(&pool, table).await;
         assert_eq!(left.len(), 1, "{table}");
         assert!(left[0].contains(&kept.company.to_string()), "{table}");
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_board_price_kept_as_a_purchase_reference_is_in_use(pool: PgPool) {
+    migrate(&pool).await;
+    let (company_id, board_price_id) = (Uuid::now_v7(), Uuid::now_v7());
+    let prices = PgBoardPriceRepository::new(pool.clone());
+    let before = prices.in_use(company_id, board_price_id).await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    sqlx::query("SET session_replication_role = replica")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.purchase_lousa_references (purchase_id, board_price_id, board_price)
+         VALUES ($1, $2, 100)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(board_price_id)
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    sqlx::query("SET session_replication_role = DEFAULT")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+
+    let after = prices.in_use(company_id, board_price_id).await.unwrap();
+
+    assert_eq!((before, after), (false, true));
 }
 
 #[sqlx::test(migrations = false)]
