@@ -58,13 +58,6 @@ impl RemoveSettlementUseCase {
         self
     }
 
-    /// Lets the tests ask for the proof while a release has it off.
-    #[cfg(test)]
-    pub fn asking_refund_proof(mut self) -> Self {
-        self.refund_proof = true;
-        self
-    }
-
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -221,6 +214,15 @@ impl RemoveSettlementUseCase {
             data: settlement,
             labels: Labels::default(),
         })
+    }
+}
+
+#[cfg(test)]
+impl RemoveSettlementUseCase {
+    /// Lets the tests ask for the proof while a release has it off.
+    pub fn asking_refund_proof(mut self) -> Self {
+        self.refund_proof = true;
+        self
     }
 }
 

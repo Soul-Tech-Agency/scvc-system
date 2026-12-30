@@ -722,7 +722,7 @@ impl CreateDocumentUseCase {
                 permit.description.clone(),
                 permit.user_id,
             )
-            .as_refund(form.refund);
+            .with_refund(form.refund);
             let version = upload.stored(
                 document.id(),
                 1,

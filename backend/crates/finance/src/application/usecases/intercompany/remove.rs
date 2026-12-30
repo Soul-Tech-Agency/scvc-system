@@ -50,13 +50,6 @@ impl RemoveIntercompanyPaymentUseCase {
         self
     }
 
-    /// Lets the tests ask for the proof while a release has it off.
-    #[cfg(test)]
-    pub fn asking_refund_proof(mut self) -> Self {
-        self.refund_proof = true;
-        self
-    }
-
     /// The estorno (ADR 0025 Delta 2 D2.2), answered by the active company's side. B: 403
     /// permission, 404, 422 side purged, 422 no shared owner, 422 settled debt. A, an owner only:
     /// 403, 404, 422 side purged, 422 settled debt; no shared-owner check. One commit removes B's
@@ -276,5 +269,14 @@ impl RemoveIntercompanyPaymentUseCase {
         }
         counterparties.commit(repositories, changes).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+impl RemoveIntercompanyPaymentUseCase {
+    /// Lets the tests ask for the proof while a release has it off.
+    pub fn asking_refund_proof(mut self) -> Self {
+        self.refund_proof = true;
+        self
     }
 }

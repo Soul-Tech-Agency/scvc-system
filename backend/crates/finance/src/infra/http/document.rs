@@ -530,7 +530,7 @@ pub struct CreateDocumentForm {
     confirm_unverified_signature: Option<bool>,
     link_existing: Option<bool>,
     upgrade_existing: Option<bool>,
-    /// `true`: a comprovante that the money of the linked settlements came back, sent before their reversal. Needs `settlement:delete`
+    /// `true`: the money of the linked settlements came back; before their reversal. Needs `settlement:delete`
     refund: Option<bool>,
     /// The typed fields go as parts named after them (`amount`, `paid_on`, `access_key`, ...)
     /// Required without `upload_id`; never both
@@ -1490,7 +1490,7 @@ pub struct LinkTargetBody {
 pub struct LinkDocumentBody {
     /// 1 to 50 targets
     links: Vec<LinkTargetBody>,
-    /// `true`: the person saw the payments of `possible_duplicate` and wants this proof of a refund on these too
+    /// `true`: links in spite of `possible_duplicate`
     #[serde(default)]
     confirm_duplicate: bool,
 }
