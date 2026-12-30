@@ -23,7 +23,7 @@ pub trait ClosedHarvests: Send + Sync {
     ) -> Result<Option<HarvestRef>, UseCaseError>;
 
     /// The harvest with a closing in force that already counted the ticket's load, whatever the
-    /// ticket's date.
+    /// ticket's date. A closing reopened since counts it only while its surplus stands.
     async fn counting(
         &self,
         company_id: Uuid,

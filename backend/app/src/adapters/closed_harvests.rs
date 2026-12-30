@@ -49,21 +49,14 @@ impl weighing::ClosedHarvests for InventoryFinanceClosedHarvests {
         company_id: Uuid,
         ticket_id: Uuid,
     ) -> Result<Option<weighing::HarvestRef>, UseCaseError> {
-        let ids: Vec<Uuid> = finance::ticket_commercial_links(&self.pool, company_id, ticket_id)
-            .await?
-            .into_iter()
-            .filter(|link| link.kind == finance::TicketCommercialLinkKind::HarvestClosing)
-            .filter_map(|link| link.harvest_id)
-            .collect();
+        let ids = finance::find_harvests_counting_ticket(&self.pool, company_id, ticket_id).await?;
         if ids.is_empty() {
             return Ok(None);
         }
-        let in_force =
-            finance::find_harvests_with_closing_in_force(&self.pool, company_id, &ids).await?;
         Ok(inventory::find_harvests(&self.pool, company_id, &ids)
             .await?
             .into_iter()
-            .find(|harvest| in_force.contains(&harvest.id))
+            .next()
             .map(|harvest| weighing::HarvestRef {
                 id: harvest.id,
                 name: harvest.name,
@@ -178,6 +171,34 @@ mod tests {
             harvests.counting(company_id, ticket_id).await.unwrap(),
             None
         );
+    }
+
+    #[sqlx::test]
+    async fn closing_again_without_the_ticket_no_longer_counts_it(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        finance::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let ticket_id = Uuid::now_v7();
+        let harvest_id = harvest_of(&pool, company_id, "Milho 2025/26", "corn").await;
+        close(&pool, company_id, harvest_id, true).await;
+        sqlx::query(
+            "INSERT INTO finance.harvest_closing_tickets
+               (closing_id, ticket_id, product_id, quantity, second_weighing_at)
+             SELECT id, $1, $2, 1000, now() FROM finance.harvest_closings",
+        )
+        .bind(ticket_id)
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+        close(&pool, company_id, harvest_id, false).await;
+
+        let found = InventoryFinanceClosedHarvests::new(pool)
+            .counting(company_id, ticket_id)
+            .await
+            .unwrap();
+
+        assert_eq!(found, None);
     }
 
     #[sqlx::test]
