@@ -85,7 +85,7 @@ describe("visibleNavigation", () => {
     ["Tarefas", ["Minhas tarefas", "Tarefas", "Observações", "Áreas e setores"]],
     ["Fichas e formulários", ["Modelos", "Formulários emitidos"]],
     ["Equipe", ["Funcionários", "Ponto"]],
-    ["Folha", ["Folhas", "Encargos", "Provisões", "Conciliação", "Custo por setor", "Configurações"]],
+    ["Folha", ["Folhas", "Encargos", "Provisões", "Conciliação", "Rateio", "Custo por setor", "Configurações"]],
     ["Cadastros", ["Parceiros"]],
     ["Companhia", ["Dados da companhia", "Membros", "Chaves de integração", "Assistentes conectados"]],
     ["Auditoria", ["Alterações", "Requisições"]],
@@ -175,6 +175,7 @@ describe("visibleNavigation", () => {
       ["/folha/encargos", ["payroll:read", "payroll_guide:manage"]],
       ["/folha/provisoes", "payroll:read"],
       ["/folha/conciliacao", "payroll:read"],
+      ["/folha/rateio", "payroll:read"],
       ["/folha/relatorios/centros-de-custo", ["payroll:read", "payroll_summary:read"]],
       ["/folha/configuracoes", "payroll:read"],
       ["/parceiros", "partner:read"],
@@ -418,7 +419,7 @@ describe("the group Folha", () => {
       ?.items.map((item) => item.label);
 
   it.each(["farm", "grain_merchant"] as const)("shows whole to whoever reads the payroll of a %s, and to nobody else", (kind) => {
-    expect(payroll(kind, "payroll:read")).toEqual(["Folhas", "Encargos", "Provisões", "Conciliação", "Custo por setor", "Configurações"]);
+    expect(payroll(kind, "payroll:read")).toEqual(["Folhas", "Encargos", "Provisões", "Conciliação", "Rateio", "Custo por setor", "Configurações"]);
     expect(payroll(kind, "finance_report:read", "title:read", "employee:read", "employee_payment:read")).toBeUndefined();
     expect(homeHref(kind, restricted("payroll:read"))).toBe("/folha");
   });

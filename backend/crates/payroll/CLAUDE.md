@@ -56,12 +56,6 @@ payroll:create  payroll:read  payroll:update  payroll_guide:manage  payroll_summ
 | `FileStorage` | the kernel's storage, keys `payroll/<company_id>/<document_id>` | `app`'s storage |
 | `StagedUploads` | the kernel's staging area: `claim`, `settle`, `release` (passed to `router_with_uploads`) | `app`'s upload sessions (ADR 0029 S1-A) |
 
-## Public queries
-
-`cost_center_exists(pool, company_id, cost_center_id)` → whether the company has it, not removed: `staff` checks an employee's sector with it, through `app`.
-
-`find_field_costs(pool, employees, finance, company_id, from, to)` → for each talhão with a cost center and each month between the two, both included (each the first day of a month): `field_id`, `month`, `amount` (the employer cost of everyone together, with the center's removed ones) and `single_person`. A person hired twice in the month is one person, and who has no cost there isn't counted. With `single_person` the amount is that person's pay: whoever shows it hides it from who lacks `payroll:read`. It names no employee, `FieldCost` has no `Debug` so an amount never reaches a log, it only reads, and it checks no permission. It reads one month at a time. Nothing uses it yet: it is for `farming` (FAZ F8), through `app`.
-
 ## Derived figures (P4)
 
 - **Charges** (`GET /payroll/charges`, E1-2): groups `fgts` (every run), `social_security` (runs other than the 13th, `period = monthly` guides) and, in December, `social_security_thirteenth` (the `thirteenth_second` run, `period = thirteenth` guides; `period` is fixed at creation); estimate from the profile in effect; actual from the guides' lines by revenue-code component (FGTS Digital without lines counts its personnel title; a DCTFWeb without employer lines = Σ such personnel totals − the group's non-itemized employee INSS and IRRF, once per group, "sem discriminação"); divergence > R$ 1,00; the Funrural and other-tax titles never count.
@@ -75,6 +69,7 @@ payroll:create  payroll:read  payroll:update  payroll_guide:manage  payroll_summ
 
 | File | What it covers | Read it when |
 |---|---|---|
+| `docs/public-queries.md` | what other modules read through `app`: whether a sector exists, the cost of each talhão | changing or using `cost_center_exists` or `find_field_costs` |
 | `docs/import-template.md` | the CSV template, detection, limits, mapping and problems | changing the import |
 | `docs/run-documents.md` | the accountant's PDF: the single request, the file sent in parts, the same bytes twice | changing `POST /payroll/runs/{id}/documents` or its precheck |
 | `docs/data-export.md` | the `folha/` files of the company export | changing a table or the export |

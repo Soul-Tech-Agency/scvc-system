@@ -8,7 +8,7 @@ Companies are always the **active company** (the switcher of the shell); every s
 
 ## 1. The sidebar group "Folha"
 
-In the menu since 2026-12-29 (user), after "Equipe" (`system/navigation.md`), both company kinds. **Built:** Folhas, Encargos, Provisões, Configurações, each with `payroll:read`. Conciliação, Rateio and Relatórios, and every link to them, wait for their pages. Rows (`kinds` both; each row has its own `requires`):
+In the menu since 2026-12-29 (user), after "Equipe" (`system/navigation.md`), both company kinds. **Built:** Folhas, Encargos, Provisões, Conciliação, Rateio and Configurações with `payroll:read`, and "Custo por setor" (`relatorios.md` 3) with `payroll:read` or `payroll_summary:read`. The other reports, and every link to them, wait for their pages. Rows (`kinds` both; each row has its own `requires`):
 
 | Row | Route | Icon | Requires | Spec |
 |---|---|---|---|---|
