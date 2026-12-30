@@ -178,7 +178,9 @@ describe("TitlePage", () => {
     expect(screen.getByRole("link", { name: "Ver a compra" })).toBeInTheDocument();
     expect(screen.queryByText(/Esta conta foi criada por/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Estornar a baixa de 13/10/2026" }));
-    expect(await screen.findByRole("alertdialog")).toHaveTextContent("Depois do estorno, a conta fica em aberto.");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("A operação desta conta foi desfeita: quando não houver mais baixa, a conta fica estornada, sem nada em aberto.");
+    expect(dialog).not.toHaveTextContent("volta a ficar em aberto");
   });
 
   it("redirects a conta opened with the other route", async () => {

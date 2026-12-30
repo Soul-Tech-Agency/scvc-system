@@ -13,6 +13,9 @@ pub struct TransactionEntry {
     pub category_id: Option<Uuid>,
     pub title_id: Option<Uuid>,
     pub counterpart_account_id: Option<Uuid>,
+    /// The money of a reversed payment kept as the customer's credit: no longer of its bill's
+    /// category.
+    pub customer_credit: bool,
 }
 
 /// An account's balance at the start and at the end of a listed period (#111 AC-8c, F-5).

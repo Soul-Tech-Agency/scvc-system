@@ -23,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan } from "@/lib/account/active-company-context";
 import { useActiveCompanyId, useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
-import { formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -267,6 +267,28 @@ function OriginNotices({ title }: { title: TitleDetail }) {
       {title.origin === WITHHELD_TAX_ORIGIN ? <WithheldTaxNotice /> : null}
       {isUndone || SELF_EXPLAINED_ORIGINS.includes(title.origin) ? null : <CreatedByNotice title={title} />}
     </>
+  );
+}
+
+function CustomerCreditNotice({ credits }: { credits: NonNullable<TitleWithPaymentAccount["customer_credits"]> }) {
+  if (credits.length === 0) return null;
+  const total = credits.reduce((sum, credit) => sum + credit.amount, 0);
+  return (
+    <Alert variant="info" role="status">
+      <Info aria-hidden="true" />
+      <AlertDescription className="flex flex-col items-start gap-1">
+        <p>{`Este cliente tem crédito de ${formatMoney(total)}. O valor não é descontado sozinho de nenhuma conta.`}</p>
+        <ul className="flex flex-col gap-1">
+          {credits.map((credit) => (
+            <li key={credit.id} className="wrap-anywhere whitespace-pre-line">
+              {`${formatMoney(credit.amount)}, recebido em ${formatCalendarDate(credit.settled_on)}, da conta a receber `}
+              <TextLink href={titleHref(credit.title_id, "receivable")}>{credit.title_description}</TextLink>
+              {`. ${credit.created_by_name ? `Deixado como crédito por ${credit.created_by_name}. ` : ""}${credit.reason ? `Motivo: ${credit.reason}` : ""}`}
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -1071,6 +1093,7 @@ function TitleView({
         }
       />
       <OriginNotices title={title} />
+      <CustomerCreditNotice credits={title.customer_credits ?? []} />
       <section aria-labelledby="a-conta" className="flex flex-col gap-3">
         <SectionHeading id="a-conta">{TITLE_PAGE_TEXTS.about}</SectionHeading>
         <LabeledValueList>

@@ -176,12 +176,6 @@ describe("Estornar e lançar de novo", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("stays on the bill of an undone sale, which does not close", async () => {
-    serve(bill({ origin: "sale", origin_status: "reverted" }));
-    show();
-    expect(await screen.findByRole("button", { name: "Corrigir a baixa de 25/09/2026" })).toBeInTheDocument();
-  });
-
   it("leaves the conta em aberto when the new payment is given up", async () => {
     const calls = serve();
     show();

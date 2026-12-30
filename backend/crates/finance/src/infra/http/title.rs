@@ -21,6 +21,7 @@ use crate::application::usecases::document::summary::{SettlementBlock, TitleDocu
 use crate::application::usecases::encontro::TitleEncontro;
 use crate::application::usecases::intercompany::both_sides::can_settle_both_sides;
 use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
+use crate::application::usecases::partner_credit::NamedPartnerCredit;
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase, NamedAuthor};
 use crate::application::usecases::title::list::{
     ListTitlesRequest, ListTitlesUseCase, TitleTotals,
@@ -72,9 +73,9 @@ pub struct RegisterTitleBody {
     planting_id: Option<Uuid>,
     /// Only on a payable: the bought purchase request it is the expense of
     purchase_request_id: Option<Uuid>,
-    /// The version of that purchase request the caller saw; when sent, another one refuses the register
+    /// That purchase request's version the caller saw; refused if it is another now
     purchase_request_version: Option<i64>,
-    /// `true`: the person saw the titles of `possible_duplicate_title` and wants to save anyway
+    /// `true`: the person saw the titles of `possible_duplicate_title` and saves anyway
     #[serde(default)]
     confirm_duplicate: bool,
 }
@@ -185,6 +186,9 @@ pub struct TitleSettlementData {
     /// Only in `GET /titles/{id}`, and only `true`: reversing this payment needs the proof that the money came back, and there is none yet. Send it with `POST /documents`, `refund=true`, before the reversal
     #[serde(skip_serializing_if = "Option::is_none")]
     refund_proof_required: Option<bool>,
+    /// Only in `GET /titles/{id}`, and only `true`: the caller may reverse this payment with `keep_as_credit`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    can_keep_as_credit: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -485,6 +489,7 @@ impl TitleDetailData {
                     documents_count: None,
                     receipt_missing: None,
                     refund_proof_required: None,
+                    can_keep_as_credit: None,
                 })
                 .collect(),
         }
@@ -509,6 +514,15 @@ impl TitleDetailData {
     fn with_refund_proofs_missing(mut self, missing: &[Uuid]) -> Self {
         for settlement in &mut self.settlements {
             settlement.refund_proof_required = missing
+                .contains(&settlement.settlement.id())
+                .then_some(true);
+        }
+        self
+    }
+
+    fn with_can_keep_as_credit(mut self, allowed: &[Uuid]) -> Self {
+        for settlement in &mut self.settlements {
+            settlement.can_keep_as_credit = allowed
                 .contains(&settlement.settlement.id())
                 .then_some(true);
         }
@@ -713,6 +727,43 @@ pub struct TitleWithPaymentAccountData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<i64>)]
     contract_sales_open_amount: Option<i64>,
+    /// On a receivable, the customer's credits, from any bill; absent without one
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    customer_credits: Vec<TitleCustomerCreditData>,
+}
+
+/// Money of a reversed payment the customer left as a credit
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleCustomerCreditData {
+    id: Uuid,
+    amount: i64,
+    /// The bill it had paid
+    title_id: Uuid,
+    title_description: String,
+    /// The day the money came in
+    settled_on: NaiveDate,
+    /// `null` without `change_record:read`, as `created_by_name`
+    #[schema(required = true)]
+    reason: Option<String>,
+    #[schema(required = true)]
+    created_by_name: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+impl From<NamedPartnerCredit> for TitleCustomerCreditData {
+    fn from(named: NamedPartnerCredit) -> Self {
+        let line = named.line;
+        Self {
+            id: line.credit.id,
+            amount: line.credit.amount,
+            title_id: line.title_id,
+            title_description: line.title_description,
+            settled_on: line.settled_on,
+            reason: line.reason,
+            created_by_name: named.created_by_name,
+            created_at: line.credit.created_at,
+        }
+    }
 }
 
 /// "Pago em nome do sócio" (ADR 0042 D8.4): the title's live mark, for an owner or a caller with
@@ -820,8 +871,7 @@ pub struct TitleListQuery {
     origin: Option<String>,
     origin_id: Option<Uuid>,
     planting_id: Option<Uuid>,
-    /// `with`: every active payment has a receipt; `without`: some active payment has none
-    /// (a title without payments is in neither)
+    /// `with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)
     #[param(example = "without")]
     receipt: Option<String>,
     /// `with` or `without` a nota fiscal (attached, issued for the sale, or imported)
@@ -829,7 +879,7 @@ pub struct TitleListQuery {
     invoice: Option<String>,
     /// `true`: a receipt's amount differs from its active payments
     mismatch: Option<bool>,
-    /// `false` leaves payroll accounts out (the documents' target picker without Folha)
+    /// `false` leaves payroll accounts out
     payroll: Option<bool>,
     /// Searches the description, case-insensitively
     #[param(example = "energia")]
@@ -994,10 +1044,16 @@ pub async fn get(
             title: TitleDetailData::new(&response.data, &response.labels)
                 .with_documents(response.documents.as_ref(), &response.settlement_documents)
                 .with_refund_proofs_missing(&response.refund_proofs_missing)
+                .with_can_keep_as_credit(&response.can_keep_as_credit)
                 .with_can_not_charge(response.can_not_charge)
                 .with_can_not_charge_pair(can_not_charge_pair)
                 .with_can_settle_both_sides(can_settle_both_sides),
             contract_sales_open_amount: response.contract_sales_open_amount,
+            customer_credits: response
+                .customer_credits
+                .into_iter()
+                .map(TitleCustomerCreditData::from)
+                .collect(),
             partner_payment_account: response
                 .partner_payment_account
                 .map(TitlePaymentAccountData::from),

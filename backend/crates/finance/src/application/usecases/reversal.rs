@@ -94,6 +94,7 @@ fn undone_reason(origin: TitleOrigin) -> Option<ReversalReason> {
         TitleOrigin::InputPurchase(_) => Some(ReversalReason::InputPurchaseUndone),
         TitleOrigin::Withdrawal(_) => Some(ReversalReason::WithdrawalUndone),
         TitleOrigin::Freight(_) => Some(ReversalReason::FreightUndone),
+        TitleOrigin::Sale(_) | TitleOrigin::SaleAllocation(_) => Some(ReversalReason::SaleCanceled),
         _ => None,
     }
 }

@@ -38,7 +38,7 @@ export function settlementActionName(
   return sameDate ? `${base}, parcela ${settlement.installment_number}` : base;
 }
 
-const CLOSED_BY_THE_LAST_REVERSAL: readonly string[] = ["purchase", "input_purchase", "withdrawal"];
+const CLOSED_BY_THE_LAST_REVERSAL: readonly string[] = ["purchase", "input_purchase", "withdrawal", "sale", "sale_allocation"];
 
 export function closesWhenReversed(title: Pick<TitleDetail, "origin" | "origin_status">): boolean {
   return title.origin_status === "reverted" && CLOSED_BY_THE_LAST_REVERSAL.includes(title.origin);

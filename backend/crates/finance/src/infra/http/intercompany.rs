@@ -42,7 +42,7 @@ pub struct RemoveIntercompanyPaymentBody {
     /// Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies
     #[schema(example = "Lançada em duplicidade.")]
     reason: String,
-    /// `true`: reverses in spite of `refund_proof_amount_differs`
+    /// `true`: reverses despite `refund_proof_amount_differs`
     #[serde(default)]
     confirm_refund_amount: bool,
 }

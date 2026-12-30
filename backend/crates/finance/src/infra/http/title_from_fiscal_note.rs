@@ -256,7 +256,7 @@ pub struct CreateTitleFromFiscalNoteBody {
     description: Option<String>,
     /// The `draft_sha256` of the preview the member confirmed
     draft_sha256: String,
-    /// `true`: the person saw the titles of `possible_duplicate_title` and wants to save anyway
+    /// `true`: the person saw the titles of `possible_duplicate_title` and saves anyway
     #[serde(default)]
     confirm_duplicate: bool,
 }

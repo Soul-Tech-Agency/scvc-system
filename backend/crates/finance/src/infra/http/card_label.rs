@@ -123,7 +123,7 @@ pub async fn list(
     path = "/card-labels",
     operation_id = "finance_card_label_register",
     tag = "finance",
-    description = "Names a card that isn't the company's, only for what the company will not pay back. What it will pay back needs no label: the installment stays open, owed to that person.",
+    description = "Names a card that isn't the company's, only for what the company will not pay back. The rest needs no label: the installment stays open, owed to that person.",
     security(("session" = []), ("integration_key" = [])),
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per label, sent again with every retry of the same request. For 7 days, the same key and body answer the label the first request saved, and save nothing")),
     request_body = RegisterCardLabelBody,

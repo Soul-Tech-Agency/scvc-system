@@ -7185,7 +7185,7 @@
         "tags": [
           "finance"
         ],
-        "description": "Names a card that isn't the company's, only for what the company will not pay back. What it will pay back needs no label: the installment stays open, owed to that person.",
+        "description": "Names a card that isn't the company's, only for what the company will not pay back. The rest needs no label: the installment stays open, owed to that person.",
         "operationId": "finance_card_label_register",
         "parameters": [
           {
@@ -7996,7 +7996,7 @@
         "tags": [
           "finance"
         ],
-        "description": "Changes a card. Partial body: only the fields that change; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills.",
+        "description": "Changes a card: only the fields sent; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills.",
         "operationId": "finance_card_update",
         "parameters": [
           {
@@ -44644,7 +44644,7 @@
           {
             "name": "receipt",
             "in": "query",
-            "description": "`with`: every active payment has a receipt; `without`: some active payment has none\n(a title without payments is in neither)",
+            "description": "`with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)",
             "required": false,
             "schema": {
               "type": "string"
@@ -44673,7 +44673,7 @@
           {
             "name": "payroll",
             "in": "query",
-            "description": "`false` leaves payroll accounts out (the documents' target picker without Folha)",
+            "description": "`false` leaves payroll accounts out",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -66484,7 +66484,7 @@
         },
         "responses": {
           "200": {
-            "description": "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it",
+            "description": "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it; with `keep_as_credit`, the transaction stays",
             "content": {
               "application/json": {
                 "schema": {
@@ -66514,7 +66514,7 @@
             }
           },
           "403": {
-            "description": "Missing `settlement:delete` (`forbidden`)",
+            "description": "Missing `settlement:delete`, or `keep_as_credit` without a person on screen (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -66544,7 +66544,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing)",
+            "description": "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing)",
             "content": {
               "application/json": {
                 "schema": {
@@ -76324,7 +76324,7 @@
           {
             "name": "receipt",
             "in": "query",
-            "description": "`with`: every active payment has a receipt; `without`: some active payment has none\n(a title without payments is in neither)",
+            "description": "`with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)",
             "required": false,
             "schema": {
               "type": "string"
@@ -76353,7 +76353,7 @@
           {
             "name": "payroll",
             "in": "query",
-            "description": "`false` leaves payroll accounts out (the documents' target picker without Folha)",
+            "description": "`false` leaves payroll accounts out",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -79634,7 +79634,7 @@
           {
             "name": "partner_contract_id",
             "in": "query",
-            "description": "Only the loads linked to this partner contract; for the owner or `partner_contract:read`\n(403 otherwise)",
+            "description": "Only the loads linked to this partner contract; for the owner or `partner_contract:read`",
             "required": false,
             "schema": {
               "type": "string",
@@ -79653,7 +79653,7 @@
           {
             "name": "shareholder_with_fee",
             "in": "query",
-            "description": "\"Sócios com taxa\": with `true`, only the withdrawals neither canceled nor reverted whose\nproducer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no filter",
+            "description": "\"Sócios com taxa\": `true`: only the withdrawals neither canceled nor reverted, with a fee above 0, whose producer is a sócio in Settings now",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -83583,7 +83583,7 @@
               "null"
             ],
             "format": "date",
-            "description": "When the broker or rate is replaced and the current brokerage has earned commissions but\nno payment date: the date he is paid them. Refused without it (`brokerage_previous_due_on`)",
+            "description": "When the broker or rate is replaced and his earned commissions have no payment date: that date. Refused without it (`brokerage_previous_due_on`)",
             "example": "2026-06-30"
           },
           "rate": {
@@ -98725,7 +98725,7 @@
               "null"
             ],
             "format": "date",
-            "description": "Of the carrier's payable: required with `carrier_id`, refused without it",
+            "description": "The carrier's payable: required with `carrier_id`, else refused",
             "example": "2026-04-10"
           },
           "value": {
@@ -102697,7 +102697,7 @@
       },
       "NotChargedBody": {
         "type": "object",
-        "description": "One title, one request: no list, no batch, no channel (`deny_unknown_fields`).",
+        "description": "One title, one request: no list, no batch, no channel",
         "required": [
           "amount",
           "settled_on",
@@ -102721,7 +102721,7 @@
           },
           "reverse_commission": {
             "type": "boolean",
-            "description": "\"Estornar a comissão também?\": `true` takes the broker's commission of a sale's bill back,\nwhole; `false` or absent leaves it as it is"
+            "description": "\"Estornar a comissão também?\": `true` takes back the whole broker's commission of a sale's bill"
           },
           "settled_on": {
             "type": "string",
@@ -104508,7 +104508,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account"
+            "description": "Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own"
           },
           "installments": {
             "type": [
@@ -104516,7 +104516,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "On a credit card only: in how many bills it falls, one when absent",
+            "description": "Credit card only: in how many bills it falls, one when absent",
             "example": 3,
             "maximum": 99,
             "minimum": 1
@@ -107698,7 +107698,7 @@
       },
       "ProducerNoteData": {
         "type": "string",
-        "description": "Whether the purchase has the producer's note: already here, still to come, or none, which withholds nothing",
+        "description": "The producer's note: already here, still to come, or none, which withholds nothing",
         "enum": [
           "with_note",
           "note_to_come",
@@ -111135,7 +111135,7 @@
       },
       "RegisterCardBody": {
         "type": "object",
-        "description": "A card never has a field for its full number, its CVV or its expiry date (ADR 0053 D2)",
+        "description": "A card never has a field for its full number, its CVV or its expiry date",
         "required": [
           "kind",
           "name",
@@ -112063,7 +112063,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The version of that purchase request the caller saw; when sent, another one refuses the register"
+            "description": "That purchase request's version the caller saw; refused if it is another now"
           },
           "purchased_on": {
             "type": "string",
@@ -112528,7 +112528,7 @@
           },
           "reverse_commission": {
             "type": "boolean",
-            "description": "\"Estornar a comissão também?\": `true` takes the broker's commission of a sale's bill back,\nwhole; `false` or absent leaves it as it is"
+            "description": "\"Estornar a comissão também?\": `true` takes back the whole broker's commission of a sale's bill"
           },
           "settled_on": {
             "type": "string",
@@ -113021,7 +113021,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "The moment it was agreed, with an offset: of `purchased_on` in Brasília and not in the future; up to 5 minutes ahead of the server it is saved as the server's now, whose day `purchased_on` must be. Without it, the time is unknown.",
+            "description": "When it was agreed, with an offset: on `purchased_on` in Brasília, not in the future; up to 5 minutes ahead is saved as the server's now, whose day `purchased_on` must be. Absent: time unknown",
             "example": "2026-03-10T11:00:00-03:00"
           },
           "purchased_on": {
@@ -113049,7 +113049,7 @@
               "string",
               "null"
             ],
-            "description": "Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.",
+            "description": "Why, at least 10 characters. Required when `withholding_tax_ids` leaves out a tax the purchase would withhold, except with `without_note`",
             "example": "Produtor isento por liminar"
           },
           "withholding_tax_ids": {
@@ -113568,7 +113568,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account"
+            "description": "Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own"
           },
           "commissions": {
             "type": "array",
@@ -113593,7 +113593,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "On a credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit",
+            "description": "Credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit",
             "example": 3,
             "maximum": 99,
             "minimum": 1
@@ -114030,7 +114030,7 @@
           },
           "confirm_duplicate": {
             "type": "boolean",
-            "description": "`true`: the person saw the titles of `possible_duplicate_title` and wants to save anyway"
+            "description": "`true`: the person saw the titles of `possible_duplicate_title` and saves anyway"
           },
           "description": {
             "type": "string",
@@ -114074,7 +114074,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The version of that purchase request the caller saw; when sent, another one refuses the register"
+            "description": "That purchase request's version the caller saw; refused if it is another now"
           }
         }
       },
@@ -114104,7 +114104,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account"
+            "description": "Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own"
           },
           "category_id": {
             "type": "string",
@@ -114124,7 +114124,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "On a credit card only: in how many bills it falls, one when absent",
+            "description": "Credit card only: in how many bills it falls, one when absent",
             "example": 3,
             "maximum": 99,
             "minimum": 1
@@ -114202,7 +114202,7 @@
               "string",
               "null"
             ],
-            "description": "`previous_business_day` (the default) or `none`: what happens when the due day is not a\nbusiness day (banking calendar, Monday to Friday)",
+            "description": "When the due day is not a business day (banking calendar, Monday to Friday): `previous_business_day` (the default) or `none`",
             "example": "previous_business_day"
           },
           "name": {
@@ -114435,7 +114435,7 @@
         "properties": {
           "confirm_refund_amount": {
             "type": "boolean",
-            "description": "`true`: reverses in spite of `refund_proof_amount_differs`"
+            "description": "`true`: reverses despite `refund_proof_amount_differs`"
           },
           "reason": {
             "type": "string",
@@ -114453,7 +114453,11 @@
         "properties": {
           "confirm_refund_amount": {
             "type": "boolean",
-            "description": "`true`: reverses in spite of `refund_proof_amount_differs`"
+            "description": "`true`: reverses despite `refund_proof_amount_differs`"
+          },
+          "keep_as_credit": {
+            "type": "boolean",
+            "description": "`true`: a sale's money stays in the account as the customer's credit"
           },
           "reason": {
             "type": "string",
@@ -124982,6 +124986,60 @@
           }
         }
       },
+      "TitleCustomerCreditData": {
+        "type": "object",
+        "description": "Money of a reversed payment the customer left as a credit",
+        "required": [
+          "id",
+          "amount",
+          "title_id",
+          "title_description",
+          "settled_on",
+          "reason",
+          "created_by_name",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` without `change_record:read`, as `created_by_name`"
+          },
+          "settled_on": {
+            "type": "string",
+            "format": "date",
+            "description": "The day the money came in"
+          },
+          "title_description": {
+            "type": "string"
+          },
+          "title_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The bill it had paid"
+          }
+        }
+      },
       "TitleData": {
         "allOf": [
           {
@@ -125750,6 +125808,13 @@
           {
             "type": "object",
             "properties": {
+              "can_keep_as_credit": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Only in `GET /titles/{id}`, and only `true`: the caller may reverse this payment with `keep_as_credit`"
+              },
               "documents_count": {
                 "type": [
                   "integer",
@@ -126018,6 +126083,13 @@
                 ],
                 "format": "int64",
                 "description": "Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of\nthe contract's sales still owe, in cents"
+              },
+              "customer_credits": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TitleCustomerCreditData"
+                },
+                "description": "On a receivable, the customer's credits, from any bill; absent without one"
               },
               "encontros": {
                 "type": "array",
@@ -126499,6 +126571,13 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "customer_credit": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Only `true`: money of a reversed payment, kept as the customer's credit"
           },
           "deleted_at": {
             "type": [
@@ -127001,7 +127080,7 @@
               "boolean",
               "null"
             ],
-            "description": "\"Categoria de folha\": its accounts' documents follow the Folha permission; only the\nowner changes it, only on an expense category"
+            "description": "\"Categoria de folha\": its accounts' documents follow the Folha permission; only the owner, only on an expense category"
           },
           "name": {
             "type": [
@@ -128409,7 +128488,7 @@
               "string",
               "null"
             ],
-            "description": "Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.",
+            "description": "Why, at least 10 characters. Required when `withholding_tax_ids` leaves out a tax the purchase would withhold, except with `without_note`",
             "example": "Produtor isento por liminar"
           },
           "withholding_tax_ids": {
@@ -129691,7 +129770,7 @@
               "string",
               "null"
             ],
-            "description": "Why the tax stops being withheld, at least 10 characters. Required when it is turned off\nor `withheld_by_default` goes from `true` to `false`.",
+            "description": "Why the tax stops being withheld, at least 10 characters. Required to turn it off or `withheld_by_default` from `true` to `false`",
             "example": "Lei nova dispensou a retenção"
           }
         },

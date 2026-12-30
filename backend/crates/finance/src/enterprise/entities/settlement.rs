@@ -388,6 +388,14 @@ impl Settlement {
 }
 
 #[cfg(test)]
+impl Settlement {
+    /// What the database does when the partner is forgotten.
+    pub fn forget_reversal_reason(&mut self) {
+        self.reversal_reason = Some(super::offset::FORGOTTEN_REASON.to_string());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -1773,6 +1773,7 @@ mod purge_and_defaults {
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
     };
     use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+    use crate::enterprise::entities::partner_credit::PartnerCredit;
     use crate::enterprise::entities::producer_withholding::ProducerWithholding;
     use crate::enterprise::entities::purchase::{Purchase, PurchaseDraft, SpotPrice};
     use crate::enterprise::entities::sale::{Sale, SaleDraft};
@@ -1793,7 +1794,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 36] = [
+    const TABLES: [&str; 37] = [
         "withholding_notices",
         "brokerages",
         "commissions",
@@ -1807,6 +1808,7 @@ mod purge_and_defaults {
         "transactions",
         "titles",
         "installments",
+        "partner_credits",
         "settlements",
         "board_prices",
         "settings",
@@ -1934,6 +1936,15 @@ mod purge_and_defaults {
         })
         .unwrap();
         changes.titles.push(Stored::New(payable));
+        changes.partner_credits.push(PartnerCredit {
+            id: Uuid::now_v7(),
+            company_id,
+            partner_id: supplier,
+            settlement_id: Some(settlement.id()),
+            amount: settlement.net(),
+            created_by: Uuid::now_v7(),
+            created_at: shared_kernel::now(),
+        });
         changes.settlements.push(Stored::New(settlement));
         changes
             .transactions

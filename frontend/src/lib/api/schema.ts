@@ -818,7 +818,7 @@ export interface paths {
         };
         get: operations["finance_card_label_list"];
         put?: never;
-        /** @description Names a card that isn't the company's, only for what the company will not pay back. What it will pay back needs no label: the installment stays open, owed to that person. */
+        /** @description Names a card that isn't the company's, only for what the company will not pay back. The rest needs no label: the installment stays open, owed to that person. */
         post: operations["finance_card_label_register"];
         delete?: never;
         options?: never;
@@ -873,7 +873,7 @@ export interface paths {
         delete: operations["finance_card_remove"];
         options?: never;
         head?: never;
-        /** @description Changes a card. Partial body: only the fields that change; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills. */
+        /** @description Changes a card: only the fields sent; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills. */
         patch: operations["finance_card_update"];
         trace?: never;
     };
@@ -8913,8 +8913,7 @@ export interface components {
             on_net?: boolean | null;
             /**
              * Format: date
-             * @description When the broker or rate is replaced and the current brokerage has earned commissions but
-             *     no payment date: the date he is paid them. Refused without it (`brokerage_previous_due_on`)
+             * @description When the broker or rate is replaced and his earned commissions have no payment date: that date. Refused without it (`brokerage_previous_due_on`)
              * @example 2026-06-30
              */
             previous_due_on?: string | null;
@@ -14130,7 +14129,7 @@ export interface components {
             carrier_id?: string | null;
             /**
              * Format: date
-             * @description Of the carrier's payable: required with `carrier_id`, refused without it
+             * @description The carrier's payable: required with `carrier_id`, else refused
              * @example 2026-04-10
              */
             due_on?: string | null;
@@ -15468,7 +15467,7 @@ export interface components {
             /** Format: int64 */
             previous_paid: number;
         };
-        /** @description One title, one request: no list, no batch, no channel (`deny_unknown_fields`). */
+        /** @description One title, one request: no list, no batch, no channel */
         NotChargedBody: {
             /**
              * Format: int64
@@ -15482,8 +15481,7 @@ export interface components {
              */
             reason: string;
             /**
-             * @description "Estornar a comissão também?": `true` takes the broker's commission of a sale's bill back,
-             *     whole; `false` or absent leaves it as it is
+             * @description "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill
              */
             reverse_commission?: boolean;
             /**
@@ -16104,12 +16102,12 @@ export interface components {
             account_id: string;
             /**
              * Format: uuid
-             * @description Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
+             * @description Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own
              */
             card_id?: string | null;
             /**
              * Format: int32
-             * @description On a credit card only: in how many bills it falls, one when absent
+             * @description Credit card only: in how many bills it falls, one when absent
              * @example 3
              */
             installments?: number | null;
@@ -17192,7 +17190,7 @@ export interface components {
             approval_required: boolean;
         };
         /**
-         * @description Whether the purchase has the producer's note: already here, still to come, or none, which withholds nothing
+         * @description The producer's note: already here, still to come, or none, which withholds nothing
          * @enum {string}
          */
         ProducerNoteData: "with_note" | "note_to_come" | "without_note";
@@ -18304,7 +18302,7 @@ export interface components {
              */
             retention_days: number | null;
         };
-        /** @description A card never has a field for its full number, its CVV or its expiry date (ADR 0053 D2) */
+        /** @description A card never has a field for its full number, its CVV or its expiry date */
         RegisterCardBody: {
             /**
              * Format: uuid
@@ -18708,7 +18706,7 @@ export interface components {
             purchase_request_id?: string | null;
             /**
              * Format: int64
-             * @description The version of that purchase request the caller saw; when sent, another one refuses the register
+             * @description That purchase request's version the caller saw; refused if it is another now
              */
             purchase_request_version?: number | null;
             /**
@@ -18917,8 +18915,7 @@ export interface components {
             /** @example Combinado com o dono: este serviço não será cobrado. */
             reason: string;
             /**
-             * @description "Estornar a comissão também?": `true` takes the broker's commission of a sale's bill back,
-             *     whole; `false` or absent leaves it as it is
+             * @description "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill
              */
             reverse_commission?: boolean;
             /**
@@ -19101,7 +19098,7 @@ export interface components {
             product_id: string;
             /**
              * Format: date-time
-             * @description The moment it was agreed, with an offset: of `purchased_on` in Brasília and not in the future; up to 5 minutes ahead of the server it is saved as the server's now, whose day `purchased_on` must be. Without it, the time is unknown.
+             * @description When it was agreed, with an offset: on `purchased_on` in Brasília, not in the future; up to 5 minutes ahead is saved as the server's now, whose day `purchased_on` must be. Absent: time unknown
              * @example 2026-03-10T11:00:00-03:00
              */
             purchased_at?: string | null;
@@ -19117,7 +19114,7 @@ export interface components {
             quantity: number;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
             /**
-             * @description Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.
+             * @description Why, at least 10 characters. Required when `withholding_tax_ids` leaves out a tax the purchase would withhold, except with `without_note`
              * @example Produtor isento por liminar
              */
             withholding_reason?: string | null;
@@ -19299,7 +19296,7 @@ export interface components {
             amount: number;
             /**
              * Format: uuid
-             * @description Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
+             * @description Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own
              */
             card_id?: string | null;
             /** @description On a broker's payable only: the commissions this payment settles. `amount` is their sum */
@@ -19316,7 +19313,7 @@ export interface components {
             installment_number: number;
             /**
              * Format: int32
-             * @description On a credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit
+             * @description Credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit
              * @example 3
              */
             installments?: number | null;
@@ -19476,7 +19473,7 @@ export interface components {
         RegisterTitleBody: {
             /** Format: uuid */
             category_id: string;
-            /** @description `true`: the person saw the titles of `possible_duplicate_title` and wants to save anyway */
+            /** @description `true`: the person saw the titles of `possible_duplicate_title` and saves anyway */
             confirm_duplicate?: boolean;
             /** @example Energia de março */
             description: string;
@@ -19494,7 +19491,7 @@ export interface components {
             purchase_request_id?: string | null;
             /**
              * Format: int64
-             * @description The version of that purchase request the caller saw; when sent, another one refuses the register
+             * @description That purchase request's version the caller saw; refused if it is another now
              */
             purchase_request_version?: number | null;
         };
@@ -19508,7 +19505,7 @@ export interface components {
             amount: number;
             /**
              * Format: uuid
-             * @description Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
+             * @description Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own
              */
             card_id?: string | null;
             /** Format: uuid */
@@ -19519,7 +19516,7 @@ export interface components {
             direction: string;
             /**
              * Format: int32
-             * @description On a credit card only: in how many bills it falls, one when absent
+             * @description Credit card only: in how many bills it falls, one when absent
              * @example 3
              */
             installments?: number | null;
@@ -19550,8 +19547,7 @@ export interface components {
              */
             due_day: number;
             /**
-             * @description `previous_business_day` (the default) or `none`: what happens when the due day is not a
-             *     business day (banking calendar, Monday to Friday)
+             * @description When the due day is not a business day (banking calendar, Monday to Friday): `previous_business_day` (the default) or `none`
              * @example previous_business_day
              */
             due_day_adjustment?: string | null;
@@ -19612,7 +19608,7 @@ export interface components {
             reason: string;
         };
         RemoveIntercompanyPaymentBody: {
-            /** @description `true`: reverses in spite of `refund_proof_amount_differs` */
+            /** @description `true`: reverses despite `refund_proof_amount_differs` */
             confirm_refund_amount?: boolean;
             /**
              * @description Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies
@@ -19621,8 +19617,10 @@ export interface components {
             reason: string;
         };
         RemoveSettlementBody: {
-            /** @description `true`: reverses in spite of `refund_proof_amount_differs` */
+            /** @description `true`: reverses despite `refund_proof_amount_differs` */
             confirm_refund_amount?: boolean;
+            /** @description `true`: a sale's money stays in the account as the customer's credit */
+            keep_as_credit?: boolean;
             /**
              * @description Why, with line breaks if any. Kept with the reversal and in the audit
              * @example Lançada em duplicidade.
@@ -23117,6 +23115,29 @@ export interface components {
         TitleBody: {
             data: components["schemas"]["TitleDetailData"];
         };
+        /** @description Money of a reversed payment the customer left as a credit */
+        TitleCustomerCreditData: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: date-time */
+            created_at: string;
+            created_by_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description `null` without `change_record:read`, as `created_by_name` */
+            reason: string | null;
+            /**
+             * Format: date
+             * @description The day the money came in
+             */
+            settled_on: string;
+            title_description: string;
+            /**
+             * Format: uuid
+             * @description The bill it had paid
+             */
+            title_id: string;
+        };
         TitleData: (components["schemas"]["TitleDocumentsData"] | null) & {
             /** Format: int64 */
             amount: number;
@@ -23384,6 +23405,8 @@ export interface components {
         /** @enum {string} */
         TitleRoleData: "purchase_payable" | "sale_receivable" | "withdrawal_fee" | "other";
         TitleSettlementData: components["schemas"]["SettlementData"] & {
+            /** @description Only in `GET /titles/{id}`, and only `true`: the caller may reverse this payment with `keep_as_credit` */
+            can_keep_as_credit?: boolean | null;
             /**
              * Format: int64
              * @description Only in `GET /titles/{id}`: the documents on this settlement; `null` when the title's
@@ -23487,6 +23510,8 @@ export interface components {
              *     the contract's sales still owe, in cents
              */
             contract_sales_open_amount?: number | null;
+            /** @description On a receivable, the customer's credits, from any bill; absent without one */
+            customer_credits?: components["schemas"]["TitleCustomerCreditData"][];
             /** @description Every "Encontro de contas" of the title, live and reversed, oldest first */
             encontros: components["schemas"]["TitleEncontroData"][];
             partner_payment_account: components["schemas"]["TitlePaymentAccountData"] | null;
@@ -23634,6 +23659,8 @@ export interface components {
             counterpart_account_name: string | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Only `true`: money of a reversed payment, kept as the customer's credit */
+            customer_credit?: boolean | null;
             /** Format: date-time */
             deleted_at: string | null;
             description: string;
@@ -23840,8 +23867,7 @@ export interface components {
         };
         UpdateCategoryBody: {
             /**
-             * @description "Categoria de folha": its accounts' documents follow the Folha permission; only the
-             *     owner changes it, only on an expense category
+             * @description "Categoria de folha": its accounts' documents follow the Folha permission; only the owner, only on an expense category
              */
             is_payroll?: boolean | null;
             name?: string | null;
@@ -24230,7 +24256,7 @@ export interface components {
             producer_note?: components["schemas"]["ProducerNoteData"] | null;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
             /**
-             * @description Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.
+             * @description Why, at least 10 characters. Required when `withholding_tax_ids` leaves out a tax the purchase would withhold, except with `without_note`
              * @example Produtor isento por liminar
              */
             withholding_reason?: string | null;
@@ -24628,8 +24654,7 @@ export interface components {
             rate_reason?: string | null;
             withheld_by_default?: boolean | null;
             /**
-             * @description Why the tax stops being withheld, at least 10 characters. Required when it is turned off
-             *     or `withheld_by_default` goes from `true` to `false`.
+             * @description Why the tax stops being withheld, at least 10 characters. Required to turn it off or `withheld_by_default` from `true` to `false`
              * @example Lei nova dispensou a retenção
              */
             withholding_reason?: string | null;
@@ -57824,8 +57849,7 @@ export interface operations {
                 origin_id?: string;
                 planting_id?: string;
                 /**
-                 * @description `with`: every active payment has a receipt; `without`: some active payment has none
-                 *     (a title without payments is in neither)
+                 * @description `with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)
                  * @example without
                  */
                 receipt?: string;
@@ -57836,7 +57860,7 @@ export interface operations {
                 invoice?: string;
                 /** @description `true`: a receipt's amount differs from its active payments */
                 mismatch?: boolean;
-                /** @description `false` leaves payroll accounts out (the documents' target picker without Folha) */
+                /** @description `false` leaves payroll accounts out */
                 payroll?: boolean;
                 /**
                  * @description Searches the description, case-insensitively
@@ -73908,7 +73932,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it */
+            /** @description The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it; with `keep_as_credit`, the transaction stays */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -73935,7 +73959,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `settlement:delete` (`forbidden`) */
+            /** @description Missing `settlement:delete`, or `keep_as_credit` without a person on screen (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -73962,7 +73986,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -80942,8 +80966,7 @@ export interface operations {
                 origin_id?: string;
                 planting_id?: string;
                 /**
-                 * @description `with`: every active payment has a receipt; `without`: some active payment has none
-                 *     (a title without payments is in neither)
+                 * @description `with`: every active payment has a receipt; `without`: some has none (a title without payments: neither)
                  * @example without
                  */
                 receipt?: string;
@@ -80954,7 +80977,7 @@ export interface operations {
                 invoice?: string;
                 /** @description `true`: a receipt's amount differs from its active payments */
                 mismatch?: boolean;
-                /** @description `false` leaves payroll accounts out (the documents' target picker without Folha) */
+                /** @description `false` leaves payroll accounts out */
                 payroll?: boolean;
                 /**
                  * @description Searches the description, case-insensitively
@@ -83308,14 +83331,12 @@ export interface operations {
                 movement_id?: string;
                 /**
                  * @description Only the loads linked to this partner contract; for the owner or `partner_contract:read`
-                 *     (403 otherwise)
                  */
                 partner_contract_id?: string;
                 /** @description Only the withdrawals created fee-free as a sócio's; any other value answers 400 */
                 fee_exemption?: components["schemas"]["FeeExemptionData"];
                 /**
-                 * @description "Sócios com taxa": with `true`, only the withdrawals neither canceled nor reverted whose
-                 *     producer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no filter
+                 * @description "Sócios com taxa": `true`: only the withdrawals neither canceled nor reverted, with a fee above 0, whose producer is a sócio in Settings now
                  */
                 shareholder_with_fee?: boolean;
             };

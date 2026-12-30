@@ -74,7 +74,7 @@ impl RegisterCreditBody {
     }
 }
 
-/// A card never has a field for its full number, its CVV or its expiry date (ADR 0053 D2)
+/// A card never has a field for its full number, its CVV or its expiry date
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterCardBody {
@@ -385,7 +385,7 @@ pub async fn get(
     path = "/cards/{id}",
     operation_id = "finance_card_update",
     tag = "finance",
-    description = "Changes a card. Partial body: only the fields that change; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills.",
+    description = "Changes a card: only the fields sent; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills.",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The card's id")),
     request_body = UpdateCardBody,

@@ -481,7 +481,8 @@ pub struct UndoneSale {
 
 /// Undoes a sale whose exit was reversed, part by part: an open receivable is reversed, never
 /// removed, and a settled or partly settled one stays as it is, with the sale reverted (ADR 0037
-/// R2 9.4). In a reverted sale only the parts kept still count in their contracts.
+/// R2 9.4). In a reverted sale only the parts kept still count in their contracts. A kept receivable
+/// is written as it is, for the reason given in `undo_title`.
 pub async fn undo_sale(
     repositories: &Repositories,
     actor: &Actor,
@@ -496,17 +497,14 @@ pub async fn undo_sale(
         .by_origins(company_id, &sale_title_origins(&sale))
         .await?;
     receivables.sort_by_key(Title::id);
-    let loaded = receivables.clone();
     if !receivables.is_empty() {
         barter::undo_offsets(repositories, actor, &sale, &mut receivables, changes).await?;
     }
     let mut settled: Vec<TitleOrigin> = Vec::new();
-    for (title, before) in receivables.into_iter().zip(loaded) {
+    for title in receivables {
         if title.has_settlements() {
             settled.push(title.origin());
-            if title != before {
-                changes.titles.push(Stored::Changed(title));
-            }
+            changes.titles.push(Stored::Changed(title));
         } else {
             reverse_title(title, cause, Some(sale.id()), None, changes)?;
         }

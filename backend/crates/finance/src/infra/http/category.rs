@@ -37,8 +37,7 @@ pub struct RegisterCategoryBody {
 #[serde(deny_unknown_fields)]
 pub struct UpdateCategoryBody {
     name: Option<String>,
-    /// "Categoria de folha": its accounts' documents follow the Folha permission; only the
-    /// owner changes it, only on an expense category
+    /// "Categoria de folha": its accounts' documents follow the Folha permission; only the owner, only on an expense category
     is_payroll: Option<bool>,
 }
 

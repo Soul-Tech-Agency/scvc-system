@@ -38,9 +38,9 @@ pub struct InputPurchaseItemBody {
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 pub struct PaidFromBody {
     pub account_id: Uuid,
-    /// Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
+    /// Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own
     pub card_id: Option<Uuid>,
-    /// On a credit card only: in how many bills it falls, one when absent
+    /// Credit card only: in how many bills it falls, one when absent
     #[schema(minimum = 1, maximum = 99, example = 3)]
     pub installments: Option<i16>,
     #[schema(example = "2026-03-10")]
@@ -64,7 +64,7 @@ pub struct InputPurchaseFreightBody {
     value: i64,
     /// Absent when the freight is in the supplier's own nota
     carrier_id: Option<Uuid>,
-    /// Of the carrier's payable: required with `carrier_id`, refused without it
+    /// The carrier's payable: required with `carrier_id`, else refused
     #[schema(example = "2026-04-10")]
     due_on: Option<NaiveDate>,
 }
@@ -93,7 +93,7 @@ pub struct RegisterInputPurchaseBody {
     freight: Option<InputPurchaseFreightBody>,
     /// The bought purchase request this input purchase is the expense of
     purchase_request_id: Option<Uuid>,
-    /// The version of that purchase request the caller saw; when sent, another one refuses the register
+    /// That purchase request's version the caller saw; refused if it is another now
     purchase_request_version: Option<i64>,
 }
 

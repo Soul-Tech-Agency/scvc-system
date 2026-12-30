@@ -70,6 +70,8 @@ const CATEGORIES: &str = "financeiro/categorias.csv";
 const TITLES: &str = "financeiro/titulos.csv";
 const INSTALLMENTS: &str = "financeiro/parcelas.csv";
 const SETTLEMENTS: &str = "financeiro/baixas.csv";
+/// The "Tipo" of a reversed payment whose money the customer keeps as a credit.
+const KEPT_AS_CREDIT: &str = "Pagamento que ficou como crédito do cliente";
 const CONTRACTS: &str = "financeiro/contratos.csv";
 const FIXATIONS: &str = "financeiro/fixacoes.csv";
 const LINKS: &str = "financeiro/ligacoes_entre_contratos.csv";
@@ -809,6 +811,7 @@ struct SettlementRow {
     other_account: Option<String>,
     reversal_reason: Option<String>,
     adjustment_reason: Option<String>,
+    credited: bool,
 }
 
 async fn settlements(
@@ -845,7 +848,9 @@ async fn settlements(
                  WHERE x.company_id = s.company_id AND x.origin = 'settlement'
                    AND x.origin_id = s.id) AS card_id,
                 p.account_name || ' (' || p.account_company_name || ')' AS other_account,
-                s.reversal_reason, s.adjustment_reason
+                s.reversal_reason, s.adjustment_reason,
+                EXISTS (SELECT 1 FROM finance.partner_credits c
+                        WHERE c.settlement_id = s.id AND c.company_id = s.company_id) AS credited
          FROM finance.settlements s
          JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
          LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
@@ -869,11 +874,11 @@ async fn settlements(
                 CsvField::date(row.settled_on),
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
-                CsvField::text(settlement_type(
-                    &row.kind,
-                    row.purpose.as_deref(),
-                    &row.title_kind,
-                )?),
+                CsvField::text(if row.credited {
+                    KEPT_AS_CREDIT
+                } else {
+                    settlement_type(&row.kind, row.purpose.as_deref(), &row.title_kind)?
+                }),
                 row.offset_id.map(CsvField::uuid).unwrap_or_default(),
                 row.card_id.map(CsvField::uuid).unwrap_or_default(),
                 row.other_account.map(CsvField::text).unwrap_or_default(),

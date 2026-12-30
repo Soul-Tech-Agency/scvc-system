@@ -64,6 +64,14 @@ async fn server() -> (super::Server, Shared) {
                         "amount": amount, "interest": 0, "discount": 0, "net": amount,
                         "settled_on": "2026-10-20", "deleted_at": null,
                     } }))
+                })
+                .delete(|| async {
+                    (
+                        axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                        Json(json!({ "error": {
+                            "code": "invalid", "message": "Recarregue a página.", "field": "to_correct",
+                        } })),
+                    )
                 }),
             )
     })
@@ -271,5 +279,45 @@ async fn the_estorno_of_an_undone_purchases_payment_says_that_no_other_comes_nex
     assert!(
         lines(&answer["items"][0])[0].starts_with("Estorna a baixa de R$ 3,00"),
         "{answer}"
+    );
+}
+
+#[test]
+fn the_bill_of_an_undone_sale_closes_too_and_a_live_one_never_does() {
+    for origin in [
+        "purchase",
+        "input_purchase",
+        "withdrawal",
+        "sale",
+        "sale_allocation",
+    ] {
+        for (status, closes) in [(json!("reverted"), true), (Value::Null, false)] {
+            let title = json!({ "origin": origin, "origin_status": status });
+            assert_eq!(
+                crate::enrichers::closes_when_reversed(&title),
+                closes,
+                "{title}"
+            );
+        }
+    }
+}
+
+/// A freight's bill never says that its purchase was undone: only the API knows, on saving.
+#[tokio::test]
+async fn a_refusal_over_to_correct_names_the_field_to_the_assistant() {
+    let (server, _) = server().await;
+    let (settlement, _) = settlements_of(MANUAL_TITLE);
+    let shown = preview(&server, json!([remove(settlement)])).await;
+
+    let (error, text) = server
+        .call_as(FULL, "apply_confirmed", shown["apply"].clone())
+        .await;
+
+    assert!(!error, "{text}");
+    let answer: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(answer["items"][0]["code"], "invalid", "{answer}");
+    assert_eq!(
+        answer["items"][0]["hint"],
+        crate::enrichers::REVERSAL_MUST_SAY
     );
 }

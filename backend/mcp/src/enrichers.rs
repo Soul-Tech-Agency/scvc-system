@@ -12,7 +12,7 @@ use crate::tools::Assistant;
 
 use crate::corrections::{self, Batch, SETTLEMENT_REGISTER};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
-const REVERSAL_MUST_SAY: &str = "A operação desta conta foi desfeita: ao estornar a última baixa, a conta fecha e não aceita outra. Informe to_correct: false para só estornar; true (lançar outra em seguida) é recusado.";
+pub const REVERSAL_MUST_SAY: &str = "A operação desta conta foi desfeita: ao estornar a última baixa, a conta fecha e não aceita outra. Informe to_correct: false para só estornar; true (lançar outra em seguida) é recusado.";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
 const NAMED_WITHOUT_CARD_NUMBER: [&str; 6] = [
     "finance_account_register",
@@ -1020,13 +1020,19 @@ fn register_note_line(body: &Value) -> Option<&'static str> {
     }
 }
 
-/// Whether reversing the last payment closes the bill, its operation undone. A sale's stays open, and
-/// a freight's never says its operation was undone: there the API alone refuses.
-fn closes_when_reversed(title: &Value) -> bool {
+/// Whether reversing the last payment closes the bill, its operation undone. A freight's never says
+/// its operation was undone: there the API alone refuses.
+pub fn closes_when_reversed(title: &Value) -> bool {
     title["origin_status"] == "reverted"
-        && ["purchase", "input_purchase", "withdrawal"]
-            .iter()
-            .any(|origin| title["origin"] == *origin)
+        && [
+            "purchase",
+            "input_purchase",
+            "withdrawal",
+            "sale",
+            "sale_allocation",
+        ]
+        .iter()
+        .any(|origin| title["origin"] == *origin)
 }
 
 /// The reversal's reason as the member confirms it: quoted, on one line per `REASON_LINE_CHARS`,

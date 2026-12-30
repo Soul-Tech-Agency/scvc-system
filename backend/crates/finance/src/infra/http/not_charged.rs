@@ -32,7 +32,7 @@ pub struct NotChargedHttp {
 
 type NotChargedState = State<Arc<NotChargedHttp>>;
 
-/// One title, one request: no list, no batch, no channel (`deny_unknown_fields`).
+/// One title, one request: no list, no batch, no channel
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NotChargedBody {
@@ -52,8 +52,7 @@ pub struct NotChargedBody {
     /// The title's version the screen read
     #[schema(example = 7)]
     version: i64,
-    /// "Estornar a comissão também?": `true` takes the broker's commission of a sale's bill back,
-    /// whole; `false` or absent leaves it as it is
+    /// "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill
     #[serde(default)]
     reverse_commission: bool,
 }
@@ -75,8 +74,7 @@ pub struct RegisterNotChargedBody {
     version: i64,
     /// The token of the preview just shown
     preview_token: String,
-    /// "Estornar a comissão também?": `true` takes the broker's commission of a sale's bill back,
-    /// whole; `false` or absent leaves it as it is
+    /// "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill
     #[serde(default)]
     reverse_commission: bool,
 }

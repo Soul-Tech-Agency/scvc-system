@@ -57,7 +57,7 @@ impl ContractPriceBody {
     }
 }
 
-/// Whether the purchase has the producer's note: already here, still to come, or none, which withholds nothing
+/// The producer's note: already here, still to come, or none, which withholds nothing
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProducerNoteData {
@@ -95,7 +95,7 @@ pub struct RegisterPurchaseBody {
     quantity: i64,
     #[schema(example = "2026-03-10")]
     purchased_on: NaiveDate,
-    /// The moment it was agreed, with an offset: of `purchased_on` in Brasília and not in the future; up to 5 minutes ahead of the server it is saved as the server's now, whose day `purchased_on` must be. Without it, the time is unknown.
+    /// When it was agreed, with an offset: on `purchased_on` in Brasília, not in the future; up to 5 minutes ahead is saved as the server's now, whose day `purchased_on` must be. Absent: time unknown
     #[schema(example = "2026-03-10T11:00:00-03:00")]
     purchased_at: Option<DateTime<Utc>>,
     /// The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed
@@ -105,7 +105,7 @@ pub struct RegisterPurchaseBody {
     contract: Option<ContractPriceBody>,
     producer_note: Option<ProducerNoteData>,
     withholding_tax_ids: Option<Vec<Uuid>>,
-    /// Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.
+    /// Why, at least 10 characters. Required when `withholding_tax_ids` leaves out a tax the purchase would withhold, except with `without_note`
     #[schema(example = "Produtor isento por liminar")]
     withholding_reason: Option<String>,
     installments: Option<Vec<InstallmentBody>>,
@@ -127,7 +127,7 @@ pub struct UpdatePurchaseBody {
     contract: Option<ContractPriceBody>,
     producer_note: Option<ProducerNoteData>,
     withholding_tax_ids: Option<Vec<Uuid>>,
-    /// Why a tax is left out, at least 10 characters. Required when a tax the purchase would withhold is left out of `withholding_tax_ids`, except with `without_note`.
+    /// Why, at least 10 characters. Required when `withholding_tax_ids` leaves out a tax the purchase would withhold, except with `without_note`
     #[schema(example = "Produtor isento por liminar")]
     withholding_reason: Option<String>,
     installments: Option<Vec<InstallmentBody>>,

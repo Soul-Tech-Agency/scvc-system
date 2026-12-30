@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::corrupt;
 use crate::application::repositories::traits::settlement_repository::{
     EncontroFilter, EncontroLine, EncontroLineSide, EncontroStatus, ForgivenPayables,
-    NotChargedOfTitles, NotChargedShare, SettlementFilter, SettlementRepository,
+    NotChargedOfTitles, NotChargedShare, PartnerCreditLine, SettlementFilter, SettlementRepository,
 };
 use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 use crate::enterprise::entities::settlement::{Settlement, SettlementRecord};
@@ -235,6 +235,14 @@ impl PgSettlementRepository {
 
 #[async_trait]
 impl SettlementRepository for PgSettlementRepository {
+    async fn partner_credits(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+    ) -> Result<Vec<PartnerCreditLine>, RepositoryError> {
+        super::partner_credits::of_partner(&self.pool, company_id, partner_id).await
+    }
+
     async fn find(
         &self,
         company_id: Uuid,
