@@ -32,10 +32,14 @@ const CATALOG = [
   "product_tax:read",
   "product_tax:update",
   "fiscal_profile:read",
+  "withholding_tax:create",
+  "withholding_tax:read",
+  "withholding_tax:update",
+  "withholding_tax:delete",
 ];
 
 const OWNER_ONLY =
-  "Só um dono pode dar Ver em Perfil fiscal e as mudanças em Regras fiscais, Perfis fiscais de cliente, Perfis fiscais dos parceiros e Dados fiscais dos produtos.";
+  "Só um dono pode dar Ver em Perfil fiscal e as mudanças em Regras fiscais, Perfis fiscais de cliente, Perfis fiscais dos parceiros, Dados fiscais dos produtos e Impostos retidos.";
 
 const record = {
   id: "m9",
@@ -106,6 +110,7 @@ describe("Contador in the member form (accountant-tax-rules AC-5, AC-8)", { time
     expect(await screen.findByRole("checkbox", { name: "Ver Regras fiscais" })).toBeEnabled();
     expect(screen.getByRole("checkbox", { name: "Ver Perfis fiscais de cliente" })).toBeEnabled();
     expect(screen.getByRole("checkbox", { name: "Ver Dados fiscais dos produtos" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Ver Impostos retidos" })).toBeEnabled();
     for (const name of [
       "Criar Regras fiscais",
       "Editar Regras fiscais",
@@ -116,6 +121,9 @@ describe("Contador in the member form (accountant-tax-rules AC-5, AC-8)", { time
       "Remover Perfis fiscais de cliente",
       "Editar Perfis fiscais dos parceiros",
       "Editar Dados fiscais dos produtos",
+      "Criar Impostos retidos",
+      "Editar Impostos retidos",
+      "Remover Impostos retidos",
     ]) {
       expect(screen.getByRole("checkbox", { name })).toBeDisabled();
     }
@@ -142,5 +150,22 @@ describe("Contador in the member form (accountant-tax-rules AC-5, AC-8)", { time
     expect(held).not.toBeChecked();
     await userEvent.click(held);
     expect(held).toBeChecked();
+  });
+
+  it("keeps the change of the withheld taxes a member already has and lets a manager take it away", async () => {
+    serve();
+    server.use(
+      http.get("/members/{id}", ({ response }) =>
+        response(200).json({ data: aMember({ id: "m9", permissions: ["partner:read", "withholding_tax:update"] }) }),
+      ),
+    );
+    renderInCompany(<MemberEditPage id="m9" />, { membership: restrictedTo(...CATALOG) });
+
+    const held = await screen.findByRole("checkbox", { name: "Editar Impostos retidos" });
+    expect(held).toBeChecked();
+    expect(held).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Criar Impostos retidos" })).toBeDisabled();
+    await userEvent.click(held);
+    expect(held).not.toBeChecked();
   });
 });

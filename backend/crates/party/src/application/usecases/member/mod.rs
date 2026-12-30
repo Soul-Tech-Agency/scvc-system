@@ -237,6 +237,9 @@ mod tests {
             "tax_profile:update",
             "tax_profile:delete",
             "partner_tax_profile:update",
+            "withholding_tax:create",
+            "withholding_tax:update",
+            "withholding_tax:delete",
         ] {
             let catalog = [code, "member:update"];
             let granted = BTreeSet::from([Permission::new(code, &catalog).unwrap()]);
@@ -252,6 +255,16 @@ mod tests {
             );
             assert!(ensure_can_grant(&owner, granted.iter()).is_ok());
         }
+    }
+
+    #[test]
+    fn reading_the_withheld_taxes_is_given_by_a_member_who_holds_it() {
+        let company = company_owned_by(uuid::Uuid::now_v7());
+        let catalog = ["withholding_tax:read", "member:update"];
+        let read = BTreeSet::from([Permission::new("withholding_tax:read", &catalog).unwrap()]);
+        let holder = restricted_in(&company, uuid::Uuid::now_v7(), &catalog);
+
+        assert!(ensure_can_grant(&holder, read.iter()).is_ok());
     }
 
     #[test]

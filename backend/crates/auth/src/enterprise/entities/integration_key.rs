@@ -188,12 +188,13 @@ fn check_permissions(permissions: &BTreeSet<Permission>) -> Result<(), DomainErr
 }
 
 const SHAREHOLDER_ACCOUNT_PREFIX: &str = "shareholder_account:";
-const FISCAL_PREFIXES: [&str; 5] = [
+const FISCAL_PREFIXES: [&str; 6] = [
     "tax_rule:",
     "fiscal_profile:",
     "product_tax:",
     "tax_profile:",
     "partner_tax_profile:",
+    "withholding_tax:",
 ];
 
 fn check_grantable(permissions: &BTreeSet<Permission>) -> Result<(), DomainError> {
@@ -270,6 +271,10 @@ mod tests {
         "tax_profile:update",
         "tax_profile:delete",
         "partner_tax_profile:update",
+        "withholding_tax:create",
+        "withholding_tax:read",
+        "withholding_tax:update",
+        "withholding_tax:delete",
         "camera:read",
         "camera:create",
         "camera:update",
@@ -425,6 +430,9 @@ mod tests {
             "tax_profile:update",
             "tax_profile:delete",
             "partner_tax_profile:update",
+            "withholding_tax:create",
+            "withholding_tax:update",
+            "withholding_tax:delete",
         ] {
             assert_eq!(
                 invalid_field(new_key("ERP", &["partner:read", code])),
@@ -444,6 +452,7 @@ mod tests {
                     "product_tax:read",
                     "tax_profile:read",
                     "partner_tax_profile:read",
+                    "withholding_tax:read",
                 ],
             )
             .is_ok()

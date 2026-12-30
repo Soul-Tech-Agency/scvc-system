@@ -38,7 +38,7 @@ export const MARK_ROW_LABEL = "Marcar linha";
 export const MARK_COLUMN_LABEL = "Marcar coluna";
 export const NOT_GRANTABLE_HELP = "Você só pode liberar permissões que você mesmo tem.";
 export const FISCAL_OWNER_ONLY_HELP =
-  "Só um dono pode dar Ver em Perfil fiscal e as mudanças em Regras fiscais, Perfis fiscais de cliente, Perfis fiscais dos parceiros e Dados fiscais dos produtos.";
+  "Só um dono pode dar Ver em Perfil fiscal e as mudanças em Regras fiscais, Perfis fiscais de cliente, Perfis fiscais dos parceiros, Dados fiscais dos produtos e Impostos retidos.";
 export const MISSING_CELL_TEXT = "não existe";
 
 const COLUMN_HEADERS: Record<PermissionAction, string> = {
