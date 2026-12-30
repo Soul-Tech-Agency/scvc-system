@@ -14,15 +14,16 @@ use super::corrupt;
 use crate::application::repositories::traits::document_repository::{
     DocumentFilter, DocumentRepository, DocumentView, DuplicateMatch, DuplicateQuery,
     DuplicateReason, FiscalNote, Idempotency, IdempotencyCaller, KeyHolder, LinkView, LinkedNet,
-    NewDocument, PurgeAction, RefundProof, Saved, SettlementBrief, SettlementDocuments,
+    NewDocument, PurgeAction, RefundFile, RefundProof, Saved, SettlementBrief, SettlementDocuments,
     SettlementLabel, StoredIdempotency, TargetInfo, TargetLabel, TitleDocuments, Unlinked,
     Visibility,
 };
+use crate::application::repositories::traits::unit_of_work::HeldRefundProof;
 use crate::application::usecases::withholding_competence::{CompetenceAudit, CompetenceTrigger};
 use crate::enterprise::entities::document::{
     BoletoFields, Document, DocumentLink, DocumentRecord, DocumentVersion, FieldSource, Fields,
-    InvoiceFields, LIMIT_PER_TARGET, LinkTarget, PaymentProofFields, ReceiptFields, Satellite,
-    SignatureStatus, Supersession,
+    InvoiceFields, LinkTarget, PaymentProofFields, ReceiptFields, Satellite, SignatureStatus,
+    Supersession,
 };
 use crate::enterprise::value_objects::boleto_line::BoletoLine;
 use crate::enterprise::value_objects::calendar::today;
@@ -817,6 +818,8 @@ struct TargetRow {
     reversed: bool,
     offset: bool,
     visible_links: i64,
+    #[sqlx(default)]
+    has_refund: bool,
 }
 
 /// Whether the inter-company payment `pay` follows the payroll rule (ADR 0053 D10): by its mark,
@@ -919,6 +922,7 @@ async fn target_rows(
                 settlement_reversed: row.reversed,
                 settlement_offset: row.offset,
                 visible_links: row.visible_links,
+                has_refund: row.has_refund,
             });
         }
     }
@@ -930,7 +934,11 @@ async fn target_rows(
                     s.deleted_at IS NOT NULL AS reversed, s.kind = 'offset' AS offset,
                     (SELECT count(*) FROM finance.document_links l
                      JOIN finance.documents d ON d.id = l.document_id AND d.purged_at IS NULL
-                     WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL) AS visible_links
+                     WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL) AS visible_links,
+                    EXISTS (SELECT 1 FROM finance.document_links l
+                     JOIN finance.documents d
+                       ON d.id = l.document_id AND d.purged_at IS NULL AND d.refund
+                     WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL) AS has_refund
              FROM finance.settlements s
              JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
              WHERE s.company_id = $1 AND s.id = ANY($2) AND t.deleted_at IS NULL",
@@ -948,6 +956,7 @@ async fn target_rows(
                 settlement_reversed: row.reversed,
                 settlement_offset: row.offset,
                 visible_links: row.visible_links,
+                has_refund: row.has_refund,
             });
         }
     }
@@ -981,6 +990,7 @@ async fn target_rows(
                 settlement_reversed: row.reversed,
                 settlement_offset: row.offset,
                 visible_links: row.visible_links,
+                has_refund: row.has_refund,
             });
         }
     }
@@ -1016,6 +1026,7 @@ async fn recheck_targets(
     company_id: Uuid,
     targets: &[LinkTarget],
     document_id: Option<Uuid>,
+    refund: bool,
 ) -> Result<Option<Saved>, RepositoryError> {
     hold_payments(conn, company_id, targets).await?;
     let infos = target_rows(conn, company_id, targets).await?;
@@ -1026,7 +1037,7 @@ async fn recheck_targets(
         if info.settlement_reversed {
             return Ok(Some(Saved::SettlementReversed(*target)));
         }
-        if info.visible_links >= LIMIT_PER_TARGET {
+        if info.is_full(refund) {
             return Ok(Some(Saved::LimitReached(*target)));
         }
         if let Some(document_id) = document_id {
@@ -1372,26 +1383,67 @@ impl PgDocumentRepository {
     }
 }
 
-/// The reversal's transaction: a proof that its use case read is still there, and stays until the
-/// commit. It never waits for who is unlinking it (`NOWAIT`), so it can't deadlock.
-pub(super) async fn hold_refund_proof(
+/// The proofs of a settlement's refund, each with whether its file is one of the payment's own.
+async fn refund_files(
     conn: &mut PgConnection,
     company_id: Uuid,
     settlement_id: Uuid,
-) -> Result<(), RepositoryError> {
-    let held: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT d.id FROM finance.documents d
-         JOIN finance.document_links l ON l.document_id = d.id AND l.company_id = d.company_id
-         WHERE d.company_id = $1 AND l.settlement_id = $2 AND l.unlinked_at IS NULL
-           AND d.refund AND d.purged_at IS NULL
-         ORDER BY d.id
-         FOR SHARE OF d NOWAIT",
+) -> Result<Vec<(RefundFile, bool)>, RepositoryError> {
+    let rows: Vec<(Uuid, String, Option<i64>, bool)> = sqlx::query_as(
+        "SELECT d.id, v.sha256, a.amount, EXISTS (
+           SELECT 1 FROM finance.document_links o
+           JOIN finance.documents p ON p.id = o.document_id AND NOT p.refund
+           JOIN finance.document_versions w ON w.document_id = o.document_id
+           WHERE o.company_id = $1 AND o.settlement_id = $2 AND w.sha256 = v.sha256)
+         FROM finance.document_links l
+         JOIN finance.documents d
+           ON d.id = l.document_id AND d.refund AND d.purged_at IS NULL
+         JOIN finance.document_versions v
+           ON v.document_id = d.id AND v.superseded_at IS NULL AND v.purged_at IS NULL
+         LEFT JOIN finance.document_payment_proofs a ON a.document_id = d.id
+         WHERE l.company_id = $1 AND l.settlement_id = $2 AND l.unlinked_at IS NULL
+         ORDER BY l.linked_at, l.id",
     )
     .bind(company_id)
     .bind(settlement_id)
     .fetch_all(&mut *conn)
     .await?;
-    if held.is_empty() {
+    Ok(rows
+        .into_iter()
+        .map(|(document_id, sha256, amount, of_the_payment)| {
+            let file = RefundFile {
+                document_id,
+                sha256,
+                amount,
+            };
+            (file, of_the_payment)
+        })
+        .collect())
+}
+
+/// The reversal's transaction: locks the proofs its use case read, then reads them again, in a
+/// statement that sees what committed before the lock, and refuses when they changed. It never
+/// waits for who is changing one (`NOWAIT`), so it can't deadlock.
+pub(super) async fn hold_refund_proof(
+    conn: &mut PgConnection,
+    proof: &HeldRefundProof,
+) -> Result<(), RepositoryError> {
+    let ids: Vec<Uuid> = proof.files.iter().map(|file| file.document_id).collect();
+    sqlx::query(
+        "SELECT id FROM finance.documents WHERE company_id = $1 AND id = ANY($2)
+         ORDER BY id FOR SHARE NOWAIT",
+    )
+    .bind(proof.company_id)
+    .bind(&ids)
+    .execute(&mut *conn)
+    .await?;
+    let now: Vec<RefundFile> = refund_files(conn, proof.company_id, proof.settlement_id)
+        .await?
+        .into_iter()
+        .filter(|(_, of_the_payment)| !of_the_payment)
+        .map(|(file, _)| file)
+        .collect();
+    if now.is_empty() || now != proof.files {
         return Err(super::conflict("document_links"));
     }
     Ok(())
@@ -1423,31 +1475,15 @@ impl DocumentRepository for PgDocumentRepository {
         company_id: Uuid,
         settlement_id: Uuid,
     ) -> Result<RefundProof, RepositoryError> {
-        let proofs: Vec<(Uuid, bool)> = sqlx::query_as(
-            "SELECT d.id, EXISTS (
-               SELECT 1 FROM finance.document_links o
-               JOIN finance.documents p ON p.id = o.document_id AND NOT p.refund
-               JOIN finance.document_versions w ON w.document_id = o.document_id
-               WHERE o.company_id = $1 AND o.settlement_id = $2 AND w.sha256 = v.sha256)
-             FROM finance.document_links l
-             JOIN finance.documents d
-               ON d.id = l.document_id AND d.refund AND d.purged_at IS NULL
-             JOIN finance.document_versions v
-               ON v.document_id = d.id AND v.superseded_at IS NULL AND v.purged_at IS NULL
-             WHERE l.company_id = $1 AND l.settlement_id = $2 AND l.unlinked_at IS NULL
-             ORDER BY l.linked_at, l.id",
-        )
-        .bind(company_id)
-        .bind(settlement_id)
-        .fetch_all(&self.pool)
-        .await?;
+        let mut conn = self.pool.acquire().await?;
+        let proofs = refund_files(&mut conn, company_id, settlement_id).await?;
         if proofs.is_empty() {
             return Ok(RefundProof::Missing);
         }
-        let attached: Vec<Uuid> = proofs
+        let attached: Vec<RefundFile> = proofs
             .into_iter()
             .filter(|(_, of_the_payment)| !of_the_payment)
-            .map(|(id, _)| id)
+            .map(|(file, _)| file)
             .collect();
         Ok(if attached.is_empty() {
             RefundProof::OfThePayment
@@ -1865,7 +1901,15 @@ impl DocumentRepository for PgDocumentRepository {
         {
             return Ok(Saved::Replayed(stored));
         }
-        if let Some(refused) = recheck_targets(&mut tx, company_id, &targets, None).await? {
+        if let Some(refused) = recheck_targets(
+            &mut tx,
+            company_id,
+            &targets,
+            None,
+            new.document.is_refund(),
+        )
+        .await?
+        {
             return Ok(refused);
         }
         if let Some(existing) = same_bytes_in(
@@ -1935,10 +1979,10 @@ impl DocumentRepository for PgDocumentRepository {
         };
         let held =
             !purchases.is_empty() && competence::try_lock_shared(&mut tx, company_id).await?;
-        match locked_document(&mut tx, company_id, document_id, false).await? {
-            Some(document) if !document.is_purged() => {}
+        let refund = match locked_document(&mut tx, company_id, document_id, false).await? {
+            Some(document) if !document.is_purged() => document.is_refund(),
             _ => return Ok(Saved::DocumentGone),
-        }
+        };
         let incoming = if purchases.is_empty() {
             competence::Incoming::default()
         } else {
@@ -1946,7 +1990,7 @@ impl DocumentRepository for PgDocumentRepository {
         };
         let step = Step::lock(&mut tx, company_id, held, &purchases, &incoming, &titles).await?;
         if let Some(refused) =
-            recheck_targets(&mut tx, company_id, &targets, Some(document_id)).await?
+            recheck_targets(&mut tx, company_id, &targets, Some(document_id), refund).await?
         {
             return Ok(refused);
         }
@@ -2087,7 +2131,9 @@ impl DocumentRepository for PgDocumentRepository {
         if current.is_purged() {
             return Ok(Saved::DocumentGone);
         }
-        if current.version() != expected_version {
+        if current.version() != expected_version
+            || (current.is_refund() && proves_a_reversal(&mut tx, company_id, current.id()).await?)
+        {
             return Ok(Saved::VersionChanged);
         }
         let purchases = if invoice {

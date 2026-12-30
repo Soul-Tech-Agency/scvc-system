@@ -227,19 +227,15 @@ export function DocumentItem({ document, context, onChanged }: { document: Finan
   const actions: RowAction[] = [
     { kind: "select", label: viewLabel, onSelect: () => void open() },
     ...(document.links.length > 0 ? ([{ kind: "select", label: DOCUMENT_TEXTS.linksTitle, onSelect: () => setSeeingLinks(true) }] as RowAction[]) : []),
-    ...(context.canChange
+    ...(context.canChange && !kept
       ? ([
           { kind: "select", label: "Editar campos", onSelect: () => setEditing("edit") },
-          ...(kept
-            ? []
-            : [
-                { kind: "select", label: "Substituir arquivo", onSelect: () => setEditing("replace") },
-                {
-                  kind: "select",
-                  label: `Desvincular ${unlinkPlace(context.unlinkTarget)}`,
-                  onSelect: () => setUnlinking(true),
-                },
-              ]),
+          { kind: "select", label: "Substituir arquivo", onSelect: () => setEditing("replace") },
+          {
+            kind: "select",
+            label: `Desvincular ${unlinkPlace(context.unlinkTarget)}`,
+            onSelect: () => setUnlinking(true),
+          },
         ] as RowAction[])
       : []),
   ];

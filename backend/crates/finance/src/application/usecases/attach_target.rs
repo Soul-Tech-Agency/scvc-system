@@ -14,13 +14,10 @@ use crate::application::repositories::traits::document_repository::TargetInfo;
 use crate::enterprise::entities::contract_attachment::{
     LIMIT as CONTRACT_LIMIT, limit_reached as contract_limit_reached,
 };
-use crate::enterprise::entities::document::{
-    LIMIT_PER_TARGET, LinkTarget, limit_reached, settlement_reversed,
-};
+use crate::enterprise::entities::document::{LinkTarget, limit_reached, settlement_reversed};
 use crate::enterprise::value_objects::doc_type::{DocType, TargetKind};
 
 pub const MAX_IDS: usize = 50;
-pub const LIMIT: i64 = LIMIT_PER_TARGET;
 
 const TITLE_TYPES: [DocType; 6] = [
     DocType::NotaFiscal,
@@ -441,7 +438,7 @@ fn entry_of(
             TargetState::Reversed,
             Some(domain_message(settlement_reversed())),
         )
-    } else if info.visible_links >= LIMIT {
+    } else if info.is_full(false) {
         (TargetState::Full, Some(domain_message(limit_reached())))
     } else {
         (TargetState::Ok, None)

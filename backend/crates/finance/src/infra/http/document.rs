@@ -1424,7 +1424,7 @@ fn patch_value(value: &Value) -> Result<Option<String>, ()> {
         (status = 403, description = "Missing `settlement:create`, or the Folha permission (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document the caller may see (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`), the key held by another note (`access_key_in_use`) or by a restricted one (`restricted_note`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on a field, or `field_read_from_file`", body = ErrorBody),
+        (status = 422, description = "`invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof of a reversed payment)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1490,6 +1490,9 @@ pub struct LinkTargetBody {
 pub struct LinkDocumentBody {
     /// 1 to 50 targets
     links: Vec<LinkTargetBody>,
+    /// `true`: the person saw the payments of `possible_duplicate` and wants this proof of a refund on these too
+    #[serde(default)]
+    confirm_duplicate: bool,
 }
 
 #[utoipa::path(
@@ -1505,6 +1508,7 @@ pub struct LinkDocumentBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create`, or the Folha permission (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document or target (`not_found`), or the document was purged", body = ErrorBody),
+        (status = 409, description = "The proof of a refund already on another payment, and `confirm_duplicate` was not sent (`possible_duplicate`, with `duplicates` and `restricted_count`), or a change at the same time (`conflict`)", body = PossibleDuplicateBody),
         (status = 422, description = "`invalid` on `links`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, or `refund_proof_not_asked`", body = ErrorBody),
         (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
@@ -1515,19 +1519,16 @@ pub async fn link(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<LinkDocumentBody>,
-) -> Result<Json<DocumentBody>, UseCaseError> {
+) -> Result<Response, UseCaseError> {
     let targets = body
         .links
         .into_iter()
         .map(|link| Ok(LinkTarget::new(link.target.parse::<TargetKind>()?, link.id)))
         .collect::<Result<Vec<_>, UseCaseError>>()?;
-    let answer = LinkDocumentUseCase::new(finance_documents(&state))
-        .handle(&actor, id, targets)
+    let outcome = LinkDocumentUseCase::new(finance_documents(&state))
+        .handle_unless_repeated(&actor, id, targets, body.confirm_duplicate)
         .await?;
-    Ok(Json(DocumentBody {
-        data: DocumentData::of(&answer),
-        linked_existing: false,
-    }))
+    Ok(outcome_response(outcome))
 }
 
 #[derive(Debug, Serialize, ToSchema)]

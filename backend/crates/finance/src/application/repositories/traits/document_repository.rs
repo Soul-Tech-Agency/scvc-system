@@ -8,7 +8,8 @@ use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::enterprise::entities::document::{
-    Document, DocumentLink, DocumentVersion, LinkTarget, Satellite, SignatureStatus,
+    Document, DocumentLink, DocumentVersion, LIMIT_PER_TARGET, LinkTarget, Satellite,
+    SignatureStatus,
 };
 use crate::enterprise::value_objects::doc_type::DocType;
 
@@ -27,6 +28,15 @@ pub struct TargetInfo {
     pub settlement_offset: bool,
     /// Visible links on this target (H1), against the limit of 10.
     pub visible_links: i64,
+    /// One of them is the proof of a refund, which has a place of its own beyond the limit.
+    pub has_refund: bool,
+}
+
+impl TargetInfo {
+    pub fn is_full(&self, refund: bool) -> bool {
+        let counted = self.visible_links - i64::from(self.has_refund);
+        counted >= LIMIT_PER_TARGET && !(refund && !self.has_refund)
+    }
 }
 
 /// The words of an attach target (ADR 0023 Decision 3): its title and, for a settlement, its own
@@ -299,13 +309,21 @@ pub struct FiscalNote {
     pub request_id: Option<uuid::Uuid>,
 }
 
+/// One proof of a refund, as its use case read it and as the commit must still find it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefundFile {
+    pub document_id: Uuid,
+    pub sha256: String,
+    pub amount: Option<i64>,
+}
+
 /// What a settlement has of the proof that its money came back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RefundProof {
     Missing,
     /// Every one has the bytes of a document of the payment itself.
     OfThePayment,
-    Attached(Vec<Uuid>),
+    Attached(Vec<RefundFile>),
 }
 
 #[async_trait]

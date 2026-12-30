@@ -12,6 +12,7 @@ use super::{
 };
 use crate::application::repositories::traits::document_repository::Saved;
 use crate::application::usecases::conflict;
+use crate::application::usecases::refund_proof;
 use crate::enterprise::entities::document::{FieldInput, Satellite, description};
 use crate::enterprise::value_objects::calendar::today;
 
@@ -47,6 +48,7 @@ impl UpdateDocumentUseCase {
         require_manage(actor)?;
         let company_id = actor.company_id();
         let view = seen_view(&self.documents, actor, request.id).await?;
+        refund_proof::refuse_kept(&view, None)?;
         let targets: Vec<_> = view.visible_links().map(|link| link.link.target).collect();
         let infos = self
             .documents

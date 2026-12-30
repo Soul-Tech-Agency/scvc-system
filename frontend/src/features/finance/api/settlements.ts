@@ -35,11 +35,11 @@ export async function registerSettlement(
   return { settlement: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
-export async function removeSettlement({ id, reason }: Reversal, companyId?: string): Promise<Settlement> {
+export async function removeSettlement({ id, ...body }: Reversal, companyId?: string): Promise<Settlement> {
   return dataOf(
     await api.DELETE("/settlements/{id}", {
       params: { path: { id } },
-      body: { reason },
+      body,
       headers: companyHeaders(companyId),
     }),
   ).data;

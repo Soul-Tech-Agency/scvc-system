@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use super::settlement_json;
 use crate::application::repositories::traits::document_repository::RefundProof;
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::repositories::traits::unit_of_work::{Changes, HeldRefundProof, Stored};
 use crate::application::usecases::barter::reverse_offset;
 use crate::application::usecases::card::{bill_touches, purchase_to_undo};
 use crate::application::usecases::commercial::payment_month;
@@ -39,6 +39,7 @@ pub struct RemoveSettlementUseCase {
     repositories: Repositories,
     ports: Ports,
     refund_proof: bool,
+    refund_amount_confirmed: bool,
 }
 
 impl RemoveSettlementUseCase {
@@ -47,7 +48,14 @@ impl RemoveSettlementUseCase {
             repositories,
             ports,
             refund_proof: REFUND_PROOF_ACTIVE,
+            refund_amount_confirmed: false,
         }
+    }
+
+    /// The person saw that the proof's amount is not the payment's and reverses anyway.
+    pub fn confirming_refund_amount(mut self, confirmed: bool) -> Self {
+        self.refund_amount_confirmed = confirmed;
+        self
     }
 
     /// Lets the tests ask for the proof while a release has it off.
@@ -164,7 +172,8 @@ impl RemoveSettlementUseCase {
             "transaction_id": transaction.as_ref().map(|transaction| transaction.id()),
             "reversal_reason": reason,
         });
-        if let Some(RefundProof::Attached(ids)) = &proof {
+        if let Some(RefundProof::Attached(files)) = &proof {
+            let ids: Vec<Uuid> = files.iter().map(|file| file.document_id).collect();
             after["refund_document_ids"] = json!(ids);
         }
         let action = ActionPerformed::new(
@@ -198,10 +207,13 @@ impl RemoveSettlementUseCase {
         retire_undone(&self.repositories, actor, &mut changes).await?;
         if let Some(proof) = proof {
             period_lock::check(&self.repositories, &changes).await?;
-            refund_proof::require(proof, None)?;
-            changes
-                .refund_proofs
-                .push((actor.company_id(), settlement.id()));
+            let files =
+                refund_proof::require(proof, None, stored.net(), self.refund_amount_confirmed)?;
+            changes.refund_proofs.push(HeldRefundProof {
+                company_id: actor.company_id(),
+                settlement_id: settlement.id(),
+                files,
+            });
         }
         period_lock::commit(&self.repositories, changes).await?;
 

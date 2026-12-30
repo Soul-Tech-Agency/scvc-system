@@ -860,6 +860,13 @@ async fn neither_side_reverses_the_payment_of_a_purchase_without_the_proof() {
             )
             .await;
         assert_eq!(rule_code(&refused), "refund_proof_required");
+        let Err(UseCaseError::Domain(DomainError::Rule { message, .. })) = refused else {
+            panic!("refused by another rule");
+        };
+        assert_eq!(
+            message.contains("na companhia Cerealista Pioneiro"),
+            company == kit.farm
+        );
     }
     assert!(!kit.store.state().intercompany_payments[0].is_reversed());
 }

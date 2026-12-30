@@ -319,7 +319,7 @@ On a phone, and in the blocks below 1280 px, each baixa block gets a **"Comprova
 
 They stay in "Documentos", labeled "Baixa estornada" (2.1), do not count for "Sem comprovante" or "Divergência", and can still be viewed, edited and unlinked.
 
-The "Comprovante da devolução" (`refund`) is named so in its item and its buttons, and after the estorno its menu has no "Substituir arquivo" nor "Desvincular". It is sent by the estorno (`settlement-dialog.md`), never by "Anexar".
+The "Comprovante da devolução" (`refund`) is named so in its item and its buttons, and after the estorno its menu has no "Editar campos", "Substituir arquivo" nor "Desvincular". It is sent by the estorno (`settlement-dialog.md`), never by "Anexar".
 
 ## 5. Settlement dialog: attach the comprovante while paying
 

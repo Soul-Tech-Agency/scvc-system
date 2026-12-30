@@ -14871,6 +14871,8 @@ export interface components {
             account_name: string;
         };
         LinkDocumentBody: {
+            /** @description `true`: the person saw the payments of `possible_duplicate` and wants this proof of a refund on these too */
+            confirm_duplicate?: boolean;
             /** @description 1 to 50 targets */
             links: components["schemas"]["LinkTargetBody"][];
         };
@@ -19610,6 +19612,8 @@ export interface components {
             reason: string;
         };
         RemoveIntercompanyPaymentBody: {
+            /** @description `true`: the person saw that the amount of the proof of the refund is not the payment's (`refund_proof_amount_differs`) and reverses anyway */
+            confirm_refund_amount?: boolean;
             /**
              * @description Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies
              * @example Lançada em duplicidade.
@@ -19617,6 +19621,8 @@ export interface components {
             reason: string;
         };
         RemoveSettlementBody: {
+            /** @description `true`: the person saw that the amount of the proof of the refund is not the payment's (`refund_proof_amount_differs`) and reverses anyway */
+            confirm_refund_amount?: boolean;
             /**
              * @description Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit
              * @example Lançada em duplicidade.
@@ -36986,7 +36992,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on a field, or `field_read_from_file` */
+            /** @description `invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof of a reversed payment) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -37148,6 +37154,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The proof of a refund already on another payment, and `confirm_duplicate` was not sent (`possible_duplicate`, with `duplicates` and `restricted_count`), or a change at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PossibleDuplicateBody"];
                 };
             };
             /** @description `invalid` on `links`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, or `refund_proof_not_asked` */
@@ -47419,7 +47434,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A change at the same time (`conflict`) */
+            /** @description A change at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -73936,7 +73951,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The title changed at the same time (`conflict`) */
+            /** @description The title changed at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`) */
             409: {
                 headers: {
                     [name: string]: unknown;
