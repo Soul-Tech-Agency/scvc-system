@@ -10,7 +10,9 @@ use super::commit::{
     CommitOutcome,
 };
 use super::validate::{ValidateImportRequest, ValidateImportUseCase};
-use crate::application::import::xlsx::tests::{CODE, book_from_csv, from_csv, number};
+use crate::application::import::xlsx::tests::{
+    CODE, LITERAL_CODE, book_from_csv, from_csv, number,
+};
 use crate::application::ports::clock::FixedClock;
 use crate::application::repositories::fakes::store::AttachFailure;
 use crate::application::usecases::fixtures::{
@@ -291,17 +293,19 @@ async fn what_a_sheet_hides_is_told_and_what_it_leaves_in_doubt_is_refused() {
         )
     );
 
-    let mut zeros = book_from_csv(&october_csv());
-    zeros.sheet = zeros
-        .sheet
-        .replacen(&number("998", 0), &number("998", CODE), 1);
-    assert_eq!(
-        validated(zeros.file()).await,
-        (
-            ImportStatus::Failed,
-            vec![("rubric_zeros_lost".to_string(), Some(5))]
-        )
-    );
+    for style in [CODE, LITERAL_CODE] {
+        let mut zeros = book_from_csv(&october_csv());
+        zeros.sheet = zeros
+            .sheet
+            .replacen(&number("998", 0), &number("998", style), 1);
+        assert_eq!(
+            validated(zeros.file()).await,
+            (
+                ImportStatus::Failed,
+                vec![("rubric_zeros_lost".to_string(), Some(5))]
+            )
+        );
+    }
 
     let repeated = october_csv().replacen(";valor_fgts", ";Valor", 1);
     for bytes in [from_csv(&repeated), repeated.into_bytes()] {
