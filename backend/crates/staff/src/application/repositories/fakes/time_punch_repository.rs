@@ -297,7 +297,7 @@ impl TimePunchRepository for FakeStore {
     async fn save(
         &self,
         punch: &TimePunch,
-        adjustment: &TimePunchAdjustment,
+        adjustment: Option<&TimePunchAdjustment>,
         closed_months: &[Month],
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
@@ -314,7 +314,9 @@ impl TimePunchRepository for FakeStore {
         saved.mark_saved();
         punches[index] = saved;
         drop(punches);
-        self.add_adjustment(adjustment.clone());
+        if let Some(adjustment) = adjustment {
+            self.add_adjustment(adjustment.clone());
+        }
         self.record(action);
         Ok(())
     }

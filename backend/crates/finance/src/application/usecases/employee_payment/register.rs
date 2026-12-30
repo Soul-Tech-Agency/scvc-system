@@ -83,7 +83,8 @@ fn visible_to(actor: &Actor, duplicate: SalaryDuplicate) -> SalaryDuplicate {
     }
 }
 
-/// The amounts only for a caller who may read employee payments.
+/// The amounts only for a caller who may read employee payments. The others are asked whatever the
+/// amount, so that no attempt tells them the salary.
 fn smaller_salary(actor: &Actor, automatic: i64, manual: i64) -> UseCaseError {
     let message = if actor.has("employee_payment:read") {
         format!(
@@ -92,7 +93,7 @@ fn smaller_salary(actor: &Actor, automatic: i64, manual: i64) -> UseCaseError {
             brl(automatic - manual)
         )
     } else {
-        "O salário lançado automaticamente deste mês é maior: ele será cancelado e a diferença \
+        "O salário lançado automaticamente deste mês será cancelado. Se ele for maior, a diferença \
          deixa de aparecer em Contas a pagar."
             .to_string()
     };
@@ -492,7 +493,9 @@ impl RegisterEmployeePaymentUseCase {
             canceled_amount += payment.amount();
             changes.employee_payments.push(Stored::Changed(payment));
         }
-        if canceled_amount > manual.amount() && !self.confirm_smaller_salary {
+        let asks = canceled_amount > manual.amount()
+            || (!canceled.is_empty() && !actor.has("employee_payment:read"));
+        if asks && !self.confirm_smaller_salary {
             return Err(smaller_salary(actor, canceled_amount, manual.amount()));
         }
         Ok(found.then(|| SalaryDuplicate {

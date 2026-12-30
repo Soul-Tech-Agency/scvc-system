@@ -751,7 +751,8 @@ fn payment_case(http: &Http, employee: Uuid, kind: &str, paid: Value) -> Case {
     let body = |amount: i64| {
         json!({
             "employee_id": employee, "kind": kind, "reference_month": "2026-09",
-            "amount": amount, "category_id": http.kit.expense().id(), "paid_from": paid
+            "amount": amount, "category_id": http.kit.expense().id(), "paid_from": paid,
+            "confirm_smaller_salary": true
         })
     };
     Case {

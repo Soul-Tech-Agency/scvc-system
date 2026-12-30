@@ -470,8 +470,15 @@ async fn a_smaller_manual_salary_is_saved_only_when_confirmed() {
         message(register(reader, "2026-11", 100_000, false).await),
         "O automático de R$ 2.500,00 será cancelado e R$ 1.500,00 deixam de aparecer em Contas a pagar."
     );
-    let hidden = message(register(&["employee_payment:create"], "2026-11", 100_000, false).await);
+    let clerk: &'static [&'static str] = &["employee_payment:create"];
+    let hidden = message(register(clerk, "2026-11", 100_000, false).await);
     assert!(!hidden.contains("R$"), "{hidden}");
+    for amount in [250_000, 900_000] {
+        assert_eq!(
+            message(register(clerk, "2026-11", amount, false).await),
+            hidden
+        );
+    }
     assert_eq!(salary(&kit, id).0, 250_000);
 
     assert!(!register(reader, "2026-12", 100_000, false).await.unwrap());

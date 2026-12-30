@@ -18,6 +18,14 @@ pub struct LedgerSummary {
     pub blocking: i64,
 }
 
+/// One employee of a write with two: him, his audit and the command of his ledger.
+#[derive(Clone, Copy)]
+pub struct LedgerWrite<'a> {
+    pub employee: &'a Employee,
+    pub actions: &'a [ActionPerformed],
+    pub command: &'a LedgerCommand,
+}
+
 /// Writes that touch an employee and his salary ledger in one transaction, always in
 /// the order of Erratum 1, E1-M1: the employee row, then his ledger rows `FOR UPDATE`,
 /// then [`crate::enterprise::services::salary_ledger::decide`].
@@ -46,6 +54,17 @@ pub trait SalaryLedgerRepository: Send + Sync {
         origin: &Actor,
         now: DateTime<Utc>,
     ) -> Result<LedgerEffects, UseCaseError>;
+
+    /// A change of kind (FOL F11), in one transaction: saves `ended` as `save` does and
+    /// inserts `started` as `register` does. The termination is only published after the new
+    /// record exists, which keeps the access. Answers the effects of both, in that order.
+    async fn change_kind(
+        &self,
+        ended: LedgerWrite<'_>,
+        started: LedgerWrite<'_>,
+        origin: &Actor,
+        now: DateTime<Utc>,
+    ) -> Result<(LedgerEffects, LedgerEffects), UseCaseError>;
 
     /// The job, per employee: locks him (`FOR NO KEY UPDATE`, removed or not) and applies
     /// `command`; `None` when he no longer exists.

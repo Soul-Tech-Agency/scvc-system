@@ -598,6 +598,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   {
     group: "payroll",
+    label: "Conciliação",
+    href: "/folha/conciliacao",
+    icon: Scale,
+    kinds: EVERY_KIND,
+    requires: "payroll:read",
+  },
+  {
+    group: "payroll",
     label: "Configurações",
     href: "/folha/configuracoes",
     icon: SlidersHorizontal,

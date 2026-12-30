@@ -43,7 +43,7 @@ pub fn failure_message(code: &str) -> &'static str {
             "O mês deste salário está fechado no financeiro. Depois que o dono reabrir o mês, ele é lançado na próxima rotina diária."
         }
         "salary_deductions_exceed" => {
-            "Os descontos que se repetem passam do salário deste mês. Ajuste-os em Salários do mês; o salário é lançado de novo na próxima rotina diária."
+            "Os descontos de todo mês deste funcionário passam do salário deste mês. Ajuste-os; o salário é lançado de novo na próxima rotina diária."
         }
         _ => "Não foi possível lançar este mês. Ele é lançado de novo na próxima rotina diária.",
     }

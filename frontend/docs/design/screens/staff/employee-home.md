@@ -8,7 +8,7 @@ Rules: `backend/crates/staff/CLAUDE.md` (The employee himself), `backend/crates/
 
 The first screen an employee sees. It does two things and nothing else: it says who the system thinks he is (name, function, admission, company), and it lets him **punch the clock with one tap**. One primary action: "Registrar ponto".
 
-The punch is only the server's time. The employee never chooses Entrada or Saída: the system pairs the punches in order (`time-clock.md`, Pairs and hours). The screen says what the next punch will be, so he is never in doubt, and says what it recorded, with the server's time and not the phone's.
+The punch is only the server's time. The system suggests Entrada or Saída from the order of the punches, and the employee may switch to the other one (`time-clock.md`, The employee's choice). The screen says what the next punch will be, so he is never in doubt, and says what it recorded, with the server's time and not the phone's.
 
 The tasks of the day have their own screen, `Hoje` (`screens/tasks/today.md`), which Início links to and does not repeat: Início is the landing of a linked employee (employees AC-7), and `Hoje` is one tap away. The punch button stays the only primary action of the screen.
 
@@ -63,6 +63,7 @@ Phone, 360 px (the design; wider screens only center it):
 | [Em andamento]                 |
 |                                |
 | O próximo ponto será uma Saída.|
+| [ Trocar para Entrada ]        |  outline, h-11
 |                                |
 | [ Minhas tarefas de hoje   > ] |  outline, h-12, full width
 | [ Ver meu ponto do mês     > ] |  outline, h-12, full width
@@ -72,6 +73,7 @@ Phone, 360 px (the design; wider screens only center it):
 +--------------------------------+
 ```
 
+- "Trocar para Entrada" (or "Trocar para Saída") changes the line to "O próximo ponto será uma Entrada, como você escolheu. Seu gestor vai conferir."; the button then goes back to the suggestion. The choice is of the next punch only.
 - Regions, top to bottom: the identity block, "Ponto de hoje" with the day's punches, the line that says what comes next, the two links ("Minhas tarefas de hoje", "Ver meu ponto do mês"), and the sticky bar with the one primary button. The heading is "Ponto de hoje" and not "Hoje" because the tasks screen is called `Hoje`: the two never read alike.
 - The identity block is a `dl` (label left, value right); the name above it is plain text, not a heading (the page's `h1` is "Início").
 - **The identity block** has "Tipo" (Registrado or Diarista), "Função", the date of the start, and "Companhia". The start is "Admissão" for a registered employee and **"Início"** for a diarista (`employees.md`, Diaristas). Nothing else differs for a diarista: he punches the same way when he has an account, and a day he does not come is not a problem (his days worked are the days with punches).

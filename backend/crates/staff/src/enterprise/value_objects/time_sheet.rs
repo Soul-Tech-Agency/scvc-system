@@ -47,6 +47,12 @@ impl SheetDay {
         self.pairs.iter().any(Pair::long)
     }
 
+    pub fn has_role_to_check(&self) -> bool {
+        self.pairs
+            .iter()
+            .any(|pair| pair.entrada().to_check || pair.saida().is_some_and(|saida| saida.to_check))
+    }
+
     pub fn worked(&self) -> bool {
         !self.pairs.is_empty()
     }
@@ -148,6 +154,7 @@ mod tests {
             punched_at: brasilia(at),
             origin: PunchOrigin::Employee,
             disregarded: false,
+            choice: None,
             version: 1,
             created_at: brasilia(at),
         })

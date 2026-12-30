@@ -31,7 +31,7 @@ import { usePageError } from "@/lib/page-hold";
 import { useTimeSheet, type SheetDay, type TimeSheet } from "../api/time-clock";
 import { EMPLOYEES_PATH, employeeHref, printHref } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { dayLabel, daysOfMonth, isClosed, marksOf, monthEnded, pairText } from "../lib/time";
+import { TO_CHECK_MARKS, dayLabel, daysOfMonth, isClosed, marksOf, monthEnded, pairText, type Mark } from "../lib/time";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
 import { DayPunchesSheet } from "./day-punches-sheet";
 import { MonthNav } from "./month-nav";
@@ -54,13 +54,18 @@ export function daysOf(sheet: TimeSheet): SheetDay[] {
   return daysOfMonth(sheet.month).map((date) => byDate.get(date) ?? emptyDay(date));
 }
 
+const CHECK_REASONS: Partial<Record<Mark, string>> = {
+  long: "jornada com mais de 12 horas",
+  incomplete: "marcação incompleta",
+  to_check: "escolha do funcionário para conferir",
+};
+
 export function daysToCheck(days: readonly SheetDay[]): { date: string; reason: string }[] {
   return days
-    .filter((day) => day.pairs.some((pair) => pair.long) || day.incomplete || day.pairs.some((pair) => pair.incomplete))
-    .map((day) => ({
-      date: day.date,
-      reason: day.pairs.some((pair) => pair.long) ? "jornada com mais de 12 horas" : "marcação incompleta",
-    }))
+    .flatMap((day) => {
+      const mark = marksOf(day).find((item) => TO_CHECK_MARKS.has(item));
+      return mark ? [{ date: day.date, reason: CHECK_REASONS[mark] ?? "" }] : [];
+    })
     .reverse();
 }
 

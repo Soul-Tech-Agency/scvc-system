@@ -22,7 +22,7 @@ Lines that repeat are listed above, read only, as "De todo mês", with the calcu
 
 ## Dialog "Acréscimos e descontos de todo mês"
 
-Opened by "Todo mês" on each row, for who has `employee_payment:create`. "Vale a partir de" (the month of the screen first) and one block per line: Nome, Soma ou desconta, Como calcular (Valor fixo or % do bruto), Valor or Percentual, Último mês and Observação (optional). Saving replaces what was set for that month and later. No percentage is suggested. A closed month is refused with the server's message (`period_closed`), and nothing is saved. A change made by someone else meanwhile is told as in the month's dialog.
+Opened by "Todo mês" on each row, for who has `employee_payment:create`, and by the address `?mes=2026-09&todo_mes={employee}`: a month refused because the deductions leave nothing to pay has no row here, so the employee's page links to it ("Ajustar os descontos"). "Vale a partir de" (the month of the screen first) and one block per line: Nome, Soma ou desconta, Como calcular (Valor fixo or % do bruto), Valor or Percentual, Último mês and Observação (optional). Saving replaces what was set for that month and later. No percentage is suggested. A closed month is refused with the server's message (`period_closed`), and nothing is saved. A change made by someone else meanwhile is told as in the month's dialog.
 
 ## States
 

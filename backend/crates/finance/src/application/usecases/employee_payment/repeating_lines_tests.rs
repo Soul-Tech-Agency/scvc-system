@@ -8,9 +8,12 @@ use super::repeating_lines::{
     SetRepeatingLinesRequest, SetRepeatingLinesUseCase,
 };
 use super::salary_advances_tests::{launch, pay_part, raise, salary};
+use super::scheduled_salary::{
+    RegisterScheduledSalaryOutcome, RegisterScheduledSalaryRequest, RegisterScheduledSalaryUseCase,
+};
 use super::set_salary_lines::{SalaryLineRequest, SetSalaryLinesRequest, SetSalaryLinesUseCase};
 use super::tests::recorded;
-use crate::application::usecases::fixtures::{Kit, date};
+use crate::application::usecases::fixtures::{Kit, date, inbox};
 use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 
 const WRITER: [&str; 2] = ["employee_payment:create", "employee_payment:read"];
@@ -215,6 +218,56 @@ async fn lines_above_a_launched_salary_are_refused_with_its_month_and_nothing_is
     assert!(message.starts_with("Em 11/2026: "), "{message}");
     assert_eq!(salary(&kit, id), (300_000, 300_000, 300_000));
     assert!(kit.store.state().repeating_salary_lines.is_empty());
+}
+
+#[tokio::test]
+async fn a_launch_the_lines_would_empty_is_refused_and_goes_through_once_they_fit() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    set(
+        &kit,
+        &WRITER,
+        jose,
+        (0, "2026-11"),
+        vec![fixed("Empréstimo", "deduct", 300_000)],
+    )
+    .await
+    .unwrap();
+
+    let refused = RegisterScheduledSalaryUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.system(),
+            RegisterScheduledSalaryRequest {
+                launch_id: Uuid::now_v7(),
+                partner_id: jose,
+                reference_month: date("2026-11-01"),
+                amount: 300_000,
+                due_on: date("2026-12-05"),
+                category_id: kit.category("Salários").id(),
+                inbox: inbox("finance.EmployeeSalaryLaunchRequested"),
+            },
+        )
+        .await
+        .unwrap();
+
+    let RegisterScheduledSalaryOutcome::Rejected { code } = refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(code, "salary_deductions_exceed");
+    assert!(kit.store.state().employee_payments.is_empty());
+    assert!(kit.store.live_titles().is_empty());
+
+    set(
+        &kit,
+        &WRITER,
+        jose,
+        (1, "2026-11"),
+        vec![fixed("Empréstimo", "deduct", 299_999)],
+    )
+    .await
+    .unwrap();
+    let (_, id) = launch(&kit, jose).await;
+    assert_eq!(salary(&kit, id), (1, 300_000, 1));
 }
 
 #[tokio::test]

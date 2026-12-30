@@ -23,6 +23,7 @@ use crate::enterprise::entities::time_sheet_closing::{
 };
 use crate::enterprise::value_objects::calendar::date_of;
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::pairing::PunchRole;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 
 pub fn owner(company_id: Uuid) -> Actor {
@@ -340,10 +341,23 @@ impl World {
             punched_at: moment,
             origin: PunchOrigin::Employee,
             disregarded: false,
+            choice: None,
             version: 1,
             created_at: moment,
         })
         .unwrap();
+        self.store.add_punch(punch.clone());
+        punch
+    }
+
+    pub fn punch_choosing(
+        &self,
+        employee: &Employee,
+        moment: DateTime<Utc>,
+        role: PunchRole,
+    ) -> TimePunch {
+        let mut punch = TimePunch::new(employee, PunchOrigin::Employee, None, moment).unwrap();
+        punch.choose_role(role);
         self.store.add_punch(punch.clone());
         punch
     }

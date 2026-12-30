@@ -23,7 +23,7 @@ The cerealista has 3 employees and the farm 3 more (separate companies), plus di
 | Employment | the new module `staff`: function, admission, termination, notes, the linked account | staff, Employee |
 | Account | the employee signs up on his phone, with or without e-mail; a manager adds him as a member and links the account | accounts-without-email; party, Member; staff, Employee |
 | Without access | allowed: the account is optional | staff, Employee |
-| Kinds | `Registrado` (CLT), `Diarista`, or (backlog #74) `PJ` (paid per day worked); the same fields and rules for both; a diarista stays active between the days he works and is terminated only when he won't come back; the kind never changes (a diarista later registered gets a new record) | staff, Diaristas |
+| Kinds | `Registrado` (CLT), `Diarista`, or (backlog #74) `PJ` (paid per day worked); the same fields and rules for both; a diarista stays active between the days he works and is terminated only when he won't come back; a record's kind never changes: "Mudar tipo" ends it and opens another (user, 2026-12-29) (a diarista later registered gets a new record) | staff, Diaristas |
 | His own data | read without any permission by the account linked to a current employee | staff, The employee himself |
 | Leaving | slice 1: the termination screen offers to remove the member; slice 2: removed automatically when the termination takes effect (never an owner) | staff, Terminating; party, `remove_employee_access` |
 | Sectors | owned by `tasks` (#35), with who looks after each; the employee has only his function | tasks |
@@ -75,7 +75,7 @@ Decision: `docs/delivery/decisions.md`, "2026-11-04 — Employees: PJ kind, sche
 
 | Topic | Decision |
 |---|---|
-| Kinds | a third kind, `PJ` (a contractor paid through a company), besides `Registrado` (CLT) and `Diarista`; same fields; the kind never changes |
+| Kinds | a third kind, `PJ` (a contractor paid through a company), besides `Registrado` (CLT) and `Diarista`; same fields; a record's kind never changes: "Mudar tipo" ends it and opens another (user, 2026-12-29) |
 | Fixed salary | an employee of kind `Registrado` or `PJ` is created with a fixed monthly amount; a `Diarista` has none (paid per day) |
 | Q1 Open months | always two open months: on creation the current and the next month are launched as payables; each month turn launches one more, keeping two ahead until termination |
 | Q2 Current month already past | if the due date of the current month has already passed at registration, the current month is launched anyway with that due date and shows overdue (not skipped, not prorated). **Replaced by the user on 2026-12-29 (FOL-57):** the form asks, and the default is already paid (AC-20) |

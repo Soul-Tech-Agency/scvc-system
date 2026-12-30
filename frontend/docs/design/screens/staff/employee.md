@@ -53,7 +53,7 @@ His pay is not here. A manager with `employee_payment:read` has the link "Ver pa
 
 | Label | Content | API field |
 |---|---|---|
-| Tipo | "Registrado" or "Diarista". Never changes; the page says why in a line under it for a diarista: "Se ele for registrado (CLT), desligue-o e cadastre-o de novo como Registrado." | `kind` |
+| Tipo | "Registrado" or "Diarista". For a diarista, a line under it: "Se ele for registrado (CLT), use Mudar tipo, em Mais ações." "Mudar tipo" (`employee:update` and `employee:create`, a record without a last day) opens `EmployeeChangeKindDialog`: the new type, "A partir de", and the salary fields the new type needs with the proportional first month; saving goes to the new record. Who has a salary starts on day 1 of the next month, and the types with a salary only show to who can set salaries. | `kind` |
 | Função | the function; "—" when cleared | `job_title` |
 | Admissão (a diarista: **Início**) | `DateTime` (date only) | `admitted_on` |
 | Desligamento (a diarista: **Fim**) | the date, or "—" | `terminated_on` |

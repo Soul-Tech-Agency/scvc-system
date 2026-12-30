@@ -137,7 +137,7 @@ export function salaryDuplicateDone(duplicate: SalaryDuplicate | null | undefine
   return EMPLOYEE_PAYMENT_FORM_TEXTS.done;
 }
 
-export const SMALLER_SALARY_TEXTS = { title: "Registrar um salário menor?", confirm: "Registrar assim mesmo" };
+export const SMALLER_SALARY_TEXTS = { title: "Cancelar o salário automático?", confirm: "Registrar assim mesmo" };
 
 const FORM_ID = "pagamento-a-funcionario";
 const DRAFT_VERSION = 1;

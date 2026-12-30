@@ -11,7 +11,7 @@ use super::employee_repository::{
 use super::termination_repository::publish_in;
 use super::{INBOX, conflict, corrupt};
 use crate::application::repositories::traits::salary_ledger_repository::{
-    LedgerSummary, SalaryLedgerRepository,
+    LedgerSummary, LedgerWrite, SalaryLedgerRepository,
 };
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::{SalaryLaunch, SalaryLaunchRecord};
@@ -470,6 +470,48 @@ impl SalaryLedgerRepository for PgSalaryLedgerRepository {
         let effects = save_in(&mut tx, employee, actions, command, origin, now).await?;
         tx.commit().await.map_err(RepositoryError::from)?;
         Ok(effects)
+    }
+
+    async fn change_kind(
+        &self,
+        ended: LedgerWrite<'_>,
+        started: LedgerWrite<'_>,
+        origin: &Actor,
+        now: DateTime<Utc>,
+    ) -> Result<(LedgerEffects, LedgerEffects), UseCaseError> {
+        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+        update_employee(&mut tx, ended.employee).await?;
+        write_salary(&mut tx, ended.employee, now).await?;
+        insert_employee(&mut tx, started.employee).await?;
+        write_salary(&mut tx, started.employee, now).await?;
+        let withdrawn = run(
+            &mut tx,
+            ended.employee,
+            ended.actions,
+            ended.command,
+            origin,
+            now,
+        )
+        .await?;
+        let launched = run(
+            &mut tx,
+            started.employee,
+            started.actions,
+            started.command,
+            origin,
+            now,
+        )
+        .await?;
+        publish_in(
+            &mut tx,
+            ended.employee.company_id(),
+            ended.employee.id(),
+            origin,
+            now,
+        )
+        .await?;
+        tx.commit().await.map_err(RepositoryError::from)?;
+        Ok((withdrawn, launched))
     }
 
     async fn apply(

@@ -16,6 +16,9 @@ use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::usecases::employee::SalaryPorts;
+use crate::application::usecases::employee::change_kind::{
+    ChangeEmployeeKindRequest, ChangeEmployeeKindUseCase,
+};
 use crate::application::usecases::employee::purge::{PurgeEmployeeRequest, PurgeEmployeeUseCase};
 use crate::application::usecases::employee::register::{
     RegisterEmployeeRequest, RegisterEmployeeUseCase,
@@ -259,6 +262,60 @@ async fn a_register_writes_the_terms_the_months_their_requests_and_the_audit_tog
     assert_eq!(set[0]["after"]["amount"], 250_000);
     let register = actions(&pool, "staff.employee.register").await;
     assert!(register[0]["after"].get("salary").is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_change_of_kind_writes_both_records_and_keeps_the_access(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let antonio = &pg.world.antonio;
+    let change = || {
+        ChangeEmployeeKindUseCase::new(
+            pg.employees(),
+            pg.punches(),
+            Arc::new(pg.world.partners()),
+            Arc::new(pg.world.memberships()),
+            pg.ports("2026-11-20"),
+        )
+    };
+    let request = |category| ChangeEmployeeKindRequest {
+        id: antonio.id(),
+        kind: Some("registered".to_string()),
+        starts_on: Some(date("2026-11-10")),
+        salary: Some(300_000),
+        pay_day: None,
+        salary_category_id: Some(category),
+        previous_month_paid: None,
+    };
+    let actor = owner(pg.world.company_id);
+    let stored = async |id| {
+        pg.employees()
+            .find_by_id(pg.world.company_id, id)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+
+    let refused = change()
+        .handle(&actor, request(pg.world.income_category))
+        .await;
+    assert!(refused.is_err());
+    assert_eq!(stored(antonio.id()).await.terminated_on(), None);
+
+    let started = change()
+        .handle(&actor, request(pg.world.salary_category))
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(
+        stored(antonio.id()).await.terminated_on(),
+        Some(date("2026-11-09"))
+    );
+    let new_record = stored(started.id()).await;
+    assert_eq!(new_record.user_id(), antonio.user_id());
+    assert_eq!(new_record.salary(), started.salary());
+    assert_eq!(pg.launch(&started, "2026-12").await.amount(), 210_000);
+    assert!(events(&pool, "EmployeeTerminated").await.is_empty());
 }
 
 #[sqlx::test(migrations = false)]

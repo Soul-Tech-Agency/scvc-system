@@ -9,7 +9,7 @@ import { addMonths } from "@/lib/month";
 
 import { ownTimeSheetOptions, useRegisterPunch, type OwnTimeSheetBody, type RegisteredPunch } from "../api/time-clock";
 import { clearPunchMark, keepPunchMark, minutesSince, readPunchMark, type PunchMark, type PunchOwner } from "../lib/punch-mark";
-import { todayIn } from "../lib/time";
+import { firstRole, todayIn, type PunchRole } from "../lib/time";
 import { lastPunchAt, todayView } from "../lib/today";
 
 const NOT_REGISTERED = "O ponto não foi registrado.";
@@ -27,7 +27,7 @@ type Result = { kind: "registered"; punch: Punched } | { kind: "failed"; title: 
 type LastPunchId = string | null | undefined;
 
 export type PunchCompany = { id: string; name: string };
-export type PunchTarget = { userId: string; company: PunchCompany; today: string };
+export type PunchTarget = { userId: string; company: PunchCompany; today: string; role?: PunchRole };
 export type Outcome = Result & { company: PunchCompany };
 
 const NOT_CONFIRMED: Result = { kind: "failed", title: UNCERTAIN, text: CHECK_THE_LIST };
@@ -74,8 +74,9 @@ function punchIds(sheets: OwnTimeSheetBody[]): Set<string> {
 
 function findPunch(sheets: OwnTimeSheetBody[], id: string) {
   const pairs = sheets.flatMap((sheet) => sheet.data.days).flatMap((day) => day.pairs);
-  for (const { entrada, saida } of pairs) {
-    if (entrada.punch_id === id) return { ...entrada, role: "entrada" as const };
+  for (const pair of pairs) {
+    const { entrada, saida } = pair;
+    if (entrada.punch_id === id) return { ...entrada, role: firstRole(pair) };
     if (saida?.punch_id === id) return { ...saida, role: "saida" as const };
   }
   return null;
@@ -179,7 +180,7 @@ export function usePunch(onNotAnEmployee: () => void) {
     setOutcome(null);
     keepPunchMark(ownerOf(target), { sentAt, lastPunchId, saved: null });
     try {
-      const saved = await register.mutateAsync({ companyId: company.id, lastPunchId, sameTap });
+      const saved = await register.mutateAsync({ companyId: company.id, lastPunchId, role: target.role, sameTap });
       keepPunchMark(ownerOf(target), { sentAt: Date.now(), saved: { id: saved.id, punchedAt: saved.punched_at } });
       settle({ kind: "registered", punch: saved });
       await readAgain(target);

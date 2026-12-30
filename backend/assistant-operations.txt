@@ -582,6 +582,7 @@ procurement_quote_store_names              read       -        Listar nomes de l
 procurement_quote_update                   write      -        Atualizar cotação
 procurement_settings_get                   read       -        Consultar configurações de compras
 procurement_settings_update                write_s    -        Atualizar configurações de compras
+staff_employee_change_kind                 closed     -        Mudar tipo do funcionário
 staff_employee_get                         closed     -        Consultar funcionário
 staff_employee_get_own                     closed     -        -
 staff_employee_list                        closed     -        Listar funcionários
@@ -597,6 +598,7 @@ staff_employee_terminate                   closed     -        Desligar funcion�
 staff_employee_update                      closed     -        Atualizar funcionário
 staff_time_punch_add                       closed     -        Adicionar ponto ao funcionário
 staff_time_punch_change                    closed     -        Corrigir ponto
+staff_time_punch_check_role                closed     -        Conferir a escolha do ponto
 staff_time_punch_disregard                 closed     -        Desconsiderar ponto
 staff_time_punch_list                      closed     -        Listar pontos
 staff_time_punch_list_own                  closed     -        -

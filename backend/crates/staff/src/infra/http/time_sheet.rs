@@ -30,6 +30,8 @@ pub struct PunchMarkData {
     punch_id: Uuid,
     at: DateTime<Utc>,
     adjusted: bool,
+    /// Its role was picked by the employee against the suggestion, and nobody checked it yet
+    to_check: bool,
 }
 
 impl PunchMarkData {
@@ -38,6 +40,7 @@ impl PunchMarkData {
             punch_id: mark.punch_id,
             at: mark.at,
             adjusted: adjusted.contains(&mark.punch_id),
+            to_check: mark.to_check,
         }
     }
 }
@@ -51,6 +54,8 @@ pub struct PairData {
     long: bool,
     in_progress: bool,
     incomplete: bool,
+    /// A Saída the employee picked with no Entrada to close: it is in `entrada`, and counts nothing
+    without_entrada: bool,
 }
 
 impl PairData {
@@ -64,6 +69,7 @@ impl PairData {
             long: pair.long(),
             in_progress: pair.in_progress(),
             incomplete: pair.incomplete(),
+            without_entrada: pair.without_entrada(),
         }
     }
 }
@@ -232,6 +238,7 @@ pub struct TimeSheetBody {
 pub enum CheckReasonData {
     LongPair,
     Incomplete,
+    ChosenRole,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -272,6 +279,7 @@ impl DayToCheckData {
         let reasons = [
             check.long_pair.then_some(CheckReasonData::LongPair),
             check.incomplete.then_some(CheckReasonData::Incomplete),
+            check.chosen_role.then_some(CheckReasonData::ChosenRole),
         ];
         Self {
             employee_id: check.employee_id,
