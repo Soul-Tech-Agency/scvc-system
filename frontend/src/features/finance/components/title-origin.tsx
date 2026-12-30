@@ -4,10 +4,8 @@ import { useCan } from "@/lib/account/active-company-context";
 
 import { useFixation } from "../api/fixations";
 import { titleOriginLabel } from "../lib/labels";
-import { ORIGIN_READ_PERMISSIONS, contractPath, originPath } from "../lib/paths";
+import { ORIGIN_READ_PERMISSIONS, contractPath, titleOriginPath, type TitleOriginOf } from "../lib/paths";
 import { TextLink } from "@/components/shared/text-link";
-
-type OriginOf = { origin: string; origin_id: string | null };
 
 function FixationOrigin({ fixationId }: { fixationId: string }) {
   const canReadFixation = useCan("fixation:read");
@@ -19,19 +17,19 @@ function FixationOrigin({ fixationId }: { fixationId: string }) {
   return <TextLink href={contractPath(fixation.data.contract_id)}>{label}</TextLink>;
 }
 
-export function TitleOrigin({ title, withFixation = false }: { title: OriginOf; withFixation?: boolean }) {
+export function TitleOrigin({ title, withFixation = false }: { title: TitleOriginOf; withFixation?: boolean }) {
   const canRead = useCan(ORIGIN_READ_PERMISSIONS[title.origin] ?? "none:read");
   const label = titleOriginLabel(title.origin);
   if (title.origin === "fixation") {
     return withFixation && title.origin_id ? <FixationOrigin fixationId={title.origin_id} /> : <>{label}</>;
   }
-  const href = originPath(title.origin, title.origin_id);
+  const href = titleOriginPath(title);
   if (!href || !canRead) return <>{label}</>;
   return <TextLink href={href}>{label}</TextLink>;
 }
 
-export function useOriginHref(title: OriginOf): string | null {
+export function useOriginHref(title: TitleOriginOf): string | null {
   const canRead = useCan(ORIGIN_READ_PERMISSIONS[title.origin] ?? "none:read");
-  const href = originPath(title.origin, title.origin_id);
+  const href = titleOriginPath(title);
   return canRead ? href : null;
 }

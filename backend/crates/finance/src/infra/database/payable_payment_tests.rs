@@ -378,7 +378,7 @@ async fn a_page_of_expenses_is_read_by_the_existing_indexes(pool: PgPool) {
         assert!(!plan.contains("Seq Scan"), "{mode}\n{plan}");
         for index in [
             "titles_id_company_key",
-            "titles_origin_key",
+            "titles_origin_seq_key",
             "installments_pkey",
             "settlements_title_idx",
         ] {

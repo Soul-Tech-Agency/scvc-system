@@ -1024,6 +1024,7 @@ async fn the_reverse_of_an_intercompany_not_charged_points_to_the_pair_route() {
             reversed_by: None,
             reversal_reason: None,
             intercompany_settlement_id: None,
+            reason_code: None,
         },
     )
     .unwrap();
@@ -1158,6 +1159,7 @@ async fn the_reverse_route_does_not_reverse_a_barter_offset() {
             reversed_by: None,
             reversal_reason: None,
             intercompany_settlement_id: None,
+            reason_code: None,
         },
     )
     .unwrap();
@@ -1817,6 +1819,7 @@ async fn a_title_whose_only_offset_history_is_a_reversed_barter_can_still_be_pur
         reversed_by: None,
         reversal_reason: None,
         intercompany_settlement_id: None,
+        reason_code: None,
     })
     .unwrap();
     let settlement = Settlement::restore(SettlementRecord {
@@ -1882,4 +1885,133 @@ async fn what_was_not_charged_before_a_reimbursement_mark_is_not_reversed() {
         }))
     ));
     assert!(offsets(&kit)[0].deleted_at().is_none());
+}
+
+#[tokio::test]
+async fn rejects_a_sale_allocation_receivable_with_a_live_commission() {
+    let kit = Kit::new();
+    let allocation_id = Uuid::now_v7();
+    delivery_commission(&kit, CommissionOrigin::SaleAllocation(allocation_id));
+    let title = title_with(
+        &kit,
+        TitleKind::Receivable,
+        TitleOrigin::SaleAllocation(allocation_id),
+        &[9_000],
+    );
+
+    assert_code(
+        preview(&kit, &kit.owner(), input(&title, 9_000)).await,
+        "not_charged_commission_pending",
+    );
+    assert_eq!(kit.store.commits(), 0);
+}
+
+#[tokio::test]
+async fn a_sale_allocation_receivable_whose_commission_was_canceled_may_be_not_charged() {
+    let kit = Kit::new();
+    let allocation_id = Uuid::now_v7();
+    let commission = Commission::restore(CommissionRecord {
+        id: Uuid::now_v7(),
+        company_id: kit.company_id,
+        brokerage_id: Uuid::now_v7(),
+        origin: CommissionOrigin::SaleAllocation(allocation_id),
+        earned_on: today(),
+        rate: CommissionRate::PerSack(10),
+        value: None,
+        status: CommissionStatus::Canceled,
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    kit.store.seed(|state| state.commissions.push(commission));
+    let title = title_with(
+        &kit,
+        TitleKind::Receivable,
+        TitleOrigin::SaleAllocation(allocation_id),
+        &[9_000],
+    );
+
+    assert!(
+        preview(&kit, &kit.owner(), input(&title, 9_000))
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn a_sale_allocation_receivable_is_not_blocked_by_the_commission_of_another_allocation() {
+    let kit = Kit::new();
+    delivery_commission(&kit, CommissionOrigin::SaleAllocation(Uuid::now_v7()));
+    let title = title_with(
+        &kit,
+        TitleKind::Receivable,
+        TitleOrigin::SaleAllocation(Uuid::now_v7()),
+        &[9_000],
+    );
+
+    assert!(
+        preview(&kit, &kit.owner(), input(&title, 9_000))
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn a_company_never_sees_the_live_commission_of_another_sale_allocation() {
+    let kit = Kit::new();
+    let allocation_id = Uuid::now_v7();
+    let other = Commission::restore(CommissionRecord {
+        id: Uuid::now_v7(),
+        company_id: Uuid::now_v7(),
+        brokerage_id: Uuid::now_v7(),
+        origin: CommissionOrigin::SaleAllocation(allocation_id),
+        earned_on: today(),
+        rate: CommissionRate::PerSack(10),
+        value: Some(5_000),
+        status: CommissionStatus::Earned,
+        created_at: Utc::now(),
+    })
+    .unwrap();
+    kit.store.seed(|state| state.commissions.push(other));
+    let title = title_with(
+        &kit,
+        TitleKind::Receivable,
+        TitleOrigin::SaleAllocation(allocation_id),
+        &[9_000],
+    );
+
+    assert!(
+        preview(&kit, &kit.owner(), input(&title, 9_000))
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+async fn a_sale_receivable_and_its_commission_may_be_under_different_origins() {
+    for receivable_under_the_sale in [true, false] {
+        let kit = Kit::new();
+        let mut sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        sale.price_by_fixed_contract(Uuid::now_v7(), 6_500, None)
+            .unwrap();
+        kit.store_sale(&sale);
+        let allocation_id = sale.whole_allocation_id().unwrap();
+        let (title_origin, commission_origin) = if receivable_under_the_sale {
+            (
+                TitleOrigin::Sale(sale.id()),
+                CommissionOrigin::SaleAllocation(allocation_id),
+            )
+        } else {
+            (
+                TitleOrigin::SaleAllocation(allocation_id),
+                CommissionOrigin::Sale(sale.id()),
+            )
+        };
+        delivery_commission(&kit, commission_origin);
+        let title = title_with(&kit, TitleKind::Receivable, title_origin, &[9_000]);
+
+        assert_code(
+            preview(&kit, &kit.owner(), input(&title, 9_000)).await,
+            "not_charged_commission_pending",
+        );
+    }
 }

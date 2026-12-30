@@ -10,6 +10,7 @@ use crate::application::usecases::paid_by_other::check_reversal;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::title::{TitleView, check_version, label_ids};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
+use crate::enterprise::entities::offset::reversal_is_final;
 use crate::enterprise::value_objects::not_charged_reason::NotChargedReason;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
@@ -63,6 +64,9 @@ impl ReverseOffsetUseCase {
             .offset(company_id, request.id)
             .await?
             .ok_or(UseCaseError::NotFound("offset"))?;
+        if offset.is_reversal() {
+            return Err(reversal_is_final().into());
+        }
         if offset.purpose() == OffsetPurpose::IntercompanyNotCharged {
             return Err(offset_is_intercompany());
         }

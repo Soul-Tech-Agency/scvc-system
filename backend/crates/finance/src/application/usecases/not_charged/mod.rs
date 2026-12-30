@@ -19,6 +19,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::usecases::brokerage::sale_commission_origins;
 use crate::application::usecases::period_lock::check_month;
 use crate::application::usecases::{Repositories, invalid, rule};
 use crate::enterprise::entities::offset::{NotChargedDraft, Offset, PlannedOffset};
@@ -105,6 +106,21 @@ fn live(status: CommissionStatus) -> bool {
     matches!(status, CommissionStatus::Pending | CommissionStatus::Earned)
 }
 
+async fn sale_origins(
+    repositories: &Repositories,
+    company_id: Uuid,
+    sale_id: Uuid,
+) -> Result<Vec<CommissionOrigin>, UseCaseError> {
+    Ok(repositories
+        .sales
+        .find(company_id, sale_id)
+        .await?
+        .map_or_else(
+            || vec![CommissionOrigin::Sale(sale_id)],
+            |sale| sale_commission_origins(&sale),
+        ))
+}
+
 /// A12.2 and A12.7: a sale receivable or purchase payable whose delivery has a live commission,
 /// and a fixation receivable whose contract has a live commission, wait for slice N1d.
 async fn has_live_commission(
@@ -112,18 +128,28 @@ async fn has_live_commission(
     company_id: Uuid,
     title: &Title,
 ) -> Result<bool, UseCaseError> {
-    let delivery = match title.origin() {
-        TitleOrigin::Sale(id) => Some((id, CommissionOrigin::Sale(id))),
-        TitleOrigin::Purchase(id) => Some((id, CommissionOrigin::Purchase(id))),
-        _ => None,
+    let origins = match title.origin() {
+        TitleOrigin::Sale(id) => sale_origins(repositories, company_id, id).await?,
+        TitleOrigin::SaleAllocation(id) => {
+            let sales = repositories
+                .sales
+                .sales_of_allocations(company_id, &[id])
+                .await?;
+            match sales.get(&id) {
+                Some(sale_id) => sale_origins(repositories, company_id, *sale_id).await?,
+                None => vec![CommissionOrigin::SaleAllocation(id)],
+            }
+        }
+        TitleOrigin::Purchase(id) => vec![CommissionOrigin::Purchase(id)],
+        _ => Vec::new(),
     };
-    if let Some((id, origin)) = delivery {
+    if !origins.is_empty() {
         return Ok(repositories
             .commissions
-            .of_deliveries(company_id, &[id])
+            .of_deliveries(company_id, &origins)
             .await?
             .iter()
-            .any(|commission| commission.origin() == origin && live(commission.status())));
+            .any(|commission| live(commission.status())));
     }
     let TitleOrigin::Fixation(fixation_id) = title.origin() else {
         return Ok(false);

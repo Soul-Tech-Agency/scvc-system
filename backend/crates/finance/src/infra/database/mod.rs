@@ -251,6 +251,10 @@ mod qa_74_s2_settled_tests;
 #[cfg(test)]
 mod qa_salary_amount_tests;
 #[cfg(test)]
+mod reversal_purpose_migration_tests;
+#[cfg(test)]
+mod reversal_purpose_qa_tests;
+#[cfg(test)]
 mod salary_amount_tests;
 #[cfg(test)]
 mod salary_month_tests;
@@ -275,6 +279,12 @@ mod shortfall_charge_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod title_reversal_pointer_qa_tests;
+#[cfg(test)]
+mod title_reversal_pointer_tests;
+#[cfg(test)]
+mod title_reversal_reader_tests;
+#[cfg(test)]
 mod transaction_correction_tests;
 #[cfg(test)]
 mod withdrawal_waiver_tests;
@@ -291,7 +301,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 27] = [
+    const LATEST: [(&str, &str, &str); 33] = [
         (
             "20261202100000",
             include_str!(
@@ -488,6 +498,46 @@ pub(crate) mod testing {
             include_str!(
                 "../../../migrations/20270107140100_validate_intercompany_settlements.down.sql"
             ),
+        ),
+        (
+            "20270108120000",
+            include_str!("../../../migrations/20270108120000_add_sale_allocation_origins.up.sql"),
+            include_str!("../../../migrations/20270108120000_add_sale_allocation_origins.down.sql"),
+        ),
+        (
+            "20270108120100",
+            include_str!(
+                "../../../migrations/20270108120100_validate_sale_allocation_origins.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270108120100_validate_sale_allocation_origins.down.sql"
+            ),
+        ),
+        (
+            "20270108130000",
+            include_str!("../../../migrations/20270108130000_add_offsets_reversal_purpose.up.sql"),
+            include_str!(
+                "../../../migrations/20270108130000_add_offsets_reversal_purpose.down.sql"
+            ),
+        ),
+        (
+            "20270108130100",
+            include_str!(
+                "../../../migrations/20270108130100_validate_offsets_reversal_purpose.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270108130100_validate_offsets_reversal_purpose.down.sql"
+            ),
+        ),
+        (
+            "20270108140000",
+            include_str!("../../../migrations/20270108140000_add_titles_reversal_pointer.up.sql"),
+            include_str!("../../../migrations/20270108140000_add_titles_reversal_pointer.down.sql"),
+        ),
+        (
+            "20270108140100",
+            include_str!("../../../migrations/20270108140100_drop_titles_origin_key.up.sql"),
+            include_str!("../../../migrations/20270108140100_drop_titles_origin_key.down.sql"),
         ),
     ];
 

@@ -1032,13 +1032,19 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
         let title = change.entity();
         if title.origin().id().is_some()
             && !title.is_removed()
+            && !title.is_reversed()
             && state.titles.iter().any(|stored| {
                 stored.id() != title.id()
                     && !stored.is_removed()
+                    && !stored.is_reversed()
                     && stored.origin() == title.origin()
+                    && !changes.titles.iter().any(|other| {
+                        other.entity().id() == stored.id()
+                            && (other.entity().is_removed() || other.entity().is_reversed())
+                    })
             })
         {
-            return Err(conflict("titles_origin_key"));
+            return Err(conflict("titles_origin_active_key"));
         }
     }
     for change in &changes.purchases {
@@ -1595,6 +1601,17 @@ impl UnitOfWork for FakeFinance {
         });
         apply_versioned!(state.purchases, purchases);
         apply_versioned!(state.sales, sales);
+        let allocated: Vec<(uuid::Uuid, uuid::Uuid)> = state
+            .sales
+            .iter()
+            .flat_map(|sale| {
+                sale.allocations()
+                    .active()
+                    .iter()
+                    .map(move |allocation| (allocation.id(), sale.id()))
+            })
+            .collect();
+        state.allocation_sales.extend(allocated);
         apply_versioned!(state.withdrawals, withdrawals);
         apply_versioned!(state.input_purchases, input_purchases);
         apply_versioned!(state.employee_payments, employee_payments);

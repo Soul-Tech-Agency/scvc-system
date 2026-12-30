@@ -71,7 +71,7 @@ async fn the_pair_is_added_validated_and_goes_back_to_the_checks_it_found(pool: 
 
     revert_after(&pool, BEFORE).await;
     let before = checks(&pool).await;
-    assert_eq!(before.len(), after.len() - 2);
+    assert_eq!(before.len(), after.len() - 3);
     let purposes = |found: &[(String, String, bool)]| {
         found
             .iter()
@@ -101,7 +101,7 @@ async fn a_saved_offset_keeps_every_value(pool: PgPool) {
     )
     .await
     .unwrap();
-    let saved = "SELECT (to_jsonb(o) - 'intercompany_settlement_id')::text FROM finance.offsets o";
+    let saved = "SELECT (to_jsonb(o) - 'intercompany_settlement_id' - 'reason_code')::text FROM finance.offsets o";
     let before: String = sqlx::query_scalar(saved)
         .fetch_one(&mut *conn)
         .await

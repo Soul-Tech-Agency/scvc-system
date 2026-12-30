@@ -91,9 +91,13 @@ impl OperationRow {
 const TITLE_OF: &str = "LEFT JOIN LATERAL (
        SELECT t.id, COALESCE(SUM(i.amount), 0)::BIGINT AS amount,
               COALESCE(SUM(i.settled), 0)::BIGINT AS settled
-       FROM finance.titles t
+       FROM (SELECT $3::text AS origin, o.id AS origin_id
+             UNION ALL
+             SELECT 'sale_allocation', a.id FROM finance.sale_allocations a
+             WHERE $3 = 'sale' AND a.company_id = $1 AND a.sale_id = o.id) k
+       JOIN finance.titles t ON t.origin = k.origin AND t.origin_id = k.origin_id
        LEFT JOIN finance.installments i ON i.title_id = t.id
-       WHERE t.company_id = $1 AND t.origin = $3 AND t.origin_id = o.id AND t.deleted_at IS NULL
+       WHERE t.company_id = $1 AND t.deleted_at IS NULL AND t.reversed_by_offset_id IS NULL
        GROUP BY t.id
      ) t ON TRUE";
 
@@ -363,6 +367,18 @@ mod tests {
             id
         }
 
+        async fn allocation(&self, sale_id: Uuid, contract_id: Uuid) -> Uuid {
+            let id = Uuid::now_v7();
+            self.run(
+                "INSERT INTO finance.sale_allocations
+                   (id, company_id, sale_id, contract_id, quantity, position, created_at)
+                 VALUES ($2, $1, $3, $4, 60000, 1, now())",
+                &[id, sale_id, contract_id],
+            )
+            .await;
+            id
+        }
+
         async fn sale_item(&self, sale_id: Uuid, fixation_id: Option<Uuid>) {
             sqlx::query(
                 "INSERT INTO finance.sale_items
@@ -578,6 +594,30 @@ mod tests {
                 }),
                 ..TicketCommercialLink::new(TicketCommercialLinkKind::Sale, sale_id)
             }]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_sale_carries_the_receivable_of_its_share_of_the_contract(pool: PgPool) {
+        migrate(&pool).await;
+        let seed = Seed::new(&pool, Uuid::now_v7()).await;
+        let ticket_id = Uuid::now_v7();
+        let contract_id = seed.contract("sale", "CT-7").await;
+        let sale_id = seed
+            .sale(ticket_id, "priced", Some(contract_id), None)
+            .await;
+        let allocation_id = seed.allocation(sale_id, contract_id).await;
+        let title_id = seed
+            .title("receivable", "sale_allocation", allocation_id, 0)
+            .await;
+
+        let links = seed.links(ticket_id).await;
+
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].record_id, sale_id);
+        assert_eq!(
+            links[0].title.as_ref().map(|title| title.id),
+            Some(title_id)
         );
     }
 
