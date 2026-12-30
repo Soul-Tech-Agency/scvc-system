@@ -17,6 +17,7 @@ use super::not_charged::{NOT_INTERCOMPANY, PaidSide, check_months, commit, sides
 use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::repositories::traits::sharing_repository::DifferingBalance;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::bank_statement::ACCOUNT_READ;
 use crate::application::usecases::period_lock::{first_closed, intercompany_closed};
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::both_companies;
