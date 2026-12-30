@@ -78,6 +78,25 @@ export const SHAREHOLDER_PERMISSIONS: readonly OwnerGrantedPermission[] = [
   },
 ];
 
+export const BANK_STATEMENT_PERMISSIONS: readonly OwnerGrantedPermission[] = [
+  {
+    code: "bank_statement:create",
+    label: "Enviar extrato",
+    description: "Enviar o arquivo do extrato do banco no Fechamento. Exige também Ver em Contas e caixa.",
+  },
+  {
+    code: "bank_statement:reconcile",
+    label: "Conciliar extrato",
+    description:
+      "Conferir o extrato do banco com os lançamentos, no Fechamento. Exige também Ver em Contas e caixa e Ver em Lançamentos.",
+  },
+];
+
+const OWNER_GRANTED_LINES: readonly OwnerGrantedPermission[] = [
+  ...SHAREHOLDER_PERMISSIONS,
+  ...BANK_STATEMENT_PERMISSIONS,
+];
+
 export const FISCAL_OWNER_GRANTED: readonly string[] = [
   "tax_rule:create",
   "tax_rule:update",
@@ -111,7 +130,7 @@ export function isOwnerGrantedPermission(code: string): boolean {
     code === MANUAL_TICKET_CREATE ||
     code === MANUAL_TICKET_APPROVE ||
     code === PAYROLL_GUIDE_MANAGE ||
-    SHAREHOLDER_PERMISSIONS.some((permission) => permission.code === code)
+    OWNER_GRANTED_LINES.some((permission) => permission.code === code)
   );
 }
 
@@ -143,6 +162,9 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   title: "Contas a pagar e a receber",
   settlement: "Baixas",
   contract: "Contratos",
+  partner_contract: "Contratos de sócios",
+  service_contract: "Contratos de prestação de serviço",
+  service_statement: "Medições dos contratos de serviço",
   fixation: "Fixações",
   contract_link: "Ligações entre contratos",
   purchase: "Compras de grão",
@@ -177,6 +199,10 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   purchase_request: "Pedidos de compra",
   quote: "Cotações e compra",
   purchase_approval: "Aprovação de compras",
+  field: "Talhões, propriedades e plantios",
+  field_application: "Aplicações nos talhões",
+  field_harvest: "Colheitas dos talhões",
+  field_cost: "Custos dos talhões",
   drying_cost: "Custo da secagem",
   dryer: "Secadores e silos",
   drying_shift: "Turnos de secagem",
@@ -206,6 +232,7 @@ export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
   purchase_request: "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços.",
   quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
   purchase_approval: "Criar aprova ou não aprova a compra.",
+  field_application: "Remover cancela a aplicação. Criar também lança de novo no estoque.",
   payroll_summary: "Numa empresa pequena, o total pode ser o salário de uma pessoa.",
   camera: "Editar também gera uma nova chave para a câmera.",
   printable_form:
@@ -278,8 +305,8 @@ export function permissionLabel(code: string): string {
   if (code === MANUAL_TICKET_CREATE) return MANUAL_TICKET_CREATE_LABEL;
   if (code === MANUAL_TICKET_APPROVE) return MANUAL_TICKET_APPROVE_PERMISSION.label;
   if (code === PAYROLL_GUIDE_MANAGE) return PAYROLL_GUIDE_PERMISSION.label;
-  const shareholder = SHAREHOLDER_PERMISSIONS.find((permission) => permission.code === code);
-  if (shareholder) return shareholder.label;
+  const ownerGranted = OWNER_GRANTED_LINES.find((permission) => permission.code === code);
+  if (ownerGranted) return ownerGranted.label;
   const parsed = parsePermission(code);
   return parsed ? `${actionLabel(parsed.resource, parsed.action)} ${resourceLabel(parsed.resource)}` : code;
 }
@@ -341,10 +368,10 @@ export function permissionLines(permissions: readonly string[]): string[] {
     .map((permission) => permission.label);
   const guides = permissions.includes(PAYROLL_GUIDE_MANAGE) ? [PAYROLL_GUIDE_PERMISSION.label] : [];
   const shared = permissions.includes(SHARED_ACCOUNT_USE) ? [SHARED_ACCOUNT_USE_LABEL] : [];
-  const shareholder = SHAREHOLDER_PERMISSIONS.filter((permission) => permissions.includes(permission.code)).map(
+  const ownerGranted = OWNER_GRANTED_LINES.filter((permission) => permissions.includes(permission.code)).map(
     (permission) => permission.label,
   );
-  return [...lines, ...extras, ...manual, ...guides, ...shared, ...shareholder];
+  return [...lines, ...extras, ...manual, ...guides, ...shared, ...ownerGranted];
 }
 
 export type AppModule =
@@ -404,6 +431,9 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   title: "finance",
   settlement: "finance",
   contract: "finance",
+  partner_contract: "finance",
+  service_contract: "finance",
+  service_statement: "finance",
   fixation: "finance",
   contract_link: "finance",
   purchase: "finance",
@@ -438,6 +468,10 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   purchase_request: "procurement",
   quote: "procurement",
   purchase_approval: "procurement",
+  field: "farming",
+  field_application: "farming",
+  field_harvest: "farming",
+  field_cost: "farming",
   drying_cost: "drying",
   dryer: "drying",
   drying_shift: "drying",
@@ -452,6 +486,9 @@ export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = 
   purchase: ["grain_merchant"],
   withholding_tax: ["grain_merchant"],
   harvest_closing: ["grain_merchant"],
+  partner_contract: ["grain_merchant"],
+  service_contract: ["grain_merchant"],
+  service_statement: ["grain_merchant"],
   shareholder_account: ["grain_merchant"],
   price: ["grain_merchant"],
 };

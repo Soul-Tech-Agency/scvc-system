@@ -344,7 +344,8 @@ describe("a pending sale changed by someone else", () => {
     await post(12_500, /^Lousa de .*: R\$\s125,00 por saca\.$/);
     await waitFor(() => expect(price).toHaveValue("125,00"));
 
-    await userEvent.type(price, "12500");
+    await userEvent.click(price);
+    await userEvent.paste("125,00");
     await post(13_000, /^Lousa de .*: R\$\s130,00 por saca\.$/);
     expect(price).toHaveValue("125,00");
 

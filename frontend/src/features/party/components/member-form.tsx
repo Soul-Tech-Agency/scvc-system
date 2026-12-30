@@ -37,6 +37,7 @@ import { useSharingLinks } from "@/lib/sharing-links";
 import { SharedAccountUseField } from "@/components/shared/shared-account-use-field";
 import {
   ACCOUNTANT_PERMISSIONS,
+  BANK_STATEMENT_PERMISSIONS,
   FISCAL_OWNER_GRANTED,
   MANUAL_TICKET_APPROVE_PERMISSION,
   MANUAL_TICKET_PERMISSION,
@@ -176,6 +177,11 @@ function MemberForm({ member }: { member: Member | null }) {
     MANUAL_TICKET_APPROVE_PERMISSION,
     PAYROLL_GUIDE_PERMISSION,
   ].filter((permission) => isOwner && permissionCatalog?.includes(permission.code));
+  const ownerGrantedPermissions = [
+    ...shareholderPermissions,
+    ...BANK_STATEMENT_PERMISSIONS.filter((permission) => permissionCatalog?.includes(permission.code)),
+    ...ownerOnlyPermissions,
+  ];
   const canOfferAccountant =
     isOwner && ACCOUNTANT_PERMISSIONS.every((code) => permissionCatalog?.includes(code));
   const accountantHelpId = useId();
@@ -357,7 +363,7 @@ function MemberForm({ member }: { member: Member | null }) {
                 grantable={grantable}
                 error={fieldState.error?.message}
                 footer={
-                  hasSharedAccount || shareholderPermissions.length > 0 || ownerOnlyPermissions.length > 0 ? (
+                  hasSharedAccount || ownerGrantedPermissions.length > 0 ? (
                     <>
                       {hasSharedAccount ? (
                         <SharedAccountUseField
@@ -373,7 +379,7 @@ function MemberForm({ member }: { member: Member | null }) {
                           }
                         />
                       ) : null}
-                      {[...shareholderPermissions, ...ownerOnlyPermissions].map((permission) => (
+                      {ownerGrantedPermissions.map((permission) => (
                         <OwnerGrantedField
                           key={permission.code}
                           permission={permission}
