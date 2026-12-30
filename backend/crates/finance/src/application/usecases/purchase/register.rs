@@ -2032,8 +2032,12 @@ mod tests {
         assert_eq!(notices[0].tax_name, funrural.name());
         assert_eq!(notices[0].changed_by, actor.user_id());
         assert_eq!(notices[0].change.kind(), "tax_removed");
+        let actions = kit.store.actions();
         assert_typed_text_is_personal(
-            &kit.store.actions()[0],
+            actions
+                .iter()
+                .find(|action| action.action == "finance.purchase.register")
+                .unwrap(),
             &[senar.name(), "Produtor isento por liminar"],
         );
     }
