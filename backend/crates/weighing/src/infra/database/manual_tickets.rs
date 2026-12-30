@@ -6,6 +6,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::corrupt;
+use super::discount_alias_repository::DiscountAliasRow;
 use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
 use crate::application::repositories::traits::ticket_repository::{
@@ -13,9 +14,11 @@ use crate::application::repositories::traits::ticket_repository::{
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::manual_discount::ManualDiscountKind;
 use crate::enterprise::value_objects::manual_ticket::{
     MANUAL_OWN_STOCK_CODE, ManualReason, ManualTicketData, SourceDocument,
 };
+use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::plate::Plate;
 
 const DUPLICATE_MATCHES: i64 = 5;
@@ -133,10 +136,68 @@ pub async fn resolve_manual(
         .map(ParticipantAliasRow::into_alias)
         .collect::<Result<_, _>>()?;
     }
+    let mut kinds = choices.discounts.clone();
+    kinds.sort_by_key(|kind| kind.code());
+    let mut discounts = Vec::new();
+    if !kinds.is_empty() {
+        let codes: Vec<&str> = kinds.iter().map(|kind| kind.code()).collect();
+        sqlx::query(
+            "INSERT INTO weighing.discount_aliases AS a
+               (id, company_id, scale_id, external_id, name, normalized_name, moisture, impurity,
+                created_at)
+             SELECT c.id, $1, $2, c.external_id, c.name, c.normalized_name, c.moisture,
+                    c.impurity, $9
+             FROM UNNEST($3::uuid[], $4::text[], $5::text[], $6::text[], $7::boolean[],
+                         $8::boolean[])
+               WITH ORDINALITY AS c (id, external_id, name, normalized_name, moisture, impurity,
+                                     position)
+             ORDER BY c.position
+             ON CONFLICT (scale_id, external_id) DO UPDATE SET name = a.name",
+        )
+        .bind(choices.company_id)
+        .bind(scale_id)
+        .bind(kinds.iter().map(|_| Uuid::now_v7()).collect::<Vec<_>>())
+        .bind(&codes)
+        .bind(kinds.iter().map(|kind| kind.label()).collect::<Vec<_>>())
+        .bind(
+            kinds
+                .iter()
+                .map(|kind| NormalizedName::new(kind.label()).as_str().to_string())
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            kinds
+                .iter()
+                .map(|kind| *kind == ManualDiscountKind::Moisture)
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            kinds
+                .iter()
+                .map(|kind| *kind == ManualDiscountKind::Impurity)
+                .collect::<Vec<_>>(),
+        )
+        .bind(now)
+        .execute(&mut *conn)
+        .await?;
+        discounts = sqlx::query_as::<_, DiscountAliasRow>(
+            "SELECT id, company_id, scale_id, external_id, name, moisture, impurity, created_at
+             FROM weighing.discount_aliases
+             WHERE scale_id = $1 AND external_id = ANY($2) AND company_id = $3",
+        )
+        .bind(scale_id)
+        .bind(&codes)
+        .bind(choices.company_id)
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(DiscountAliasRow::into_alias)
+        .collect::<Result<_, _>>()?;
+    }
     Ok(TicketAliases {
         product,
         participants,
-        discounts: Vec::new(),
+        discounts,
     })
 }
 

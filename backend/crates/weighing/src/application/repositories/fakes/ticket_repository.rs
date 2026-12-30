@@ -21,6 +21,7 @@ use crate::application::repositories::traits::ticket_repository::{
     TicketKey, TicketRepository,
 };
 use crate::application::usecases::ticket::month_of;
+use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::{ParticipantAlias, ParticipantAliasRecord};
 use crate::enterprise::entities::product_alias::{ProductAlias, ProductAliasRecord};
 use crate::enterprise::entities::scale::Scale;
@@ -33,6 +34,7 @@ use crate::enterprise::value_objects::awaiting_alert::{
 };
 use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::manual_discount::ManualDiscountKind;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::scale_review::{
     RedoMatch, RedoStatus, ScaleChangeStatus, ScaleRemovalStatus, ScaleReview,
@@ -325,9 +327,13 @@ impl FakeStore {
             && filter
                 .do_not_post
                 .is_none_or(|wanted| ticket.stock().do_not_post() == wanted)
-            && filter
-                .single_discount_waiting
-                .is_none_or(|wanted| ticket.single_discount_waits() == wanted)
+            && filter.single_discount_waiting.is_none_or(|wanted| {
+                let expects_discounts = product_alias
+                    .as_ref()
+                    .and_then(ProductAlias::product_id)
+                    .is_some_and(|id| filter.discounted_product_ids.contains(&id));
+                ticket.discount_check_waits(expects_discounts) == wanted
+            })
             && filter
                 .weight_check_waiting
                 .is_none_or(|wanted| ticket.weight_check_waits() == wanted)
@@ -469,6 +475,40 @@ impl FakeStore {
         alias
     }
 
+    fn manual_discount_aliases(
+        &self,
+        scale: &Scale,
+        choices: &ManualChoices,
+    ) -> Vec<DiscountAlias> {
+        let mut stored = self.discount_aliases.lock().unwrap();
+        choices
+            .discounts
+            .iter()
+            .map(|kind| {
+                if let Some(alias) = stored.iter().find(|alias| {
+                    alias.scale_id() == scale.id() && alias.external_id() == kind.code()
+                }) {
+                    return alias.clone();
+                }
+                let mut alias = DiscountAlias::new(
+                    choices.company_id,
+                    scale.id(),
+                    kind.code(),
+                    Some(kind.label()),
+                )
+                .unwrap();
+                alias
+                    .mark(
+                        *kind == ManualDiscountKind::Moisture,
+                        *kind == ManualDiscountKind::Impurity,
+                    )
+                    .unwrap();
+                stored.push(alias.clone());
+                alias
+            })
+            .collect()
+    }
+
     fn resolve_manual(&self, scale: &Scale, choices: &ManualChoices) -> TicketAliases {
         let product = choices
             .product_id
@@ -513,7 +553,7 @@ impl FakeStore {
         TicketAliases {
             product,
             participants,
-            discounts: Vec::new(),
+            discounts: self.manual_discount_aliases(scale, choices),
         }
     }
 

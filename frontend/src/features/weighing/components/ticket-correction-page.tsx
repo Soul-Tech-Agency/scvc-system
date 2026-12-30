@@ -82,6 +82,7 @@ import {
   type RoleField,
 } from "../lib/correction";
 import type { CodeChoice } from "../lib/code-choice";
+import { manualDiscountsText, manualDiscountsTotal } from "../lib/manual-discounts";
 import { EXIT_COVERS_TICKET, coveredTicketOf, duplicateLines, type CoveredTicket } from "../lib/do-not-post";
 import {
   DIRECTION_LABELS,
@@ -101,6 +102,7 @@ import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
 import {
   brasiliaParts,
   correctionSchema,
+  manualDiscountPercentages,
   normalizePlate,
   type CorrectionInput,
   type CorrectionValues,
@@ -114,6 +116,7 @@ import {
   TrailerPlates,
   lockedLine,
 } from "./correction-parts";
+import { ManualDiscountFields } from "./manual-discount-fields";
 import { RevertTicketDialog } from "./stock-dialogs";
 import { DirectionBadge, SituationBadge } from "./ticket-badges";
 import { STOCK_WHO } from "./ticket-status-block";
@@ -252,9 +255,9 @@ function SituationNotice({
           <AlertTitle>Este ticket está no estoque</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-3 [&_p:not(:last-child)]:mb-0">
             <p>
-              Código, 1ª pesagem, placas, descontos, transportadora, motorista e cerealista podem ser corrigidos agora.
-              Para mudar pesos, 2ª pesagem, sentido, produto, produtor, cliente ou pesagem avulsa, primeiro desfaça o
-              lançamento no estoque.
+              {isManualTicket(ticket)
+                ? "Documento de origem, 1ª pesagem, placas, transportadora, motorista e cerealista podem ser corrigidos agora. Para mudar pesos, descontos, 2ª pesagem, sentido, produto, produtor ou cliente, primeiro desfaça o lançamento no estoque."
+                : "Código, 1ª pesagem, placas, descontos, transportadora, motorista e cerealista podem ser corrigidos agora. Para mudar pesos, 2ª pesagem, sentido, produto, produtor, cliente ou pesagem avulsa, primeiro desfaça o lançamento no estoque."}
             </p>
             {refusal ? (
               <p>
@@ -293,7 +296,16 @@ function useCorrectionValues(form: CorrectionForm): CorrectionInput {
   return form.getValues();
 }
 
+function netGramsOf(values: CorrectionInput): number | null {
+  const { gross_weight_kg: gross, tare_weight_kg: tare } = values;
+  return typeof gross === "number" && typeof tare === "number" && gross >= tare ? (gross - tare) * 1000 : null;
+}
+
 function discountGrams(values: CorrectionInput): number {
+  if (values.manual) {
+    const percentages = values.direction === "outbound" ? null : manualDiscountPercentages(values.manual_discounts);
+    return manualDiscountsTotal(netGramsOf(values) ?? 0, percentages ?? {});
+  }
   return values.discounts.reduce(
     (sum, row) => sum + (typeof row.weight_kg === "string" ? (kgDecimalToGrams(row.weight_kg) ?? 0) : 0),
     0,
@@ -326,6 +338,15 @@ function DiscountsTotal({ form }: { form: CorrectionForm }) {
   return (
     <p className="text-sm tabular-nums">{`Total dos descontos: ${formatQuantity(total, "kg")}`}</p>
   );
+}
+
+function ManualDiscounts({ form, locked }: { form: CorrectionForm; locked: boolean }) {
+  const values = useCorrectionValues(form);
+  if (locked) {
+    const text = manualDiscountsText(manualDiscountPercentages(values.manual_discounts) ?? {});
+    return <LockedValue label="Descontos" value={text} />;
+  }
+  return values.direction === "outbound" ? null : <ManualDiscountFields netGrams={netGramsOf(values)} />;
 }
 
 function CodeField({
@@ -883,6 +904,7 @@ function CorrectionForm({
     form.setValue("product", stock.product);
     form.setValue("producer", stock.producer);
     form.setValue("customer", stock.customer);
+    form.setValue("manual_discounts", stock.manual_discounts);
     form.setValue("third_party", stock.third_party);
   }, [ticket, locked, form]);
 
@@ -903,6 +925,7 @@ function CorrectionForm({
     form.setValue("product", stock.product);
     form.setValue("producer", stock.producer);
     form.setValue("customer", stock.customer);
+    form.setValue("manual_discounts", stock.manual_discounts);
     form.setValue("third_party", stock.third_party);
   };
 
@@ -1011,7 +1034,7 @@ function CorrectionForm({
 
   const stockLocked = (label: string) => (locked ? [label] : []);
   const ticketLocked = stockLocked("Sentido");
-  const weighingLocked = locked ? ["Peso bruto", "Tara", "2ª pesagem"] : [];
+  const weighingLocked = locked ? ["Peso bruto", "Tara", ...(isManual ? ["Descontos"] : []), "2ª pesagem"] : [];
   const codesLocked = locked ? ["Produto", "Produtor", "Cliente"] : [];
   const avulsaLocked = stockLocked("Pesagem avulsa");
 
@@ -1135,6 +1158,7 @@ function CorrectionForm({
             )}
           </div>
           <WeightsLine ticket={ticket} form={form} />
+          {isManual ? <ManualDiscounts form={form} locked={locked} /> : null}
           <div className="grid gap-4 md:grid-cols-2">
             <DateTimeField form={form} which="first" locked={false} ticket={ticket} />
             <DateTimeField form={form} which="second" locked={locked} ticket={ticket} />

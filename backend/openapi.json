@@ -26444,7 +26444,7 @@
         ],
         "responses": {
           "200": {
-            "description": "One row per product of the active company with an open debt or a negative company-wide total, by product name, ignoring the list filters, with the product's `category` as stored (`grain` is shown in sacks): `open_quantity` is the sum of the partners' balances below zero (grams, positive or 0) and `system_total_quantity` the signed sum of every balance of the product (the company's own and every partner's, every harvest)",
+            "description": "One row per product of the active company with an open debt, by product name, ignoring the list filters, with the product's `category` as stored (`grain` is shown in sacks): `open_quantity` is the sum of the partners' balances below zero (grams, positive or 0) and `system_total_quantity` the signed sum of every balance of the product (the company's own and every partner's, every harvest)",
             "content": {
               "application/json": {
                 "schema": {
@@ -35034,7 +35034,7 @@
           }
         ],
         "requestBody": {
-          "description": "A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, at least 10 characters, technical ceiling of 10.000, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused",
+          "description": "A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, at least 10 characters, technical ceiling of 10.000, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. `manual_discounts`, on an entry only: the percentage of each kind, 0 to 100 with up to 3 decimal places; the kilograms are worked out as the scale's. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused",
           "content": {
             "application/json": {
               "schema": {
@@ -35116,7 +35116,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written; the `Idempotency-Key` already saved a ticket with another body, or one corrected since for a caller without `ticket:read` (`idempotency_key_reused`), or that ticket was removed since (`idempotency_record_removed`)",
+            "description": "Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`, `manual_discounts` on an exit or above 100%, `manual_discounts.<kind>`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written; the `Idempotency-Key` already saved a ticket with another body, or one corrected since for a caller without `ticket:read` (`idempotency_key_reused`), or that ticket was removed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -73317,7 +73317,7 @@
           {
             "name": "single_discount_waiting",
             "in": "query",
-            "description": "`true`: only the tickets with a single kind of discount that nobody approved yet",
+            "description": "`true`: only the tickets with one kind of discount, or none, that nobody approved yet",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -73578,7 +73578,7 @@
         },
         "responses": {
           "200": {
-            "description": "One result per ticket, in the order sent. A ticket with `ok` false was not changed: `ticket_in_stock`, `ticket_removed_at_scale`, `manual_ticket_harvest_closed`, `conflict` or `not_found`",
+            "description": "One result per ticket, in the order sent. A ticket with `ok` false was not changed: `ticket_in_stock`, `ticket_removed_at_scale`, `manual_ticket_harvest_closed`, `conflict` or `not_found`; `internal`: not confirmed, an error stopped the batch",
             "content": {
               "application/json": {
                 "schema": {
@@ -73898,7 +73898,7 @@
           }
         ],
         "requestBody": {
-          "description": "A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), and at most 5 trailer plates. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400",
+          "description": "A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `manual_discounts`: the whole new list by percentage, the kilograms worked out by the system, as they are again when the weights change. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -101609,6 +101609,45 @@
           }
         }
       },
+      "ManualDiscountsBody": {
+        "type": "object",
+        "description": "Percentages of the net weight; the system works out the kilograms.",
+        "properties": {
+          "broken": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "burnt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "damaged": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "impurity": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1"
+          },
+          "moisture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "4"
+          }
+        },
+        "additionalProperties": false
+      },
       "ManualPartnersBody": {
         "type": "object",
         "properties": {
@@ -112591,6 +112630,16 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "manual_discounts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManualDiscountsBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "own_stock": {
             "type": [
@@ -123939,7 +123988,7 @@
           },
           "single_discount": {
             "$ref": "#/components/schemas/TicketSingleDiscountData",
-            "description": "Only on an inbound ticket with one kind of discount above 0 kg: without an `approval` it waits to be checked"
+            "description": "Only on an inbound ticket with one kind of discount above 0 kg, or with none when its product is corn or soybean: without an `approval` it waits to be checked"
           },
           "stock_movement_id": {
             "type": [
@@ -129821,6 +129870,16 @@
               "null"
             ],
             "format": "int32"
+          },
+          "manual_discounts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManualDiscountsBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "own_stock": {
             "type": [

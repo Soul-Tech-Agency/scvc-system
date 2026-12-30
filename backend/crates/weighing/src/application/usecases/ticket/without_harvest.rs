@@ -47,7 +47,7 @@ fn choice_json(ticket: &Ticket) -> Value {
     })
 }
 
-/// The refusals that belong to one ticket; any other error ends the request.
+/// The refusals that belong to one ticket; any other error ends the batch.
 fn refusal(error: UseCaseError) -> Result<TicketRefusal, UseCaseError> {
     match error {
         UseCaseError::Domain(DomainError::Rule { code, message })
@@ -61,6 +61,20 @@ fn refusal(error: UseCaseError) -> Result<TicketRefusal, UseCaseError> {
     }
 }
 
+/// A ticket the batch stopped at, or never reached: whether it was saved can't be told.
+fn interrupted(ticket_id: Uuid) -> TicketChoice {
+    TicketChoice {
+        ticket_id,
+        scale_code: None,
+        refusal: Some(TicketRefusal {
+            code: "internal",
+            message: "Algo deu errado antes de confirmar este ticket. Confira na lista e tente \
+                      novamente."
+                .to_string(),
+        }),
+    }
+}
+
 impl ChooseWithoutHarvestUseCase {
     pub fn new(ticket_repository: Arc<dyn TicketRepository>, sources: TicketSources) -> Self {
         Self {
@@ -70,7 +84,8 @@ impl ChooseWithoutHarvestUseCase {
         }
     }
 
-    /// Each ticket is saved by itself, so one refused never holds the others.
+    /// Each ticket is saved by itself, so one refused never holds the others. An unexpected error
+    /// ends the request only while nothing was saved; later, it is answered per ticket.
     pub async fn handle(
         &self,
         actor: &Actor,
@@ -99,34 +114,51 @@ impl ChooseWithoutHarvestUseCase {
             }));
         }
         let mut choices = Vec::with_capacity(ids.len());
-        for ticket_id in ids {
-            let Some(ticket) = self
-                .ticket_repository
-                .find_by_id(actor.company_id(), ticket_id)
-                .await?
-            else {
-                choices.push(TicketChoice {
-                    ticket_id,
-                    scale_code: None,
-                    refusal: Some(TicketRefusal {
-                        code: "not_found",
-                        message: "Esse ticket não existe mais.".to_string(),
-                    }),
-                });
-                continue;
-            };
-            let scale_code = Some(ticket.scale_code().to_string());
-            let refusal = match self.choose(actor, ticket, request.without_harvest).await {
-                Ok(()) => None,
-                Err(error) => Some(refusal(error)?),
-            };
-            choices.push(TicketChoice {
-                ticket_id,
-                scale_code,
-                refusal,
-            });
+        let mut remaining = ids.into_iter();
+        while let Some(ticket_id) = remaining.next() {
+            match self.answer(actor, ticket_id, request.without_harvest).await {
+                Ok(choice) => choices.push(choice),
+                Err(error) if choices.iter().any(|choice| choice.refusal.is_none()) => {
+                    tracing::error!(%error, %ticket_id, "leaving tickets without harvest stopped");
+                    choices.push(interrupted(ticket_id));
+                    choices.extend(remaining.by_ref().map(interrupted));
+                }
+                Err(error) => return Err(error),
+            }
         }
         Ok(choices)
+    }
+
+    async fn answer(
+        &self,
+        actor: &Actor,
+        ticket_id: Uuid,
+        without_harvest: bool,
+    ) -> Result<TicketChoice, UseCaseError> {
+        let Some(ticket) = self
+            .ticket_repository
+            .find_by_id(actor.company_id(), ticket_id)
+            .await?
+        else {
+            return Ok(TicketChoice {
+                ticket_id,
+                scale_code: None,
+                refusal: Some(TicketRefusal {
+                    code: "not_found",
+                    message: "Esse ticket não existe mais.".to_string(),
+                }),
+            });
+        };
+        let scale_code = Some(ticket.scale_code().to_string());
+        let refusal = match self.choose(actor, ticket, without_harvest).await {
+            Ok(()) => None,
+            Err(error) => Some(refusal(error)?),
+        };
+        Ok(TicketChoice {
+            ticket_id,
+            scale_code,
+            refusal,
+        })
     }
 
     async fn choose(
@@ -288,6 +320,52 @@ mod tests {
         );
         assert_eq!(actions[0].after.as_ref().unwrap()["without_harvest"], true);
         assert!(world.store.events().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_unexpected_error_after_a_save_is_answered_per_ticket_and_stops_the_batch() {
+        let world = World::new().linked();
+        let saved = world.ticket_in(StockStatus::Rejected).await;
+        let failing = another_refused(&world).await;
+        world.store.fail_saves_of(failing.id());
+        let untried = Uuid::now_v7();
+
+        let choices = choose(
+            &world,
+            world.sources(),
+            &owner(world.company_id),
+            vec![saved.id(), failing.id(), untried],
+            true,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(codes(&choices), [None, Some("internal"), Some("internal")]);
+        assert_eq!(choices[1].ticket_id, failing.id());
+        assert_eq!(choices[2].ticket_id, untried);
+        let stored = |id| world.store.ticket(id).unwrap();
+        assert!(stored(saved.id()).stock().without_harvest());
+        assert!(!stored(failing.id()).stock().without_harvest());
+        assert_eq!(world.store.actions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_unexpected_error_before_any_save_ends_the_request() {
+        let world = World::new().linked();
+        let failing = world.ticket_in(StockStatus::Rejected).await;
+        world.store.fail_saves_of(failing.id());
+
+        let answer = choose(
+            &world,
+            world.sources(),
+            &owner(world.company_id),
+            vec![Uuid::now_v7(), failing.id()],
+            true,
+        )
+        .await;
+
+        assert!(matches!(answer, Err(UseCaseError::Repository(_))));
+        assert!(world.store.actions().is_empty());
     }
 
     #[tokio::test]

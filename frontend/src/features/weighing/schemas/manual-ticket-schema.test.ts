@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { NO_MANUAL_DISCOUNTS } from "../lib/manual-discounts";
 import {
   OWN_STOCK,
   duplicateCheckBody,
@@ -65,6 +66,19 @@ describe("manualTicketIssues", () => {
       "gross_weight_kg: O peso bruto não pode ser menor que a tara.",
     ]);
     expect(messages(filled({ tare_weight_kg: 0 }))).toEqual(["tare_weight_kg: A tara deve ser maior que zero."]);
+  });
+
+  it("checks the percentages only on an entry", () => {
+    const manual_discounts = { moisture: "101", impurity: "1,2345", burnt: "a", broken: "", damaged: "2" };
+    expect(messages(filled({ manual_discounts }))).toEqual([
+      "manual_discounts.moisture: Use um percentual de 0 a 100.",
+      "manual_discounts.impurity: Use até 3 casas decimais.",
+      "manual_discounts.burnt: Use um percentual de 0 a 100.",
+    ]);
+    expect(messages(filled({ manual_discounts, direction: "outbound" }))).toEqual([]);
+    expect(
+      messages(filled({ manual_discounts: { ...NO_MANUAL_DISCOUNTS, moisture: "60", impurity: "40,001" } })),
+    ).toEqual(["manual_discounts: Os descontos somam mais de 100% do peso líquido."]);
   });
 
   it("refuses a future weighing, a lone half of the 1ª, and a 2ª before the 1ª", () => {
@@ -134,6 +148,15 @@ describe("manualTicketBody", () => {
       source_document: "8841",
       weight_confirmed: true,
     });
+  });
+
+  it("sends the percentages typed on an entry, never the kilograms, and none on an exit", () => {
+    const manual_discounts = { ...NO_MANUAL_DISCOUNTS, moisture: "1,50", impurity: "0" };
+    const options = { weightConfirmed: false, withHarvest: false };
+    expect(manualTicketBody(filled({ manual_discounts }), options)?.manual_discounts).toEqual({ moisture: "1.5" });
+    expect(manualTicketBody(filled({ manual_discounts, direction: "outbound" }), options)).not.toHaveProperty(
+      "manual_discounts",
+    );
   });
 
   it("sends own stock without a producer and drops a harvest that is not shown", () => {

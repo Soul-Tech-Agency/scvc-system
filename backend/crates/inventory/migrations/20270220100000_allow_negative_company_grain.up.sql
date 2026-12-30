@@ -4,6 +4,8 @@
 -- cannot tell apart.
 SET LOCAL lock_timeout = '5s';
 
+LOCK TABLE inventory.stock_balances IN ACCESS EXCLUSIVE MODE;
+
 CREATE FUNCTION inventory.refuse_negative_company_stock() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN

@@ -176,6 +176,10 @@ export function discountsTotal(ticket: Pick<Ticket, "discounts">): number {
   return ticket.discounts.reduce((sum, discount) => sum + (kgDecimalToGrams(discount.weight_kg) ?? 0), 0);
 }
 
+export function hasNoDiscount(ticket: Pick<Ticket, "discounts">): boolean {
+  return discountsTotal(ticket) === 0;
+}
+
 export const SENT_BEFORE_RULE = "Lançado pelo peso líquido (regra anterior).";
 
 export function sentBeforeRule(

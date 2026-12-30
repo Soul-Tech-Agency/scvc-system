@@ -77,7 +77,7 @@ pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> Negat
         MovementKind::Adjustment if origin == OriginKind::Manual => NegativePolicy::OnConfirmation,
         // ADR 0032 D4: the reversal of a manual movement (an increase
         // adjustment's takes stock) follows the manual rule; every other
-        // reversal never goes below zero.
+        // reversal never goes below zero (a ticket's entry only until slice E9, EST-12).
         MovementKind::Reversal if reversed == Some(OriginKind::GrainDebtAction) => {
             NegativePolicy::Always
         }

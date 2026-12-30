@@ -18,6 +18,7 @@ use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::AlertReason;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
+use crate::enterprise::value_objects::manual_discount::ManualDiscountKind;
 use crate::enterprise::value_objects::manual_ticket::{SourceDocument, manual_number};
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::period::Period;
@@ -212,6 +213,7 @@ pub struct ManualChoices {
     pub product_id: Option<Uuid>,
     pub partners: Vec<(PartnerType, Uuid)>,
     pub own_stock: bool,
+    pub discounts: Vec<ManualDiscountKind>,
 }
 
 pub struct ManualSlot<'a> {
@@ -388,8 +390,11 @@ pub struct TicketFilter {
     /// the others.
     pub awaiting_month: Option<bool>,
     pub do_not_post: Option<bool>,
-    /// `Some(true)`: only the tickets with a single kind of discount nobody approved yet.
+    /// `Some(true)`: only the tickets with a single kind of discount, or none on
+    /// `discounted_product_ids`, nobody approved yet.
     pub single_discount_waiting: Option<bool>,
+    /// The products that usually have discounts; read only with `single_discount_waiting`.
+    pub discounted_product_ids: Vec<Uuid>,
     /// `Some(true)`: only the scale tickets of 60 t or more nobody checked yet.
     pub weight_check_waiting: Option<bool>,
     /// `false` hides the removed tickets; `true` shows only them.

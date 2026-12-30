@@ -739,7 +739,8 @@ async fn the_scale_events_are_additive_and_the_down_file_leaves_every_ticket_as_
                            - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
                            'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
+                           'weight_checked_by_user_id', 'weight_checked_kg',
+                           'warns_no_discount'])::text
                    FROM weighing.tickets t ORDER BY id";
     let corrections = "SELECT (to_jsonb(c) - 'source' - 'changes' - 'scale_change_id')::text
                        FROM weighing.ticket_corrections c ORDER BY corrected_at";
@@ -987,12 +988,13 @@ async fn tickets_written_after_the_grams_keep_their_weights_through_the_kg_drop_
         ),
         grams
     );
-    // The revert also drops the newer posting history, single discount mark, and heavy weight
-    // mark, which come back as not recorded.
+    // The revert also drops the newer posting history and the discount and heavy weight marks,
+    // which come back as not recorded.
     for restore in [
         "UPDATE weighing.ticket_stock SET ever_posted = false WHERE ticket_id = $1",
         "UPDATE weighing.tickets SET warns_single_discount = true WHERE id = $1",
         "UPDATE weighing.tickets SET warns_heavy_weight = true WHERE id = $1",
+        "UPDATE weighing.tickets SET warns_no_discount = true WHERE id = $1",
     ] {
         sqlx::query(restore)
             .bind(fraction.id())
@@ -1385,7 +1387,8 @@ async fn the_scale_removals_go_up_down_and_up_again_and_leave_every_ticket_and_s
                            - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
                            'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
+                           'weight_checked_by_user_id', 'weight_checked_kg',
+                           'warns_no_discount'])::text
                    FROM weighing.tickets t ORDER BY id";
     let scales = "SELECT (to_jsonb(s) - 'auto_resolve_since' - 'auto_resolve_enabled_by_user_id'
                           - 'presence_first_accepted_at' - 'auto_cap_notified_at' - 'kind'
@@ -1704,7 +1707,8 @@ async fn the_automatic_reversal_columns_are_additive_and_leave_every_episode_and
     let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
                            'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
+                           'weight_checked_by_user_id', 'weight_checked_kg',
+                           'warns_no_discount'])::text
                    FROM weighing.tickets t ORDER BY id";
     let before = (
         rows(&pool, episodes).await,
@@ -1804,7 +1808,8 @@ async fn the_scale_changes_columns_are_additive_and_leave_every_ticket_and_corre
     let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
                            'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
+                           'weight_checked_by_user_id', 'weight_checked_kg',
+                           'warns_no_discount'])::text
                    FROM weighing.tickets t ORDER BY id";
     let before = (
         rows(&pool, corrections).await,
@@ -1975,7 +1980,8 @@ async fn the_removal_reason_is_additive_and_a_ticket_removed_before_it_has_none(
     let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
                            'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
+                           'weight_checked_by_user_id', 'weight_checked_kg',
+                           'warns_no_discount'])::text
                    FROM weighing.tickets t ORDER BY id";
     let before = rows(&pool, tickets).await;
 
@@ -2003,11 +2009,12 @@ async fn a_ticket_registered_before_the_single_discount_warning_is_never_warned_
 
     let pg = PgWorld::new(pool.clone()).await;
     let ticket = pg.import(pg.request()).await;
-    assert!(pg.stored(ticket.id()).await.single_discount_waits());
+    assert!(pg.stored(ticket.id()).await.discount_check_waits(false));
     let tickets = "SELECT (to_jsonb(t) - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
                            'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
+                           'weight_checked_by_user_id', 'weight_checked_kg',
+                           'warns_no_discount'])::text
                    FROM weighing.tickets t ORDER BY id";
     let before = rows(&pool, tickets).await;
 
@@ -2021,7 +2028,7 @@ async fn a_ticket_registered_before_the_single_discount_warning_is_never_warned_
     assert_eq!(rows(&pool, tickets).await, before);
     let stored = pg.stored(ticket.id()).await;
     assert!(!stored.warns_single_discount());
-    assert!(!stored.single_discount_waits());
+    assert!(!stored.discount_check_waits(false));
 }
 
 const WITHOUT_HARVEST_VERSION: i64 = 20270217100000;
@@ -2059,7 +2066,8 @@ async fn a_ticket_registered_before_the_heavy_weight_warning_is_never_warned_abo
     let ticket = pg.import(request).await;
     assert!(pg.stored(ticket.id()).await.weight_check_waits());
     let tickets = "SELECT (to_jsonb(t) - ARRAY['warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
+                           'weight_checked_by_user_id', 'weight_checked_kg',
+                           'warns_no_discount'])::text
                    FROM weighing.tickets t ORDER BY id";
     let before = rows(&pool, tickets).await;
 
@@ -2076,6 +2084,34 @@ async fn a_ticket_registered_before_the_heavy_weight_warning_is_never_warned_abo
     assert!(!stored.weight_check_waits());
 }
 
+const NO_DISCOUNT_VERSION: i64 = 20270221100000;
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_registered_before_the_no_discount_warning_is_never_warned_about(pool: PgPool) {
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let mut request = pg.request();
+    request.discounts = Vec::new();
+    let ticket = pg.import(request).await;
+    assert!(pg.stored(ticket.id()).await.discount_check_waits(true));
+    let tickets = "SELECT (to_jsonb(t) - 'warns_no_discount')::text
+                   FROM weighing.tickets t ORDER BY id";
+    let before = rows(&pool, tickets).await;
+
+    sqlx::migrate!()
+        .undo(&pool, NO_DISCOUNT_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(rows(&pool, tickets).await, before);
+    crate::migrate(&pool).await.unwrap();
+
+    assert_eq!(rows(&pool, tickets).await, before);
+    let stored = pg.stored(ticket.id()).await;
+    assert!(!stored.warns_no_discount());
+    assert!(!stored.discount_check_waits(true));
+}
+
 const OPEN_TICKETS_VERSION: i64 = 20270131100000;
 
 #[sqlx::test(migrations = false)]
@@ -2085,7 +2121,8 @@ async fn the_open_tickets_table_is_additive_and_leaves_with_its_migration(pool: 
     let pg = PgWorld::new(pool.clone()).await;
     pg.import(pg.request()).await;
     let tickets = "SELECT (to_jsonb(t) - ARRAY['warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
+                           'weight_checked_by_user_id', 'weight_checked_kg',
+                           'warns_no_discount'])::text
                    FROM weighing.tickets t ORDER BY id";
     let scales = "SELECT to_jsonb(s)::text FROM weighing.scales s ORDER BY id";
     let before = (rows(&pool, tickets).await, rows(&pool, scales).await);

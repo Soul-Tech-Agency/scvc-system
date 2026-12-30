@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
 use shared_kernel::events::InboxEntry;
 use shared_kernel::export::ExportEntry;
 use shared_kernel::value_objects::PartnerType;
@@ -80,6 +81,7 @@ pub(super) fn manual(pg: &PgWorld) -> RegisterManualTicketRequest {
         own_stock: false,
         gross_weight_kg: 45_000,
         tare_weight_kg: 15_000,
+        discounts: Vec::new(),
         first_weighing_at: None,
         second_weighing_at: at(WEIGHED_AT),
         tractor_plate: Some("abc-1d23".to_string()),
@@ -156,7 +158,8 @@ const SNAPSHOT: [&str; 10] = [
     "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
                            'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
-                           'weight_checked_by_user_id', 'weight_checked_kg'])::text
+                           'weight_checked_by_user_id', 'weight_checked_kg',
+                           'warns_no_discount'])::text
      FROM weighing.tickets t ORDER BY id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_products r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_participants r ORDER BY ticket_id, partner_type",
@@ -422,6 +425,7 @@ async fn companies_number_apart_a_failure_leaves_no_gap_and_a_deleted_number_nev
                 product_id: Some(pg.world.soybean),
                 partners: vec![(PartnerType::Producer, pg.world.magno)],
                 own_stock: false,
+                discounts: Vec::new(),
             },
             None,
             &|_slot| {
@@ -723,17 +727,29 @@ async fn an_own_stock_exit_refused_for_lack_of_stock_is_part_of_the_surplus_and_
     .execute(&pool)
     .await
     .unwrap();
+    let find = || {
+        find_refused_own_stock_exits(
+            &pool,
+            pg.company_id(),
+            std::slice::from_ref(&pg.world.soybean),
+            pg.world.harvest,
+            at("2026-10-01T00:00:00-03:00"),
+            at("2026-10-31T00:00:00-03:00"),
+        )
+    };
+    let without_harvest = async |chosen: bool| {
+        sqlx::query("UPDATE weighing.ticket_stock SET without_harvest = $2 WHERE ticket_id = $1")
+            .bind(ticket.id())
+            .bind(chosen)
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
 
-    let refused = find_refused_own_stock_exits(
-        &pool,
-        pg.company_id(),
-        &[pg.world.soybean],
-        pg.world.harvest,
-        at("2026-10-01T00:00:00-03:00"),
-        at("2026-10-31T00:00:00-03:00"),
-    )
-    .await
-    .unwrap();
+    without_harvest(true).await;
+    assert!(find().await.unwrap().is_empty());
+    without_harvest(false).await;
+    let refused = find().await.unwrap();
     assert_eq!(refused.len(), 1);
     assert_eq!(refused[0].id, ticket.id());
     assert_eq!(refused[0].customer_id, Some(pg.world.joao));
@@ -1592,6 +1608,64 @@ async fn a_manual_ticket_is_corrected_in_the_database_with_registry_ids(pool: Pg
     .await
     .unwrap();
     assert_eq!(document, (None, None));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_discounts_of_manual_tickets_share_one_alias_per_kind_and_count_as_moisture(
+    pool: PgPool,
+) {
+    use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
+    use crate::enterprise::value_objects::manual_discount::ManualDiscountKind::{
+        Impurity, Moisture,
+    };
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let request = |discounts| RegisterManualTicketRequest {
+        discounts,
+        ..manual(&pg)
+    };
+    let percentages = || vec![(Moisture, Decimal::from(4)), (Impurity, Decimal::ONE)];
+    let (first, second) = tokio::join!(
+        create(&pg, request(percentages())),
+        create(&pg, request(percentages().into_iter().rev().collect()))
+    );
+
+    assert_eq!(pg.stored(first.id()).await, first);
+    assert_eq!(first.final_weight_grams(), 28_500_000);
+    assert_eq!(first.discounts(), second.discounts());
+    let aliases = rows(
+        &pool,
+        "SELECT a.external_id || ':' || a.name || ':' || a.moisture || ':' || a.impurity
+         FROM weighing.discount_aliases a
+         JOIN weighing.scales s ON s.id = a.scale_id AND s.kind = 'manual'
+         ORDER BY 1",
+    )
+    .await;
+    assert_eq!(
+        aliases,
+        [
+            "impurity:Impureza:false:true",
+            "moisture:Umidade:true:false"
+        ]
+    );
+
+    let clean = create(&pg, skipped(&pg)).await;
+    let corrected = UpdateTicketUseCase::new(pg.tickets(), pg.sources())
+        .handle(
+            &member(pg.company_id(), &["ticket:update"]),
+            UpdateTicketRequest {
+                gross_weight_kg: Some(16_000),
+                manual_discounts: Some(vec![(Moisture, Decimal::from(2))]),
+                ..UpdateTicketRequest::new(clean.id(), "Faltou a umidade")
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    let stored = pg.stored(clean.id()).await;
+    assert_eq!(stored.discounts(), corrected.discounts());
+    assert_eq!(stored.corrections(), corrected.corrections());
+    assert_eq!(stored.final_weight_grams(), 980_000);
 }
 
 async fn insert_automatic_reversal(pool: &PgPool, ticket_id: Uuid) {

@@ -1,6 +1,6 @@
 # weighing: manual tickets
 
-A ticket a person types with no scale ("Ticket manual", #132). The business rules are in Manual ticket in `docs/tickets.md`; the storage model is ADR 0049 (`docs/adr/0049-manual-tickets-storage-model.md` at the repository root). Built: slices S1a (create, duplicate check, responses, list, search, export, audit) and S1b (correction, purges, the B2/B3 exclusions). Not built yet: the discount kinds (S2, Pending Q-16 (manual)). The closed-harvest lock on a correction or a person's repost is built (Q-20 (manual) (a), user 2026-12-16).
+A ticket a person types with no scale ("Ticket manual", #132). The business rules are in Manual ticket in `docs/tickets.md`; the storage model is ADR 0049 (`docs/adr/0049-manual-tickets-storage-model.md` at the repository root). Built: slices S1a (create, duplicate check, responses, list, search, export, audit) and S1b (correction, purges, the B2/B3 exclusions). The discounts (S2) are built as five fixed kinds (user, 2026-12-30), so there is no list of kinds to register. The closed-harvest lock on a correction or a person's repost is built (Q-20 (manual) (a), user 2026-12-16).
 
 ## Terms
 
@@ -55,11 +55,46 @@ Owner or `manual_ticket:create` (owner-granted, people only): a user is required
 
 `POST /manual-tickets` takes an optional `Idempotency-Key` (`crates/shared_kernel/docs/register-retries.md`), kept in `weighing.write_idempotency` for 7 days. The same key and body again answers 200 with the ticket it saved, and saves nothing: no other ticket, number, action or event. A caller with `ticket:read` gets the ticket as it is now. Without it, the ticket comes as it was created, without what the stock answered since, and one corrected since answers `idempotency_key_reused`. A ticket removed since answers `idempotency_record_removed`. The key is claimed before every other lock of the creation.
 
+## Discounts
+
+User, 2026-12-30 (replaces Q-6 and Q-16 (manual)): an inbound manual ticket takes the scale's five kinds of discount, and no other. The person types the percentage of each and the system works out the kilograms, with the scale tickets' calculation. Code: `enterprise/value_objects/manual_discount.rs`.
+
+| Kind (pt-BR) | Code (`ManualDiscountKind`) | Mark |
+|---|---|---|
+| Umidade | `moisture` | moisture |
+| Impureza | `impurity` | impurity |
+| Ardido | `burnt` | none |
+| Quebrado | `broken` | none |
+| Avariado | `damaged` | none |
+
+- **Body:** `manual_discounts`, an object with a decimal string or number per kind, on the create and on the correction. An unknown kind is 400. A kind absent, `null` or 0 is no discount.
+- **Percentage:** 0 to 100 with up to 3 decimal places, else `invalid` on `manual_discounts.<kind>`. More than 100% together is `invalid` on `manual_discounts` ("Os descontos somam mais de 100% do peso líquido."). On an exit, a percentage above 0 is `invalid` on `manual_discounts` ("Saída não tem desconto.").
+- **Kilograms,** as the scale app works them out (`map_discounts`, `desktop/scale-app/crates/source-bj/src/mapping.rs`): each percentage is taken from the net weight, never from what another discount left. The final weight is rounded once, to the gram, half away from zero. Each discount is rounded to the gram, and the largest one (the first in the order above, when equal) takes the gram left over. 30.000 kg with 4% and 1% ends in 28.500 kg.
+- **Storage:** each kind is a `discount_aliases` row of the manual scale, with the kind's code and name and its mark, created with the first ticket that uses it and shared by every later one. So `drying` and the drying and cleaning fee count a manual ticket's Umidade as they count a scale's code marked moisture. The scale's alias routes never list these rows, and nobody unmarks them.
+- **Measured value:** never asked, always `null`. A service contract billed per moisture point has no point to read on a manual ticket.
+- **After going back to a version before these discounts:** it reads the tickets, but a weight or direction corrected through it keeps the old kilograms, so the final weight is wrong. To notice it once the newer version is back, this read-only query lists the tickets whose kilograms don't match their percentages; expected none:
+
+  ```sql
+  SELECT t.company_id, t.id, m.number
+  FROM weighing.tickets t
+  JOIN weighing.manual_tickets m ON m.ticket_id = t.id
+  JOIN weighing.ticket_discounts d ON d.ticket_id = t.id
+  WHERE t.deleted_at IS NULL
+  GROUP BY t.id, m.number
+  HAVING t.direction = 'outbound'
+      OR abs(t.discount_weight_grams
+             - (t.gross_weight_kg - t.tare_weight_kg) * 10 * sum(d.discount_percentage)) > 1;
+  ```
+
+  A person fixes each one in "Corrigir": any change to a weight or a percentage works all the kilograms out again (undo the posting first if it is in the stock).
+- The screen shows the same kilograms while the person types (`frontend/src/features/weighing/lib/manual-discounts.ts`, the same cases in both tests); the API's are the ones stored.
+
 ## Correcting (`UpdateTicketUseCase`, `PATCH /tickets/{id}`)
 
 The rules of `docs/corrections.md` (reason, "Corrigido", the fields that move the stock only out of the stock, `ticket_in_stock`), with these differences for a manual ticket:
 
 - The body carries registry ids: `product_id`, `partners` (each role a partner id or `null`), `own_stock`, `source_document` (`null` clears it; listed as `source_document` in the correction's fields), `weight_confirmed`. The product and partners are checked as on creation (404, `product_not_in_kilograms`), turned into manual aliases (product first, then the participants sorted by role and code, the create's order, in their own short transaction before the ticket's), and the ticket's rows keep `NULL` names. The producer is a partner or the own stock, never both or neither: `partners.producer` with an id clears the own stock, `own_stock: true` clears the partner, and any other result is `invalid` on `partners.producer`.
+- `manual_discounts` is the whole new list, by percentage (`{}` clears it). When the gross weight, the tare or the direction changes, the kilograms are worked out again from the percentages the ticket has, and a ticket that becomes an exit loses its discounts. It moves the stock when a kilogram changes, so it is refused with `ticket_in_stock` while the ticket is in the stock.
 - Refused with 422 `invalid` on the field: `scale_code` ("O número do ticket manual não muda."), `third_party` ("Ticket manual não é pesagem avulsa."), and `product`, `participants`, `discounts` with alias ids ("Escolha o produto e os participantes do cadastro."). On a scale ticket, the manual fields but `weight_confirmed` are `invalid` ("Este campo é só do ticket manual."). A scale ticket's correction choosing a manual alias is 404, through the existing same-scale check.
 - A changed gross weight: at most 100.000 kg (`invalid`), and from 60.000 kg `weight_confirmation_required` without `weight_confirmed: true`; a correction that leaves the gross weight alone never needs it. Weighing times not after now; at most 5 trailer plates (more than 20 entries are refused before parsing).
 - The `update` record carries `manual` before and after, with `/manual/reason_text` and `/manual/source_document` in `personal_fields`.

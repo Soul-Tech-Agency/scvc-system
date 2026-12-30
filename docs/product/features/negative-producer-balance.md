@@ -8,7 +8,9 @@ Labels: **[confirmed]** the user said it · **[proposal]** my recommendation · 
 
 ## Amendment 2026-12-30: the company's own stock may also go below zero (EST-10)
 
-**[confirmed]** (user, 2026-12-29 and 2026-12-30). The company's own stock of **grain** may go below zero, a load on the scale included; it is corrected with a transfer. Inputs never do. A loss and a field application never take anyone below zero. A residue goes below zero only when the ticket it came from is undone after the residue was sold. It overrides AC-4b, "keep the company's own stock as is" and the texts of AC-19 and AC-20 (see [the screen spec](../../../frontend/docs/design/screens/inventory/negative-balance.md)).
+**[confirmed]** (user, 2026-12-29 and 2026-12-30). The company's own stock of **grain** may go below zero, a load on the scale included; it is corrected with a transfer. Inputs never do, so a field application never does. A residue goes below zero only when the ticket it came from is undone after the residue was sold. It overrides AC-4b, "keep the company's own stock as is" and the texts of AC-19 and AC-20 (see [the screen spec](../../../frontend/docs/design/screens/inventory/negative-balance.md)).
+
+Today's rules kept, not confirmed by the user: a loss, a sale by transfer and the undoing of a purchase never take a balance of the company below zero. Undoing an inbound ticket whose grain was already used is refused only until slice E9 (EST-12, approved).
 
 It comes in two releases, so that going back one release always finds a version that reads what was written:
 

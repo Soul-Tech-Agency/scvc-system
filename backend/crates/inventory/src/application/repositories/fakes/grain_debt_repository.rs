@@ -120,7 +120,7 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
         }
         Ok(totals
             .into_iter()
-            .filter(|(_, (open, total))| *open > 0 || *total < 0)
+            .filter(|(_, (open, _))| *open > 0)
             .map(
                 |(product_id, (open_quantity, system_total_quantity))| ProductDebtTotals {
                     product_id,

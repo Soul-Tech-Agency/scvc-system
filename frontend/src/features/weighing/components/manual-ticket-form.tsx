@@ -67,6 +67,7 @@ import {
   manualReasonText,
   ticketHref,
 } from "../lib/labels";
+import { manualDiscountsText } from "../lib/manual-discounts";
 import { MANUAL_EXCLUDED_PARTNER_TYPES } from "../lib/manual-limits";
 import {
   LET_STOCK_CHOOSE,
@@ -76,6 +77,7 @@ import {
   MAX_TRAILER_PLATES,
   OWN_STOCK,
   duplicateCheckBody,
+  finalGrams,
   isDirection,
   isManualReason,
   keptForAnother,
@@ -92,8 +94,9 @@ import {
   type ManualTicketInput,
   type ManualTicketValues,
 } from "../schemas/manual-ticket-schema";
-import { normalizePlate } from "../schemas/correction-schema";
+import { manualDiscountPercentages, normalizePlate } from "../schemas/correction-schema";
 import { PLATE_HELP, TrailerPlates } from "./correction-parts";
+import { ManualDiscountFields } from "./manual-discount-fields";
 import { DUPLICATE_STATUS, DuplicateWarning } from "./manual-ticket-duplicates";
 import {
   WEIGHT_NOT_CONFIRMED,
@@ -495,10 +498,12 @@ function ClosedHarvestAlert({ message, onChangeDate }: { message: string; onChan
 
 function consequenceText(values: ManualTicketInput, productName: string | null): string | null {
   const net = netKilos(values);
-  if (net === null || !isDirection(values.direction)) return null;
+  const final = finalGrams(values);
+  if (net === null || final === null || !isDirection(values.direction)) return null;
   if (net === 0) return "O peso líquido é 0 kg: o ticket é registrado, mas não vai para o estoque.";
+  if (final === 0) return "O peso final é 0 kg: o ticket é registrado, mas não vai para o estoque.";
   const movement = values.direction === "inbound" ? "a entrada" : "a saída";
-  return `Ao registrar, o estoque lança ${movement} de ${kilos(net)} de ${productName ?? "produto"}. O ticket recebe o número na hora.`;
+  return `Ao registrar, o estoque lança ${movement} de ${formatQuantity(final, "kg")} de ${productName ?? "produto"}. O ticket recebe o número na hora.`;
 }
 
 function ManualTicketForm() {
@@ -660,6 +665,8 @@ function ManualTicketForm() {
 
   const reviewValue = (label: string, value: string | null) => <LabeledValue label={label} value={value} />;
 
+  const net = netKilos(values);
+
   const steps: StepDefinition<ManualTicketInput>[] = [
     {
       id: "ticket",
@@ -757,11 +764,12 @@ function ManualTicketForm() {
       id: "pesagens",
       title: STEP_TITLES.weighings,
       description: "Os horários são os de Brasília. O que está no ticket de papel.",
-      fields: ["gross_weight_kg", "tare_weight_kg", "second_date", "second_time", "first_date", "first_time"],
+      fields: ["gross_weight_kg", "tare_weight_kg", "manual_discounts", "second_date", "second_time", "first_date", "first_time"],
       render: () => (
         <>
           {focusSecond ? <FocusSecondDate form={form} onDone={() => setFocusSecond(false)} /> : null}
           <WeightFields form={form} grain={grain} />
+          {values.direction === "inbound" ? <ManualDiscountFields netGrams={net === null ? null : net * 1000} /> : null}
           <div className="grid gap-4 md:grid-cols-2">
             <WeighingPair form={form} which="second" />
             <WeighingPair form={form} which="first" />
@@ -772,6 +780,11 @@ function ManualTicketForm() {
         const gross = wholeKilos(current.gross_weight_kg);
         const tare = wholeKilos(current.tare_weight_kg);
         const net = netKilos(current);
+        const final = finalGrams(current);
+        const discounts =
+          current.direction === "inbound"
+            ? manualDiscountsText(manualDiscountPercentages(current.manual_discounts) ?? {})
+            : "";
         const second = whenText(current.second_date, current.second_time);
         const first = whenText(current.first_date, current.first_time);
         return (
@@ -779,6 +792,8 @@ function ManualTicketForm() {
             {reviewValue("Peso bruto", gross === null ? null : kilos(gross))}
             {reviewValue("Tara", tare === null ? null : kilos(tare))}
             {reviewValue("Peso líquido", net === null ? null : kilos(net))}
+            {current.direction === "inbound" ? reviewValue("Descontos", discounts || null) : null}
+            {discounts ? reviewValue("Peso final", final === null ? null : formatQuantity(final, "kg")) : null}
             {reviewValue("2ª pesagem", second)}
             {reviewValue("1ª pesagem", first ?? (second ? `${second} (igual à 2ª)` : null))}
           </>

@@ -100,14 +100,14 @@ describe("the notices that count a list", () => {
     });
   });
 
-  it("lead to the tickets with a single discount that wait to be checked", async () => {
+  it("lead to the tickets with one discount or none that wait to be checked", async () => {
     serveCounts(0, 0, 2);
     renderBell();
 
     await openBell("Avisos: 1");
 
     expect(
-      screen.getByRole("link", { name: /^Tickets: ?Tickets com um só desconto, 2\. ?Confira se não faltou outro$/ }),
+      screen.getByRole("link", { name: /^Tickets: ?Tickets com desconto para conferir, 2\. ?Confira se não faltou algum$/ }),
     ).toHaveAttribute("href", "/balanca/tickets?desconto=conferir&periodo=todos");
   });
 

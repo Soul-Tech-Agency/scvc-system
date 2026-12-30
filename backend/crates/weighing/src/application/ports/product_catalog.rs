@@ -12,6 +12,13 @@ pub struct CatalogProduct {
     pub unit: String,
 }
 
+impl CatalogProduct {
+    /// Corn and soybean usually come with discounts, so an entry without one is checked.
+    pub fn expects_discounts(&self) -> bool {
+        self.category == "grain" && matches!(self.subcategory.as_deref(), Some("corn" | "soybean"))
+    }
+}
+
 #[async_trait]
 pub trait ProductCatalog: Send + Sync {
     async fn find(

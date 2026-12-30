@@ -46,7 +46,9 @@ use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use serde_json::{Value, json};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockRequested};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{Actor, Detailed, DetailedStatus, PathMessage, PeriodScope, UseCaseError};
+use shared_kernel::{
+    Actor, Detailed, DetailedStatus, DomainError, PathMessage, PeriodScope, UseCaseError,
+};
 use uuid::Uuid;
 
 use super::{rule, unique};
@@ -69,10 +71,13 @@ use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::scale_change::ScaleChange;
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
-use crate::enterprise::entities::ticket::{RemovalChange, StockRequest, Ticket, TicketLinks};
+use crate::enterprise::entities::ticket::{
+    Discount, RemovalChange, StockRequest, Ticket, TicketLinks,
+};
 use crate::enterprise::entities::ticket_change::FieldValue;
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
+use crate::enterprise::value_objects::manual_discount::ManualDiscount;
 use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, SourceDocument};
 use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
@@ -548,6 +553,16 @@ impl TicketLabels {
         self.products.get(&id)
     }
 
+    /// The ticket's product usually comes with discounts, so none is checked by a person.
+    pub fn expects_discounts(&self, ticket: &Ticket) -> bool {
+        ticket
+            .product()
+            .and_then(|product| self.aliases.product(product.alias_id()))
+            .and_then(ProductAlias::product_id)
+            .and_then(|id| self.product(id))
+            .is_some_and(CatalogProduct::expects_discounts)
+    }
+
     pub fn product_name(&self, id: Uuid) -> Option<&str> {
         self.product(id).map(|product| product.name.as_str())
     }
@@ -563,6 +578,32 @@ impl TicketLabels {
     pub fn user_name(&self, id: Uuid) -> Option<&str> {
         self.users.get(&id).map(String::as_str)
     }
+}
+
+/// The discounts of a manual ticket, each on the alias of its kind.
+pub fn manual_ticket_discounts(
+    discounts: &[ManualDiscount],
+    aliases: &TicketAliases,
+) -> Result<Vec<Discount>, DomainError> {
+    discounts
+        .iter()
+        .map(|discount| {
+            let alias =
+                aliases
+                    .discount(discount.kind.code())
+                    .ok_or_else(|| DomainError::Invalid {
+                        field: "manual_discounts",
+                        message: "Tipo de desconto não encontrado.".to_string(),
+                    })?;
+            Discount::new(
+                Some(discount.kind.label()),
+                alias.id(),
+                None,
+                Some(discount.percentage),
+                discount.weight,
+            )
+        })
+        .collect()
 }
 
 pub fn manual_json(manual: &ManualTicketData) -> Value {
