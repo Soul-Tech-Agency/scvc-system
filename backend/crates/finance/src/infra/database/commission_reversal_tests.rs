@@ -25,7 +25,7 @@ const UP: &str = include_str!("../../../migrations/20270109120000_add_commission
 const DOWN: &str =
     include_str!("../../../migrations/20270109120000_add_commission_reversals.down.sql");
 
-async fn run(pool: &PgPool, sql: String) -> Result<(), String> {
+pub(super) async fn run(pool: &PgPool, sql: String) -> Result<(), String> {
     sqlx::raw_sql(AssertSqlSafe(sql))
         .execute(pool)
         .await
@@ -33,7 +33,7 @@ async fn run(pool: &PgPool, sql: String) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-async fn refused(pool: &PgPool, sql: String, with: &str) {
+pub(super) async fn refused(pool: &PgPool, sql: String, with: &str) {
     let error = run(pool, sql.clone()).await.unwrap_err();
     assert!(error.contains(with), "{sql}: {error}");
 }
@@ -164,7 +164,7 @@ async fn list(
         .unwrap()
 }
 
-async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
+pub(super) async fn rows(pool: &PgPool, table: &str) -> Vec<String> {
     sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT t::text FROM finance.{table} t ORDER BY 1"
     )))
