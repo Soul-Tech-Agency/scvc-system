@@ -289,7 +289,9 @@ class Estado(r1.Estado):
         self.apagado = self.funcionario_com_salario(e, "Funcionário Inventado Dois")
         dois = f"('{self.parado}', '{self.apagado}')"
         contas = ("SELECT t.id FROM finance.titles t JOIN finance.employee_payments p "
-                  f"ON t.origin = 'employee_payment' AND t.origin_id = p.id WHERE p.employee_id IN {dois}")
+                  "ON t.origin = 'employee_payment' AND t.origin_id = p.id WHERE p.employee_id IN "
+                  # O financeiro guarda o parceiro do funcionario, nao o id dele no RH.
+                  f"(SELECT partner_id FROM staff.employees WHERE id IN {dois})")
         apagadas = "SELECT id FROM finance.titles WHERE deleted_at IS NOT NULL"
         antes = {linha[0] for linha in self.sql(apagadas)}
         for funcionario in (self.parado, self.apagado):
