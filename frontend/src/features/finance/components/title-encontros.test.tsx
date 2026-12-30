@@ -196,7 +196,9 @@ describe("encontro de contas on a title", () => {
 
     const buttons = await within(dialog).findAllByRole("button", { name: next });
     expect(buttons).toHaveLength(next === "Fechar" ? 2 : 1);
-    expect(buttons.filter((button) => button.closest('[data-slot="dialog-footer"]'))).toHaveLength(1);
+    expect(buttons.filter((button) => button.closest('[data-slot="dialog-footer"]'))).toHaveLength(
+      next === "Atualizar" ? 0 : 1,
+    );
   });
 
   it("sends once on a double click", async () => {

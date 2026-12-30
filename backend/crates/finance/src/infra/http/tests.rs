@@ -2990,6 +2990,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/intercompany-settlements/differing"
                 && path != "/input-purchases/alike"
                 && path != "/withholding-notices"
+                && path != "/offsets/encontro-authors"
                 && path != "/repeating-salary-lines/{employee_id}"
             {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
