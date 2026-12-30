@@ -251,9 +251,13 @@ mod tests {
         kit.store.seed(|state| {
             state.tolerances.get_mut(&contract.id()).unwrap().1 = sacks(500);
         });
-        let grown = view(&kit.repositories, kit.company_id, tolerated.contract.clone())
-            .await
-            .unwrap();
+        let grown = view(
+            &kit.repositories,
+            kit.company_id,
+            tolerated.contract.clone(),
+        )
+        .await
+        .unwrap();
 
         assert!(tolerated.tolerated.is_some());
         assert_eq!(grown.figures.missing, Some(sacks(1_000)));
@@ -271,15 +275,22 @@ mod tests {
             None,
             None,
         );
-        let usecase =
-            SetTolerancePercentUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let usecase = SetTolerancePercentUseCase::new(kit.repositories.clone(), kit.ports.clone());
         let set = |percent: Option<&str>| SetTolerancePercentRequest {
             id: contract.id(),
             percent: percent.map(str::to_string),
         };
 
-        let all = usecase.handle(&kit.owner(), set(Some("100"))).await.unwrap().data;
-        let small = usecase.handle(&kit.owner(), set(Some("99.99"))).await.unwrap().data;
+        let all = usecase
+            .handle(&kit.owner(), set(Some("100")))
+            .await
+            .unwrap()
+            .data;
+        let small = usecase
+            .handle(&kit.owner(), set(Some("99.99")))
+            .await
+            .unwrap()
+            .data;
         let none = usecase.handle(&kit.owner(), set(None)).await.unwrap().data;
 
         assert!(all.within_tolerance);

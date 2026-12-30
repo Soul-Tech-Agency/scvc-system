@@ -857,7 +857,8 @@ impl Title {
             installment.amount -= take;
             left -= take;
         }
-        self.installments.retain(|installment| installment.amount > 0);
+        self.installments
+            .retain(|installment| installment.amount > 0);
         Ok(())
     }
 

@@ -117,8 +117,10 @@ pub struct State {
     pub contracts: Vec<Contract>,
     pub contract_marks: std::collections::HashMap<Uuid, ContractMarks>,
     pub tolerance_percents: std::collections::HashMap<Uuid, i32>,
-    pub tolerances:
-        std::collections::HashMap<Uuid, (crate::enterprise::entities::partner_contract::Stamp, i64)>,
+    pub tolerances: std::collections::HashMap<
+        Uuid,
+        (crate::enterprise::entities::partner_contract::Stamp, i64),
+    >,
     pub contract_attachments: Vec<ContractAttachment>,
     pub fixations: Vec<Fixation>,
     pub links: Vec<ContractLink>,

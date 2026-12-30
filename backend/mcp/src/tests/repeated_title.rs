@@ -124,6 +124,9 @@ async fn a_second_equal_bill_of_the_preview_warns_and_an_unread_list_goes_withou
     assert!(shown[1].1);
 
     let shown = previewed(vec![bill(Some(OUTSIDE), &[("2026-04-10", 50_000)])]).await;
-    assert!(shown[0].0[0].starts_with("Não foi possível conferir"), "{shown:?}");
+    assert!(
+        shown[0].0[0].starts_with("Não foi possível conferir"),
+        "{shown:?}"
+    );
     assert!(!shown[0].1);
 }
