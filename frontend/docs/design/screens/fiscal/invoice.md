@@ -133,7 +133,7 @@ A received note has no situation at SEFAZ for the company. The block is replaced
 
 ### Duplicatas (received notes)
 
-After "A nota", when the XML has duplicatas: `import.md` 11.3 and 11.4 (the section, "Criar conta a pagar a partir das duplicatas" or, on an own note, "Criar conta a receber a partir das duplicatas", and its preview).
+After "A nota", when the XML has duplicatas: `import.md` 11.3 and 11.4 (the section, "Criar conta a pagar a partir das duplicatas" or, on an own note, "Criar conta a receber a partir das duplicatas", and its preview). When the preview says that the partner is missing, its "Cadastrar parceiro" opens the partner form filled from this note and comes back here (11.4; `party/partner-form.md`, "What the link can preset").
 
 ### Respostas da SEFAZ (issued notes)
 

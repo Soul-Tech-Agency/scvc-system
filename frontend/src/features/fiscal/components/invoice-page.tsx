@@ -14,7 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -227,6 +227,13 @@ function InvoiceDetail({ id, renderCategory }: { id: string; renderCategory: (pr
     (target.querySelector<HTMLElement>("a") ?? target).focus();
     pendingFocus.current = null;
   }, [linked, generatedTitle]);
+  const partnerRegistered = useSearchParams().get("parceiro") !== null;
+  useEffect(() => {
+    if (!partnerRegistered) return;
+    router.replace(`${LIST_PATH}/${id}`);
+    void queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(id) });
+    queueMicrotask(() => setAnnouncement("Parceiro cadastrado."));
+  }, [partnerRegistered, id, router, queryClient]);
   const isOwner = useIsOwner();
   const [watched, setWatched] = useState<InvoiceIssueStatus | null>(null);
   const status = invoice ? issueStatusOf(invoice) : null;

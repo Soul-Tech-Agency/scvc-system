@@ -4,10 +4,12 @@ import { HttpResponse, http as rawHttp } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { invoiceKeys } from "@/lib/records/invoices";
 import { anInvoice } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
-import { resetNavigation } from "@/test/navigation";
+import { resetNavigation, router, setLocation } from "@/test/navigation";
+import { createTestQueryClient } from "@/test/render";
 
 import { noteMarks } from "../lib/note-import-fields";
 import { renderPage } from "../test/helpers";
@@ -333,5 +335,74 @@ describe("InvoicePage: duplicatas (11.3)", () => {
     const body = { invoice_id: ID, category_id: "cat-1", draft_sha256: "abc" };
     await waitFor(() => expect(bodies).toEqual([body, { ...body, confirm_duplicate: true }]));
     expect(await screen.findByRole("link", { name: "NF-e 4821" })).toHaveFocus();
+  });
+});
+
+describe("InvoicePage: the partner form and back (11.4)", () => {
+  const withDuplicatas = received({
+    source: "xml",
+    signature: "valid",
+    duplicatas: { state: "read", count: 1, total: 2196000 },
+    title: null,
+  });
+
+  it("sends whoever may register to the partner form, with only the note's id", async () => {
+    serve(withDuplicatas);
+    server.use(
+      rawHttp.get("*/fiscal-notes/:id/title-draft", () =>
+        HttpResponse.json({
+          data: {
+            invoice_id: ID,
+            kind: "payable",
+            partner: null,
+            partner_missing: true,
+            installments: [{ number: 1, due_on: "2026-11-14", amount: 2196000 }],
+            total: 2196000,
+            note_total: 2196000,
+            description: "NF-e 4821 – Agro Insumos Ltda",
+            note_mark: "verified",
+            warnings: { total_differs: false, past_due: null },
+            existing_title: null,
+            draft_sha256: "abc",
+          },
+        }),
+      ),
+    );
+    renderPage(<InvoicePage id={ID} renderCategory={() => null} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Criar conta a pagar a partir das duplicatas" }));
+
+    expect(await screen.findByRole("link", { name: "Cadastrar parceiro" })).toHaveAttribute(
+      "href",
+      `/parceiros/novo?nota=${ID}&retorno=/fiscal/notas/${ID}`,
+    );
+  });
+
+  it("says that he was registered, reads the note again and clears the address", async () => {
+    let reads = 0;
+    serve(withDuplicatas);
+    server.use(
+      http.get("/invoices/{id}", ({ response }) => {
+        reads += 1;
+        return response(200).json({ data: withDuplicatas });
+      }),
+    );
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Infinity } });
+    queryClient.setQueryData(invoiceKeys.detail(ID), withDuplicatas);
+    setLocation(`/fiscal/notas/${ID}`, "parceiro=p1");
+    renderPage(<InvoicePage id={ID} />, { queryClient });
+
+    expect(await screen.findByText("Parceiro cadastrado.")).toBeInTheDocument();
+    expect(router.replace).toHaveBeenCalledWith(`/fiscal/notas/${ID}`);
+    await waitFor(() => expect(reads).toBe(1));
+  });
+
+  it("says nothing when it comes back without a partner", async () => {
+    serve(withDuplicatas);
+    renderPage(<InvoicePage id={ID} />);
+
+    await screen.findByText("Lidos do XML");
+    expect(screen.queryByText("Parceiro cadastrado.")).not.toBeInTheDocument();
+    expect(router.replace).not.toHaveBeenCalled();
   });
 });
