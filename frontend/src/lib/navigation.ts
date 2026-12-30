@@ -629,7 +629,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: "/folha/relatorios/centros-de-custo",
     icon: ChartColumn,
     kinds: EVERY_KIND,
-    requires: ["payroll:read", "payroll_summary:read"],
+    requires: "payroll:read",
   },
   {
     group: "payroll",

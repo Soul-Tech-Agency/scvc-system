@@ -716,23 +716,11 @@ async fn qa_p4_employer_cost_uses_the_guide_and_excludes_employee_withholdings(p
     let back = usecase.month(env.a, october).await.unwrap();
     assert_eq!(sum(&back, |c| c.cost), total_estimated);
 
-    // The snapshot allocated Oct to Administrativo as pending; the cost-center view hides employees
-    // without payroll:read and refuses without any payroll permission.
+    // The snapshot allocated Oct to Administrativo as pending.
     assert!(estimated.employees.iter().all(|row| row.pending));
     let req_month = crate::application::usecases::costs::GetEmployerCostsRequest {
         competence: "2026-10-01".parse().unwrap(),
     };
-    let summary = usecase
-        .cost_centers(
-            &user(env.a, &[PS]),
-            crate::application::usecases::costs::GetEmployerCostsRequest {
-                competence: req_month.competence,
-            },
-        )
-        .await
-        .unwrap();
-    assert!(summary.employees.is_empty());
-    assert!(!summary.centers.is_empty());
     assert!(
         usecase
             .employees(&user(env.a, &[PS]), req_month)
@@ -743,7 +731,7 @@ async fn qa_p4_employer_cost_uses_the_guide_and_excludes_employee_withholdings(p
 }
 
 #[sqlx::test(migrations = false)]
-async fn qa_p4_the_cost_by_sector_hides_one_person_s_and_names_nobody(pool: PgPool) {
+async fn qa_p4_the_cost_by_sector_needs_payroll_read_and_names_nobody(pool: PgPool) {
     let (env, _) = env_with(pool, &[]).await;
     let router = env.router_at(T0);
     record_october(&env, &router, env.a).await;
@@ -780,13 +768,11 @@ async fn qa_p4_the_cost_by_sector_hides_one_person_s_and_names_nobody(pool: PgPo
     .await;
 
     assert_eq!(pay.status, StatusCode::OK, "{}", pay.text());
-    let (pay, totals) = (pay.json(), totals.json());
+    let pay = pay.json();
     assert!(row(&pay)["amount"].as_i64().unwrap() > 0);
-    assert_eq!(row(&totals)["amount"], Value::Null);
-    assert_eq!(row(&totals)["single_person"], true);
-    assert_eq!(totals["meta"]["hidden"], 1);
-    assert!(totals["meta"]["total"].as_i64() < pay["meta"]["total"].as_i64());
-    assert!(!totals.to_string().contains(&env.employees_a[0].to_string()));
+    assert_eq!(row(&pay)["single_person"], true);
+    assert!(!pay.to_string().contains(&env.employees_a[0].to_string()));
+    assert_eq!(totals.status, StatusCode::FORBIDDEN);
     assert_eq!(refused.status, StatusCode::FORBIDDEN);
     assert_eq!(malformed.status, StatusCode::UNPROCESSABLE_ENTITY);
 }

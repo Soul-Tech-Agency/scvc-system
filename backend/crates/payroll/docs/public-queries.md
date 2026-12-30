@@ -12,6 +12,6 @@ Read-only functions of the crate, for another module through a port implemented 
 
 `amount` is a `FieldAmount`: `People(cents)`, or `OnePerson(cents)` when the whole cost is one person's, which is his pay. The caller owes:
 
-- **`OnePerson` only to who has `payroll:read`.** Hiding that line is not enough: a total that includes it gives it by subtraction, and so do the comparison with another month, the other sectors (`GET /payroll/reports/cost-centers`) and the company's charges. Leave it out of every total shown to who lacks the permission, and don't promise that it can't be found.
+- **`OnePerson` only to who has `payroll:read`.** Hiding that line is not enough: a total that includes it gives it by subtraction, and so do the comparison with another month and the company's charges. Leave it out of every total shown to who lacks the permission, and don't promise that it can't be found.
 - **Not to the assistant.** It never sees the payroll, but its gate closes only `payroll_*`, `staff_*` and `finance_employee_payment_*`, and its `read` scope has `field_cost:read` and `payroll_summary:read`: a `farming_*` route with this cost needs its own block.
 - **The permission.** The payroll expenses of a plantio already ask for `payroll:read`; `payroll_summary:read` is not enough there.

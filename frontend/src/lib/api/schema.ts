@@ -21569,10 +21569,10 @@ export interface components {
         SectorCostData: {
             /**
              * Format: int64
-             * @description Cents; `null` when the whole cost is one person's and the caller lacks `payroll:read`.
+             * @description Cents.
              * @example 520000
              */
-            amount: number | null;
+            amount: number;
             /** Format: uuid */
             cost_center_id: string;
             /** @example silo */
@@ -21591,11 +21591,9 @@ export interface components {
             competence: string;
             /** @description Some charge of the month still has no guide. */
             estimated: boolean;
-            /** @description How many sectors have their amount hidden. */
-            hidden: number;
             /**
              * Format: int64
-             * @description The sum of the amounts shown, never the hidden ones.
+             * @description The sum of the sectors, in cents.
              */
             total: number;
         };
@@ -62084,7 +62082,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll_summary:read` and `payroll:read` (`forbidden`) */
+            /** @description Missing `payroll:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

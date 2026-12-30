@@ -8,10 +8,10 @@ use uuid::Uuid;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
+use crate::application::usecases::PAYROLL_READ;
 use crate::application::usecases::allocation::{administrative, removed_by};
 use crate::application::usecases::charges::ChargeSources;
 use crate::application::usecases::figures::{Ledger, charges_of_month};
-use crate::application::usecases::{PAYROLL_READ, PAYROLL_SUMMARY_READ, require_any};
 use crate::enterprise::entities::cost_center::CostCenter;
 use crate::enterprise::services::allocation::{allocate, effective};
 use crate::enterprise::services::cost::{EmployeeCost, EmployeeMonth, employer_costs};
@@ -69,24 +69,21 @@ pub struct FieldCost {
     pub amount: FieldAmount,
 }
 
-/// The employer cost of one sector in one month. `amount` is `None` when the whole cost is one
-/// person's and the caller lacks `payroll:read`: it would be that person's pay. It has no `Debug`
-/// so that it never reaches a log.
+/// The employer cost of one sector in one month. With `single_person` it is that person's pay. It
+/// has no `Debug` so that it never reaches a log.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SectorCost {
     pub cost_center: CostCenter,
-    pub amount: Option<i64>,
+    pub amount: i64,
     pub single_person: bool,
     pub pending: bool,
 }
 
-/// `total` sums only the amounts shown, so a hidden one can't be found by subtraction.
 pub struct SectorCosts {
     pub competence: Competence,
     pub estimated: bool,
     pub sectors: Vec<SectorCost>,
     pub total: i64,
-    pub hidden: usize,
 }
 
 pub struct GetEmployerCostsRequest {
@@ -318,8 +315,9 @@ impl EmployerCostsUseCase {
         actor: &Actor,
         request: GetEmployerCostsRequest,
     ) -> Result<SectorCosts, UseCaseError> {
-        let costs = self.cost_centers(actor, request).await?;
-        let sees_pay = actor.has(PAYROLL_READ);
+        actor.require(PAYROLL_READ)?;
+        let competence = Competence::new("competence", request.competence)?;
+        let costs = self.month(actor.company_id(), competence).await?;
         let mut sectors: Vec<SectorCost> = self
             .sources
             .cost_centers
@@ -328,10 +326,9 @@ impl EmployerCostsUseCase {
             .into_iter()
             .filter_map(|cost_center| {
                 let cost = costs.centers.get(&cost_center.id())?;
-                let single_person = cost.people == 1;
                 Some(SectorCost {
-                    amount: (sees_pay || !single_person).then_some(cost.amount),
-                    single_person,
+                    amount: cost.amount,
+                    single_person: cost.people == 1,
                     pending: cost.pending,
                     cost_center,
                 })
@@ -349,27 +346,8 @@ impl EmployerCostsUseCase {
         Ok(SectorCosts {
             competence: costs.competence,
             estimated: costs.estimated,
-            total: sectors.iter().filter_map(|sector| sector.amount).sum(),
-            hidden: sectors
-                .iter()
-                .filter(|sector| sector.amount.is_none())
-                .count(),
+            total: sectors.iter().map(|sector| sector.amount).sum(),
             sectors,
         })
-    }
-
-    pub async fn cost_centers(
-        &self,
-        actor: &Actor,
-        request: GetEmployerCostsRequest,
-    ) -> Result<MonthCosts, UseCaseError> {
-        require_any(actor, &[PAYROLL_SUMMARY_READ, PAYROLL_READ])?;
-        let competence = Competence::new("competence", request.competence)?;
-        let mut costs = self.month(actor.company_id(), competence).await?;
-        if !actor.has(PAYROLL_READ) {
-            costs.employees.clear();
-            costs.partners.clear();
-        }
-        Ok(costs)
     }
 }

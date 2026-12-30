@@ -172,7 +172,7 @@ test("imports an xlsx payroll and shows the sector cost only to who may see it",
   await page.getByRole("button", { name: "Importar folha", exact: true }).click();
   await expect(page.getByText(/^Folha de .+ importada\.$/)).toBeVisible();
 
-  type Report = { name: string; amount: number | null };
+  type Report = { name: string; amount: number };
   let amount = 0;
   await expect
     .poll(
@@ -194,19 +194,11 @@ test("imports an xlsx payroll and shows the sector cost only to who may see it",
   await checkAccessible(page);
   await picture(page, "18-custo-por-setor");
 
-  const member = await newMember(browser, world, ["partner:read"]);
+  const member = await newMember(browser, world, ["partner:read", "payroll_summary:read"]);
   await member.page.goto(costs);
   await expect(member.page.getByRole("heading", { name: "Sem permissão para ver esta página" })).toBeVisible();
   await expect(member.page.getByText("Secador E2E")).toHaveCount(0);
   await picture(member.page, "19-custo-por-setor-sem-permissao");
-
-  await api(world, "patch", `/members/${member.memberId}`, { permissions: ["partner:read", "payroll_summary:read"] });
-  await member.page.reload();
-  const summary = member.page.getByRole("row", { name: /Secador E2E/ });
-  await expect(summary).toContainText("Uma pessoa só");
-  await expect(summary).not.toContainText(money);
-  await checkAccessible(member.page);
-  await picture(member.page, "20-custo-por-setor-so-totais");
   await member.page.context().close();
 });
 

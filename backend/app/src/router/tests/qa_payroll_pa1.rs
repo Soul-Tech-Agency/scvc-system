@@ -225,7 +225,7 @@ fn operations(n: u32) -> Vec<(&'static str, Rule, Call)> {
         ),
         (
             "payroll_cost_center_report",
-            Rule::SummaryOrRead,
+            Rule::Read,
             get("/payroll/reports/cost-centers?competence=2026-10-01".into()),
         ),
         (

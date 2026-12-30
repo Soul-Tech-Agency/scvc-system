@@ -12,7 +12,7 @@ use crate::application::usecases::charges::{
     ChargeSources, ChargeStatus, GetChargesRequest, GetChargesUseCase,
 };
 use crate::application::usecases::costs::{
-    CostSources, EmployerCostsUseCase, FieldAmount, FieldCost, GetEmployerCostsRequest, SectorCosts,
+    CostSources, EmployerCostsUseCase, FieldAmount, FieldCost, GetEmployerCostsRequest,
 };
 use crate::application::usecases::fixtures::october::{October, record_request, seed};
 use crate::application::usecases::fixtures::{World, folha, forbidden, member};
@@ -323,45 +323,6 @@ async fn a_darf_without_breakdown_deducts_the_withholdings_and_is_flagged() {
     );
 }
 
-#[tokio::test]
-async fn the_cost_center_view_hides_employees_without_folha() {
-    let farm = farm().await;
-    let costs = EmployerCostsUseCase::new(CostSources {
-        charges: charge_sources(&farm.world),
-        allocations: farm.world.store.clone(),
-        cost_centers: farm.world.store.clone(),
-        employees: farm.world.directories(),
-    });
-
-    let summary = costs
-        .cost_centers(
-            &member(farm.world.company_id, &["payroll_summary:read"]),
-            GetEmployerCostsRequest {
-                competence: "2026-10-01".parse().unwrap(),
-            },
-        )
-        .await
-        .unwrap();
-
-    assert!(summary.employees.is_empty());
-    assert_eq!(summary.centers.len(), 1);
-    assert!(summary.estimated);
-    assert_eq!(
-        forbidden(
-            costs
-                .employees(
-                    &member(farm.world.company_id, &["payroll_summary:read"]),
-                    GetEmployerCostsRequest {
-                        competence: "2026-10-01".parse().unwrap()
-                    }
-                )
-                .await
-                .map(|costs| costs.employees.len())
-        ),
-        "payroll:read"
-    );
-}
-
 fn costs_of(farm: &Farm) -> EmployerCostsUseCase {
     EmployerCostsUseCase::new(CostSources {
         charges: charge_sources(&farm.world),
@@ -515,7 +476,7 @@ async fn a_field_has_the_month_s_total_and_says_when_it_is_of_one_person() {
 }
 
 #[tokio::test]
-async fn a_sector_of_one_person_hides_its_cost_from_who_sees_only_the_totals() {
+async fn the_cost_by_sector_marks_one_person_s_and_refuses_who_sees_only_the_totals() {
     let farm = farm().await;
     let silo = CostCenter::new(
         farm.world.company_id,
@@ -538,20 +499,6 @@ async fn a_sector_of_one_person_hides_its_cost_from_who_sees_only_the_totals() {
             )
             .await
     };
-    let of = |found: &SectorCosts| {
-        found
-            .sectors
-            .iter()
-            .map(|sector| {
-                (
-                    sector.cost_center.id(),
-                    sector.amount,
-                    sector.single_person,
-                    sector.pending,
-                )
-            })
-            .collect::<Vec<_>>()
-    };
     let month = costs
         .month(farm.world.company_id, month(2026, 10))
         .await
@@ -561,30 +508,35 @@ async fn a_sector_of_one_person_hides_its_cost_from_who_sees_only_the_totals() {
         month.centers[&silo.id()].amount,
     );
 
-    let totals = read("payroll_summary:read", farm.world.company_id)
-        .await
-        .unwrap();
     let pay = read("payroll:read", farm.world.company_id).await.unwrap();
     let elsewhere = read("payroll:read", Uuid::now_v7()).await.unwrap();
 
     assert_eq!(
-        of(&totals),
-        vec![
-            (farm.admin, Some(admin_cost), false, true),
-            (silo.id(), None, true, false),
+        pay.sectors
+            .iter()
+            .map(|sector| {
+                (
+                    sector.cost_center.id(),
+                    sector.amount,
+                    sector.single_person,
+                    sector.pending,
+                )
+            })
+            .collect::<Vec<_>>(),
+        [
+            (farm.admin, admin_cost, false, true),
+            (silo.id(), silo_cost, true, false),
         ]
     );
-    assert_eq!((totals.total, totals.hidden), (admin_cost, 1));
-    assert_eq!(of(&pay)[1], (silo.id(), Some(silo_cost), true, false));
-    assert_eq!((pay.total, pay.hidden), (admin_cost + silo_cost, 0));
+    assert_eq!(pay.total, admin_cost + silo_cost);
     assert!(elsewhere.sectors.is_empty());
     assert_eq!(
         forbidden(
-            read("employee:read", farm.world.company_id)
+            read("payroll_summary:read", farm.world.company_id)
                 .await
-                .map(|found| found.hidden)
+                .map(|found| found.total)
         ),
-        "payroll_summary:read"
+        "payroll:read"
     );
 }
 

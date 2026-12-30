@@ -49017,7 +49017,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll_summary:read` and `payroll:read` (`forbidden`)",
+            "description": "Missing `payroll:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -121223,12 +121223,9 @@
         ],
         "properties": {
           "amount": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": "integer",
             "format": "int64",
-            "description": "Cents; `null` when the whole cost is one person's and the caller lacks `payroll:read`.",
+            "description": "Cents.",
             "example": 520000
           },
           "cost_center_id": {
@@ -121262,7 +121259,6 @@
         "required": [
           "competence",
           "total",
-          "hidden",
           "estimated"
         ],
         "properties": {
@@ -121274,15 +121270,10 @@
             "type": "boolean",
             "description": "Some charge of the month still has no guide."
           },
-          "hidden": {
-            "type": "integer",
-            "description": "How many sectors have their amount hidden.",
-            "minimum": 0
-          },
           "total": {
             "type": "integer",
             "format": "int64",
-            "description": "The sum of the amounts shown, never the hidden ones."
+            "description": "The sum of the sectors, in cents."
           }
         }
       },
