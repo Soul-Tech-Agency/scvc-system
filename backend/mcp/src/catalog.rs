@@ -17,12 +17,16 @@ pub fn is_post_read_tool(operation_id: &str) -> bool {
     POST_READ_TOOLS.contains(&operation_id)
 }
 
-/// Body fields an enricher fills from the API's own preview (ADR 0034 D9.1): never shown to the
+/// Body fields an enricher fills with what its preview shows (ADR 0034 D9.1): never shown to the
 /// model, and refused as unknown when it sends them.
-pub const FILLED_FIELDS: [(&str, &[&str]); 1] = [(
-    "finance_service_statement_register",
-    &["contract_version", "total"],
-)];
+pub const FILLED_FIELDS: [(&str, &[&str]); 3] = [
+    (
+        "finance_service_statement_register",
+        &["contract_version", "total"],
+    ),
+    ("finance_purchase_register", &["over_contract_quantity"]),
+    ("finance_purchase_update", &["over_contract_quantity"]),
+];
 
 fn without_filled_fields(operation_id: &str, mut body: Value) -> Value {
     let Some((_, filled)) = FILLED_FIELDS.iter().find(|(id, _)| *id == operation_id) else {

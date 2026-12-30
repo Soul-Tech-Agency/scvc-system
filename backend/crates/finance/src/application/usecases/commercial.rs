@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::NaiveDate;
-use shared_kernel::{Actor, DomainError, UseCaseError};
+use shared_kernel::{
+    Actor, Detailed, DetailedStatus, DomainError, ErrorOverContract, UseCaseError,
+};
 use uuid::Uuid;
 
 use super::brokerage::sale_commission_origins;
@@ -994,9 +996,46 @@ fn excess_text(grams: i64) -> String {
     )
 }
 
+/// The contract's number, to follow "contrato"; empty while it has none.
+fn numbered(contract: &Contract) -> String {
+    contract
+        .number()
+        .map(|number| format!(" {}", number.as_str()))
+        .unwrap_or_default()
+}
+
+/// Another purchase moved the sacks above the contract after the person saw them. Only a caller
+/// with `contract:read` is told the new figure.
+fn over_contract_changed(actor: &Actor, contract: &Contract, above: i64) -> UseCaseError {
+    let number = numbered(contract);
+    let mut message = format!(
+        "O que passa do contrato{number} mudou. Confira com quem vê o contrato e confirme de novo."
+    );
+    let mut now = Vec::new();
+    if actor.has("contract:read") {
+        message = format!(
+            "O que passa do contrato{number} mudou: agora são {}. Confira o total e confirme de novo.",
+            excess_text(above)
+        );
+        now.push(ErrorOverContract {
+            contract_id: contract.id(),
+            number: contract
+                .number()
+                .map_or("sem número", |number| number.as_str())
+                .to_string(),
+            excess: above,
+        });
+    }
+    Detailed::new(DetailedStatus::Conflict, "over_contract_changed", message)
+        .with_field("over_contract_quantity")
+        .with_over_contract(now)
+        .into()
+}
+
 /// What a purchase passes of its contract, in grams, once confirmed. Above a fixed price, those
 /// sacks take the price a person typed (CVR-08); without one, or with the contract's, nothing
-/// changes.
+/// changes. Two prices need the grams above it the person saw (`seen`), so that a purchase saved
+/// in between never moves more sacks to the typed price unseen.
 pub async fn price_over_contract(
     repositories: &Repositories,
     actor: &Actor,
@@ -1004,6 +1043,7 @@ pub async fn price_over_contract(
     contract: Option<&Contract>,
     typed: Option<i64>,
     confirmed: bool,
+    seen: Option<i64>,
 ) -> Result<Option<i64>, UseCaseError> {
     let Some(contract) = contract else {
         return Ok(None);
@@ -1026,7 +1066,17 @@ pub async fn price_over_contract(
                  aceitam outro preço.",
             ));
         };
-        purchase.price_over_contract(price, excess, typed)?;
+        let above = excess.min(purchase.quantity());
+        let Some(seen) = seen else {
+            return Err(super::invalid(
+                "over_contract_quantity",
+                "Confirme quantas sacas passam do contrato: só elas ficam com o preço digitado.",
+            ));
+        };
+        if seen != above {
+            return Err(over_contract_changed(actor, contract, above));
+        }
+        purchase.price_over_contract(price, above, typed)?;
     }
     Ok(excess)
 }
@@ -1057,10 +1107,7 @@ async fn check_over_purchase_contract(
     if confirmed {
         return Ok(Some(excess));
     }
-    let number = contract
-        .number()
-        .map(|number| format!(" {}", number.as_str()))
-        .unwrap_or_default();
+    let number = numbered(contract);
     let by = if actor.has("contract:read") {
         format!(" em {}", excess_text(excess))
     } else {

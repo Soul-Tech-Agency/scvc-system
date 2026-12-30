@@ -1220,21 +1220,61 @@ async fn a_purchase_above_a_fixed_price_contract_answers_its_two_prices(pool: Pg
             json!({ "pricing": "fixed", "price_per_sack": 11_000, "payment_modality": "on_delivery" }),
         )
         .await;
-    let body = |sacks: i64, price: Value| {
+    let body = |sacks: i64, price: Value, above: Value| {
         json!({
             "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
             "quantity": sacks * SACK, "purchased_on": "2026-03-10", "price_per_sack": price,
-            "contract": { "contract_id": contract["id"] }, "confirm_over_contract": true
+            "contract": { "contract_id": contract["id"] }, "confirm_over_contract": true,
+            "over_contract_quantity": above
         })
     };
 
-    let one_price = api.created("/purchases", body(100, Value::Null)).await;
-    let split = api.created("/purchases", body(300, json!(12_000))).await;
-    let read = api
-        .ok(Method::GET, &format!("/purchases/{}", id(&split)), None)
+    let one_price = api
+        .created("/purchases", body(100, Value::Null, Value::Null))
+        .await;
+    for (above, status, code, now) in [
+        (
+            Value::Null,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid",
+            Value::Null,
+        ),
+        (
+            json!(90 * SACK),
+            StatusCode::CONFLICT,
+            "over_contract_changed",
+            json!(100 * SACK),
+        ),
+    ] {
+        let (answered, refused) = api
+            .owner(
+                Method::POST,
+                "/purchases",
+                Some(body(300, json!(12_000), above)),
+            )
+            .await;
+        assert_eq!(answered, status, "{refused}");
+        assert_eq!(refused["error"]["code"], code);
+        assert_eq!(refused["error"]["field"], "over_contract_quantity");
+        assert_eq!(refused["error"]["over_contract"][0]["excess"], now);
+    }
+    let split = api
+        .created("/purchases", body(300, json!(12_000), json!(100 * SACK)))
+        .await;
+    let uri = format!("/purchases/{}", id(&split));
+    let read = api.ok(Method::GET, &uri, None).await;
+    let (_, without_contracts) = api
+        .call(Some(&["purchase:read"]), Method::GET, &uri, None)
         .await;
 
     assert!(one_price.get("over_contract").is_none());
+    assert_eq!(
+        without_contracts["data"]["over_contract"],
+        json!({
+            "contract_price_per_sack": 11_000, "quantity": null, "price_per_sack": 12_000,
+            "value": null
+        })
+    );
     assert_eq!(
         split["over_contract"],
         json!({
