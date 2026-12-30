@@ -115746,6 +115746,7 @@
           "stock_status",
           "stock_movement_id",
           "stock_rejection",
+          "stock_rejection_title_id",
           "harvest_id",
           "harvest_name",
           "stock_negative_balance",
@@ -115990,6 +115991,14 @@
               "null"
             ],
             "example": "insufficient_stock"
+          },
+          "stock_rejection_title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`"
           },
           "stock_status": {
             "$ref": "#/components/schemas/StockStatusData"

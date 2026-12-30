@@ -13,6 +13,7 @@ import type { Ticket } from "../api/tickets";
 export const REVIEW_PATH = "/balanca/revisao";
 
 export const REMOVED_AT_SCALE = "Excluído na balança";
+export const BACK_AT_SCALE = "Voltou na balança";
 export const REASON_PENDING = "Motivo pendente";
 export const KEPT_LABEL = "Mantido no sistema";
 export const KEEP_FIRST = "Decida a exclusão na balança antes de alterar o ticket.";

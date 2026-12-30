@@ -36,6 +36,7 @@ pub enum StockResult {
     Reversed,
     ReversalRejected {
         code: String,
+        title_id: Option<Uuid>,
     },
 }
 
@@ -96,7 +97,9 @@ impl ApplyStockResultUseCase {
             } => ticket.record_posted_in(*movement_id, *negative_balance, *harvest),
             StockResult::Rejected { code } => ticket.record_rejected(code),
             StockResult::Reversed => ticket.record_reversed(),
-            StockResult::ReversalRejected { code } => ticket.record_reversal_rejected(code),
+            StockResult::ReversalRejected { code, title_id } => {
+                ticket.record_reversal_rejected(code, *title_id)
+            }
         };
         if !changed {
             self.ticket_repository.answer(&request.inbox, None).await?;
@@ -116,7 +119,7 @@ impl ApplyStockResultUseCase {
             StockResult::Reversed => ticket
                 .settle_scale_removal_reversal(None, now)
                 .map(|change| (change, "weighing.ticket.scale_removal_excluded")),
-            StockResult::ReversalRejected { code } => ticket
+            StockResult::ReversalRejected { code, .. } => ticket
                 .settle_scale_removal_reversal(Some(code), now)
                 .map(|change| (change, "weighing.ticket.scale_removal_to_review")),
             StockResult::Posted { .. }
@@ -137,7 +140,7 @@ impl ApplyStockResultUseCase {
             let before = ticket.pending_scale_change().cloned();
             let settled = match &request.result {
                 StockResult::Reversed => ticket.finish_scale_change_reversal(now),
-                StockResult::ReversalRejected { code } => {
+                StockResult::ReversalRejected { code, .. } => {
                     ticket.refuse_scale_change_reversal(code, now)
                 }
                 _ => None,
@@ -341,6 +344,7 @@ mod tests {
             &reverting,
             StockResult::ReversalRejected {
                 code: "insufficient_stock".to_string(),
+                title_id: None,
             },
         )
         .await
@@ -471,6 +475,7 @@ mod tests {
             &refused,
             StockResult::ReversalRejected {
                 code: "invalid".to_string(),
+                title_id: None,
             },
         )
         .await
@@ -621,6 +626,7 @@ mod tests {
             &ticket,
             StockResult::ReversalRejected {
                 code: "insufficient_stock".to_string(),
+                title_id: None,
             },
         )
         .await
@@ -668,6 +674,7 @@ mod tests {
             &ticket,
             StockResult::ReversalRejected {
                 code: "movement_not_found".to_string(),
+                title_id: None,
             },
         )
         .await
@@ -782,6 +789,7 @@ mod tests {
                 &ticket,
                 StockResult::ReversalRejected {
                     code: "insufficient_stock".to_string(),
+                    title_id: None,
                 },
             )
             .await
@@ -835,6 +843,7 @@ mod tests {
             &ticket,
             StockResult::ReversalRejected {
                 code: "insufficient_stock".to_string(),
+                title_id: None,
             },
         )
         .await

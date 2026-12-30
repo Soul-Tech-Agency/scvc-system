@@ -344,6 +344,31 @@ describe("TicketPage status block by situation", () => {
     show(aTicket({ stock_rejection: code }));
     expect(await findStatus("No estoque")).toHaveTextContent(text);
   });
+
+  it("names and links the bill that still has money, only to who reads the bills", async () => {
+    const refused = aTicket({ stock_rejection: "title_has_settlements", stock_rejection_title_id: "bill-1" });
+    let asked = 0;
+    server.use(
+      http.get("/titles/{id}", ({ params, response }) => {
+        asked += 1;
+        return response.untyped(
+          Response.json({ data: { id: params.id, kind: "receivable", description: "Venda de Soja" } }),
+        );
+      }),
+    );
+    const { unmount } = show(refused);
+    expect(await screen.findByRole("link", { name: "Venda de Soja" })).toHaveAttribute(
+      "href",
+      "/financeiro/contas-a-receber/bill-1",
+    );
+    expect(asked).toBe(1);
+    unmount();
+
+    show(refused, { membership: restrictedTo("ticket:read") });
+    expect(await findStatus("No estoque")).toHaveTextContent("tem baixa");
+    expect(screen.queryByText("Conta:")).not.toBeInTheDocument();
+    expect(asked).toBe(1);
+  });
 });
 
 describe("TicketPage refusals", () => {

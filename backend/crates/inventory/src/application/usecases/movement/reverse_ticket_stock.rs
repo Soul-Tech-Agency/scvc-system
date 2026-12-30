@@ -67,7 +67,7 @@ impl ReverseTicketStockUseCase {
                 && matches!(movement.kind(), MovementKind::Entry | MovementKind::Exit)
                 && movement.origin() == MovementOrigin::Ticket(request.ticket_id)
         }) else {
-            return self.reject(actor, &request, MOVEMENT_NOT_FOUND).await;
+            return self.reject(actor, &request, MOVEMENT_NOT_FOUND, None).await;
         };
         if let Some(reversal_id) = movement.reversed_by_id() {
             let event = self.reversed(actor, &request, reversal_id);
@@ -89,7 +89,7 @@ impl ReverseTicketStockUseCase {
             .find_by_id(company_id, movement.first_line().product_id())
             .await?
         else {
-            return self.reject(actor, &request, PRODUCT_NOT_FOUND).await;
+            return self.reject(actor, &request, PRODUCT_NOT_FOUND, None).await;
         };
 
         let siblings = self
@@ -110,7 +110,7 @@ impl ReverseTicketStockUseCase {
             .map(|posted| Movement::reversal(posted, now))
             .collect::<Result<Vec<_>, _>>()
         else {
-            return self.reject(actor, &request, INVALID).await;
+            return self.reject(actor, &request, INVALID, None).await;
         };
         let category = product.category().category();
         let records = |saved: &[Movement], negatives: &[NegativeBalance]| MovementRecords {
@@ -138,7 +138,12 @@ impl ReverseTicketStockUseCase {
         {
             Ok(accounts) => accounts,
             Err(UseCaseError::Detailed(refusal)) => {
-                return self.reject(actor, &request, refusal.code).await;
+                let title_id = refusal
+                    .details
+                    .iter()
+                    .find(|detail| detail.path == "title_id")
+                    .and_then(|detail| detail.message.parse().ok());
+                return self.reject(actor, &request, refusal.code, title_id).await;
             }
             Err(error) => return Err(error),
         };
@@ -150,11 +155,13 @@ impl ReverseTicketStockUseCase {
             Registration::Registered(saved, _) => Ok(ReverseTicketStockResponse {
                 data: Outcome::Registered(saved),
             }),
-            Registration::Unavailable(_) => self.reject(actor, &request, PRODUCT_NOT_FOUND).await,
-            Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
-                self.reject(actor, &request, INSUFFICIENT_STOCK).await
+            Registration::Unavailable(_) => {
+                self.reject(actor, &request, PRODUCT_NOT_FOUND, None).await
             }
-            Registration::Overflow(..) => self.reject(actor, &request, INVALID).await,
+            Registration::InsufficientStock(_) | Registration::NegativeUnconfirmed(_) => {
+                self.reject(actor, &request, INSUFFICIENT_STOCK, None).await
+            }
+            Registration::Overflow(..) => self.reject(actor, &request, INVALID, None).await,
             Registration::AlreadyProcessed => Ok(ReverseTicketStockResponse {
                 data: Outcome::Duplicate,
             }),
@@ -183,6 +190,7 @@ impl ReverseTicketStockUseCase {
         actor: &Actor,
         request: &ReverseTicketStockRequest,
         code: &'static str,
+        title_id: Option<Uuid>,
     ) -> Result<ReverseTicketStockResponse, UseCaseError> {
         let event = EventEnvelope::new(
             actor,
@@ -190,6 +198,7 @@ impl ReverseTicketStockUseCase {
                 ticket_id: request.ticket_id,
                 company_id: actor.company_id(),
                 code: code.to_string(),
+                title_id,
             },
         );
         let answered = self
@@ -876,7 +885,8 @@ mod tests {
     #[tokio::test]
     async fn a_ticket_whose_account_has_money_is_answered_once_and_stays_in_the_stock() {
         let (ticket_id, product, posted, movements) = posted_ticket();
-        let undo_check = Arc::new(FakeUndoCheck::paid(Uuid::now_v7()));
+        let title_id = Uuid::now_v7();
+        let undo_check = Arc::new(FakeUndoCheck::paid(title_id));
 
         let outcome = ReverseTicketStockUseCase::new(
             movements.clone(),
@@ -898,6 +908,7 @@ mod tests {
         assert_eq!(events.len(), 1);
         let rejected: TicketStockReversalRejected = decode(&events[0]);
         assert_eq!(rejected.code, "title_has_settlements");
+        assert_eq!(rejected.title_id, Some(title_id));
     }
 
     #[tokio::test]

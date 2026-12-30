@@ -2159,6 +2159,7 @@ mod tests {
                     "product",
                     "stock_movement_id",
                     "stock_rejection",
+                    "stock_rejection_title_id",
                     "harvest_id",
                     "harvest_name",
                     "alerted_at",

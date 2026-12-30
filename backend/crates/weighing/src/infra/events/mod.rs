@@ -412,6 +412,7 @@ mod tests {
                     ticket_id: ticket.id(),
                     company_id: delivery.pg.company_id(),
                     code: "insufficient_stock".to_string(),
+                    title_id: None,
                 })
                 .await;
 
@@ -485,6 +486,7 @@ mod tests {
                     ticket_id,
                     company_id,
                     code: "insufficient_stock".to_string(),
+                    title_id: None,
                 })
                 .await;
             let refused = delivery.pg.stored(ticket_id).await;

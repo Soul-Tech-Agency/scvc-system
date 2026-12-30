@@ -15,7 +15,9 @@ import { EX_MEMBER } from "../lib/labels";
 import {
   ACCEPT_LABEL,
   ASK_TO_DECIDE,
+  BACK_AT_SCALE,
   CAME_BACK,
+  KEPT_LABEL,
   OUT_OF_STOCK,
   REMOVED_AT_SCALE,
   REVIEW_PATH,
@@ -31,6 +33,8 @@ import type { DecisionMode } from "./scale-removal-dialogs";
 import { LinkedRecords, LinksNotRead, RemovalReasonLine, ReviewReasons } from "./scale-removal-parts";
 
 export const SCALE_HEADING_ID = "situacao-na-balanca";
+
+const HEADINGS: Partial<Record<ScaleRemoval["status"], string>> = { kept: KEPT_LABEL, returned: BACK_AT_SCALE };
 
 type Look = { variant: "info" | "warning" | "default" | "success"; icon: LucideIcon };
 
@@ -118,7 +122,7 @@ export function ScaleRemovalBlock({
       <AlertTitle>
         <h2 id={SCALE_HEADING_ID} tabIndex={-1} className="text-base font-semibold">
           <span className="sr-only">Situação na balança: </span>
-          {removal.status === "kept" ? "Mantido no sistema" : REMOVED_AT_SCALE}
+          {HEADINGS[removal.status] ?? REMOVED_AT_SCALE}
         </h2>
       </AlertTitle>
       <AlertDescription className="flex flex-col gap-2 max-sm:text-base [&_p:not(:last-child)]:mb-0">

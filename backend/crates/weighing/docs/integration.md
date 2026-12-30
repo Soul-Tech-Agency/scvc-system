@@ -52,7 +52,7 @@ Reads this module needs from other modules (see Queries between modules in `back
 | `TicketStockPosted` | `inventory` | `Requested` → `Posted`, keeping `movement_id` in `stock_movement_id`, and the harvest the posting landed on (`harvest_id`, ADR 0008 §R2, read from the payload when present; `null` for sem safra and for an exit split over more than one harvest, ADR 0055 D6; events written before `inventory` sent it have none) in `posted_harvest_id` |
 | `TicketStockRejected` | `inventory` | `Requested` → `Rejected`, keeping `code` in `stock_rejection` |
 | `TicketStockReversed` | `inventory` | `ReversalRequested` → `Reverted`, clearing `stock_movement_id` |
-| `TicketStockReversalRejected` | `inventory` | `ReversalRequested` → `Posted`, keeping `code` in `stock_rejection` |
+| `TicketStockReversalRejected` | `inventory` | `ReversalRequested` → `Posted`, keeping `code` in `stock_rejection` and `title_id` in `stock_rejection_title_id` |
 | `HarvestSurplusRecorded` | `inventory` | reposts a harvest closing's sobra tickets in its harvest (`repost_surplus_tickets`, see `docs/stock.md`) |
 
 ## Audit

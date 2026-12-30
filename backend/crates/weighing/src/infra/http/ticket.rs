@@ -1281,6 +1281,9 @@ pub struct TicketData {
     stock_movement_id: Option<Uuid>,
     #[schema(required = true, example = "insufficient_stock")]
     stock_rejection: Option<String>,
+    /// With `title_has_settlements`: the bill that still has money, for `GET /titles/{id}`
+    #[schema(required = true)]
+    stock_rejection_title_id: Option<Uuid>,
     #[schema(required = true)]
     harvest_id: Option<Uuid>,
     #[schema(required = true, example = "Soja 2025/26")]
@@ -1439,6 +1442,7 @@ impl TicketData {
             stock_status: stock.status().into(),
             stock_movement_id: stock.movement_id(),
             stock_rejection: stock.rejection().map(str::to_string),
+            stock_rejection_title_id: stock.rejection_title_id(),
             harvest_id: stock.harvest_id(),
             harvest_name: stock
                 .harvest_id()
