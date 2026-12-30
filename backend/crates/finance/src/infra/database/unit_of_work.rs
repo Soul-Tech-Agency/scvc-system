@@ -873,18 +873,24 @@ async fn insert_installments(
 
 /// ADR 0048 D4.1. A system actor records nothing: a subscriber acts for whoever caused its
 /// event, so its title is of unknown author, which the offset rule treats as the stricter case.
-fn title_author(actor: Option<CallerKind>) -> (Option<&'static str>, Option<Uuid>) {
-    match actor {
-        Some(CallerKind::User(id)) => (Some("user"), Some(id)),
-        Some(CallerKind::Integration(_)) => (Some("integration"), None),
-        Some(CallerKind::Anonymous | CallerKind::System) | None => (None, None),
+fn title_author(action: Option<&ActionPerformed>) -> (Option<&'static str>, Option<Uuid>) {
+    let Some(action) = action else {
+        return (None, None);
+    };
+    match action.actor {
+        CallerKind::User(id) if action.assistant_connection_id.is_some() => {
+            (Some("assistant"), Some(id))
+        }
+        CallerKind::User(id) => (Some("user"), Some(id)),
+        CallerKind::Integration(_) => (Some("integration"), None),
+        CallerKind::Anonymous | CallerKind::System => (None, None),
     }
 }
 
 pub(super) async fn write_title(
     conn: &mut PgConnection,
     change: &Stored<Title>,
-    actor: Option<CallerKind>,
+    action: Option<&ActionPerformed>,
 ) -> Result<(), RepositoryError> {
     match change {
         Stored::New(title) => {
@@ -912,8 +918,8 @@ pub(super) async fn write_title(
             .bind(title.fiscal_invoice_id())
             .bind(title.purchase_request_id())
             .bind(title.origin_seq())
-            .bind(title_author(actor).0)
-            .bind(title_author(actor).1)
+            .bind(title_author(action).0)
+            .bind(title_author(action).1)
             .execute(&mut *conn)
             .await?;
             insert_installments(conn, title).await
@@ -3069,12 +3075,7 @@ impl PgUnitOfWork {
         let mut titles: Vec<&Stored<Title>> = changes.titles.iter().collect();
         titles.sort_by_key(|change| (matches!(change, Stored::New(_)), change.entity().id()));
         for change in titles {
-            write_title(
-                &mut tx,
-                change,
-                changes.actions.first().map(|action| action.actor),
-            )
-            .await?;
+            write_title(&mut tx, change, changes.actions.first()).await?;
         }
         shortfall_charges::write(&mut tx, &changes.service).await?;
         apply_months(&mut tx, &changes.monthly_withholdings, false).await?;

@@ -17,6 +17,7 @@ pub const NOT_PAYABLE: &str = "Só contas a pagar podem ser marcadas como pagas 
 pub const SALARY: &str = "Salários não entram no acerto do sócio.";
 pub const OWN_PAYABLE: &str = "Esta conta é a pagar ao próprio sócio: ela já entra na posição.";
 pub const UNPAID: &str = "Esta conta ainda não foi paga.";
+pub const CLOSED: &str = "Contas não são mais marcadas como pagas em nome do sócio. Registre o pagamento feito pelo sócio e abata o valor da dívida dele.";
 
 pub struct RegisterShareholderBillMarkRequest {
     pub title_id: Uuid,
@@ -38,6 +39,7 @@ pub struct RegisterShareholderBillMarkResponse {
 pub struct RegisterShareholderBillMarkUseCase {
     repositories: Repositories,
     ports: Ports,
+    offered: bool,
 }
 
 pub async fn named_mark(
@@ -68,7 +70,14 @@ impl RegisterShareholderBillMarkUseCase {
         Self {
             repositories,
             ports,
+            offered: false,
         }
+    }
+
+    #[cfg(test)]
+    pub fn offering_marks(mut self) -> Self {
+        self.offered = true;
+        self
     }
 
     async fn already_marked(
@@ -103,6 +112,9 @@ impl RegisterShareholderBillMarkUseCase {
         request: RegisterShareholderBillMarkRequest,
     ) -> Result<RegisterShareholderBillMarkResponse, UseCaseError> {
         let user_id = require_mark(actor)?;
+        if !self.offered {
+            return Err(rule("shareholder_bill_mark_closed", CLOSED));
+        }
         let company_id = actor.company_id();
         if !is_current_shareholder(
             &self.repositories,
@@ -211,6 +223,7 @@ mod tests {
         partner_id: Uuid,
     ) -> Result<NamedMark, UseCaseError> {
         RegisterShareholderBillMarkUseCase::new(kit.kit.repositories.clone(), kit.kit.ports.clone())
+            .offering_marks()
             .handle(
                 actor,
                 RegisterShareholderBillMarkRequest {
@@ -220,6 +233,28 @@ mod tests {
             )
             .await
             .map(|response| response.data)
+    }
+
+    #[tokio::test]
+    async fn new_marks_are_refused_and_nothing_is_written() {
+        let kit = Shareholders::new();
+
+        let refused = RegisterShareholderBillMarkUseCase::new(
+            kit.kit.repositories.clone(),
+            kit.kit.ports.clone(),
+        )
+        .handle(
+            &kit.kit.owner(),
+            RegisterShareholderBillMarkRequest {
+                title_id: Uuid::now_v7(),
+                partner_id: Uuid::now_v7(),
+            },
+        )
+        .await
+        .map(|response| response.data);
+
+        assert_eq!(code(refused), "shareholder_bill_mark_closed");
+        assert!(kit.kit.store.state().shareholder_marks.is_empty());
     }
 
     fn code<T>(result: Result<T, UseCaseError>) -> &'static str {

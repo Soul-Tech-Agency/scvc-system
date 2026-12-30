@@ -5,9 +5,12 @@ use std::collections::HashMap;
 
 use super::{TitleView, label_ids};
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
+use crate::application::repositories::traits::title_repository::TitleAuthor;
+use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{
     SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
 };
+use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::shareholder;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
@@ -27,6 +30,8 @@ pub struct GetTitleResponse {
     pub documents: Option<TitleDocumentsSummary>,
     pub settlement_documents: HashMap<Uuid, Option<SettlementBlock>>,
     pub shareholder_mark: Option<TitleShareholderMark>,
+    /// `None` on a payroll title for who lacks `payroll:read`.
+    pub author: Option<NamedAuthor>,
     /// #140 A11.10: whether the caller may "Não cobrar" this title now.
     pub can_not_charge: bool,
     /// On a broker's payable of a sale contract, for who reads sales: what the buyers still owe.
@@ -37,6 +42,13 @@ pub struct GetTitleResponse {
 pub struct TitleShareholderMark {
     pub mark: ShareholderBillMark,
     pub partner_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedAuthor {
+    pub author: Option<TitleAuthor>,
+    /// `None` also when the member was removed.
+    pub name: Option<String>,
 }
 
 pub struct GetTitleUseCase {
@@ -131,6 +143,13 @@ impl GetTitleUseCase {
             None
         };
 
+        let author =
+            if sees_payroll(actor) || !is_payroll(&self.repositories, actor, &title).await? {
+                Some(self.author(actor.company_id(), title.id()).await?)
+            } else {
+                None
+            };
+
         let can_not_charge = crate::application::usecases::not_charged::can_not_charge(
             &self.repositories,
             actor,
@@ -155,7 +174,26 @@ impl GetTitleUseCase {
             documents,
             settlement_documents,
             shareholder_mark,
+            author,
         })
+    }
+
+    async fn author(&self, company_id: Uuid, title_id: Uuid) -> Result<NamedAuthor, UseCaseError> {
+        let author = self
+            .repositories
+            .titles
+            .author(company_id, title_id)
+            .await?;
+        let name = match author {
+            Some(TitleAuthor::User(id) | TitleAuthor::Assistant(id)) => self
+                .ports
+                .members
+                .names(company_id, &[id])
+                .await?
+                .remove(&id),
+            Some(TitleAuthor::Integration) | None => None,
+        };
+        Ok(NamedAuthor { author, name })
     }
 
     /// `None` for a purchase contract: nobody buys from it.
@@ -358,6 +396,30 @@ mod tests {
         .await;
 
         assert_eq!(response.partner_payment_account, Some(pix()));
+    }
+
+    #[tokio::test]
+    async fn names_who_asked_the_assistant_and_leaves_a_removed_member_unnamed() {
+        let kit = Kit::new();
+        let title = title(&kit);
+        let (member, removed) = (Uuid::now_v7(), Uuid::now_v7());
+        kit.members.set(kit.company_id, member, "Maria");
+
+        for (author, name) in [
+            (TitleAuthor::Assistant(member), Some("Maria".to_string())),
+            (TitleAuthor::User(removed), None),
+        ] {
+            kit.store.seed(|state| {
+                state.title_authors.insert(title.id(), author);
+            });
+            assert_eq!(
+                get_as(&kit, &kit.owner(), &title).await.author,
+                Some(NamedAuthor {
+                    author: Some(author),
+                    name
+                })
+            );
+        }
     }
 
     #[tokio::test]
