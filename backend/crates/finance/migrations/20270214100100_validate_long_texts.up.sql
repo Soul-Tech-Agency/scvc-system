@@ -8,3 +8,5 @@ ALTER TABLE finance.sale_allocations VALIDATE CONSTRAINT sale_allocations_note_l
 ALTER TABLE finance.withdrawal_waiver_allocations VALIDATE CONSTRAINT withdrawal_waiver_allocations_note_length_check;
 ALTER TABLE finance.commission_reversals VALIDATE CONSTRAINT commission_reversals_reason_check;
 ALTER TABLE finance.documents VALIDATE CONSTRAINT documents_description_check;
+
+SELECT finance.assert_offsets_checks_known();
