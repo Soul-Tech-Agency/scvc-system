@@ -3122,6 +3122,7 @@ impl Api {
             supplier: self.supplier,
             carrier: self.carrier,
             soybean: self.soybean,
+            corn: self.corn,
             diesel: self.diesel,
             harvest: self.harvest,
             old_harvest: self.old_harvest,

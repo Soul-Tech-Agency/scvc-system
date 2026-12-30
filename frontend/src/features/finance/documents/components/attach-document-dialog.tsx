@@ -133,7 +133,6 @@ type SubmitFlags = { confirmDuplicate?: boolean; linkExisting?: boolean; upgrade
 
 type Prompt = { kind: "duplicate"; hits: DuplicateHit[] } | { kind: "conflicting_content" | "verified_xml_available" | "conflict"; message: string } | null;
 
-/** What a new document starts with; the person can change it. */
 export type AttachPreset = { type: DocumentType; description: string };
 
 function Form({

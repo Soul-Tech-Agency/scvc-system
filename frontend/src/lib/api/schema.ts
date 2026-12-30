@@ -15530,9 +15530,7 @@ export interface components {
              * @example Combinado com o dono: este serviço não será cobrado.
              */
             reason: string;
-            /**
-             * @description "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill
-             */
+            /** @description "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill */
             reverse_commission?: boolean;
             /**
              * Format: date
@@ -18964,9 +18962,7 @@ export interface components {
             preview_token: string;
             /** @example Combinado com o dono: este serviço não será cobrado. */
             reason: string;
-            /**
-             * @description "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill
-             */
+            /** @description "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill */
             reverse_commission?: boolean;
             /**
              * Format: date
@@ -23943,9 +23939,7 @@ export interface components {
             version?: number | null;
         };
         UpdateCategoryBody: {
-            /**
-             * @description "Categoria de folha": its accounts' documents follow the Folha permission; only the owner, only on an expense category
-             */
+            /** @description "Categoria de folha": its accounts' documents follow the Folha permission; only the owner, only on an expense category */
             is_payroll?: boolean | null;
             name?: string | null;
         };
@@ -81749,7 +81743,8 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description The title's installment to offset: a bill someone else paid is owed to that person. Without it, the first one still open
+                 * @description The title's installment to offset: a bill someone else paid is owed to that person. Without
+                 *     it, the first one still open
                  * @example 1
                  */
                 installment_number?: number;
@@ -83595,15 +83590,11 @@ export interface operations {
                 to?: string;
                 ticket_id?: string;
                 movement_id?: string;
-                /**
-                 * @description Only the loads linked to this partner contract; for the owner or `partner_contract:read`
-                 */
+                /** @description Only the loads linked to this partner contract; for the owner or `partner_contract:read` */
                 partner_contract_id?: string;
                 /** @description Only the withdrawals created fee-free as a sócio's; any other value answers 400 */
                 fee_exemption?: components["schemas"]["FeeExemptionData"];
-                /**
-                 * @description "Sócios com taxa": `true`: only the withdrawals neither canceled nor reverted, with a fee above 0, whose producer is a sócio in Settings now
-                 */
+                /** @description "Sócios com taxa": `true`: only the withdrawals neither canceled nor reverted, with a fee above 0, whose producer is a sócio in Settings now */
                 shareholder_with_fee?: boolean;
             };
             header?: {

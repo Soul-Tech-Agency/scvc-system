@@ -1094,7 +1094,8 @@ export function ReverseSettlementDialog({
   const gone = open && canReadPayment && !payment.isFetching && isNotFound(payment.error);
   const leave = useEffectEvent(() => {
     notify.info(REVERSE_TEXTS.expenseGone);
-    onOpenChange(false);
+    confirmation.reset();
+    changeOpen(false);
     onRefresh();
     void refreshAfterSettlement(queryClient);
   });

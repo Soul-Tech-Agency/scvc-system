@@ -16,7 +16,6 @@ export function hasReimbursement(title: { installments: readonly Pick<Installmen
   return title.installments.some((installment) => Boolean(installment.reimbursement));
 }
 
-/** The first installment that is between the company and the same person, from the same day: the accounts an encontro offers are the same for all of them. */
 export function sameCreditorAs(title: { installments: readonly Pick<Installment, "number" | "reimbursement">[] }, number: number): number {
   const chosen = title.installments.find((each) => each.number === number)?.reimbursement;
   const first = title.installments.find(

@@ -77282,7 +77282,7 @@
           {
             "name": "installment_number",
             "in": "query",
-            "description": "The title's installment to offset: a bill someone else paid is owed to that person. Without it, the first one still open",
+            "description": "The title's installment to offset: a bill someone else paid is owed to that person. Without\nit, the first one still open",
             "required": false,
             "schema": {
               "type": "integer",
