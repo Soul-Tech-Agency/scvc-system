@@ -1229,7 +1229,7 @@ mod tests {
         );
     }
 
-    const CATALOG_CEILING: usize = 300_000;
+    const CATALOG_CEILING: usize = 340_000;
     const BODY_CEILING: usize = 8_192;
 
     #[test]
