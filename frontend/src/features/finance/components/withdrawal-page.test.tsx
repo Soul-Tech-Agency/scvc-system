@@ -106,20 +106,17 @@ describe("WithdrawalPage", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Situação: Taxa definida" })).toHaveFocus();
   });
 
-  it("says the fee cannot change after a baixa and sends nothing for an unchanged fee", async () => {
+  it("sends the fee the retirada already has, and says it cannot change after a baixa", async () => {
     serveSettingsOf(300);
     const success = vi.spyOn(notify, "success");
     serveWithdrawal(() => aWithdrawal());
-    const calls: string[] = [];
-    let fail = true;
+    const bodies: unknown[] = [];
     server.use(
-      http.patch("/withdrawals/{id}", ({ response }) => {
-        calls.push("patch");
-        if (fail) {
-          fail = false;
-          return response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes."));
-        }
-        return response(200).json({ data: aWithdrawal() });
+      http.patch("/withdrawals/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return bodies.length === 1
+          ? response(200).json({ data: aWithdrawal() })
+          : response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes."));
       }),
     );
     renderPage(<WithdrawalPage id={WITHDRAWAL_ID} />);
@@ -127,8 +124,9 @@ describe("WithdrawalPage", () => {
     await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Definir taxa" }));
     let dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir taxa" }));
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Alterações salvas."));
-    expect(calls).toEqual([]);
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Taxa definida."));
+    expect(bodies).toEqual([{ fee_per_sack: 300 }]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await userEvent.click(within(status as HTMLElement).getByRole("button", { name: "Definir taxa" }));
     dialog = await screen.findByRole("dialog");
@@ -182,7 +180,12 @@ describe("WithdrawalPage", () => {
       await screen.findByText("A conta a receber já tem baixa. Para mudar a taxa, estorne a baixa antes."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Definir taxa" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Registrar ajuste" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar."),
+    ).toBeInTheDocument();
+    const movements = screen.getAllByRole("link", { name: "Ver o movimento" });
+    expect(movements).toHaveLength(2);
+    for (const link of movements) expect(link).toHaveAttribute("href", `/estoque/movimentos/${MOVEMENT_ID}`);
     await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByRole("menuitem", { name: /^Definir taxa/ })).toHaveAttribute("aria-disabled", "true");

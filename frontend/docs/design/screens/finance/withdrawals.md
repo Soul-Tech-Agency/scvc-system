@@ -89,7 +89,7 @@ A change in any filter goes back to page 1. "Limpar filtros" clears them and the
 | Quantidade | `Quantity` in sacas with the kilos under it; then "{x} sc a comprar" while Sem taxa or Taxa definida, when part or all of it passed the producer's balance (EST-18) | right, `tabular-nums` | `quantity`, `uncovered_quantity` |
 | Taxa | `Money` with `per="sc"`; "—" while Sem taxa (`charge` is `null`) | right, `tabular-nums` | `charge.fee_per_sack` |
 | Valor | `Money`; "—" while Sem taxa; "R$ 0,00" for a fee of zero | right, `tabular-nums` | `charge.value` |
-| Situação | the badge of 6.9 (Sem taxa, Taxa definida, Não cobrada, Desfeita); beside it **Isenta pelo contrato** (`outline` neutral, `FileSignature`) when all the sacas were waived, or **Isenção parcial** (same look) and "{isenta} sc isentas" under the quantity when part was (#84 W1, `service-contract-waiver.md` section 4) | left | `status`, `waived_quantity`, `charged_quantity` |
+| Situação | the badge of 6.9 (Sem taxa, Taxa definida, Não cobrada, Desfeita); beside it **Isenta pelo contrato** (`outline` neutral, `FileSignature`) when all the sacas were waived, or **Isenção parcial** (same look) and "{isenta} sc isentas" under the quantity when part was (#84 W1, `service-contract-waiver.md` section 4), or **Grão a comprar** (`outline`, `Info`) when none of the grain was his | left | `status`, `waived_quantity`, `charged_quantity` |
 | (Ações) | `MoreHorizontal` menu | right | — |
 
 ## Row actions
@@ -99,7 +99,7 @@ The menu button is named "Ações da retirada de {produtor}".
 | Item | Visible when | What it does |
 |---|---|---|
 | Ver retirada | always | goes to `/comercial/retiradas/{id}` |
-| Definir taxa | owner or `withdrawal:update`; Sem taxa or Taxa definida, with something to charge (`charged_quantity` above 0). Disabled with the second line "A cobrança já tem baixa." when the conta has a baixa (`title_has_settlements`) | opens the dialog of `withdrawal.md` |
+| Definir taxa | owner or `withdrawal:update`; Sem taxa or Taxa definida, with something to charge (`charged_quantity` above 0) or a conta (`title_id`). Disabled with the second line "A cobrança já tem baixa." when the conta has a baixa (`title_has_settlements`) | opens the dialog of `withdrawal.md` |
 | Ver conta a receber | owner or `title:read`, and the retirada has one (`title_id` is not `null`; a fee of zero makes none) | goes to `/financeiro/contas-a-receber/{title_id}` |
 | Ver ticket | owner or `ticket:read`, and the retirada came from a ticket | goes to `/balanca/tickets/{id}` |
 | Ver movimento | owner or `movement:read` | goes to `/estoque/movimentos/{movement_id}` |

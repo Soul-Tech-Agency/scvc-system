@@ -23,14 +23,14 @@ import { withdrawalKeys, type WithdrawalListParams } from "../api/keys";
 import { useFinanceSettings, usePendingWithdrawalCount } from "../api/settings";
 import { useWithdrawals, type Withdrawal } from "../api/withdrawals";
 import { producerName, productAndHarvest, sacksText } from "../lib/commercial";
-import { WITHDRAWAL_WAIVER_TEXTS, grainToBuy, isFullyWaived, isOpen, isWaived } from "../lib/withdrawal-waiver";
+import { WITHDRAWAL_WAIVER_TEXTS, canCharge, grainToBuy, isFullyWaived, isWaived } from "../lib/withdrawal-waiver";
 import { withdrawalCountText } from "../lib/labels";
 import { SHAREHOLDER_TEXTS } from "../lib/shareholder-exemption";
 import { isForbidden } from "../lib/page-errors";
 import { FINANCE_PATHS, historyPath, movementPath, ticketPath, titleHref, withdrawalPath } from "../lib/paths";
 import { NotChargeDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
-import { CommercialStatusBadge, ShareholderBadge, TitleBadges } from "./finance-badges";
+import { CommercialStatusBadge, GrainToBuyBadge, ShareholderBadge, TitleBadges } from "./finance-badges";
 import { FilteredEmpty, ListCount } from "@/components/shared/list-parts";
 import {
   PartnerContractLine,
@@ -125,7 +125,7 @@ function useWithdrawalActions() {
     withdrawal: Withdrawal,
     handlers: { fee: () => void; notCharge: () => void; link: Parameters<typeof linkItems>[1] },
   ): RowAction[] => {
-    const open = isOpen(withdrawal) && withdrawal.charged_quantity > 0;
+    const open = canCharge(withdrawal);
     const hint = withdrawal.title_has_settlements ? WITHDRAWALS_TEXTS.settledHint : null;
     return [
       { kind: "link", label: "Ver retirada", href: withdrawalPath(withdrawal.id) },
@@ -278,6 +278,7 @@ function WithdrawalsList() {
           <CommercialStatusBadge status={info.row.original.status} record="withdrawal" />
           <ShareholderBadge withdrawal={info.row.original} />
           <WithdrawalWaiverBadge withdrawal={info.row.original} />
+          <GrainToBuyBadge withdrawal={info.row.original} />
         </span>
       ),
     }),
@@ -373,6 +374,7 @@ function WithdrawalsList() {
                   <CommercialStatusBadge status={withdrawal.status} record="withdrawal" />
                   <ShareholderBadge withdrawal={withdrawal} />
                   <WithdrawalWaiverBadge withdrawal={withdrawal} />
+                  <GrainToBuyBadge withdrawal={withdrawal} />
                 </span>
                 <RowActions label={menuLabel(withdrawal)} actions={actions(withdrawal)} />
               </div>

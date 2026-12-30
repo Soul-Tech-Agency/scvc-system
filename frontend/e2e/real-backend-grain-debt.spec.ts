@@ -70,7 +70,7 @@ test("charges the fee only on what was the producer's, and nothing on an uncover
 
   await open(page, `/comercial/retiradas/${partly.id}`);
   await expect(page.getByText("A taxa de secagem e limpeza por saca, sobre 100,00 sc.")).toBeVisible();
-  await expect(page.getByText(/^50,00\ssc passaram do saldo do produtor: é grão que ele precisa comprar/)).toBeVisible();
+  await expect(page.getByText(/^Na hora da saída, 50,00\ssc passaram do saldo do produtor e não pagam a taxa/)).toBeVisible();
   await page.getByRole("button", { name: "Definir taxa", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Taxa de secagem e limpeza" }).fill("2,00");

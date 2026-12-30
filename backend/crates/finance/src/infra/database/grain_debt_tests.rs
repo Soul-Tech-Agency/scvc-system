@@ -1,8 +1,8 @@
-use shared_kernel::Caller;
 use shared_kernel::events::{
     ActionPerformed, BalanceChange, MovementRegistered, ORIGIN_GRAIN_DEBT,
 };
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+use shared_kernel::{Caller, DomainError, RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -22,6 +22,7 @@ use crate::application::usecases::settlement::register::{
 use crate::application::usecases::settlement::remove::{
     RemoveSettlementRequest, RemoveSettlementUseCase,
 };
+use crate::application::usecases::undo_check::UndoTargets;
 use crate::enterprise::value_objects::calendar::today;
 
 fn charge(kit: &Kit, price: i64) -> MovementRegistered {
@@ -69,7 +70,7 @@ async fn apply(
     pool: &PgPool,
     kit: &Kit,
     movement: MovementRegistered,
-) -> Result<MovementOutcome, shared_kernel::UseCaseError> {
+) -> Result<MovementOutcome, UseCaseError> {
     ApplyMovementUseCase::new(pg_repositories(pool), kit.ports.clone())
         .handle(
             &kit.system(),
@@ -182,10 +183,20 @@ async fn a_charges_reversal_reverses_its_receivable_and_deletes_nothing(pool: Pg
     let movement = charge(&kit, 9_000);
     apply(&pool, &kit, movement.clone()).await.unwrap();
     assert_eq!(title_counts(&pool, kit.company_id).await, (1, 1));
+    let bill = find_sale_titles_by_movement(&pool, kit.company_id, &[movement.movement_id])
+        .await
+        .unwrap();
+    assert_eq!(bill.len(), 1);
     let reversal = reversal_of(&movement);
 
     apply(&pool, &kit, reversal.clone()).await.unwrap();
 
+    assert_eq!(
+        find_sale_titles_by_movement(&pool, kit.company_id, &[movement.movement_id])
+            .await
+            .unwrap(),
+        bill
+    );
     assert_eq!(title_counts(&pool, kit.company_id).await, (1, 1));
     assert_eq!(
         undone(&pool, kit.company_id).await,
@@ -232,74 +243,156 @@ async fn a_charges_reversal_delivered_twice_at_once_is_applied_once(pool: PgPool
     assert_eq!(reversals, 1);
 }
 
+/// A receipt of part of the charge's bill, on an account already stored.
+async fn receipt(
+    pool: &PgPool,
+    kit: &Kit,
+    movement: &MovementRegistered,
+) -> RegisterSettlementRequest {
+    let title_id = find_sale_titles_by_movement(pool, kit.company_id, &[movement.movement_id])
+        .await
+        .unwrap()[&movement.movement_id];
+    let account = kit.account("Caixa", 0);
+    let account_id = account.id();
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &Caller::system(None),
+        "finance.test",
+        "test",
+        account_id,
+    ));
+    changes.accounts.push(Stored::New(account));
+    assert!(
+        pg_repositories(pool)
+            .unit_of_work
+            .commit(changes)
+            .await
+            .unwrap()
+    );
+    RegisterSettlementRequest {
+        card_id: None,
+        installments: None,
+        retry: None,
+        title_id,
+        version: None,
+        installment_number: 1,
+        account_id,
+        amount: 1_000,
+        interest: 0,
+        discount: 0,
+        settled_on: today(),
+    }
+}
+
+async fn settle(
+    pool: &PgPool,
+    kit: &Kit,
+    request: RegisterSettlementRequest,
+) -> Result<Uuid, UseCaseError> {
+    RegisterSettlementUseCase::new(pg_repositories(pool), kit.ports.clone())
+        .handle(&kit.owner(), request)
+        .await
+        .map(|response| response.data.id())
+}
+
+/// The payment kept the charge's sale and its bill; without it, both are undone.
+async fn reverse_the_last_payment(pool: &PgPool, kit: &Kit, id: Uuid) {
+    assert_eq!(
+        undone(pool, kit.company_id).await,
+        ("reverted".to_string(), false)
+    );
+    RemoveSettlementUseCase::new(pg_repositories(pool), kit.ports.clone())
+        .stating_correction(Some(false))
+        .handle(
+            &kit.owner(),
+            RemoveSettlementRequest {
+                id,
+                reason: "Cobrança estornada.".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_charge_paid_before_its_reversal_ends_canceled_with_its_last_payment(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let movement = charge(&kit, 9_000);
+    apply(&pool, &kit, movement.clone()).await.unwrap();
+    let request = receipt(&pool, &kit, &movement).await;
+    let payment = settle(&pool, &kit, request).await.unwrap();
+
+    apply(&pool, &kit, reversal_of(&movement)).await.unwrap();
+    reverse_the_last_payment(&pool, &kit, payment).await;
+
+    assert_eq!(
+        undone(&pool, kit.company_id).await,
+        ("canceled".to_string(), true)
+    );
+    assert_eq!(title_counts(&pool, kit.company_id).await, (1, 1));
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_payment_and_a_charges_reversal_at_once_never_disagree(pool: PgPool) {
     migrate(&pool).await;
     let kit = Kit::new();
     let movement = charge(&kit, 9_000);
     apply(&pool, &kit, movement.clone()).await.unwrap();
-    let title_id = find_sale_titles_by_movement(&pool, kit.company_id, &[movement.movement_id])
-        .await
-        .unwrap()[&movement.movement_id];
-    let repositories = pg_repositories(&pool);
-    let account = kit.account("Caixa", 0);
-    let mut changes = Changes::audited(ActionPerformed::new(
-        &Caller::system(None),
-        "finance.test",
-        "test",
-        account.id(),
-    ));
-    changes.accounts.push(Stored::New(account.clone()));
-    assert!(repositories.unit_of_work.commit(changes).await.unwrap());
-    let owner = kit.owner();
-    let settle = RegisterSettlementUseCase::new(repositories.clone(), kit.ports.clone());
+    let request = receipt(&pool, &kit, &movement).await;
     let reversal = reversal_of(&movement);
 
     let (applied, payment) = tokio::join!(
         apply(&pool, &kit, reversal.clone()),
-        settle.handle(
-            &owner,
-            RegisterSettlementRequest {
-                card_id: None,
-                installments: None,
-                retry: None,
-                title_id,
-                version: None,
-                installment_number: 1,
-                account_id: account.id(),
-                amount: 1_000,
-                interest: 0,
-                discount: 0,
-                settled_on: today(),
-            },
-        )
+        settle(&pool, &kit, request)
     );
     if applied.is_err() {
         apply(&pool, &kit, reversal).await.unwrap();
     }
 
-    if let Ok(payment) = payment {
-        assert_eq!(
-            undone(&pool, kit.company_id).await,
-            ("reverted".to_string(), false)
-        );
-        RemoveSettlementUseCase::new(repositories, kit.ports.clone())
-            .stating_correction(Some(false))
-            .handle(
-                &owner,
-                RemoveSettlementRequest {
-                    id: payment.data.id(),
-                    reason: "Cobrança estornada.".to_string(),
-                },
-            )
-            .await
-            .unwrap();
+    match payment {
+        Ok(id) => reverse_the_last_payment(&pool, &kit, id).await,
+        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+        | Err(UseCaseError::Domain(DomainError::Rule {
+            code: "settlement_exceeds_installment",
+            ..
+        })) => {}
+        Err(error) => panic!("the payment failed for another reason: {error:?}"),
     }
     assert_eq!(
         undone(&pool, kit.company_id).await,
         ("canceled".to_string(), true)
     );
     assert_eq!(title_counts(&pool, kit.company_id).await, (1, 1));
+}
+
+/// A charge's sale always has a bill, so no account in the answer means `finance` doesn't have the
+/// sale yet.
+#[sqlx::test(migrations = false)]
+async fn the_undo_of_a_charge_answers_its_bill_only_once_it_is_applied(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Kit::new();
+    let movement = charge(&kit, 9_000);
+    let targets = UndoTargets {
+        movement_ids: vec![movement.movement_id],
+        ..UndoTargets::default()
+    };
+
+    let before = crate::check_undo(&pool, &kit.owner(), &targets)
+        .await
+        .unwrap();
+    apply(&pool, &kit, movement.clone()).await.unwrap();
+    let after = crate::check_undo(&pool, &kit.owner(), &targets)
+        .await
+        .unwrap();
+
+    let bill = find_sale_titles_by_movement(&pool, kit.company_id, &[movement.movement_id])
+        .await
+        .unwrap();
+    assert!(before.is_empty());
+    assert_eq!(
+        after.into_keys().collect::<Vec<_>>(),
+        bill.into_values().collect::<Vec<_>>()
+    );
 }
 
 #[sqlx::test(migrations = false)]

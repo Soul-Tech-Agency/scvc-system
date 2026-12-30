@@ -41,6 +41,14 @@ pub fn require_person(actor: &Actor, permission: &'static str) -> Result<Uuid, U
     require_on_screen(actor, permission, ON_SCREEN)
 }
 
+/// Keeping a credit and returning it ask for `transaction:read` too: who can't see the entry of the
+/// return could leave a credit and never return it.
+pub fn require_keeper(actor: &Actor) -> Result<Uuid, UseCaseError> {
+    let user_id = require_person(actor, "settlement:delete")?;
+    actor.require("transaction:read")?;
+    Ok(user_id)
+}
+
 pub fn unavailable() -> UseCaseError {
     rule(
         "customer_credit_unavailable",
@@ -172,8 +180,7 @@ pub async fn allow_moves(
         && title.open_amount() > 0
         && !title.origin().is_intercompany()
         && !waits_only_for_its_payments(repositories, title).await?;
-    let can_return =
-        require_person(actor, "settlement:delete").is_ok() && actor.has("transaction:read");
+    let can_return = require_keeper(actor).is_ok();
     for credit in credits {
         let left = credit.line.balance() > 0;
         credit.can_use = left && can_use;

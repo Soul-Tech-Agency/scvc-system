@@ -528,10 +528,12 @@ async fn an_undone_loss_decrease_waiver_or_offset_leaves_no_event_to_retry(pool:
 
     api.dispatcher.deliver_pending().await;
 
-    let retried: Vec<(String, Option<String>)> =
-        sqlx::query_as("SELECT event_type, last_error FROM outbox.events WHERE attempts > 0")
-            .fetch_all(&api.pool)
-            .await
-            .unwrap();
-    assert!(retried.is_empty(), "{retried:?}");
+    let left: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT event_type, last_error FROM outbox.events
+         WHERE attempts > 0 OR event_type = 'MovementRegistered'",
+    )
+    .fetch_all(&api.pool)
+    .await
+    .unwrap();
+    assert!(left.is_empty(), "{left:?}");
 }

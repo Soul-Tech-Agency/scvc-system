@@ -59,7 +59,6 @@ import {
   contractPath,
   historyPath,
   movementPath,
-  newMovementPath,
   saleSplitPath,
   ticketPath,
   titleHref,
@@ -139,10 +138,9 @@ export const SALE_TEXTS = {
     "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e estorna o valor dela na conta a receber, que continua no histórico.",
   fixTransfer:
     "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era, e o valor da venda é estornado na conta a receber, que continua no histórico.",
-  fixCharge:
-    "Esta venda veio da cobrança de uma dívida de grão e não é estornada por aqui. Veja a cobrança em Dívidas de grão, na aba Histórico.",
+  fixCharge: "Esta venda veio da cobrança de uma dívida de grão. Por enquanto a cobrança não pode ser estornada.",
   fixManual:
-    "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção.",
+    "Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar. O preço de uma venda já precificada não muda.",
   fixSettled:
     "A conta a receber desta venda tem baixa. Estorne a baixa antes: com baixa, a venda não é desfeita.",
   fixSplit: "A divisão entre contratos ainda pode mudar: as contas e as comissões são refeitas.",
@@ -156,8 +154,6 @@ export const SALE_TEXTS = {
   fixReverted: "Estorne as baixas da conta a receber.",
   seeTicket: "Ver o ticket",
   seeDebtHistory: "Ver o histórico das dívidas",
-  registerAdjustment: "Registrar ajuste",
-  registerTransfer: "Registrar transferência",
   cancel: "Cancelar venda",
   reverse: "Estornar venda",
   history: "Ver o histórico desta venda",
@@ -613,6 +609,7 @@ function FixSection({
 }) {
   const canUpdate = useCan("sale:update");
   const canMove = useCan("movement:create");
+  const canSeeMovements = useCan("movement:read");
   const canSeeDebts = useCan("stock_balance:read");
   const canSeeTitles = useCan("title:read");
   const canOpenTickets = useTicketLinks();
@@ -663,13 +660,8 @@ function FixSection({
           {SALE_TEXTS.reverse}
         </Button>
       ) : null;
-    } else if (canMove) {
-      action = (
-        <span className="flex flex-wrap gap-x-4 gap-y-2">
-          <TextLink href={newMovementPath("adjustment")}>{SALE_TEXTS.registerAdjustment}</TextLink>
-          <TextLink href={newMovementPath("transfer")}>{SALE_TEXTS.registerTransfer}</TextLink>
-        </span>
-      );
+    } else if (canSeeMovements) {
+      action = <TextLink href={movementPath(sale.movement_id)}>{SALE_TEXTS.seeMovement}</TextLink>;
     }
     body = (
       <>
@@ -698,7 +690,7 @@ function FixSection({
           </div>
         ) : null}
         <p className="max-w-prose text-sm">{text}</p>
-        {hasSettledPart(sale) ? (
+        {hasSettledPart(sale) && !sale.grain_debt_charge ? (
           <Alert variant="warning" role="status">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>{SALE_TEXTS.fixSettled}</AlertDescription>

@@ -24403,6 +24403,16 @@ export interface components {
              */
             value: number;
         };
+        /** @description What took back the title, or a part of it: "Estorno da conta", no payment */
+        TitleReversalData: {
+            /**
+             * @description `null` when the system did it, or when the member is no longer found
+             * @example Maria
+             */
+            by_name: string | null;
+            /** @example Venda cancelada */
+            reason: string;
+        };
         /** @enum {string} */
         TitleRoleData: "purchase_payable" | "sale_receivable" | "withdrawal_fee" | "other";
         TitleSettlementData: components["schemas"]["SettlementData"] & {
@@ -24418,6 +24428,7 @@ export interface components {
             receipt_missing?: boolean | null;
             /** @description Only in `GET /titles/{id}`, and only `true`: reversing this payment needs the proof that the money came back, and there is none yet. Send it with `POST /documents`, `refund=true`, before the reversal */
             refund_proof_required?: boolean | null;
+            reversal?: components["schemas"]["TitleReversalData"] | null;
         };
         /**
          * @description "Pago em nome do sócio" (ADR 0042 D8.4): the title's live mark, for an owner or a caller with
@@ -58034,7 +58045,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `settlement:delete`, or not a person on screen (`forbidden`) */
+            /** @description Missing `settlement:delete` or `transaction:read`, or not a person on screen (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -76189,7 +76200,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `settlement:delete`, or `keep_as_credit` without a person on screen (`forbidden`) */
+            /** @description Missing `settlement:delete`, or `keep_as_credit` without `transaction:read` or without a person on screen (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

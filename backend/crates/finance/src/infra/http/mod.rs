@@ -1332,6 +1332,7 @@ pub struct StatementsApiDoc;
         title::TitleTotalsData,
         title::TitleIndicatorsData,
         title::TitleDocumentsData,
+        title::TitleReversalData,
         title::TitleSettlementData,
         title::TitleListMeta,
         title::TitleListBody,

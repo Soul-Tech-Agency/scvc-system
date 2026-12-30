@@ -35,6 +35,7 @@ use crate::application::usecases::title::update::{
 };
 use crate::application::usecases::title::{InstallmentInput, TitleView};
 use crate::enterprise::entities::partner_credit::CreditMoveTarget;
+use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{Title, installment_status, title_status};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -172,6 +173,31 @@ impl TitleDocumentsData {
     }
 }
 
+/// What took back the title, or a part of it: "Estorno da conta", no payment
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleReversalData {
+    #[schema(example = "Venda cancelada")]
+    reason: String,
+    /// `null` when the system did it, or when the member is no longer found
+    #[schema(required = true, example = "Maria")]
+    by_name: Option<String>,
+}
+
+impl TitleReversalData {
+    fn of(settlement: &Settlement, labels: &Labels) -> Option<Self> {
+        let offset = labels
+            .offset(settlement.offset_id()?)
+            .filter(|offset| offset.is_reversal())?;
+        Some(Self {
+            reason: offset.reason()?.to_string(),
+            by_name: offset
+                .created_by()
+                .and_then(|id| labels.member(id))
+                .map(str::to_string),
+        })
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct TitleSettlementData {
     #[serde(flatten)]
@@ -191,6 +217,9 @@ pub struct TitleSettlementData {
     /// Only in `GET /titles/{id}`, and only `true`: the caller may reverse this payment with `keep_as_credit`
     #[serde(skip_serializing_if = "Option::is_none")]
     can_keep_as_credit: Option<bool>,
+    /// Only with `offset_purpose` `reversal`: why the title was reversed, and by whom
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reversal: Option<TitleReversalData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -492,6 +521,7 @@ impl TitleDetailData {
                     receipt_missing: None,
                     refund_proof_required: None,
                     can_keep_as_credit: None,
+                    reversal: TitleReversalData::of(settlement, labels),
                 })
                 .collect(),
         }

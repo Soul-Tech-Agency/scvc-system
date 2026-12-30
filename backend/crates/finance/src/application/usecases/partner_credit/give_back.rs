@@ -5,7 +5,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{CUSTOMER_CREDIT_ACTIVE, check_left, credit_of, require_person, unavailable};
+use super::{CUSTOMER_CREDIT_ACTIVE, check_left, credit_of, require_keeper, unavailable};
 use crate::application::repositories::traits::document_repository::{RefundFile, RefundProof};
 use crate::application::repositories::traits::settlement_repository::PartnerCreditLine;
 use crate::application::repositories::traits::unit_of_work::{Changes, HeldRefundProof, Stored};
@@ -50,7 +50,7 @@ impl ReturnCreditUseCase {
         actor: &Actor,
         request: ReturnCreditRequest,
     ) -> Result<PartnerCreditMove, UseCaseError> {
-        let user_id = require_person(actor, "settlement:delete")?;
+        let user_id = require_keeper(actor)?;
         if !self.active {
             return Err(unavailable());
         }

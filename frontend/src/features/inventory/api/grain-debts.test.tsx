@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { isApiError } from "@/lib/api/api-error";
+import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import { movementKeys } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 import { createTestQueryClient } from "@/test/render";
@@ -101,7 +102,7 @@ describe("useChargeGrainDebt", () => {
     confirmed: true as const,
   };
 
-  it("posts the charge and refreshes the debts, the history, the balances and the movements", async () => {
+  it("posts the charge and refreshes the debts, the history, the balances, the movements and the closings", async () => {
     const bodies = serveCharge(() => anAction({ quantity: 6_000_000 }));
     const { queryClient, wrapper } = wrapperWith();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");
@@ -121,6 +122,7 @@ describe("useChargeGrainDebt", () => {
         grainDebtKeys.histories(),
         stockBalanceKeys.all,
         movementKeys.all,
+        harvestClosingKeys.all,
       ]),
     );
   });

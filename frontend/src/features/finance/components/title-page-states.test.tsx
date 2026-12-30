@@ -272,6 +272,56 @@ describe("TitlePage: failures", () => {
   });
 });
 
+describe("TitlePage: the line that undid the conta", () => {
+  const undone = (reason: string, by_name: string | null) =>
+    aTitle({
+      kind: "receivable",
+      status: "reversed",
+      amount: 100_000,
+      settled_amount: 100_000,
+      open_amount: 0,
+      reversed_amount: 100_000,
+      has_settlements: true,
+      installments: [anInstallment({ amount: 100_000, settled: 100_000, open: 0, status: "settled" })],
+      settlements: [
+        {
+          ...aSettlement({
+            amount: 100_000,
+            net: 100_000,
+            kind: "offset",
+            account_id: null,
+            account_name: null,
+            offset_purpose: "reversal",
+          }),
+          reversal: { reason, by_name },
+        },
+      ],
+    });
+
+  it.each([
+    [1280, "table"],
+    [360, "list"],
+  ] as const)("says what it is and who did it, with no account, comprovante or Estornar, at %i px", async (width, role) => {
+    setViewportWidth(width);
+    serveTitle(() => undone("Venda cancelada", "Maria"));
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+
+    const baixas = await screen.findByRole(role, { name: "Baixas da conta" });
+    expect(within(baixas).getByText("Estorno da conta")).toBeInTheDocument();
+    expect(within(baixas).getByText("Venda cancelada, por Maria")).toBeInTheDocument();
+    expect(within(baixas).getByText("não movimenta conta")).toBeInTheDocument();
+    expect(within(baixas).queryByText("Conta removida")).not.toBeInTheDocument();
+    expect(within(baixas).queryByText(/Comprovante/)).not.toBeInTheDocument();
+    expect(within(baixas).queryByRole("button", { name: /Estornar/ })).not.toBeInTheDocument();
+  });
+
+  it("says only why when no person undid it", async () => {
+    serveTitle(() => undone("Compra recusada pelo estoque", null));
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    expect(await screen.findByText("Compra recusada pelo estoque")).toBeInTheDocument();
+  });
+});
+
 describe("TitlePage: on a phone", () => {
   it("draws each parcela and each baixa as a block with the button full width", async () => {
     setViewportWidth(360);

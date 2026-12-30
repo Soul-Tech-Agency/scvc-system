@@ -14,7 +14,7 @@ use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::partner_credit::{
-    CUSTOMER_CREDIT_ACTIVE, require_person, settlement_of_credit, unavailable,
+    CUSTOMER_CREDIT_ACTIVE, require_keeper, settlement_of_credit, unavailable,
 };
 use crate::application::usecases::payment_load::{PaidLoad, undone_load_waits};
 use crate::application::usecases::period_lock;
@@ -112,7 +112,7 @@ impl RemoveSettlementUseCase {
     ) -> Result<RemoveSettlementResponse, UseCaseError> {
         actor.require("settlement:delete")?;
         let creditor = if self.keep_as_credit {
-            let user_id = require_person(actor, "settlement:delete")?;
+            let user_id = require_keeper(actor)?;
             if !self.credit_active {
                 return Err(unavailable());
             }

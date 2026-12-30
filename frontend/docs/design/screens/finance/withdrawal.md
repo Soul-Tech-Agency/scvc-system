@@ -67,9 +67,9 @@ Desktop, a retirada with the fee defined:
 |---|---|
 | Breadcrumb | "Retiradas / Retirada de {produto}"; below 640 px a single link "Retiradas" |
 | Title | "Retirada de {produto}" |
-| Badge | the situation (6.9: Sem taxa, Taxa definida, Não cobrada, Desfeita) |
+| Badge | the situation (6.9: Sem taxa, Taxa definida, Não cobrada, Desfeita); beside it **Grão a comprar** (`outline`, `Info`) when none of the grain was his and the retirada is Sem taxa or Taxa definida |
 | Description | "{produtor} · {data}" |
-| Menu "Mais ações" | "Definir taxa" (owner or `withdrawal:update`; Sem taxa or Taxa definida; disabled with "A cobrança já tem baixa." when it has one); "Ver o ticket" (owner or `ticket:read`); "Ver o movimento" (owner or `movement:read`); "Ver conta a receber" (owner or `title:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Não cobrar" (owner or `withdrawal:update`, `text-destructive`; Sem taxa or Taxa definida; disabled with "A cobrança já tem baixa." when it has one) |
+| Menu "Mais ações" | "Definir taxa" (owner or `withdrawal:update`; Sem taxa or Taxa definida, with something to charge or a conta; disabled with "A cobrança já tem baixa." when it has one); "Ver o ticket" (owner or `ticket:read`); "Ver o movimento" (owner or `movement:read`); "Ver conta a receber" (owner or `title:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Não cobrar" (owner or `withdrawal:update`, `text-destructive`; Sem taxa or Taxa definida; disabled with "A cobrança já tem baixa." when it has one) |
 
 The header has no button of its own: "Definir taxa" is the status block's button (and an item of the menu), so the page has one primary button at every width.
 
@@ -84,7 +84,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Taxa definida, value zero | "A taxa é R$ 0,00, então não há cobrança." | "Definir taxa" (`outline`) |
 | Não cobrada | "Esta retirada não é cobrada. A conta a receber foi desfeita." | none |
 | Isenta pelo contrato de serviço (`charged_quantity` 0 with `waived_quantity` above 0, #84 W1) | "A taxa de secagem e limpeza não foi cobrada: as {x} sc saíram dentro do saldo de isenção do contrato de serviço {número}." ("…de um contrato de serviço." without `service_contract:read`) and the link "Ver o contrato". A partly waived retirada keeps its Sem taxa or Taxa definida sentence, on the charged sacas, plus "{isenta} sc saíram com isenção do contrato de serviço {número}." (`service-contract-waiver.md`, section 4) | none (the allocations never change) |
-| Larger than the producer's balance (`uncovered_quantity` above 0, EST-18, user 2026-12-30) | the sentence of its situation, the fee "sobre {cobrada} sc", then "{x} sc passaram do saldo do produtor: é grão que ele precisa comprar e não paga a taxa. A dívida fica em Dívidas de grão." | as its situation |
+| Larger than the producer's balance (`uncovered_quantity` above 0, EST-18, user 2026-12-30) | the sentence of its situation, the fee "sobre {cobrada} sc", then "Na hora da saída, {x} sc passaram do saldo do produtor e não pagam a taxa. Se ele ainda dever, a dívida está em Dívidas de grão." (what happened then: the debt may be paid by now) | as its situation |
 | Grão a comprar (none of the grain was his) | `info`, title "Grão a comprar", with the sentence above only | none |
 | Desfeita | `warning`: "O estoque desfez o movimento desta retirada, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a receber" | none |
 
@@ -121,9 +121,9 @@ One block, always first; its title is the situation's word with the hidden prefi
 | Sem taxa | "Defina a taxa para gerar a conta a receber, ou diga que esta retirada não é cobrada." | "Definir taxa", "Não cobrar" |
 | Taxa definida | "Você pode mudar a taxa ou deixar de cobrar enquanto a conta não tem baixa." | "Definir taxa", "Não cobrar" |
 | Taxa definida, and the conta has a baixa | "A conta a receber já tem baixa. Para mudar a taxa, estorne a baixa antes." | the link "Ver a conta a receber" |
-| Nothing to charge (`charged_quantity` 0) | only the row of its origin, below | none: "Definir taxa" and "Não cobrar" are hidden, in the menus too |
+| Nothing to charge (`charged_quantity` 0) and no conta (`title_id` `null`) | only the row of its origin, below | none: "Definir taxa" and "Não cobrar" are hidden, in the menus too |
 | From a ticket | "Esta retirada veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a retirada e estorna a conta a receber." | the link "Ver o ticket" (with `ticket:read`; without it the text stays and there is no link) |
-| From a manual exit | "Esta saída foi registrada à mão e não pode ser estornada. Para corrigir o estoque, registre um ajuste ou uma transferência de correção." | the links "Registrar ajuste" and "Registrar transferência" (with `movement:create`) |
+| From a manual exit | "Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar." | the link "Ver o movimento" (with `movement:read`) |
 | Não cobrada | "Nada a corrigir." | none |
 | Desfeita | "Estorne as baixas da conta a receber." | the link "Ver a conta a receber" |
 
@@ -159,7 +159,7 @@ One block, always first; its title is the situation's word with the hidden prefi
 
 | Action | What it does | Call |
 |---|---|---|
-| Definir taxa (submit; pending "Salvando…") | on 200 the dialog closes, toast "Taxa definida.", the page asks for the retirada again; the conta is made or updated by the API, and removed when the fee is 0. When the fee is the one the retirada already has it sends nothing and says "Alterações salvas." | `PATCH /withdrawals/{id}` with `fee_per_sack` (cents, 0 or more; the only field, any other is a 400) (`finance_withdrawal_update`) |
+| Definir taxa (submit; pending "Salvando…") | on 200 the dialog closes, toast "Taxa definida.", the page asks for the retirada again; the conta is made or updated by the API, and removed when the fee is 0. The fee the retirada already has is sent too: the API puts a conta that is out of step right, and changes nothing otherwise | `PATCH /withdrawals/{id}` with `fee_per_sack` (cents, 0 or more; the only field, any other is a 400) (`finance_withdrawal_update`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
 **A withdrawal reread with the dialog open** ("Atualizar" after a `conflict`, or a reread behind, 2026-12-24): a fee the person did not type takes the reread one; a typed fee stays, with "Hoje: R$ 3,00 por saca" under the field when it differs. When the withdrawal cannot be read the alert stays.

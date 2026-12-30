@@ -68,7 +68,7 @@ describe("the fee of a withdrawal changed by someone else", () => {
     return onOpenChange;
   }
 
-  it("shows the reread fee and sends nothing when the person did not type", async () => {
+  it("shows the reread fee and sends it when the person did not type", async () => {
     const bodies = serve([]);
     const onOpenChange = show();
     const dialog = await screen.findByRole("dialog");
@@ -79,7 +79,7 @@ describe("the fee of a withdrawal changed by someone else", () => {
     expect(within(dialog).queryByText(/^Hoje:/)).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir taxa" }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(bodies).toEqual([]);
+    expect(bodies).toEqual([{ fee_per_sack: 300 }]);
   });
 
   it("keeps the typed fee after Atualizar and shows the current one beside it", async () => {

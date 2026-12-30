@@ -1089,6 +1089,13 @@ pub async fn load_labels(
             .await?;
     }
     let mut members = ids.members;
+    members.extend(
+        labels
+            .offsets
+            .values()
+            .filter(|offset| offset.is_reversal())
+            .filter_map(Offset::created_by),
+    );
     let mut share_ids = ids.not_charged_amounts;
     share_ids.extend(ids.not_charged_titles.iter().copied());
     share_ids.extend(labels.titles.values().map(Title::id));

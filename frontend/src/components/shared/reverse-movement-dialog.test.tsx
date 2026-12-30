@@ -5,6 +5,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
+import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import {
   movementKeys,
   movementProductName,
@@ -78,7 +79,7 @@ describe("ReverseMovementDialog", () => {
     expect(screen.getByRole("button", { name: "Cancelar" })).toHaveFocus();
   });
 
-  it("reverses with no body, toasts, refreshes the stock, and gives the page the reversed movement", async () => {
+  it("reverses with no body, toasts, refreshes the stock and the closings, and gives the page the reversed movement", async () => {
     const reversed = aMovement({ reversed_by_id: "01960000-0000-7000-8000-000000000102" });
     server.use(
       http.post("/movements/{id}/reverse", ({ response }) => response(200).json({ negative_balances: [], data: reversed })),
@@ -96,6 +97,7 @@ describe("ReverseMovementDialog", () => {
     expect(onReversed).toHaveBeenCalledWith(reversed);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: movementKeys.all });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: stockBalanceKeys.all });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: harvestClosingKeys.all });
   });
 
   it("asks before the company's grain goes below zero, sends the confirmation, and forgets it when closed", async () => {

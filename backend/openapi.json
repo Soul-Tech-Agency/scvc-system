@@ -43305,7 +43305,7 @@
             }
           },
           "403": {
-            "description": "Missing `settlement:delete`, or not a person on screen (`forbidden`)",
+            "description": "Missing `settlement:delete` or `transaction:read`, or not a person on screen (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -68018,7 +68018,7 @@
             }
           },
           "403": {
-            "description": "Missing `settlement:delete`, or `keep_as_credit` without a person on screen (`forbidden`)",
+            "description": "Missing `settlement:delete`, or `keep_as_credit` without `transaction:read` or without a person on screen (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -129655,6 +129655,28 @@
           }
         }
       },
+      "TitleReversalData": {
+        "type": "object",
+        "description": "What took back the title, or a part of it: \"Estorno da conta\", no payment",
+        "required": [
+          "reason",
+          "by_name"
+        ],
+        "properties": {
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` when the system did it, or when the member is no longer found",
+            "example": "Maria"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Venda cancelada"
+          }
+        }
+      },
       "TitleRoleData": {
         "type": "string",
         "enum": [
@@ -129700,6 +129722,17 @@
                   "null"
                 ],
                 "description": "Only in `GET /titles/{id}`, and only `true`: reversing this payment needs the proof that the money came back, and there is none yet. Send it with `POST /documents`, `refund=true`, before the reversal"
+              },
+              "reversal": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TitleReversalData",
+                    "description": "Only with `offset_purpose` `reversal`: why the title was reversed, and by whom"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           }
