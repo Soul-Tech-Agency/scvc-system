@@ -109,7 +109,7 @@ impl SaleAllocationData {
             .iter()
             .map(|allocation| {
                 let contract = labels.contract(allocation.target_id());
-                let items = sale.allocation_items(allocation.id());
+                let items: Vec<&SaleItem> = sale.allocation_items(allocation.id()).collect();
                 Self {
                     id: allocation.id(),
                     contract_id: allocation.target_id(),
@@ -142,7 +142,7 @@ impl SaleAllocationData {
                         items
                             .iter()
                             .filter(|item| !item.is_priced())
-                            .map(SaleItem::quantity)
+                            .map(|item| item.quantity())
                             .sum()
                     },
                     title: allocation_title(sale, allocation.id(), labels),

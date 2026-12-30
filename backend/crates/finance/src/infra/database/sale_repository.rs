@@ -69,6 +69,7 @@ struct SaleItemRow {
     fixation_id: Option<Uuid>,
     board_price_id: Option<Uuid>,
     value: Option<i64>,
+    allocation_id: Option<Uuid>,
 }
 
 pub(super) async fn assemble(
@@ -81,7 +82,7 @@ pub(super) async fn assemble(
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let mut items: HashMap<Uuid, Vec<SaleItem>> = HashMap::new();
     for row in sqlx::query_as::<_, SaleItemRow>(
-        "SELECT sale_id, quantity, price_per_sack, fixation_id, board_price_id, value
+        "SELECT sale_id, quantity, price_per_sack, fixation_id, board_price_id, value, allocation_id
          FROM finance.sale_items WHERE sale_id = ANY($1) ORDER BY sale_id, line",
     )
     .bind(&ids)
@@ -96,7 +97,8 @@ pub(super) async fn assemble(
                 row.board_price_id,
                 row.value,
             )
-            .map_err(corrupt)?,
+            .map_err(corrupt)?
+            .of(row.allocation_id),
         );
     }
     let mut companies: Vec<Uuid> = rows.iter().map(|row| row.company_id).collect();

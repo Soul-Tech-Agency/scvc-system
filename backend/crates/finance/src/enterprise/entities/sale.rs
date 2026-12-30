@@ -17,6 +17,8 @@ pub struct SaleItem {
     fixation_id: Option<Uuid>,
     board_price_id: Option<Uuid>,
     value: Option<i64>,
+    /// The part of a split sale the item is in, as stored; `None` otherwise.
+    allocation_id: Option<Uuid>,
 }
 
 impl SaleItem {
@@ -27,6 +29,7 @@ impl SaleItem {
             fixation_id: None,
             board_price_id: None,
             value: None,
+            allocation_id: None,
         }
     }
 
@@ -42,6 +45,7 @@ impl SaleItem {
             fixation_id,
             board_price_id,
             value: Some(value_of(quantity, price_per_sack)?),
+            allocation_id: None,
         })
     }
 
@@ -67,7 +71,14 @@ impl SaleItem {
             fixation_id,
             board_price_id,
             value,
+            allocation_id: None,
         })
+    }
+
+    /// Only for reading: no write takes the part from the item.
+    pub fn of(mut self, allocation_id: Option<Uuid>) -> Self {
+        self.allocation_id = allocation_id;
+        self
     }
 
     pub fn quantity(&self) -> i64 {
@@ -224,6 +235,12 @@ impl Sale {
             ));
         }
         let allocations = SaleAllocations::restore(record.allocations, record.quantity)?;
+        let mut items = record.items;
+        if matches!(allocations.active(), [only] if only.quantity() == record.quantity) {
+            for item in &mut items {
+                item.allocation_id = None;
+            }
+        }
         Ok(Self {
             id: record.id,
             company_id: record.company_id,
@@ -239,7 +256,7 @@ impl Sale {
             price_per_sack: record.price_per_sack,
             contract_id: record.contract_id,
             allocations,
-            items: record.items,
+            items,
             status: record.status,
             version: record.version,
             created_at: record.created_at,
@@ -326,11 +343,13 @@ impl Sale {
         }
     }
 
-    pub fn allocation_items(&self, allocation_id: Uuid) -> &[SaleItem] {
-        match self.whole_allocation() {
-            Some(whole) if whole.id() == allocation_id => &self.items,
-            _ => &[],
-        }
+    pub fn allocation_items(&self, allocation_id: Uuid) -> impl Iterator<Item = &SaleItem> {
+        let whole = self
+            .whole_allocation()
+            .is_some_and(|whole| whole.id() == allocation_id);
+        self.items
+            .iter()
+            .filter(move |item| whole || item.allocation_id == Some(allocation_id))
     }
 
     /// The receivable and the commission of a sale given whole to a contract may still be under the
@@ -340,14 +359,14 @@ impl Sale {
     }
 
     pub fn allocation_value(&self, allocation_id: Uuid) -> Option<i64> {
-        let items = self.allocation_items(allocation_id);
-        if items.is_empty() || !items.iter().all(SaleItem::is_priced) {
+        let items: Vec<&SaleItem> = self.allocation_items(allocation_id).collect();
+        if items.is_empty() || !items.iter().all(|item| item.is_priced()) {
             return None;
         }
         cents(
             items
                 .iter()
-                .filter_map(SaleItem::value)
+                .filter_map(|item| item.value())
                 .map(i128::from)
                 .sum(),
         )
@@ -795,8 +814,8 @@ mod tests {
         let whole = sale.whole_allocation().unwrap().clone();
         assert_eq!(whole.target_id(), contract_id);
         assert_eq!(sale.unallocated_quantity(), 0);
-        assert_eq!(sale.allocation_items(whole.id()), sale.items());
-        assert!(sale.allocation_items(Uuid::now_v7()).is_empty());
+        assert!(sale.allocation_items(whole.id()).eq(sale.items()));
+        assert!(sale.allocation_items(Uuid::now_v7()).next().is_none());
         assert!(sale.is_allocated_to(contract_id));
         assert_eq!(sale.allocated_quantity_of(contract_id), 90_000_000);
         assert_eq!(sale.allocated_quantity_of(Uuid::now_v7()), 0);
@@ -834,7 +853,7 @@ mod tests {
         assert!(sale.whole_allocation().is_none());
         assert_eq!(sale.unallocated_quantity(), 60_000_000);
         assert_eq!(sale.allocated_quantity_of(contract_id), 30_000_000);
-        assert!(sale.allocation_items(allocation_id).is_empty());
+        assert!(sale.allocation_items(allocation_id).next().is_none());
     }
 
     #[test]
@@ -854,6 +873,48 @@ mod tests {
         assert_eq!(fixed.allocation_value(whole), Some(19_500_000));
         assert_eq!(fixed.allocation_value(Uuid::now_v7()), None);
         assert_eq!(to_be_fixed.allocation_value(waiting), None);
+    }
+
+    #[test]
+    fn each_part_of_a_split_sale_is_read_from_its_own_items() {
+        let mut split = sale(MovementKind::Exit, None, 90_000_000);
+        split
+            .allocations
+            .replace(
+                &[
+                    AllocationLine {
+                        target_id: Uuid::now_v7(),
+                        quantity: 30_000_000,
+                    },
+                    AllocationLine {
+                        target_id: Uuid::now_v7(),
+                        quantity: 60_000_000,
+                    },
+                ],
+                90_000_000,
+                AllocationChange::replaced(None),
+            )
+            .unwrap();
+        let parts: Vec<Uuid> = split.allocations.active().iter().map(|a| a.id()).collect();
+        split.items = vec![
+            SaleItem::priced(30_000_000, 13_000, None, None)
+                .unwrap()
+                .of(Some(parts[0])),
+            SaleItem::unpriced(60_000_000).of(Some(parts[1])),
+        ];
+
+        assert_eq!(split.allocation_value(parts[0]), Some(6_500_000));
+        assert_eq!(split.allocation_value(parts[1]), None);
+        let unpriced = |part| -> i64 {
+            split
+                .allocation_items(part)
+                .filter(|item| !item.is_priced())
+                .map(SaleItem::quantity)
+                .sum()
+        };
+        assert_eq!(unpriced(parts[0]), 0);
+        assert_eq!(unpriced(parts[1]), 60_000_000);
+        assert!(split.check_pending().is_err());
     }
 
     #[test]

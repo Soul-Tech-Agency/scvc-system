@@ -98,7 +98,6 @@ impl SaleRepository for FakeFinance {
                         allocation.target_id() == contract_id
                             && sale
                                 .allocation_items(allocation.id())
-                                .iter()
                                 .any(|item| !item.is_priced())
                     })
             })
