@@ -15,6 +15,7 @@ use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::entities::commission::CommissionMark;
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
@@ -29,8 +30,8 @@ use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
 use crate::enterprise::entities::intercompany_settlement::IntercompanySettlement;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::offset::Offset;
-use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::entities::partner_contract::PartnerContract;
+use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::entities::partner_contract_attachment::PartnerContractAttachment;
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
@@ -334,6 +335,8 @@ pub struct Changes {
     pub transactions: Vec<Stored<Transaction>>,
     pub categories: Vec<Stored<Category>>,
     pub titles: Vec<Stored<Title>>,
+    /// Written after the settlements they belong to.
+    pub commission_marks: Vec<CommissionMark>,
     pub purged_titles: Vec<Title>,
     /// The document links of `purged_titles` the use case audited (DBA L-4): only these are
     /// deleted; any other link committed meanwhile makes the purge a conflict.

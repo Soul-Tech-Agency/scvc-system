@@ -15,6 +15,8 @@ use crate::enterprise::value_objects::value_left::ValueLeft;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoadWatch {
     pub contract_id: Uuid,
+    /// Grams loaded above the quantity; 0 or less when there are none.
+    pub over: i64,
     /// Grams of the loads dated outside the delivery period.
     pub outside: i64,
     pub last_load: Option<NaiveDate>,

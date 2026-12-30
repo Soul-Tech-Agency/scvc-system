@@ -845,7 +845,7 @@ impl ApplyMovementUseCase {
         )
         .await?;
         let freight_kept = self.undo_carrier_freight(actor, &stored, changes).await?;
-        let kept = undo_title(title, changes) || freight_kept;
+        let kept = undo_title(title, changes);
         let mut purchase = stored.clone();
         purchase.undo(kept);
         changes.actions.push(
@@ -859,6 +859,7 @@ impl ApplyMovementUseCase {
             .after(json!({
                 "input_purchase": input_purchase_json(&purchase),
                 "title_kept": kept,
+                "freight_kept": freight_kept,
             }))
             .subject_ids([purchase.supplier_id()]),
         );
@@ -931,6 +932,7 @@ fn reverses_an_exit_or_a_sale(own: &[&BalanceChange]) -> bool {
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
+    use shared_kernel::events::PurchaseRequestExpenseChanged;
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, inbox, moment, sacks};
@@ -2948,6 +2950,7 @@ mod tests {
     async fn undo_a_purchase_with_a_carrier(paid: bool) -> Kit {
         let kit = Kit::new();
         let freight = kit.freight(true);
+        let request = kit.purchase_request("012/2026", "bought");
         if paid {
             kit.pay(&kit.store.live_titles()[0], 1);
         }
@@ -2962,8 +2965,24 @@ mod tests {
         .unwrap();
         purchase.add_freight(80_000).unwrap();
         purchase.link_freight(freight.id());
-        kit.store
-            .seed(|state| state.input_purchases.push(purchase.clone()));
+        purchase.name_purchase_request(Some(request));
+        let supplier_payable = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: Some(kit.supplier),
+            description: "Compra de insumos",
+            category_id: kit.category("Combustível").id(),
+            origin: TitleOrigin::InputPurchase(purchase.id()),
+            installments: vec![InstallmentDraft {
+                due_on: date("2026-04-10"),
+                amount: 600_000,
+            }],
+        })
+        .unwrap();
+        kit.store.seed(|state| {
+            state.input_purchases.push(purchase.clone());
+            state.titles.push(supplier_payable.clone());
+        });
         let reversal = MovementRegistered {
             category: "fuel".to_string(),
             product_id: kit.diesel.id,
@@ -2974,28 +2993,50 @@ mod tests {
         kit
     }
 
+    fn undone_with(kit: &Kit, freight_kept: bool) {
+        assert_eq!(
+            kit.store.state().input_purchases[0].status(),
+            InputPurchaseStatus::Canceled
+        );
+        let told: Vec<PurchaseRequestExpenseChanged> = kit
+            .store
+            .events()
+            .iter()
+            .filter(|event| event.event_type == "PurchaseRequestExpenseChanged")
+            .map(|event| event.decode().unwrap())
+            .collect();
+        assert_eq!(told.len(), 1);
+        assert!(!told[0].recorded);
+        let action = kit
+            .store
+            .actions()
+            .into_iter()
+            .find(|action| action.action == ACTION_INPUT_PURCHASE)
+            .unwrap();
+        let after = action.after.unwrap();
+        assert_eq!(after["title_kept"], false);
+        assert_eq!(after["freight_kept"], freight_kept);
+    }
+
     #[tokio::test]
     async fn undoing_an_input_purchase_removes_its_unpaid_carrier_freight() {
         let kit = undo_a_purchase_with_a_carrier(false).await;
 
         assert!(kit.store.live_titles().is_empty());
         assert!(kit.store.state().freights[0].is_removed());
-        assert_eq!(
-            kit.store.state().input_purchases[0].status(),
-            InputPurchaseStatus::Canceled
-        );
+        undone_with(&kit, false);
     }
 
     #[tokio::test]
-    async fn undoing_an_input_purchase_keeps_a_paid_carrier_freight() {
+    async fn a_paid_carrier_freight_stays_and_its_undone_purchase_frees_the_request() {
         let kit = undo_a_purchase_with_a_carrier(true).await;
 
-        assert_eq!(kit.store.live_titles().len(), 1);
-        assert!(!kit.store.state().freights[0].is_removed());
-        assert_eq!(
-            kit.store.state().input_purchases[0].status(),
-            InputPurchaseStatus::Reverted
-        );
+        let live = kit.store.live_titles();
+        assert_eq!(live.len(), 1);
+        let freight = kit.store.state().freights[0].clone();
+        assert_eq!(live[0].origin(), TitleOrigin::Freight(freight.id()));
+        assert!(!freight.is_removed());
+        undone_with(&kit, true);
     }
 
     #[tokio::test]

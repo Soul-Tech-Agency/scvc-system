@@ -32,7 +32,7 @@ import { TextLink } from "@/components/shared/text-link";
 
 export const CONTRACT_DIALOG_TEXTS = {
   closeText:
-    "Ele não recebe mais entregas, fixações nem ligações. O que já foi feito e as ligações continuam no histórico. Esta ação não pode ser desfeita.",
+    "Ele não recebe mais entregas, fixações nem ligações. O que já foi feito e as ligações continuam no histórico. O dono pode reabrir o contrato depois, com motivo.",
   closeConfirm: "Encerrar contrato",
   closePending: "Encerrando…",
   closed: "Contrato encerrado.",

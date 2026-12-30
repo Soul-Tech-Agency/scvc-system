@@ -1985,9 +1985,146 @@ async fn a_corrected_admission_recounts_the_days_of_the_launched_month() {
         })
     ));
     let december = kit.launch("2026-12");
-    assert_eq!(december.worked_days(), Some(15));
+    assert_eq!(
+        (december.worked_days(), december.pending_worked_days()),
+        (Some(11), Some(15)),
+        "the days wait for finance"
+    );
     assert_eq!(december.pending_amount(), Some(150_000));
     assert_eq!(kit.launch("2027-01").pending_amount(), None);
+
+    let change_id = december.amount_change_id().unwrap();
+    kit.answer(LedgerCommand::AmountChanged {
+        launch_id: december.id(),
+        change_id,
+        amount: 150_000,
+    })
+    .await;
+    let december = kit.launch("2026-12");
+    assert_eq!(
+        (december.amount(), december.worked_days()),
+        (150_000, Some(15))
+    );
+}
+
+/// Salary review, 1: finance refuses the change of a paid month, which keeps its days too.
+#[tokio::test]
+async fn a_paid_month_keeps_its_days_when_finance_refuses_the_recount() {
+    let kit = Kit::new();
+    let carlos = kit
+        .register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+        .await;
+    kit.register_all().await;
+    kit.update(
+        "2026-11-20",
+        UpdateEmployeeRequest {
+            admitted_on: Some(date("2026-11-16")),
+            ..UpdateEmployeeRequest::new(carlos.id())
+        },
+    )
+    .await
+    .unwrap();
+
+    let december = kit.launch("2026-12");
+    kit.answer(LedgerCommand::AmountChangeRefused {
+        launch_id: december.id(),
+        change_id: december.amount_change_id().unwrap(),
+        code: "settled".to_string(),
+    })
+    .await;
+
+    let december = kit.launch("2026-12");
+    assert_eq!(
+        (december.amount(), december.worked_days()),
+        (110_000, Some(11))
+    );
+    assert_eq!(
+        (december.pending_amount(), december.pending_worked_days()),
+        (None, None)
+    );
+}
+
+/// Salary review, 1: a raise over a waiting recount asks for the new salary of the new days.
+#[tokio::test]
+async fn a_raise_over_a_waiting_recount_keeps_the_new_days() {
+    let kit = Kit::new();
+    let carlos = kit
+        .register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+        .await;
+    kit.register_all().await;
+    for request in [
+        UpdateEmployeeRequest {
+            admitted_on: Some(date("2026-11-16")),
+            ..UpdateEmployeeRequest::new(carlos.id())
+        },
+        UpdateEmployeeRequest {
+            salary: Some(Some(330_000)),
+            ..UpdateEmployeeRequest::new(carlos.id())
+        },
+    ] {
+        kit.update("2026-11-21", request).await.unwrap();
+    }
+
+    let december = kit.launch("2026-12");
+    assert_eq!(december.pending_amount(), Some(165_000));
+    assert_eq!(december.pending_worked_days(), Some(15));
+}
+
+/// Salary review, 3: admitted on 20/11 and terminated on 22/11 pays 3 days of November; the
+/// termination undone, 11 days again.
+#[tokio::test]
+async fn a_termination_in_the_admission_month_pays_only_the_days_between() {
+    let kit = Kit::new();
+    let carlos = kit
+        .register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+        .await;
+    kit.register_all().await;
+
+    let withdrawn = kit.terminate("2026-11-22", &carlos, "2026-11-22").await;
+
+    assert_eq!(withdrawn, ["2027-01"]);
+    let december = kit.launch("2026-12");
+    assert_eq!(
+        (december.pending_amount(), december.pending_worked_days()),
+        (Some(30_000), Some(3))
+    );
+
+    kit.update(
+        "2026-11-23",
+        UpdateEmployeeRequest {
+            terminated_on: Some(None),
+            ..UpdateEmployeeRequest::new(carlos.id())
+        },
+    )
+    .await
+    .unwrap();
+
+    let december = kit.launch("2026-12");
+    assert_eq!(
+        (december.pending_amount(), december.pending_worked_days()),
+        (Some(110_000), Some(11))
+    );
+}
+
+#[tokio::test]
+async fn a_termination_in_another_month_keeps_the_days_of_every_month() {
+    let kit = Kit::new();
+    let carlos = kit
+        .register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+        .await;
+    kit.register_all().await;
+
+    kit.terminate("2026-11-25", &carlos, "2026-12-10").await;
+
+    let (december, january) = (kit.launch("2026-12"), kit.launch("2027-01"));
+    assert_eq!(
+        (december.pending_amount(), december.worked_days()),
+        (None, Some(11))
+    );
+    assert_eq!(
+        (january.pending_amount(), january.worked_days()),
+        (None, Some(31))
+    );
 }
 
 mod edit_amount {
@@ -4358,6 +4495,41 @@ mod raise {
         assert_eq!(list.months[0].reference_month.label(), "2026-10");
         assert_eq!(list.months[0].missing_amount, Some(20_000));
         assert_eq!(list.total_missing, 20_000);
+    }
+
+    /// Salary review, 2: the admission month launched at the full amount, before the days were
+    /// kept, is compared with the full new amount; one with its days, in proportion.
+    #[tokio::test]
+    async fn the_raise_compares_a_paid_month_with_the_days_of_its_own_launch() {
+        for (keeps_days, paid, missing) in [(false, 300_000, 30_000), (true, 110_000, 11_000)] {
+            let kit = Kit::new();
+            kit.register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+                .await;
+            kit.register_all().await;
+            if !keeps_days {
+                let december = kit.launch("2026-12").id();
+                kit.world
+                    .store
+                    .update_launch(december, SalaryLaunch::without_days);
+            }
+            let finance = kit.world.finance().salary_payment(
+                kit.world.company_id,
+                kit.world.carlos_partner,
+                DirectoryPaidSalary {
+                    reference_month: date("2026-11-01"),
+                    origin: "scheduled_salary".to_string(),
+                    amount: paid,
+                    has_settlement: true,
+                },
+            );
+
+            let response = kit
+                .raise_with("2026-12-08", finance, 330_000, Some("2026-11-01"))
+                .await
+                .unwrap();
+
+            assert_eq!(response.paid_at_old_amount.unwrap().total_missing, missing);
+        }
     }
 
     /// The same amount, or only another field, is not a raise.

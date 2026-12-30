@@ -2,6 +2,7 @@ pub mod close;
 pub mod day;
 pub mod get;
 pub mod get_own;
+pub mod notices;
 pub mod reopen;
 
 use std::collections::{HashMap, HashSet};

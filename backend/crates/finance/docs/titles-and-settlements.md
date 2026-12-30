@@ -31,7 +31,7 @@ Exists only inside a `Title`.
 
 | Field | Type | Rules |
 |---|---|---|
-| number | `i16` | 1, 2, 3... in due date order |
+| number | `i16` | 1, 2, 3... in due date order at creation; one appended later to a fixation's receivable takes the next number (`docs/stock-and-pricing.md`) |
 | due_on | `NaiveDate` | |
 | amount | `i64` | cents; greater than 0 |
 | settled | `i64` | the sum of its settlements not removed; never above `amount` |

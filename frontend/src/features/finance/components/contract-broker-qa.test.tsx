@@ -546,7 +546,7 @@ describe("The margin after the commission (AC-12)", () => {
     );
     renderPage(<ContractPage id={CONTRACT_ID} />);
     const broker = (await screen.findByRole("heading", { level: 2, name: "Corretor e comissão" })).closest("section") as HTMLElement;
-    expect(plain(broker)).toContain("Comissão0,50% do valor de cada compra");
+    expect(plain(broker)).toContain("Comissão0,50% do valor bruto de cada compra");
   });
 });
 

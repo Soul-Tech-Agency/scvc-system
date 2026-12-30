@@ -37,7 +37,7 @@ use crate::application::usecases::withdrawal::list::{
 use crate::enterprise::value_objects::calendar;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
-use crate::infra::database::queries::find_planting_expenses;
+use crate::infra::database::queries::{find_general_expenses, find_planting_expenses};
 
 fn next_month(month: NaiveDate) -> NaiveDate {
     month.checked_add_months(Months::new(1)).unwrap()
@@ -1826,26 +1826,149 @@ async fn the_totals_of_the_plantings_equal_their_listed_expenses(pool: PgPool) {
         )
         .await;
     }
+    run(
+        &pool,
+        &format!(
+            "UPDATE finance.titles SET origin = 'employee_payment', origin_id = gen_random_uuid()
+             WHERE planting_id = '{one}' AND kind = 'payable'"
+        ),
+    )
+    .await;
     let mut conn = pool.acquire().await.unwrap();
 
-    let found = find_totals_of_plantings(&mut conn, kit.company_id, &plantings)
+    let found = find_totals_of_plantings(&mut conn, kit.company_id, &plantings, true)
         .await
         .unwrap();
-    let elsewhere = find_totals_of_plantings(&mut conn, Uuid::now_v7(), &plantings)
+    let elsewhere = find_totals_of_plantings(&mut conn, Uuid::now_v7(), &plantings, true)
+        .await
+        .unwrap();
+    let without_payroll = find_totals_of_plantings(&mut conn, kit.company_id, &plantings, false)
         .await
         .unwrap();
 
     let mut listed: BTreeMap<Uuid, i64> = BTreeMap::new();
+    let mut readable: BTreeMap<Uuid, i64> = BTreeMap::new();
     for expense in find_planting_expenses(&pool, kit.company_id, &plantings)
         .await
         .unwrap()
     {
         *listed.entry(expense.planting_id).or_default() += expense.amount;
+        if !expense.payroll {
+            *readable.entry(expense.planting_id).or_default() += expense.amount;
+        }
     }
+    assert_ne!(listed, readable);
+    assert_eq!(
+        without_payroll.into_iter().collect::<BTreeMap<_, _>>(),
+        readable
+    );
     assert_eq!(listed.len(), 2);
     assert!(!listed.contains_key(&unused));
     assert_eq!(found.into_iter().collect::<BTreeMap<_, _>>(), listed);
     assert!(elsewhere.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_inputs(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let company_id = Uuid::now_v7();
+    let bank = account(&pool, company_id, "Banco", 0, "2025-01-01").await;
+    let cash = account(&pool, company_id, "Caixa", 0, "2025-01-01").await;
+    let energy = new_category(&pool, company_id, "Energia", CategoryKind::Expense).await;
+    let wages = new_category(&pool, company_id, "Salários", CategoryKind::Expense).await;
+    let grain = new_category(&pool, company_id, "Grão", CategoryKind::Expense).await;
+    run(
+        &pool,
+        &format!(
+            "UPDATE finance.categories SET is_payroll = true WHERE id = '{wages}';
+             UPDATE finance.categories SET system_key = 'grain_purchase' WHERE id = '{grain}'"
+        ),
+    )
+    .await;
+    let payable = async |category, amount| {
+        let due = [("2026-01-10", amount, 0)];
+        title(&pool, company_id, "payable", category, &due).await
+    };
+    let spent = async |amount, on, category| {
+        entry(&pool, (company_id, bank), "out", amount, on, category).await
+    };
+    let across = [
+        ("2025-08-31", 1, 0),
+        ("2025-09-01", 100, 0),
+        ("2026-04-30", 200, 0),
+    ];
+    title(&pool, company_id, "payable", energy, &across).await;
+    let refunded = spent(4_000, "2025-12-01", energy).await;
+    spent(1, "2026-05-01", energy).await;
+    spent(1, "2025-12-01", wages).await;
+    payable(wages, 1).await;
+    payable(grain, 1).await;
+    entry(&pool, (company_id, bank), "in", 1, "2025-12-01", energy).await;
+    transfer(&pool, company_id, bank, cash, 1, "2025-12-01").await;
+    title(
+        &pool,
+        company_id,
+        "receivable",
+        energy,
+        &[("2026-01-10", 1, 0)],
+    )
+    .await;
+    let (planted, removed, pay_slip) = (
+        payable(energy, 1).await,
+        payable(energy, 1).await,
+        payable(energy, 1).await,
+    );
+    let (inputs, freight, own_freight, marked) = (
+        payable(energy, 1).await,
+        payable(energy, 1).await,
+        payable(energy, 30_000).await,
+        payable(energy, 1).await,
+    );
+    run(
+        &pool,
+        &format!(
+            "UPDATE finance.titles SET planting_id = gen_random_uuid() WHERE id = '{planted}';
+             UPDATE finance.titles SET deleted_at = now() WHERE id = '{removed}';
+             UPDATE finance.titles SET origin = 'employee_payment', origin_id = gen_random_uuid()
+             WHERE id = '{pay_slip}';
+             UPDATE finance.titles SET origin = 'input_purchase', origin_id = gen_random_uuid()
+             WHERE id = '{inputs}';
+             UPDATE finance.titles SET origin = 'freight', origin_id = gen_random_uuid()
+             WHERE id IN ('{freight}', '{own_freight}');
+             INSERT INTO finance.freights
+               (id, company_id, carrier_id, terms, company_pays, created_at)
+             SELECT origin_id, company_id, gen_random_uuid(), 'fob', true, now()
+             FROM finance.titles WHERE id = '{freight}';
+             INSERT INTO finance.input_purchases
+               (id, company_id, supplier_id, purchased_on, category_id, status, created_at,
+                freight_value, freight_id)
+             SELECT gen_random_uuid(), company_id, gen_random_uuid(), '2026-01-05', category_id,
+                    'registered', now(), 1, origin_id
+             FROM finance.titles WHERE id = '{freight}';
+             INSERT INTO finance.shareholder_bill_marks
+               (id, company_id, title_id, partner_id, marked_by, marked_at)
+             VALUES (gen_random_uuid(), '{company_id}', '{marked}', gen_random_uuid(),
+                     gen_random_uuid(), now());
+             INSERT INTO finance.expense_refunds
+               (id, company_id, origin, origin_id, amount, refunded_on, created_at)
+             VALUES (gen_random_uuid(), '{company_id}', 'transaction', '{refunded}', 1000,
+                     '2026-01-02', now())"
+        ),
+    )
+    .await;
+    let (from, to) = (date("2025-09-01"), date("2026-04-30"));
+
+    let found = find_general_expenses(&pool, company_id, from, to)
+        .await
+        .unwrap();
+    let elsewhere = find_general_expenses(&pool, Uuid::now_v7(), from, to)
+        .await
+        .unwrap();
+
+    assert_eq!(found, 100 + 200 + 4_000 + 30_000 - 1_000);
+    assert_eq!(elsewhere, 0);
 }
 
 #[sqlx::test(migrations = false)]

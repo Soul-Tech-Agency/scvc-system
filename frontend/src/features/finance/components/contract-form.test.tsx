@@ -284,7 +284,7 @@ describe("ContractCreatePage, the broker", () => {
     await waitFor(() =>
       expect(
         screen.getAllByText(
-          "O corretor Valdemar ganha 0,50% do valor de cada compra. Ainda não há data de pagamento: as comissões ficam a pagar, sem data.",
+          "O corretor Valdemar ganha 0,50% do valor bruto de cada compra. Ainda não há data de pagamento: as comissões ficam a pagar, sem data.",
         )[0],
       ).toBeInTheDocument(),
     );

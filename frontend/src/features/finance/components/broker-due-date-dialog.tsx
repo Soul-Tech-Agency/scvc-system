@@ -53,7 +53,7 @@ function brokerName(brokerage: ContractBrokerage): string {
 
 export function brokerRateLine(contract: Pick<Contract, "kind">, brokerage: ContractBrokerage): string {
   const terms = rateTerms(brokerage.rate);
-  const rate = terms?.kind === "per_sack" ? `${formatMoney(terms.cents)} por saca` : rateText(brokerage.rate, contract.kind);
+  const rate = terms?.kind === "per_sack" ? `${formatMoney(terms.cents)} por saca` : rateText(brokerage.rate, contract.kind, brokerage.on_net);
   return `Corretor: ${brokerName(brokerage)} · ${rate}`;
 }
 

@@ -12,6 +12,7 @@ pub struct PlantingExpense {
     pub category_name: Option<String>,
     pub date: NaiveDate,
     pub amount: i64,
+    pub payroll: bool,
 }
 
 #[async_trait]
@@ -21,4 +22,12 @@ pub trait FinanceDirectory: Send + Sync {
         company_id: Uuid,
         planting_ids: &[Uuid],
     ) -> Result<Vec<PlantingExpense>, UseCaseError>;
+
+    /// The cents spent in the period that belong to no plantio, never with payroll.
+    async fn general_expenses(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<i64, UseCaseError>;
 }

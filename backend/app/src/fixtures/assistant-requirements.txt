@@ -48,7 +48,6 @@ finance_contract_close contract:update
 finance_contract_link_register contract_link:create
 finance_contract_link_remove contract_link:delete
 finance_contract_link_update contract_link:update
-finance_contract_notice_list contract:read
 finance_contract_register contract:create
 finance_contract_remove contract:delete
 finance_contract_tolerance contract:update
@@ -117,8 +116,8 @@ fiscal_tax_rule_update tax_rule:update
 inventory_harvest_register harvest:create
 inventory_harvest_remove harvest:delete
 inventory_harvest_update harvest:update
-inventory_movement_batch_register movement:create
-inventory_movement_register movement:create
+inventory_movement_batch_register stock_entry_exit:create
+inventory_movement_register stock_entry_exit:create
 inventory_movement_reverse movement:create
 inventory_product_register product:create
 inventory_product_remove product:delete

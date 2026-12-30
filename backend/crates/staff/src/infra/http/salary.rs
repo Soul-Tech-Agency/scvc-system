@@ -459,7 +459,7 @@ pub async fn preview(
                     overdue: month.due_on < today,
                     worked_days: partial_days(
                         month.reference_month,
-                        worked_days(month.reference_month, admitted_on),
+                        worked_days(month.reference_month, admitted_on, None),
                     ),
                 })
                 .collect(),

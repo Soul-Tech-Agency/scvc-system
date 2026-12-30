@@ -38,10 +38,10 @@ The design is ADR 0017 (`docs/adr/0017-payroll-and-employer-charges.md`) with Am
 ## This module's permissions
 
 ```
-payroll:create  payroll:read  payroll:update  payroll_summary:read
+payroll:create  payroll:read  payroll:update  payroll_guide:manage  payroll_summary:read
 ```
 
-`payroll:read` ("Folha") and `payroll_summary:read` are ADR 0016's kernel constants `PAYROLL_READ` and `PAYROLL_SUMMARY_READ`. Every write needs `payroll:read` as well. Linking finance titles to a guide also needs `title:read` (no title oracle). The salary due date (`enterprise/services/calendar.rs`) is the 5th business day from `shared_kernel::calendar`, Monday to Saturday without national holidays, as #74.
+`payroll:read` ("Folha") and `payroll_summary:read` are ADR 0016's kernel constants `PAYROLL_READ` and `PAYROLL_SUMMARY_READ`. Every write needs `payroll:read` as well. Linking finance titles to a guide also needs `title:read` (no title oracle). `payroll_guide:manage` (FOL F13, only an owner grants it) is the accountant's: he records, edits and removes guides, lists and registers revenue codes and reads the month's charges (never `fgts_by_employee`), with no other access; without `title:read` he links only the bills `GET /payroll/guides/payables` offers him, those of a payee with a CNPJ, and any other id answers 404. The salary due date (`enterprise/services/calendar.rs`) is the 5th business day from `shared_kernel::calendar`, Monday to Saturday without national holidays, as #74.
 
 ## Ports
 
@@ -49,9 +49,9 @@ payroll:create  payroll:read  payroll:update  payroll_summary:read
 |---|---|---|
 | `CompanyDirectory` | `kind(company_id)` | `party` company kind |
 | `EmployeeDirectory` | `find_many(company_id, ids)`, `all(company_id)` → id, partner id, registered, job title, admission, termination (not removed); `count_with_cost_center` (0 until P8) | `staff` employee query |
-| `PartnerDirectory` | `find_by_documents(company_id, cpfs)` → id, document, name | `party` partners |
+| `PartnerDirectory` | `find_by_documents(company_id, cpfs)` → id, document, name; `names(ids)`; `company_names(ids)`, only partners with a CNPJ | `party` partners |
 | `FarmingDirectory` | `find_field(company_id, field_id)` → id, name | `farming` fields |
-| `FinanceDirectory` | `titles_by_ids` (total, `is_payroll` category, payee, due date, removed); `employee_payments(partners, months)` (kind, reference month, amount, paid, canceled, adjustment origin); `unlinked_payroll_titles(partners, window)` | `finance` titles and employee payments (partner ids, never staff ids) |
+| `FinanceDirectory` | `titles_by_ids` (total, `is_payroll` category, payee, due date, removed); `employee_payments(partners, months)` (kind, reference month, amount, paid, canceled, adjustment origin); `unlinked_payroll_titles(partners, window)`; `payroll_payables(window)`, the bills a guide can be, never an employee's pay | `finance` titles and employee payments (partner ids, never staff ids) |
 | `FileStorage` | the kernel's storage, keys `payroll/<company_id>/<document_id>` | `app`'s storage |
 | `StagedUploads` | the kernel's staging area: `claim`, `settle`, `release` (passed to `router_with_uploads`) | `app`'s upload sessions (ADR 0029 S1-A) |
 

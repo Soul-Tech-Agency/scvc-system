@@ -1566,6 +1566,47 @@ async fn the_cost_of_each_field_is_per_hectare_and_never_added_up() {
 }
 
 #[tokio::test]
+async fn the_cost_of_a_field_never_carries_payroll_to_who_cannot_read_it() {
+    let world = World::new();
+    let planting_id = Uuid::now_v7();
+    world.sources.change(|figures| {
+        figures.planting_costs = vec![PlantingCost {
+            planting_id,
+            field_name: "Talhão A".to_string(),
+            property_name: None,
+            planted_area_m2: 10_000,
+            applications: 1_000,
+        }];
+        figures.planting_expenses = HashMap::from([(planting_id, 500)]);
+        figures.planting_payroll = HashMap::from([(planting_id, 9_000)]);
+    });
+    let card = ReadyChart::FieldCostPerHectare {
+        harvest: world.soy_harvest,
+    };
+
+    for (permissions, value, notes) in [
+        (&["field_cost:read"][..], "15.00", vec![Note::PayrollHidden]),
+        (
+            &["field_cost:read", "payroll_summary:read"][..],
+            "15.00",
+            vec![Note::PayrollHidden],
+        ),
+        (
+            &["field_cost:read", "payroll:read"][..],
+            "105.00",
+            vec![],
+        ),
+    ] {
+        let chart = evaluated(&world, &world.member(permissions), card)
+            .await
+            .unwrap();
+
+        assert_eq!(bars(&chart).bars[0].1, value);
+        assert_eq!(chart.notes, notes);
+    }
+}
+
+#[tokio::test]
 async fn a_field_name_that_repeats_among_the_bars_has_its_property() {
     let world = World::new();
     let planting = |name: &str, property: Option<&str>, applications| PlantingCost {

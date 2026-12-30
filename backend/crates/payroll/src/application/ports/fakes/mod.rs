@@ -190,6 +190,21 @@ impl PartnerDirectory for FakeDirectories {
             .map(|partner| (partner.id, partner.name.clone()))
             .collect())
     }
+
+    async fn company_names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        Ok(self
+            .partners
+            .get(&company_id)
+            .into_iter()
+            .flatten()
+            .filter(|partner| ids.contains(&partner.id) && partner.document.len() == 14)
+            .map(|partner| (partner.id, partner.name.clone()))
+            .collect())
+    }
 }
 
 #[async_trait]
@@ -249,6 +264,35 @@ impl FinanceDirectory for FakeDirectories {
                         .is_some_and(|partner| partner_ids.contains(&partner))
                     && title.due_on >= from
                     && title.due_on <= to
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn payroll_payables(
+        &self,
+        company_id: Uuid,
+        from: chrono::NaiveDate,
+        to: chrono::NaiveDate,
+    ) -> Result<Vec<FinanceTitle>, UseCaseError> {
+        let paid = |partner: Uuid| {
+            self.payments
+                .get(&company_id)
+                .into_iter()
+                .flatten()
+                .any(|payment| payment.partner_id == partner)
+        };
+        Ok(self
+            .titles
+            .get(&company_id)
+            .into_iter()
+            .flatten()
+            .filter(|title| {
+                title.category_is_payroll
+                    && !title.removed
+                    && title.due_on >= from
+                    && title.due_on <= to
+                    && !title.payee_partner_id.is_some_and(paid)
             })
             .cloned()
             .collect())

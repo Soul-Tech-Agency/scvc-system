@@ -125,6 +125,11 @@ impl FakeStore {
         self.closings.lock().unwrap().clone()
     }
 
+    pub fn update_launch(&self, id: Uuid, change: impl FnOnce(&mut SalaryLaunch)) {
+        let mut launches = self.launches.lock().unwrap();
+        change(launches.iter_mut().find(|row| row.id() == id).unwrap());
+    }
+
     pub fn launches(&self) -> Vec<SalaryLaunch> {
         let mut launches = self.launches.lock().unwrap().clone();
         launches.sort_by_key(|launch| (launch.due_month(), launch.created_at(), launch.id()));

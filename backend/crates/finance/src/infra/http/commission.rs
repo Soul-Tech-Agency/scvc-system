@@ -45,6 +45,9 @@ pub struct CommissionData {
     rate: RateData,
     #[schema(required = true, example = 5_000)]
     value: Option<i64>,
+    /// What is still to pay of it; `null` when it counts in no payable
+    #[schema(required = true, example = 5_000)]
+    open_amount: Option<i64>,
     #[schema(example = "earned")]
     status: String,
     #[schema(required = true, example = "2026-06-30")]
@@ -91,6 +94,7 @@ impl CommissionData {
             earned_on: commission.earned_on(),
             rate: RateData::of(commission.rate()),
             value: commission.value(),
+            open_amount: view.open,
             status: commission.status().as_str().to_string(),
             due_on: brokerage.due_on(),
             title_id: title.map(|title| title.id()),

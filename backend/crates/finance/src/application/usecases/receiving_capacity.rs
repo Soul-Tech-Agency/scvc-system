@@ -432,9 +432,7 @@ impl ReceivingCapacityUseCase {
         }
         let measured_ids: Vec<Uuid> = contracts
             .iter()
-            .filter(|contract| {
-                matches!(contract.pricing(), Pricing::Fixed(_)) || contract.agreed_value().is_some()
-            })
+            .filter(|contract| contract.quantity().is_some() || contract.agreed_value().is_some())
             .map(Contract::id)
             .collect();
         let totals = if measured_ids.is_empty() {
@@ -446,7 +444,7 @@ impl ReceivingCapacityUseCase {
                 .await?
         };
         let mut values = Vec::new();
-        let mut fixations = Vec::new();
+        let mut to_be_fixed = Vec::new();
         for contract in &contracts {
             let own = totals.get(&contract.id()).copied().unwrap_or_default();
             values.extend(contract.missing_value(own.delivered_value));
@@ -456,21 +454,33 @@ impl ReceivingCapacityUseCase {
                         values.push(value_of(missing, price)?);
                     }
                 }
-                Pricing::ToBeFixed => fixations.extend(
+                Pricing::ToBeFixed => to_be_fixed.push((
+                    contract.missing(own.delivered),
                     self.repositories
                         .fixations
                         .of_contract(company_id, contract.id())
                         .await?,
-                ),
+                )),
                 Pricing::BoardPrice => {}
             }
         }
-        if !fixations.is_empty() {
-            let ids: Vec<Uuid> = fixations.iter().map(|fixation| fixation.id()).collect();
+        let ids: Vec<Uuid> = to_be_fixed
+            .iter()
+            .flat_map(|(_, fixations)| fixations.iter().map(|fixation| fixation.id()))
+            .collect();
+        if !ids.is_empty() {
             let used = self.repositories.fixations.used(company_id, &ids).await?;
-            for fixation in &fixations {
-                let free = fixation.quantity() - used.get(&fixation.id()).copied().unwrap_or(0);
-                values.push(value_of(free.max(0), fixation.price_per_sack())?);
+            for (mut left, fixations) in to_be_fixed {
+                for fixation in &fixations {
+                    let mut free = (fixation.quantity()
+                        - used.get(&fixation.id()).copied().unwrap_or(0))
+                    .max(0);
+                    if let Some(left) = &mut left {
+                        free = free.min(*left);
+                        *left -= free;
+                    }
+                    values.push(value_of(free, fixation.price_per_sack())?);
+                }
             }
         }
         sum(values.into_iter())
@@ -541,6 +551,7 @@ mod tests {
     use super::*;
     use crate::application::usecases::contracts_totals::testing::{by_value, delivered_sale_at};
     use crate::application::usecases::fixtures::{Kit, date, sacks};
+    use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
     use crate::application::usecases::service_contract::fixtures::{
         registered, registered_with, request,
     };
@@ -873,6 +884,49 @@ mod tests {
         kit.store_sale(&waiting);
 
         assert_eq!(capacity(&kit).await.contracts_to_deliver, 12_600_000);
+    }
+
+    #[tokio::test]
+    async fn a_fixation_above_the_contract_counts_nothing_once_the_extra_load_is_undone() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        kit.fixation(&contract, 1_000, 6_000, "2026-03-01");
+        kit.fixation(&contract, 50, 7_000, "2026-03-02");
+        let link = async |sale: Uuid| {
+            UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    UpdateSaleRequest {
+                        id: sale,
+                        buyer_id: None,
+                        price_per_sack: None,
+                        contract_id: Some(contract.id()),
+                        due_on: None,
+                        version: None,
+                        confirm_end_allocations: None,
+                        confirm_over_contract: None,
+                    },
+                )
+                .await
+                .unwrap();
+        };
+        link(kit.sale(kit.buyer, 400, "2026-03-05T15:00:00Z").id()).await;
+        assert_eq!(capacity(&kit).await.contracts_to_deliver, 600 * 6_000);
+
+        link(kit.sale(kit.buyer, 600, "2026-03-06T15:00:00Z").id()).await;
+        let extra = kit.sale(kit.buyer, 50, "2026-03-07T15:00:00Z").id();
+        link(extra).await;
+        kit.store
+            .seed(|state| state.sales.retain(|sale| sale.id() != extra));
+
+        assert_eq!(capacity(&kit).await.contracts_to_deliver, 0);
     }
 
     #[tokio::test]

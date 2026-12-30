@@ -74,8 +74,11 @@ Exported in `pub const PERMISSIONS`:
 product:create  product:read  product:update  product:delete
 harvest:create  harvest:read  harvest:update  harvest:delete
 movement:create  movement:read
+stock_entry_exit:create
 stock_balance:read
 ```
+
+`movement:create` implies `stock_entry_exit:create` (Who registers what in `docs/movements.md`).
 
 ## Tables
 

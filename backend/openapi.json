@@ -13443,7 +13443,7 @@
         },
         "responses": {
           "200": {
-            "description": "The notice leaves the bell until more loads add to it",
+            "description": "The notice leaves the bell until its quantity changes",
             "content": {
               "application/json": {
                 "schema": {
@@ -13493,7 +13493,7 @@
             }
           },
           "422": {
-            "description": "A `kind` other than `over`, `outside_period`, or `removed` (`invalid`, `kind`)",
+            "description": "A `kind` other than `over`, `outside_period`, or `removed` (`invalid`, `kind`), or no `quantity` above 0 for the first two (`invalid`, `quantity`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20737,7 +20737,7 @@
             }
           },
           "409": {
-            "description": "The employee was changed at the same time (`conflict`)",
+            "description": "The employee was changed at the same time (`conflict`), or a termination in the admission month while that month is still being launched (`salary_launch_pending`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -28106,7 +28106,7 @@
             }
           },
           "403": {
-            "description": "Missing `input_purchase:create` (`forbidden`)",
+            "description": "Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -34677,7 +34677,7 @@
           }
         ],
         "requestBody": {
-          "description": "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit`, a `transfer` with purpose `correction` (its origin line), or an `adjustment` with direction `decrease` that would leave a partner's balance (any product) below zero needs `confirm_negative_balance: true` (the balance then goes negative); an integration key or an assistant connection cannot confirm it on a correction or a decrease (the assistant confirms those through its stock batch). `price_per_sack` is only for a `sale` of grain, needs `sale:update`, and prices the sale in place of the lousa plus the markup",
+          "description": "One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `stock_entry_exit:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit`, a `transfer` with purpose `correction` (its origin line), or an `adjustment` with direction `decrease` that would leave a partner's balance (any product) below zero needs `confirm_negative_balance: true` (the balance then goes negative); an integration key or an assistant connection cannot confirm it on a correction or a decrease (the assistant confirms those through its stock batch). `price_per_sack` is only for a `sale` of grain, needs `sale:update`, and prices the sale in place of the lousa plus the markup. `stock_entry_exit:create` allows entries, exits, sales and transfers between companies; an `adjustment`, a `loss` and a `correction` need `movement:create`, which includes it, and a `correction` between a partner and the company's own stock is only for the owner, with a `reason`",
           "content": {
             "application/json": {
               "schema": {
@@ -34729,7 +34729,7 @@
             }
           },
           "403": {
-            "description": "Missing `movement:create` here or in the destination company, a destination company that does not exist, a transfer between companies by an integration key, or `price_per_sack` without `sale:update` (`forbidden`)",
+            "description": "Missing `stock_entry_exit:create` here or in the destination company, an adjustment, a loss or a correction without `movement:create`, a correction between a partner and the company by someone who is not the owner, a destination company that does not exist, a transfer between companies by an integration key, or `price_per_sack` without `sale:update` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -34846,7 +34846,7 @@
             }
           },
           "403": {
-            "description": "Missing `movement:create`, an item with `price_per_sack` without `sale:update`, or an integration key (`forbidden`)",
+            "description": "Missing `stock_entry_exit:create`, an item refused as on `POST /movements`, an item with `price_per_sack` without `sale:update`, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -34960,7 +34960,7 @@
             }
           },
           "403": {
-            "description": "Missing `movement:create`, an item with `price_per_sack` without `sale:update`, a read-only assistant connection, or an integration key (`forbidden`)",
+            "description": "Missing `stock_entry_exit:create`, an item refused as on `POST /movements`, an item with `price_per_sack` without `sale:update`, a read-only assistant connection, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -35011,6 +35011,86 @@
           },
           "503": {
             "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/movements/changes": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "inventory_stock_change_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest. Not paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockChangeListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner, signed in (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The audit could not be read (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -42343,7 +42423,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll_summary:read` and `payroll:read` (`forbidden`)",
+            "description": "Missing `payroll_summary:read`, `payroll:read` and `payroll_guide:manage` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42940,7 +43020,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll:create` or `payroll:read`, or `title:read` when it links titles (`forbidden`)",
+            "description": "Missing `payroll_guide:manage`, or `payroll:create` and `payroll:read`, with `title:read` when it links titles (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42950,7 +43030,7 @@
             }
           },
           "404": {
-            "description": "A title or revenue code of another company or missing (`not_found`)",
+            "description": "A title or revenue code of another company or missing, or a title the member's list doesn't offer (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42971,6 +43051,99 @@
           },
           "422": {
             "description": "A personnel title outside a payroll category (`guide_category_not_payroll`), a Funrural/other title in one (`guide_category_payroll`), or invalid data (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/payroll/guides/payables": {
+      "get": {
+        "tags": [
+          "payroll"
+        ],
+        "operationId": "payroll_guide_payables",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "competence",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-10-01"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without `title:read`, only the ones of a payee with a CNPJ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuidePayableListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `payroll_guide:manage`, or `payroll:read` and `title:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid competência (`invalid`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43054,7 +43227,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll:update` or `payroll:read` (`forbidden`)",
+            "description": "Missing `payroll_guide:manage`, or `payroll:update` and `payroll:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43164,7 +43337,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll:update` or `payroll:read`, or `title:read` when it links titles (`forbidden`)",
+            "description": "Missing `payroll_guide:manage`, or `payroll:update` and `payroll:read`, with `title:read` when it links titles (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43174,7 +43347,7 @@
             }
           },
           "404": {
-            "description": "No such guide, title or code (`not_found`)",
+            "description": "No such guide or code, or a title that is missing or that the member's list doesn't offer (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -44307,7 +44480,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll:read` (`forbidden`)",
+            "description": "Missing `payroll:read` and `payroll_guide:manage` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -44388,7 +44561,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll:create` or `payroll:read` (`forbidden`)",
+            "description": "Missing `payroll_guide:manage`, or `payroll:create` and `payroll:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -71966,6 +72139,82 @@
         ]
       }
     },
+    "/time-sheets/notices": {
+      "get": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_time_sheet_notices",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the bell tells who edits the Ponto: the incomplete days of the last 30 days in months not closed (an Entrada open for more than 24 hours), one per employee and day; and the adjustments and month closings that someone made on his own punches in the last 7 days, newest first, at most 100 of each, without the caller's own; not paginated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimeSheetNoticesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `time_punch:update` or `time_punch:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/titles": {
       "get": {
         "tags": [
@@ -79002,6 +79251,13 @@
       "BrokerageBody": {
         "type": "object",
         "properties": {
+          "on_net": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "A percentage on the net value (less the taxes withheld); purchase contracts only"
+          },
           "broker_id": {
             "type": [
               "string",
@@ -82260,6 +82516,26 @@
           }
         }
       },
+      "CommissionPaymentBody": {
+        "type": "object",
+        "required": [
+          "commission_id",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above zero and at most what is still open of the commission",
+            "example": 5000
+          },
+          "commission_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "CommissionData": {
         "type": "object",
         "required": [
@@ -82278,6 +82554,7 @@
           "origin_sale_id",
           "earned_on",
           "rate",
+          "open_amount",
           "value",
           "status",
           "due_on",
@@ -82347,6 +82624,15 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "open_amount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What is still to pay of it; `null` when it counts in no payable",
+            "example": 5000
           },
           "origin": {
             "type": "string",
@@ -83569,6 +83855,7 @@
       "ContractBrokerageData": {
         "type": "object",
         "required": [
+          "on_net",
           "id",
           "broker_id",
           "broker_name",
@@ -83581,6 +83868,10 @@
           "title_has_settlements"
         ],
         "properties": {
+          "on_net": {
+            "type": "boolean",
+            "description": "A percentage taken on the net value instead of the gross"
+          },
           "broker_id": {
             "type": "string",
             "format": "uuid"
@@ -84237,6 +84528,14 @@
         "properties": {
           "kind": {
             "type": "string"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Grams on the notice the person saw; required for `over` and `outside_period`."
           }
         },
         "additionalProperties": false
@@ -91644,6 +91943,51 @@
           }
         }
       },
+      "GuidePayableData": {
+        "type": "object",
+        "required": [
+          "id",
+          "payee_name",
+          "due_on",
+          "total"
+        ],
+        "properties": {
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for a bill with no payee."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 40903
+          }
+        }
+      },
+      "GuidePayableListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuidePayableData"
+            }
+          }
+        }
+      },
       "GuideTitleBody": {
         "type": "object",
         "required": [
@@ -91941,12 +92285,28 @@
           "crop",
           "season",
           "rows",
-          "totals"
+          "totals",
+          "applications_total",
+          "used_outside_fields",
+          "general_expenses",
+          "payroll_hidden"
         ],
         "properties": {
+          "applications_total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The products of the plantios' applications. With `used_outside_fields`, the harvest's costs.",
+            "example": 50000
+          },
           "crop": {
             "type": "string",
             "example": "soybean"
+          },
+          "general_expenses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The expenses dated in the safra that are of no plantio, never payroll. In no other figure.",
+            "example": 23000
           },
           "harvest_id": {
             "type": "string",
@@ -91955,6 +92315,10 @@
           "harvest_name": {
             "type": "string",
             "example": "Soja 2025/26"
+          },
+          "payroll_hidden": {
+            "type": "boolean",
+            "description": "The person can't read payroll: its expenses are in no figure, whether or not there are any."
           },
           "rows": {
             "type": "array",
@@ -91971,6 +92335,12 @@
           },
           "totals": {
             "$ref": "#/components/schemas/PlantingFiguresData"
+          },
+          "used_outside_fields": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The products used in the safra without an application. In no other figure.",
+            "example": 7000
           }
         }
       },
@@ -92718,6 +93088,31 @@
           "partner_type": {
             "type": "string",
             "example": "producer"
+          }
+        }
+      },
+      "IncompleteDayData": {
+        "type": "object",
+        "required": [
+          "employee_id",
+          "employee_name",
+          "date"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "employee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employee_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "José da Silva"
           }
         }
       },
@@ -97549,6 +97944,87 @@
           }
         }
       },
+      "OwnAdjustmentData": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_name",
+          "kind",
+          "before",
+          "after",
+          "reason",
+          "adjusted_at"
+        ],
+        "properties": {
+          "adjusted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The time after; `null` when the punch was disregarded"
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "The time before; the time disregarded; `null` when the punch was added"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AdjustmentKindData"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "José da Silva"
+          }
+        }
+      },
+      "OwnClosingData": {
+        "type": "object",
+        "required": [
+          "id",
+          "user_name",
+          "month",
+          "closed_at"
+        ],
+        "properties": {
+          "closed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-10"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "José da Silva"
+          }
+        }
+      },
       "OwnSheetMeta": {
         "type": "object",
         "required": [
@@ -100202,7 +100678,8 @@
               "applications",
               "expenses",
               "applications_total",
-              "expenses_total"
+              "expenses_total",
+              "payroll_hidden"
             ],
             "properties": {
               "applications": {
@@ -100226,6 +100703,10 @@
                 "type": "integer",
                 "format": "int64",
                 "example": 1200000
+              },
+              "payroll_hidden": {
+                "type": "boolean",
+                "description": "The person can't read payroll: its expenses are in no figure, whether or not there are any."
               },
               "planting": {
                 "$ref": "#/components/schemas/PlantingData"
@@ -105690,6 +106171,13 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "without_charge": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true` for grain given from one partner to another without money: a `correction` between two\npartners, in the same harvest, with a `reason`."
           }
         }
       },
@@ -106132,6 +106620,10 @@
           "purchased_on"
         ],
         "properties": {
+          "confirm_over_contract": {
+            "type": "boolean",
+            "description": "Required (`true`) to buy above what the purchase contract still has"
+          },
           "confirm_negative_balance": {
             "type": "boolean",
             "description": "Required (`true`) to register a purchase that leaves the producer's balance below zero."
@@ -106718,6 +107210,13 @@
             "type": "integer",
             "format": "int64",
             "example": 1098000
+          },
+          "commissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionPaymentBody"
+            },
+            "description": "On a broker's payable only: the commissions this payment settles. `amount` is their sum"
           },
           "card_id": {
             "type": [
@@ -114273,6 +114772,72 @@
           }
         }
       },
+      "StockChangeData": {
+        "type": "object",
+        "required": [
+          "movement_id",
+          "kind",
+          "without_charge",
+          "product_name",
+          "reason",
+          "registered_by_name",
+          "registered_at"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MovementKind",
+            "description": "`loss`, `adjustment` or `transfer` (a correction)"
+          },
+          "movement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Personal field"
+          },
+          "registered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "registered_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for an integration key"
+          },
+          "without_charge": {
+            "type": "boolean",
+            "description": "Grain given from one partner to another without money"
+          }
+        }
+      },
+      "StockChangeListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockChangeData"
+            },
+            "description": "Newest first"
+          }
+        }
+      },
       "StockStatusData": {
         "type": "string",
         "enum": [
@@ -116892,6 +117457,45 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DayEmployeeData"
+            }
+          }
+        }
+      },
+      "TimeSheetNoticesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TimeSheetNoticesData"
+          }
+        }
+      },
+      "TimeSheetNoticesData": {
+        "type": "object",
+        "required": [
+          "incomplete",
+          "own_adjustments",
+          "own_closings"
+        ],
+        "properties": {
+          "incomplete": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncompleteDayData"
+            }
+          },
+          "own_adjustments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnAdjustmentData"
+            }
+          },
+          "own_closings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnClosingData"
             }
           }
         }
@@ -120292,6 +120896,10 @@
       "UpdatePurchaseBody": {
         "type": "object",
         "properties": {
+          "confirm_over_contract": {
+            "type": "boolean",
+            "description": "Required (`true`) to price by a purchase contract with less left than the quantity"
+          },
           "contract": {
             "oneOf": [
               {

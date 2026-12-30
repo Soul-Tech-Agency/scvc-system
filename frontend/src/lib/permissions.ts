@@ -23,6 +23,9 @@ export function hasAnyPermission(membership: Membership | null | undefined): boo
   return (membership.effective_permissions ?? membership.permissions).length > 0;
 }
 
+export const EVERY_MOVEMENT_CREATE = "movement:create";
+export const REGISTER_MOVEMENT = ["stock_entry_exit:create", EVERY_MOVEMENT_CREATE] as const;
+
 export const SHARED_ACCOUNT_USE = "shared_account:use";
 export const SHARED_ACCOUNT_USE_LABEL = "Usar conta de outra companhia";
 
@@ -43,6 +46,15 @@ export const MANUAL_TICKET_PERMISSION: OwnerGrantedPermission = {
   label: MANUAL_TICKET_CREATE_LABEL,
 };
 
+export const PAYROLL_GUIDE_MANAGE = "payroll_guide:manage";
+
+export const PAYROLL_GUIDE_PERMISSION: OwnerGrantedPermission = {
+  code: PAYROLL_GUIDE_MANAGE,
+  label: "Registrar as guias de encargos da folha",
+  description:
+    "Registra as guias de FGTS, INSS e IRRF do mês e as vincula às contas a pagar. Vê os totais dos encargos, sem ver a folha nem o salário de ninguém.",
+};
+
 export const SHAREHOLDER_PERMISSIONS: readonly OwnerGrantedPermission[] = [
   {
     code: SHAREHOLDER_ACCOUNT_READ,
@@ -61,6 +73,7 @@ export function isOwnerGrantedPermission(code: string): boolean {
   return (
     code === SHARED_ACCOUNT_USE ||
     code === MANUAL_TICKET_CREATE ||
+    code === PAYROLL_GUIDE_MANAGE ||
     SHAREHOLDER_PERMISSIONS.some((permission) => permission.code === code)
   );
 }
@@ -78,6 +91,7 @@ export const RESOURCE_LABELS: Readonly<Record<string, string>> = {
   product: "Produtos",
   harvest: "Safras",
   movement: "Movimentos",
+  stock_entry_exit: "Entradas e saídas de estoque",
   stock_balance: "Saldos de estoque",
   request_record: "Registros de requisições",
   change_record: "Registros de alterações",
@@ -147,6 +161,9 @@ const ACTION_LABEL_OVERRIDES: Readonly<
 };
 
 export const RESOURCE_HINTS: Readonly<Record<string, string>> = {
+  movement:
+    "Criar inclui perda, ajuste, correção, transferência sem cobrança e estorno, além de Entradas e saídas de estoque.",
+  stock_entry_exit: "Só entrada, saída, venda por transferência e transferência para outra companhia.",
   purchase_request: "Pedir e acompanhar. Remover cancela o pedido. Não mostra preços.",
   quote: "Preços das lojas e a compra. Editar também escolhe a loja, marca a compra e a desfaz. Dê Ver junto.",
   purchase_approval: "Criar aprova ou não aprova a compra.",
@@ -212,6 +229,7 @@ export function permissionLabel(code: string): string {
   if (extra) return extra.label;
   if (code === SHARED_ACCOUNT_USE) return SHARED_ACCOUNT_USE_LABEL;
   if (code === MANUAL_TICKET_CREATE) return MANUAL_TICKET_CREATE_LABEL;
+  if (code === PAYROLL_GUIDE_MANAGE) return PAYROLL_GUIDE_PERMISSION.label;
   const shareholder = SHAREHOLDER_PERMISSIONS.find((permission) => permission.code === code);
   if (shareholder) return shareholder.label;
   const parsed = parsePermission(code);
@@ -271,11 +289,12 @@ export function permissionLines(permissions: readonly string[]): string[] {
   );
   const extras = EXTRA_PERMISSIONS.filter((extra) => permissions.includes(extra.code)).map((extra) => extra.label);
   const manual = permissions.includes(MANUAL_TICKET_CREATE) ? [MANUAL_TICKET_CREATE_LABEL] : [];
+  const guides = permissions.includes(PAYROLL_GUIDE_MANAGE) ? [PAYROLL_GUIDE_PERMISSION.label] : [];
   const shared = permissions.includes(SHARED_ACCOUNT_USE) ? [SHARED_ACCOUNT_USE_LABEL] : [];
   const shareholder = SHAREHOLDER_PERMISSIONS.filter((permission) => permissions.includes(permission.code)).map(
     (permission) => permission.label,
   );
-  return [...lines, ...extras, ...manual, ...shared, ...shareholder];
+  return [...lines, ...extras, ...manual, ...guides, ...shared, ...shareholder];
 }
 
 export type AppModule =
@@ -320,6 +339,7 @@ export const RESOURCE_MODULES: Readonly<Record<string, AppModule>> = {
   product: "inventory",
   harvest: "inventory",
   movement: "inventory",
+  stock_entry_exit: "inventory",
   stock_balance: "inventory",
   request_record: "audit",
   change_record: "audit",

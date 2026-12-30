@@ -254,6 +254,32 @@ describe("PurchasePage", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("asks before pricing above the contract and sends the confirmation", async () => {
+    serveNoInvoices();
+    servePurchase(() => pending);
+    serveBoardPrices(() => [aBoardPrice({ effective_at: "2026-03-08T11:00:00Z" })]);
+    const bodies: unknown[] = [];
+    const question = "Esta compra passa a quantidade do contrato 004/2026 em 60 kg (1,00 sc). Confirme para lançar assim.";
+    server.use(
+      http.patch("/purchases/{id}", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return bodies.length === 1
+          ? response(422).json(errorBody("allocation_over_contract", question))
+          : response(200).json({ data: aPurchase({ ...pending, status: "priced" }) });
+      }),
+    );
+    renderPage(<PurchasePage id={PURCHASE_ID} />);
+    const dialog = await openPriceDialog();
+    await within(dialog).findByText(/^Lousa usada: R\$/);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Definir preço" }));
+
+    const confirm = await screen.findByRole("alertdialog", { name: "Lançar acima do contrato?" });
+    await userEvent.click(within(confirm).getByRole("button", { name: "Lançar assim mesmo" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ confirm_over_contract: true });
+  });
+
   it("keeps contracts out of the price of a purchase without safra", async () => {
     serveNoInvoices();
     servePurchase(() => aPurchase({ ...pending, harvest_id: null, harvest_name: null }));

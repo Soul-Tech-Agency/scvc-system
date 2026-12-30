@@ -200,3 +200,7 @@ Decided by the user, 2026-10-26 (`docs/product/features/farm-vs-grain-merchant.m
 ## A paid broker replaced or removed (K3)
 
 On saving the contract, with a payment on the broker's bill and `title:read`: dialog "O corretor já recebeu parte", "{nome} ainda tem {R$} a receber neste contrato.". With a fixed amount: "Pagar ao corretor atual" (marked), "Não pagar", "Passar para o novo corretor" (only when replacing; his fixed amount becomes what is left); the last two ask "Motivo". Buttons "Cancelar" and "Continuar".
+
+## Percentage on the gross or the net
+
+COR K10 (user, 2026-12-29). On a purchase contract with "Percentual", "Percentual sobre": "Valor bruto" (default) or "Valor líquido" ("Menos os impostos retidos na compra."). The commission's sentence and the contract page say "do valor bruto de cada compra" or "do valor líquido de cada compra"; contracts made before the rule say bruto. A sale has no choice.

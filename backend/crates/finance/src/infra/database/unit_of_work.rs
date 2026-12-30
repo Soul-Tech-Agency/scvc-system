@@ -2639,8 +2639,8 @@ async fn write_brokerage(
             sqlx::query(
                 "INSERT INTO finance.brokerages
                    (id, company_id, contract_id, broker_id, rate_kind, rate_value, due_on, ended_at,
-                    created_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                    created_at, on_net)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
             )
             .bind(brokerage.id())
             .bind(brokerage.company_id())
@@ -2651,6 +2651,7 @@ async fn write_brokerage(
             .bind(brokerage.due_on())
             .bind(brokerage.ended_at())
             .bind(brokerage.created_at())
+            .bind(brokerage.on_net())
             .execute(&mut *conn)
             .await
             .map_err(write_error)?;
@@ -2658,7 +2659,8 @@ async fn write_brokerage(
         Stored::Changed(brokerage) => {
             let updated = sqlx::query(
                 "UPDATE finance.brokerages
-                 SET broker_id = $3, rate_kind = $4, rate_value = $5, due_on = $6, ended_at = $7
+                 SET broker_id = $3, rate_kind = $4, rate_value = $5, due_on = $6, ended_at = $7,
+                     on_net = $8
                  WHERE id = $1 AND company_id = $2",
             )
             .bind(brokerage.id())
@@ -2668,6 +2670,7 @@ async fn write_brokerage(
             .bind(brokerage.rate().stored_value())
             .bind(brokerage.due_on())
             .bind(brokerage.ended_at())
+            .bind(brokerage.on_net())
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "brokerages")?;
@@ -3216,6 +3219,20 @@ impl PgUnitOfWork {
             {
                 write_settlement(&mut tx, change).await?;
             }
+        }
+        for mark in &changes.commission_marks {
+            sqlx::query(
+                "INSERT INTO finance.settlement_commissions
+                   (settlement_id, commission_id, company_id, amount)
+                 VALUES ($1, $2, $3, $4)",
+            )
+            .bind(mark.settlement_id)
+            .bind(mark.commission_id)
+            .bind(mark.company_id)
+            .bind(mark.amount)
+            .execute(&mut *tx)
+            .await
+            .map_err(write_error)?;
         }
         lock_changed_transactions(&mut tx, &changes.transactions).await?;
         invalidate_matches(&mut tx, &changes.transactions).await?;

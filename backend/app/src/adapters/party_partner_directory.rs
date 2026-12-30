@@ -6,6 +6,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 const SEARCH_LIMIT: u32 = 200;
+const CNPJ_LENGTH: usize = 14;
 
 pub struct PartyPartnerDirectory {
     pool: PgPool,
@@ -261,6 +262,28 @@ impl payroll::PartnerDirectory for PartyPartnerDirectory {
             .await?
             .into_iter()
             .filter(|partner| ids.contains(&partner.id))
+            .map(|partner| (partner.id, partner.name))
+            .collect())
+    }
+
+    async fn company_names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, UseCaseError> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(party::find_employee_partners(&self.pool, company_id, ids)
+            .await?
+            .into_iter()
+            .filter(|partner| {
+                ids.contains(&partner.id)
+                    && partner
+                        .document
+                        .as_ref()
+                        .is_some_and(|document| document.len() == CNPJ_LENGTH)
+            })
             .map(|partner| (partner.id, partner.name))
             .collect())
     }
@@ -528,6 +551,29 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[sqlx::test]
+    async fn payroll_names_only_the_payees_with_a_cnpj_for_the_guides(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let person = partner_of(&pool, ana, company_id, "João da Silva", "39053344705").await;
+        let agency = partner_of(&pool, ana, company_id, "Receita Fictícia", "11444777000161").await;
+        let directory = PartyPartnerDirectory::new(pool);
+
+        let names =
+            payroll::PartnerDirectory::company_names(&directory, company_id, &[person, agency])
+                .await
+                .unwrap();
+        let elsewhere =
+            payroll::PartnerDirectory::company_names(&directory, Uuid::now_v7(), &[agency])
+                .await
+                .unwrap();
+
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[&agency], "Receita Fictícia");
+        assert!(elsewhere.is_empty());
     }
 
     #[sqlx::test]

@@ -867,6 +867,7 @@ mod tests {
                 quantity: sale.quantity(),
                 gross: sale.value(),
                 alternate: None,
+                withheld: 0,
             },
         )
         .unwrap()

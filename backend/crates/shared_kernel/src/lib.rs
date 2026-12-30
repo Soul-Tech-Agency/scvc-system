@@ -29,8 +29,8 @@ pub use actor::{Actor, AssistantConfirmation, AssistantReach, Caller, CallerKind
 pub use clock::now;
 pub use error::{
     Detailed, DetailedStatus, DomainError, ErrorDuplicateTitle, ErrorOpenAccount,
-    ErrorOverContract, PathMessage,
-    PeriodScope, RepositoryError, RunFailures, StockShortfall, UseCaseError,
+    ErrorOverContract, PathMessage, PeriodScope, RepositoryError, RunFailures, StockShortfall,
+    UseCaseError,
 };
 pub use pagination::{Page, PageMeta, PageRequest};
 #[cfg(feature = "postgres")]

@@ -38,6 +38,10 @@ export const BROKER_TEXTS = {
   fixed: "Valor da comissão",
   per: "por saca",
   dueOn: "Data de pagamento ao corretor",
+  base: "Percentual sobre",
+  gross: "Valor bruto",
+  net: "Valor líquido",
+  netHelp: "Menos os impostos retidos na compra.",
   dueOnHelp:
     "Deixe em branco se o corretor vai receber depois, por exemplo no fim da safra. Sem data, as comissões ficam «a pagar, sem data» e a conta a pagar só nasce quando você definir a data.",
   shown: "Campos do corretor mostrados",
@@ -52,7 +56,15 @@ export const BROKER_TEXTS = {
   paidRemoved: "A comissão deste corretor já tem pagamento.",
 };
 
-export const BROKER_FIELDS = ["broker", "rateKind", "ratePerSack", "ratePercent", "rateFixed", "brokerDueOn"] as const;
+export const BROKER_FIELDS = [
+  "broker",
+  "rateKind",
+  "ratePerSack",
+  "ratePercent",
+  "rateFixed",
+  "brokerDueOn",
+  "brokerBase",
+] as const;
 
 type ContractForm = UseFormReturn<ContractFormInput, unknown, ContractFormValues>;
 
@@ -107,7 +119,7 @@ export function ContractBrokerFields({
   const dateReady = typedDate === "" || dueOn !== null;
   const sentence =
     broker && brokerName && terms && dateReady
-      ? commissionSentence({ broker: brokerName, terms, contractKind: kind, dueOn })
+      ? commissionSentence({ broker: brokerName, terms, contractKind: kind, dueOn, onNet: values.brokerBase === "net" })
       : "";
   const paidRemoved = removesPaidBroker(current, broker);
   const polite = usePoliteText(paidRemoved ? [BROKER_TEXTS.paidRemoved, sentence].filter(Boolean).join(" ") : sentence);
@@ -255,6 +267,18 @@ export function ContractBrokerFields({
                   )}
                 />
               )}
+              {rateKind === "percentage" && kind === "purchase" ? (
+                <RadioField
+                  control={form.control}
+                  name="brokerBase"
+                  legend={BROKER_TEXTS.base}
+                  options={[
+                    { value: "gross", label: BROKER_TEXTS.gross },
+                    { value: "net", label: BROKER_TEXTS.net, description: BROKER_TEXTS.netHelp },
+                  ]}
+                  className="md:grid-cols-2"
+                />
+              ) : null}
               {dateLocked && brokerage ? (
                 <div className="flex flex-col gap-1">
                   <LabeledValueList>

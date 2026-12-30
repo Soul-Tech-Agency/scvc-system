@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
 use crate::application::ports::fakes::harvest_catalog::FakeHarvestCatalog;
 use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+use crate::application::ports::fakes::stock_directory::FakeStockDirectory;
 use crate::application::ports::harvest_catalog::CatalogHarvest;
 use crate::application::repositories::fakes::store::FakeStore;
 use crate::application::usecases::harvest_record::HarvestRecordDeps;
@@ -34,6 +35,7 @@ pub struct World {
     pub harvests: Arc<FakeHarvestCatalog>,
     pub finance: Arc<FakeFinanceDirectory>,
     pub partners: Arc<FakePartnerDirectory>,
+    pub stock: Arc<FakeStockDirectory>,
 }
 
 impl World {
@@ -44,6 +46,7 @@ impl World {
             harvests: Arc::new(FakeHarvestCatalog::default()),
             finance: Arc::new(FakeFinanceDirectory::default()),
             partners: Arc::new(FakePartnerDirectory::default()),
+            stock: Arc::new(FakeStockDirectory::default()),
         }
     }
 

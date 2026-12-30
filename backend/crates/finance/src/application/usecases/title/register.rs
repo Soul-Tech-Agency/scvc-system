@@ -123,7 +123,8 @@ impl RegisterTitleUseCase {
         )
         .await?;
         if !request.confirm_duplicate
-            && let Some(refusal) = repeated(&self.repositories, actor, &NewTitle::of(&title)).await?
+            && let Some(refusal) =
+                repeated(&self.repositories, actor, &NewTitle::of(&title)).await?
         {
             return Err(refusal);
         }
@@ -227,11 +228,7 @@ mod tests {
         let saved = usecase.handle(&kit.owner(), same()).await.unwrap();
 
         let shown = repeated_ones(usecase.handle(&kit.owner(), same()).await);
-        let hidden = repeated_ones(
-            usecase
-                .handle(&kit.member(&["title:create"]), same())
-                .await,
-        );
+        let hidden = repeated_ones(usecase.handle(&kit.member(&["title:create"]), same()).await);
 
         let expected = ErrorDuplicateTitle {
             id: Some(saved.data.title.id()),

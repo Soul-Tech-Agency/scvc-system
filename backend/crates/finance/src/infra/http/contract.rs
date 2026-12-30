@@ -29,7 +29,9 @@ use crate::application::usecases::contract::register::{
 use crate::application::usecases::contract::remove::{
     RemoveContractRequest, RemoveContractUseCase,
 };
-use crate::application::usecases::contract::reopen::{ReopenContractRequest, ReopenContractUseCase};
+use crate::application::usecases::contract::reopen::{
+    ReopenContractRequest, ReopenContractUseCase,
+};
 use crate::application::usecases::contract::tolerate::{
     SetTolerancePercentRequest, SetTolerancePercentUseCase, TolerateContractRequest,
     TolerateContractUseCase,
@@ -73,6 +75,8 @@ pub struct BrokerageBody {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<NaiveDate>, example = "2026-06-30")]
     due_on: Option<Option<NaiveDate>>,
+    /// A percentage on the net value (less the taxes withheld); purchase contracts only
+    on_net: Option<bool>,
 }
 
 impl BrokerageBody {
@@ -81,6 +85,7 @@ impl BrokerageBody {
             broker_id: self.broker_id,
             rate: self.rate.map(RateBody::input),
             due_on: self.due_on,
+            on_net: self.on_net,
         }
     }
 }
@@ -283,6 +288,8 @@ pub struct ContractBrokerageData {
     #[schema(required = true, example = "Valdemar")]
     broker_name: Option<String>,
     rate: RateData,
+    /// A percentage taken on the net value instead of the gross
+    on_net: bool,
     #[schema(required = true, example = "2026-06-30")]
     due_on: Option<NaiveDate>,
     #[schema(required = true, example = 9_575)]
@@ -307,6 +314,7 @@ impl ContractBrokerageData {
             broker_id: brokerage.broker_id(),
             broker_name: labels.partner(brokerage.broker_id()).map(str::to_string),
             rate: RateData::of(brokerage.rate()),
+            on_net: brokerage.on_net(),
             due_on: brokerage.due_on(),
             commissions_total: owed.map(|owed| owed.commissions_total),
             title_id: payable.map(|title| title.id()),
@@ -795,6 +803,8 @@ pub struct ContractNoticeListBody {
 #[serde(deny_unknown_fields)]
 pub struct ContractNoticeBody {
     kind: String,
+    /// Grams on the notice the person saw; required for `over` and `outside_period`.
+    quantity: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -847,12 +857,12 @@ pub async fn notices(
     params(("id" = Uuid, Path, description = "The contract's id")),
     request_body = ContractNoticeBody,
     responses(
-        (status = 200, description = "The notice leaves the bell until more loads add to it", body = ContractNoticeSeenBody),
+        (status = 200, description = "The notice leaves the bell until its quantity changes", body = ContractNoticeSeenBody),
         (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `contract:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "Not answered today: a notice that is gone answers 200", body = ErrorBody),
-        (status = 422, description = "A `kind` other than `over`, `outside_period`, or `removed` (`invalid`, `kind`)", body = ErrorBody),
+        (status = 422, description = "A `kind` other than `over`, `outside_period`, or `removed` (`invalid`, `kind`), or no `quantity` above 0 for the first two (`invalid`, `quantity`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -863,7 +873,7 @@ pub async fn notice_seen(
     ApiJson(body): ApiJson<ContractNoticeBody>,
 ) -> Result<Json<ContractNoticeSeenBody>, UseCaseError> {
     ContractNoticesUseCase::new(finance.repositories.clone(), finance.ports.clone())
-        .seen(&actor, id, &body.kind)
+        .seen(&actor, id, &body.kind, body.quantity)
         .await?;
     Ok(Json(ContractNoticeSeenBody {
         data: ContractNoticeSeenData { seen: true },

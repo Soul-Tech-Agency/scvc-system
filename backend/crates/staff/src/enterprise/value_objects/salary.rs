@@ -316,22 +316,33 @@ pub fn admission_past_launch_message(due_month: Month) -> String {
 }
 
 /// The days of `reference` from the admission to its end: every day of a month after the
-/// admission month (FOL F2, user 2026-12-29). Calendar days, as the month's total is.
-pub fn worked_days(reference: Month, admitted_on: NaiveDate) -> i16 {
+/// admission month (FOL F2, user 2026-12-29). Calendar days, as the month's total is. A
+/// termination counts only in the admission month: any other one pays the full month.
+pub fn worked_days(
+    reference: Month,
+    admitted_on: NaiveDate,
+    terminated_on: Option<NaiveDate>,
+) -> i16 {
+    let last_day = terminated_on
+        .filter(|day| Month::of(*day) == reference && Month::of(admitted_on) == reference);
     reference
         .days()
-        .filter(|day| *day >= admitted_on)
+        .filter(|day| *day >= admitted_on && last_day.is_none_or(|last_day| *day <= last_day))
         .fold(0, |days, _| days + 1)
+}
+
+fn month_days(reference: Month) -> i16 {
+    worked_days(reference, reference.first_day(), None)
 }
 
 /// `worked` when it is less than the whole month.
 pub fn partial_days(reference: Month, worked: i16) -> Option<i16> {
-    (worked < worked_days(reference, reference.first_day())).then_some(worked)
+    (worked < month_days(reference)).then_some(worked)
 }
 
 /// The salary of `reference` for the days worked, half up to the cent, never zero.
 pub fn proportional(amount: i64, reference: Month, worked: i16) -> i64 {
-    let month_days = i64::from(worked_days(reference, reference.first_day()));
+    let month_days = i64::from(month_days(reference));
     ((2 * amount * i64::from(worked) + month_days) / (2 * month_days)).max(1)
 }
 
@@ -423,17 +434,31 @@ mod tests {
     fn the_admission_month_pays_the_calendar_days_from_the_admission() {
         let day = |text: &str| text.parse::<NaiveDate>().unwrap();
         let november = Month::parse("2026-11").unwrap();
-        let worked = worked_days(november, day("2026-11-20"));
+        let worked = worked_days(november, day("2026-11-20"), None);
 
         assert_eq!(worked, 11);
         assert_eq!(proportional(300_000, november, worked), 110_000);
         assert_eq!(partial_days(november, worked), Some(11));
         for admitted_on in ["2026-11-01", "2026-10-20"] {
-            let worked = worked_days(november, day(admitted_on));
+            let worked = worked_days(november, day(admitted_on), None);
             assert_eq!(worked, 30);
             assert_eq!(proportional(300_000, november, worked), 300_000);
             assert_eq!(partial_days(november, worked), None);
         }
+    }
+
+    #[test]
+    fn a_termination_counts_only_in_the_admission_month() {
+        let day = |text: &str| text.parse::<NaiveDate>().unwrap();
+        let november = Month::parse("2026-11").unwrap();
+        let worked = |admitted_on: &str, terminated_on: &str| {
+            worked_days(november, day(admitted_on), Some(day(terminated_on)))
+        };
+
+        assert_eq!(worked("2026-11-20", "2026-11-22"), 3);
+        assert_eq!(worked("2026-11-20", "2026-11-20"), 1);
+        assert_eq!(worked("2026-11-20", "2026-12-05"), 11);
+        assert_eq!(worked("2026-10-20", "2026-11-22"), 30);
     }
 
     #[test]

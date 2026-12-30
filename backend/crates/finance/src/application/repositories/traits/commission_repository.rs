@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::entities::commission::{Commission, CommissionMark};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::period::DatePeriod;
@@ -54,4 +54,11 @@ pub trait CommissionRepository: Send + Sync {
         filter: &CommissionFilter,
         page: &PageRequest,
     ) -> Result<CommissionPage, RepositoryError>;
+
+    /// The marks of the live payments on these brokerages' commissions.
+    async fn paid_marks(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<Vec<CommissionMark>, RepositoryError>;
 }

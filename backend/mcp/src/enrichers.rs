@@ -41,6 +41,7 @@ pub const INVOICE_RETRY: &str = "fiscal_invoice_retry";
 pub const INVOICE_CANCEL: &str = "fiscal_invoice_cancel";
 const PURCHASE_REGISTER: &str = "finance_purchase_register";
 const PURCHASE_UPDATE: &str = "finance_purchase_update";
+const OVER_CONTRACT_FLAG: &str = "confirm_over_contract";
 const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido desta compra.";
 const NOTE_UNANSWERED: &str = "Nota do produtor não informada: os impostos seguem como em uma compra com nota. O produtor tem nota, emitida ou a emitir?";
 const TAXES_KEPT: &str = "Os impostos desta compra não mudam.";
@@ -52,7 +53,6 @@ const MAX_REASON_BYTES: usize = 6 * 1024;
 const REASON_LINE_CHARS: usize = 900;
 const SALE_UPDATE: &str = "finance_sale_update";
 const SALE_SPLIT: &str = "finance_sale_allocations_set";
-const OVER_CONTRACT_FLAG: &str = "confirm_over_contract";
 pub const OVER_CONTRACT_UNREAD: &str = "Não foi possível conferir a quantidade do contrato agora. Se a carga passar do contrato, ela não será lançada.";
 const REQUEST_REGISTER: &str = "procurement_purchase_request_register";
 const TRANSACTION_REGISTER: &str = "finance_transaction_register";
@@ -1185,10 +1185,21 @@ impl Assistant {
                 enriched
                     .lines
                     .extend(producer_note_line(body, &Value::Null).map(str::to_string));
+                if let Some(sent) = enriched.body.as_mut() {
+                    let over = self
+                        .purchase_over_contract(identity, employees, sent, &body["quantity"], batch)
+                        .await;
+                    enriched.lines.extend(over);
+                }
                 Ok(enriched)
             }
-            PURCHASE_UPDATE => Ok(Enriched {
-                lines: producer_note_line(
+            PURCHASE_UPDATE => {
+                let mut sent = body.clone();
+                let quantity = before.map_or(&Value::Null, |purchase| &purchase["quantity"]);
+                let over = self
+                    .purchase_over_contract(identity, employees, &mut sent, quantity, batch)
+                    .await;
+                let mut lines: Vec<String> = producer_note_line(
                     body,
                     before.map_or(&Value::Null, |purchase| &purchase["producer_note"]),
                 )
@@ -1202,9 +1213,14 @@ impl Assistant {
                 })
                 .map(str::to_string)
                 .into_iter()
-                .collect(),
-                ..Enriched::default()
-            }),
+                .collect();
+                lines.extend(over);
+                Ok(Enriched {
+                    lines,
+                    body: Some(sent),
+                    ..Enriched::default()
+                })
+            }
             SALE_UPDATE | SALE_SPLIT => Ok(self
                 .sale_over_contract(identity, employees, body, before, batch)
                 .await),
@@ -1479,6 +1495,43 @@ impl Assistant {
                 .saturating_sub(agreed.as_i64()?),
         };
         Some((shown_name(&contract["number"]), excess))
+    }
+
+    /// The line of a purchase above its contract. The model's `confirm_over_contract` is always
+    /// dropped; it is set only with the line. A contract that can't be read gets neither, and the
+    /// API asks. Items of one batch on the same contract count in sequence.
+    async fn purchase_over_contract(
+        &self,
+        identity: &Identity,
+        employees: &Employees,
+        sent: &mut Value,
+        quantity: &Value,
+        batch: &mut Batch,
+    ) -> Option<String> {
+        sent.as_object_mut()?.remove(OVER_CONTRACT_FLAG);
+        let id = uuid(&sent["contract"]["contract_id"])?;
+        let quantity = quantity.as_i64().filter(|quantity| *quantity > 0)?;
+        let contract = self
+            .record(identity, employees, &format!("/contracts/{id}"))
+            .await
+            .ok()?;
+        let agreed = contract["quantity"].as_i64()?;
+        let earlier = batch.contracted.entry(id).or_default();
+        let excess = contract["delivered"]
+            .as_i64()?
+            .saturating_add(*earlier)
+            .saturating_add(quantity)
+            .saturating_sub(agreed);
+        *earlier = earlier.saturating_add(quantity);
+        if excess <= 0 {
+            return None;
+        }
+        sent[OVER_CONTRACT_FLAG] = Value::Bool(true);
+        let number = shown_name(&contract["number"]).map_or_else(String::new, |n| format!(" {n}"));
+        Some(format!(
+            "Acima do contrato{number}: esta compra passa a quantidade em {} sc. Ao confirmar, a compra é lançada mesmo assim.",
+            sacks(excess)
+        ))
     }
 
     /// Without a time, the end of the day's lousa is promised only when it gives the price: not

@@ -3492,6 +3492,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/movements/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_stock_change_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/movements/{id}": {
         parameters: {
             query?: never;
@@ -4271,6 +4287,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["payroll_guide_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/payroll/guides/payables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["payroll_guide_payables"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7064,6 +7096,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/time-sheets/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["staff_time_sheet_notices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/titles": {
         parameters: {
             query?: never;
@@ -8341,6 +8389,8 @@ export interface components {
             reason: string;
         };
         BrokerageBody: {
+            /** @description A percentage on the net value (less the taxes withheld); purchase contracts only */
+            on_net?: boolean | null;
             /** Format: uuid */
             broker_id?: string | null;
             /**
@@ -9604,6 +9654,16 @@ export interface components {
         CommissionBody: {
             data: components["schemas"]["CommissionData"];
         };
+        CommissionPaymentBody: {
+            /**
+             * Format: int64
+             * @description Cents, above zero and at most what is still open of the commission
+             * @example 5000
+             */
+            amount: number;
+            /** Format: uuid */
+            commission_id: string;
+        };
         CommissionData: {
             /** Format: uuid */
             broker_id: string;
@@ -9630,6 +9690,12 @@ export interface components {
             harvest_name: string | null;
             /** Format: uuid */
             id: string;
+            /**
+             * Format: int64
+             * @description What is still to pay of it; `null` when it counts in no payable
+             * @example 5000
+             */
+            open_amount: number | null;
             /** @example sale */
             origin: string;
             /** Format: uuid */
@@ -10007,6 +10073,8 @@ export interface components {
             data: components["schemas"]["ContractData"];
         };
         ContractBrokerageData: {
+            /** @description A percentage taken on the net value instead of the gross */
+            on_net: boolean;
             /** Format: uuid */
             broker_id: string;
             /** @example Valdemar */
@@ -10323,6 +10391,11 @@ export interface components {
         };
         ContractNoticeBody: {
             kind: string;
+            /**
+             * Format: int64
+             * @description Grams on the notice the person saw; required for `over` and `outside_period`.
+             */
+            quantity?: number | null;
         };
         ContractNoticeData: {
             /** Format: uuid */
@@ -12671,6 +12744,22 @@ export interface components {
             /** Format: uuid */
             revenue_code_id: string;
         };
+        GuidePayableData: {
+            /** Format: date */
+            due_on: string;
+            /** Format: uuid */
+            id: string;
+            /** @description Null for a bill with no payee. */
+            payee_name: string | null;
+            /**
+             * Format: int64
+             * @example 40903
+             */
+            total: number;
+        };
+        GuidePayableListBody: {
+            data: components["schemas"]["GuidePayableData"][];
+        };
         GuideTitleBody: {
             /** @example personnel */
             role: string;
@@ -12755,16 +12844,36 @@ export interface components {
             data: components["schemas"]["HarvestComparisonData"];
         };
         HarvestComparisonData: {
+            /**
+             * Format: int64
+             * @description The products of the plantios' applications. With `used_outside_fields`, the harvest's costs.
+             * @example 50000
+             */
+            applications_total: number;
             /** @example soybean */
             crop: string;
+            /**
+             * Format: int64
+             * @description The expenses dated in the safra that are of no plantio, never payroll. In no other figure.
+             * @example 23000
+             */
+            general_expenses: number;
             /** Format: uuid */
             harvest_id: string;
             /** @example Soja 2025/26 */
             harvest_name: string;
+            /** @description The person can't read payroll: its expenses are in no figure, whether or not there are any. */
+            payroll_hidden: boolean;
             rows: components["schemas"]["HarvestComparisonRowData"][];
             /** @example second */
             season: string | null;
             totals: components["schemas"]["PlantingFiguresData"];
+            /**
+             * Format: int64
+             * @description The products used in the safra without an application. In no other figure.
+             * @example 7000
+             */
+            used_outside_fields: number;
         };
         HarvestComparisonRowData: components["schemas"]["PlantingFiguresData"] & {
             /** Format: uuid */
@@ -12997,6 +13106,14 @@ export interface components {
             name?: string | null;
             /** @example producer */
             partner_type: string;
+        };
+        IncompleteDayData: {
+            /** Format: date */
+            date: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @example José da Silva */
+            employee_name: string | null;
         };
         InputPurchaseBody: {
             data: components["schemas"]["InputPurchaseData"];
@@ -14627,6 +14744,36 @@ export interface components {
             /** Format: int64 */
             previous_paid: number;
         };
+        OwnAdjustmentData: {
+            /** Format: date-time */
+            adjusted_at: string;
+            /**
+             * Format: date-time
+             * @description The time after; `null` when the punch was disregarded
+             */
+            after: string | null;
+            /**
+             * Format: date-time
+             * @description The time before; the time disregarded; `null` when the punch was added
+             */
+            before: string | null;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["AdjustmentKindData"];
+            reason: string;
+            /** @example José da Silva */
+            user_name: string | null;
+        };
+        OwnClosingData: {
+            /** Format: date-time */
+            closed_at: string;
+            /** Format: uuid */
+            id: string;
+            /** @example 2026-10 */
+            month: string;
+            /** @example José da Silva */
+            user_name: string | null;
+        };
         OwnSheetMeta: {
             /**
              * Format: uuid
@@ -15505,6 +15652,8 @@ export interface components {
              * @example 1200000
              */
             expenses_total: number;
+            /** @description The person can't read payroll: its expenses are in no figure, whether or not there are any. */
+            payroll_hidden: boolean;
             planting: components["schemas"]["PlantingData"];
         };
         PlantingData: {
@@ -17478,6 +17627,11 @@ export interface components {
             transfer_purpose?: components["schemas"]["TransferPurpose"] | null;
             /** Format: uuid */
             used_in_harvest_id?: string | null;
+            /**
+             * @description `true` for grain given from one partner to another without money: a `correction` between two
+             *     partners, in the same harvest, with a `reason`.
+             */
+            without_charge?: boolean | null;
         };
         RegisterNotChargedBody: {
             /**
@@ -17647,6 +17801,8 @@ export interface components {
             name?: string;
         };
         RegisterPurchaseBody: {
+            /** @description Required (`true`) to buy above what the purchase contract still has */
+            confirm_over_contract?: boolean;
             /** @description Required (`true`) to register a purchase that leaves the producer's balance below zero. */
             confirm_negative_balance?: boolean;
             contract?: components["schemas"]["ContractPriceBody"] | null;
@@ -17851,6 +18007,8 @@ export interface components {
              * @example 1098000
              */
             amount: number;
+            /** @description On a broker's payable only: the commissions this payment settles. `amount` is their sum */
+            commissions?: components["schemas"]["CommissionPaymentBody"][];
             /**
              * Format: uuid
              * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
@@ -20395,6 +20553,26 @@ export interface components {
             data: components["schemas"]["StockBalanceData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        StockChangeData: {
+            /** @description `loss`, `adjustment` or `transfer` (a correction) */
+            kind: components["schemas"]["MovementKind"];
+            /** Format: uuid */
+            movement_id: string;
+            /** @example Soja */
+            product_name: string | null;
+            /** @description Personal field */
+            reason: string | null;
+            /** Format: date-time */
+            registered_at: string;
+            /** @description Null for an integration key */
+            registered_by_name: string | null;
+            /** @description Grain given from one partner to another without money */
+            without_charge: boolean;
+        };
+        StockChangeListBody: {
+            /** @description Newest first */
+            data: components["schemas"]["StockChangeData"][];
+        };
         /** @enum {string} */
         StockStatusData: "skipped" | "awaiting_links" | "requested" | "posted" | "rejected" | "reversal_requested" | "reverted";
         SuggestionCandidateData: {
@@ -21158,6 +21336,14 @@ export interface components {
             date: string;
             days_to_check: components["schemas"]["DayToCheckData"][];
             employees: components["schemas"]["DayEmployeeData"][];
+        };
+        TimeSheetNoticesBody: {
+            data: components["schemas"]["TimeSheetNoticesData"];
+        };
+        TimeSheetNoticesData: {
+            incomplete: components["schemas"]["IncompleteDayData"][];
+            own_adjustments: components["schemas"]["OwnAdjustmentData"][];
+            own_closings: components["schemas"]["OwnClosingData"][];
         };
         TimelineAttachmentData: {
             /** Format: uuid */
@@ -22254,6 +22440,8 @@ export interface components {
             name?: string | null;
         };
         UpdatePurchaseBody: {
+            /** @description Required (`true`) to price by a purchase contract with less left than the quantity */
+            confirm_over_contract?: boolean;
             contract?: components["schemas"]["ContractPriceBody"] | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
             producer_note?: components["schemas"]["ProducerNoteData"] | null;
@@ -32350,7 +32538,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The notice leaves the bell until more loads add to it */
+            /** @description The notice leaves the bell until its quantity changes */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32395,7 +32583,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A `kind` other than `over`, `outside_period`, or `removed` (`invalid`, `kind`) */
+            /** @description A `kind` other than `over`, `outside_period`, or `removed` (`invalid`, `kind`), or no `quantity` above 0 for the first two (`invalid`, `quantity`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -38517,7 +38705,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The employee was changed at the same time (`conflict`) */
+            /** @description The employee was changed at the same time (`conflict`), or a termination in the admission month while that month is still being launched (`salary_launch_pending`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -43759,7 +43947,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `input_purchase:create` (`forbidden`) */
+            /** @description Missing `input_purchase:create`, or `freight:create` when the freight is of a carrier (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -48625,7 +48813,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `movement:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit`, a `transfer` with purpose `correction` (its origin line), or an `adjustment` with direction `decrease` that would leave a partner's balance (any product) below zero needs `confirm_negative_balance: true` (the balance then goes negative); an integration key or an assistant connection cannot confirm it on a correction or a decrease (the assistant confirms those through its stock batch). `price_per_sack` is only for a `sale` of grain, needs `sale:update`, and prices the sale in place of the lousa plus the markup */
+        /** @description One movement of kind `entry`, `exit`, `transfer`, `adjustment`, or `loss` (never `reversal`). `lines` holds one line, or two for a transfer (the origin, then the destination). Each `quantity` is positive, in the product's smallest unit (grams, milliliters, or units): the kind and, for an adjustment, `direction` give the sign. `cost`, in cents, is typed only on an entry or an increase of a product outside grain (0 is valid); the system computes it everywhere else. The origin line is always in the active company; a destination line with another `company_id` is a transfer between companies of the same owner, without `transfer_purpose`, and only for a user with `stock_entry_exit:create` in both companies. `transfer_purpose` is `correction` or `sale` (a `purchase` only comes from finance). `occurred_at` defaults to now and cannot be in the future. An `exit`, a `transfer` with purpose `correction` (its origin line), or an `adjustment` with direction `decrease` that would leave a partner's balance (any product) below zero needs `confirm_negative_balance: true` (the balance then goes negative); an integration key or an assistant connection cannot confirm it on a correction or a decrease (the assistant confirms those through its stock batch). `price_per_sack` is only for a `sale` of grain, needs `sale:update`, and prices the sale in place of the lousa plus the markup. `stock_entry_exit:create` allows entries, exits, sales and transfers between companies; an `adjustment`, a `loss` and a `correction` need `movement:create`, which includes it, and a `correction` between a partner and the company's own stock is only for the owner, with a `reason` */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterMovementBody"];
@@ -48668,7 +48856,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `movement:create` here or in the destination company, a destination company that does not exist, a transfer between companies by an integration key, or `price_per_sack` without `sale:update` (`forbidden`) */
+            /** @description Missing `stock_entry_exit:create` here or in the destination company, an adjustment, a loss or a correction without `movement:create`, a correction between a partner and the company by someone who is not the owner, a destination company that does not exist, a transfer between companies by an integration key, or `price_per_sack` without `sale:update` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -48760,7 +48948,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `movement:create`, an item with `price_per_sack` without `sale:update`, or an integration key (`forbidden`) */
+            /** @description Missing `stock_entry_exit:create`, an item refused as on `POST /movements`, an item with `price_per_sack` without `sale:update`, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -48852,7 +49040,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `movement:create`, an item with `price_per_sack` without `sale:update`, a read-only assistant connection, or an integration key (`forbidden`) */
+            /** @description Missing `stock_entry_exit:create`, an item refused as on `POST /movements`, an item with `price_per_sack` without `sale:update`, a read-only assistant connection, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -48898,6 +49086,74 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_stock_change_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest. Not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockChangeListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner, signed in (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The audit could not be read (`gateway_error`) */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     inventory_movement_get: {
@@ -54139,7 +54395,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll_summary:read` and `payroll:read` (`forbidden`) */
+            /** @description Missing `payroll_summary:read`, `payroll:read` and `payroll_guide:manage` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54616,7 +54872,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll:create` or `payroll:read`, or `title:read` when it links titles (`forbidden`) */
+            /** @description Missing `payroll_guide:manage`, or `payroll:create` and `payroll:read`, with `title:read` when it links titles (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54625,7 +54881,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A title or revenue code of another company or missing (`not_found`) */
+            /** @description A title or revenue code of another company or missing, or a title the member's list doesn't offer (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -54644,6 +54900,78 @@ export interface operations {
                 };
             };
             /** @description A personnel title outside a payroll category (`guide_category_not_payroll`), a Funrural/other title in one (`guide_category_payroll`), or invalid data (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    payroll_guide_payables: {
+        parameters: {
+            query: {
+                /** @example 2026-10-01 */
+                competence: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without `title:read`, only the ones of a payee with a CNPJ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuidePayableListBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `payroll_guide:manage`, or `payroll:read` and `title:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid competência (`invalid`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54705,7 +55033,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll:update` or `payroll:read` (`forbidden`) */
+            /** @description Missing `payroll_guide:manage`, or `payroll:update` and `payroll:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54789,7 +55117,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll:update` or `payroll:read`, or `title:read` when it links titles (`forbidden`) */
+            /** @description Missing `payroll_guide:manage`, or `payroll:update` and `payroll:read`, with `title:read` when it links titles (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -54798,7 +55126,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such guide, title or code (`not_found`) */
+            /** @description No such guide or code, or a title that is missing or that the member's list doesn't offer (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -55672,7 +56000,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll:read` (`forbidden`) */
+            /** @description Missing `payroll:read` and `payroll_guide:manage` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -55736,7 +56064,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `payroll:create` or `payroll:read` (`forbidden`) */
+            /** @description Missing `payroll_guide:manage`, or `payroll:create` and `payroll:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -75750,6 +76078,66 @@ export interface operations {
                 };
             };
             /** @description Missing `time_punch:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_time_sheet_notices: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the bell tells who edits the Ponto: the incomplete days of the last 30 days in months not closed (an Entrada open for more than 24 hours), one per employee and day; and the adjustments and month closings that someone made on his own punches in the last 7 days, newest first, at most 100 of each, without the caller's own; not paginated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimeSheetNoticesBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `time_punch:update` or `time_punch:read` (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

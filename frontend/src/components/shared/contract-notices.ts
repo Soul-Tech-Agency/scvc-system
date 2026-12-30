@@ -32,7 +32,8 @@ function detailOf(notice: ContractNotice): string {
   const side = notice.contract_kind === "purchase" ? "Compra" : "Venda";
   const contract = [side, notice.number, notice.partner_name].filter(Boolean).join(" · ");
   if (notice.kind === "removed") {
-    return `${contract}, por ${notice.removed_by_name ?? "um usuário removido"} em ${formatDate(notice.on)}`;
+    const by = notice.removed_by_name ? `, por ${notice.removed_by_name}` : ",";
+    return `${contract}${by} em ${formatDate(notice.on)}`;
   }
   return `${contract}: ${formatQuantity(notice.quantity ?? 0, "sc")}, última carga em ${formatDate(notice.on)}`;
 }
@@ -59,10 +60,10 @@ export function useContractNotices(membership: Membership): NoticeSource {
     onError: () => toast.error("Não foi possível marcar o aviso. Tente de novo."),
     onSettled: () => queryClient.invalidateQueries({ queryKey: CONTRACT_NOTICES_KEY }),
   });
-  const dismissOf = ({ contract_id, kind }: ContractNotice) =>
+  const dismissOf = ({ contract_id, kind, quantity }: ContractNotice) =>
     canDismiss
       ? () =>
-          hiding.mutateAsync({ id: contract_id, kind }).then(
+          hiding.mutateAsync({ id: contract_id, kind, quantity }).then(
             () => true,
             () => false,
           )

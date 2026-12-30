@@ -80,6 +80,8 @@ Rules in [staff, time clock](../../../backend/crates/staff/docs/time-clock.md) u
 - **AC-16** The company's data export adds `funcionarios/marcacoes_de_ponto.csv`, `ajustes_de_ponto.csv`, and `meses_fechados.csv` ([staff, Public queries](../../../backend/crates/staff/docs/integration.md#public-queries)).
 - **AC-17** The punch screen and "Meu ponto" work on a phone 360 px wide, one-handed; both company kinds.
 - **AC-17a** Given Antônio, a `Diarista` with an account, when he punches on the days he works, then his sheet shows those days and their hours, and "Dias com marcação" is his days worked; on the days he doesn't come, nothing is missing or incomplete ([Diaristas](../../../backend/crates/staff/docs/employees.md#diaristas)).
+- **AC-17b** (user, 2026-12-29) Given José's Entrada open for more than 24 hours on 16/10, in a month not closed, then the bell of the owners and of whoever reads and edits the Ponto shows "Marcação incompleta" with his name and the day, once for that employee and day, until it is corrected or the month closes. No WhatsApp and no e-mail.
+- **AC-17c** (user, 2026-12-29) Given a member who edits the Ponto and adjusts or disregards his own punch, or closes his own month, then the others who read and edit the Ponto are told in the bell for 7 days, with who, before, after, and the reason; he isn't. With a single owner there is nobody to tell, and the audit keeps it. The assistant never reads these notices.
 
 **Slice 2**
 

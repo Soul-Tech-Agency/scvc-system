@@ -1,12 +1,14 @@
 pub mod get;
 pub mod list;
 
+use std::collections::HashMap;
+
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
 use crate::application::usecases::{LabelIds, Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::brokerage::Brokerage;
-use crate::enterprise::entities::commission::Commission;
+use crate::enterprise::entities::commission::{Commission, paid_shares};
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -14,6 +16,8 @@ use crate::enterprise::value_objects::title_origin::TitleOrigin;
 pub struct CommissionView {
     pub commission: Commission,
     pub brokerage: Brokerage,
+    /// What is still to pay of it; `None` when it doesn't count in a payable.
+    pub open: Option<i64>,
 }
 
 pub async fn views(
@@ -48,6 +52,25 @@ pub async fn views(
             .push(TitleOrigin::Brokerage(brokerage.id()));
     }
     let labels = load_labels(repositories, ports, company_id, label_ids).await?;
+    let (all, marks) = if ids.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        (
+            repositories
+                .commissions
+                .of_brokerages(company_id, &ids)
+                .await?,
+            repositories
+                .commissions
+                .paid_marks(company_id, &ids)
+                .await?,
+        )
+    };
+    let settled: HashMap<Uuid, i64> = ids
+        .iter()
+        .filter_map(|id| Some((*id, labels.title_of(*id)?.settled())))
+        .collect();
+    let paid = paid_shares(&all, &settled, &marks);
     let views = commissions
         .into_iter()
         .filter_map(|commission| {
@@ -55,9 +78,14 @@ pub async fn views(
                 .iter()
                 .find(|brokerage| brokerage.id() == commission.brokerage_id())?
                 .clone();
+            let open = commission
+                .status()
+                .counts()
+                .then(|| commission.counted() - paid.get(&commission.id()).copied().unwrap_or(0));
             Some(CommissionView {
                 commission,
                 brokerage,
+                open,
             })
         })
         .collect();

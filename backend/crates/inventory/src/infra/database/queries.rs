@@ -375,6 +375,30 @@ pub async fn has_partner_balance(
     .await?)
 }
 
+/// The cents of the harvest's costs (`GET /harvests/{id}/costs`) that no field application spent.
+pub async fn find_used_outside_fields(
+    pool: &PgPool,
+    company_id: Uuid,
+    harvest_id: Uuid,
+) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT LEAST(GREATEST(COALESCE(-sum(l.cost), 0), -9223372036854775808),
+                      9223372036854775807)::bigint
+         FROM inventory.movement_lines l
+         JOIN inventory.movements m ON m.id = l.movement_id
+         LEFT JOIN inventory.movements o ON m.origin = 'reversal' AND o.id = m.origin_id
+         LEFT JOIN inventory.products p ON p.id = l.product_id
+         WHERE l.company_id = $1
+           AND (m.used_in_harvest_id = $2 OR o.used_in_harvest_id = $2)
+           AND COALESCE(o.origin, m.origin) <> 'field_application'
+           AND p.category IS DISTINCT FROM 'grain'",
+    )
+    .bind(company_id)
+    .bind(harvest_id)
+    .fetch_one(pool)
+    .await?)
+}
+
 pub async fn find_negative_grain_balances(
     pool: &PgPool,
     company_id: Uuid,

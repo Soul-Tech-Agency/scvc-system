@@ -1,9 +1,11 @@
+use std::collections::HashMap;
+
 use chrono::NaiveDate;
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::{PAYROLL_READ, capped_money};
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::{card_race, label_ids, settlement_json};
@@ -15,8 +17,11 @@ use crate::application::usecases::title::check_version;
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, load_labels, record_removed,
 };
+use crate::enterprise::entities::commission::{CommissionMark, paid_shares};
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
 pub struct RegisterSettlementRequest {
@@ -61,6 +66,7 @@ pub struct RegisterSettlementUseCase {
     repositories: Repositories,
     ports: Ports,
     adjustment_reason: Option<String>,
+    commissions: Vec<(Uuid, i64)>,
 }
 
 impl RegisterSettlementUseCase {
@@ -69,7 +75,14 @@ impl RegisterSettlementUseCase {
             repositories,
             ports,
             adjustment_reason: None,
+            commissions: Vec::new(),
         }
+    }
+
+    /// The commissions this payment to a broker settles, each with its part of the amount.
+    pub fn with_commissions(mut self, commissions: Vec<(Uuid, i64)>) -> Self {
+        self.commissions = commissions;
+        self
     }
 
     pub fn with_adjustment_reason(mut self, reason: Option<String>) -> Self {
@@ -163,6 +176,9 @@ impl RegisterSettlementUseCase {
             settlement.explain(reason)?;
         }
         account.check_date(request.settled_on, "settled_on")?;
+        let marks = self
+            .marks(actor, &title, settlement.id(), request.amount)
+            .await?;
         title.settle(request.installment_number, request.amount)?;
         let transaction = Transaction::new(TransactionDraft {
             company_id: actor.company_id(),
@@ -180,6 +196,12 @@ impl RegisterSettlementUseCase {
         });
         if let Some(reason) = settlement.adjustment_reason() {
             after["settlement"]["adjustment_reason"] = json!(reason);
+        }
+        if !marks.is_empty() {
+            after["settlement"]["commissions"] = marks
+                .iter()
+                .map(|mark| json!({ "commission_id": mark.commission_id, "amount": mark.amount }))
+                .collect();
         }
         let mut changes = Changes::default();
         if let Some(card) = card {
@@ -207,11 +229,78 @@ impl RegisterSettlementUseCase {
         changes.titles.push(Stored::Changed(title));
         changes.settlements.push(Stored::New(settlement.clone()));
         changes.transactions.push(Stored::New(transaction));
+        changes.commission_marks = marks;
         period_lock::commit(&self.repositories, changes)
             .await
             .map_err(card_race)?;
 
         self.respond(actor, settlement, false).await
+    }
+
+    /// Checked against the title as it was read; its version guards the commit.
+    async fn marks(
+        &self,
+        actor: &Actor,
+        title: &Title,
+        settlement_id: Uuid,
+        amount: i64,
+    ) -> Result<Vec<CommissionMark>, UseCaseError> {
+        if self.commissions.is_empty() {
+            return Ok(Vec::new());
+        }
+        let refused =
+            |reason: &str| UseCaseError::from(DomainError::invalid("commissions", reason));
+        let TitleOrigin::Brokerage(brokerage_id) = title.origin() else {
+            return Err(refused(
+                "Só a conta de um corretor tem comissões para marcar.",
+            ));
+        };
+        let company_id = actor.company_id();
+        let commissions = self
+            .repositories
+            .commissions
+            .of_brokerages(company_id, &[brokerage_id])
+            .await?;
+        let marked = self
+            .repositories
+            .commissions
+            .paid_marks(company_id, &[brokerage_id])
+            .await?;
+        let paid = paid_shares(
+            &commissions,
+            &HashMap::from([(brokerage_id, title.settled())]),
+            &marked,
+        );
+        let mut marks: Vec<CommissionMark> = Vec::new();
+        for &(commission_id, part) in &self.commissions {
+            let open = commissions
+                .iter()
+                .find(|commission| commission.id() == commission_id)
+                .map(|commission| {
+                    commission.counted() - paid.get(&commission_id).copied().unwrap_or(0)
+                })
+                .filter(|open| *open > 0)
+                .filter(|_| marks.iter().all(|mark| mark.commission_id != commission_id))
+                .ok_or_else(|| refused("Marque só comissões em aberto deste corretor."))?;
+            if part <= 0 || part > open {
+                return Err(refused(
+                    "O valor de uma comissão marcada passa do que falta pagar dela.",
+                ));
+            }
+            marks.push(CommissionMark {
+                company_id,
+                settlement_id,
+                commission_id,
+                amount: part,
+            });
+        }
+        let total: i128 = marks.iter().map(|mark| i128::from(mark.amount)).sum();
+        if total != i128::from(amount) {
+            return Err(refused(
+                "O valor pago precisa ser a soma das comissões marcadas.",
+            ));
+        }
+        Ok(marks)
     }
 
     async fn respond(
@@ -238,7 +327,7 @@ impl RegisterSettlementUseCase {
 #[cfg(test)]
 mod tests {
     use chrono::Duration;
-    use shared_kernel::{DomainError, RepositoryError};
+    use shared_kernel::RepositoryError;
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, PARTNER_NAMES, assert_text_is_absent, date};
@@ -261,6 +350,57 @@ mod tests {
             discount: 20,
             settled_on: date("2026-04-12"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_broker_is_paid_the_marked_commissions_and_the_reversal_frees_them() {
+        use crate::application::usecases::commission::scenario::build;
+        use crate::application::usecases::settlement::remove::{
+            RemoveSettlementRequest, RemoveSettlementUseCase,
+        };
+
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let scenario = build(&kit).await;
+        let brokerage = scenario.dated.id();
+        let title = kit.broker_payable(brokerage).unwrap();
+        let newest = kit
+            .commissions()
+            .into_iter()
+            .filter(|commission| commission.brokerage_id() == brokerage)
+            .max_by_key(|commission| commission.earned_on())
+            .unwrap();
+        let pay = async |part: i64, amount: i64| {
+            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .with_commissions(vec![(newest.id(), part)])
+                .handle(&kit.owner(), request(title.id(), account.id(), amount))
+                .await
+        };
+        let marks = async || {
+            kit.repositories
+                .commissions
+                .paid_marks(kit.company_id, &[brokerage])
+                .await
+                .unwrap()
+        };
+
+        assert!(pay(1_000, 900).await.is_err());
+        assert!(pay(4_001, 4_001).await.is_err());
+        let settlement = pay(1_000, 1_000).await.unwrap().data;
+        assert_eq!(marks().await.len(), 1);
+        assert!(pay(3_001, 3_001).await.is_err());
+
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RemoveSettlementRequest {
+                    id: settlement.id(),
+                    reason: "Lançada em duplicidade.".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+        assert!(marks().await.is_empty());
     }
 
     #[tokio::test]

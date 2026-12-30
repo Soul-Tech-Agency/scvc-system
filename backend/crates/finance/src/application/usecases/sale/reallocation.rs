@@ -505,6 +505,7 @@ pub async fn reallocate(
                         quantity: allocation.quantity(),
                         gross: sale.allocation_value(allocation.id()),
                         alternate: None,
+                        withheld: 0,
                     },
                 )
             })

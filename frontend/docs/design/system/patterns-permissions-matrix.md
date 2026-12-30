@@ -26,6 +26,8 @@ Used to choose the permissions of a restricted member and of an integration key.
   | `purchase_approval` | Criar aprova ou não aprova a compra. |
   | `field_application` | Remover cancela a aplicação. Criar também lança de novo no estoque. |
   | `camera` | Editar também gera uma nova chave para a câmera. |
+  | `movement` | Criar inclui perda, ajuste, correção, transferência sem cobrança e estorno, além de Entradas e saídas de estoque. |
+  | `stock_entry_exit` | Só entrada, saída, venda por transferência e transferência para outra companhia. |
 - Each row has a row-level checkbox ("Marcar linha"); the header has "Marcar tudo" and "Limpar" (`ghost`, `sm`). Each action column header is a text; a click on it marks the column (button).
 - Every checkbox has an accessible name: "{Ação} {recurso}" ("Ver Parceiros").
 - **Owner-granted permissions (outside the grid).** A permission whose action is not Ver/Criar/Editar/Remover and that only an owner may grant is a separate `Checkbox` `Field` **inside the same `FieldSet` "Permissões", after the matrix and its helper line**, with a `Separator` above, its label in a `FieldLabel`, and its help in a `FieldDescription`. Today three: `shared_account:use`, "Usar conta de outra companhia" (#78; the full rules are in `screens/finance/intercompany-payment.md` section 5), and, cerealista only (#128 S0, `screens/finance/shareholder-position.md`), `shareholder_account:read`, "Ver conta corrente de sócios" (help: "Ver quanto cada sócio deve à Cerealista e quanto ela deve a ele.") and `shareholder_account:post`, "Lançar na conta corrente de sócios" (help: "Marcar contas pagas em nome de um sócio. Exige também Ver conta corrente de sócios e Ver em Contas a pagar."); the two are drawn only on a grain merchant and are independent of each other. Common rules: shown to every editor who sees the matrix (never hidden by role); for an editor who is not an owner it is **unavailable when unchecked**, with the reason as text (not a tooltip only), and stays **enabled when checked**, so it can be removed; "Marcar tudo", "Limpar" and the row/column buttons do not touch it; it is drawn only when `GET /permissions` lists it; integration keys do not show it. Unavailable means `aria-disabled="true"` (focusable, toggles ignored), not the `disabled` attribute, so the reason is read by keyboard and screen-reader users. It is part of the same `permissions` value as the grid.
@@ -46,6 +48,7 @@ Used to choose the permissions of a restricted member and of an integration key.
 | `product` | Produtos |
 | `harvest` | Safras |
 | `movement` | Movimentos |
+| `stock_entry_exit` | Entradas e saídas de estoque |
 | `stock_balance` | Saldos de estoque |
 | `request_record` | Registros de requisições |
 | `change_record` | Registros de alterações |

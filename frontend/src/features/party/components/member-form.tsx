@@ -35,8 +35,8 @@ import { usePermissionCatalog } from "@/lib/permission-catalog";
 import { useSharingLinks } from "@/lib/sharing-links";
 import { SharedAccountUseField } from "@/components/shared/shared-account-use-field";
 import {
-  MANUAL_TICKET_CREATE,
   MANUAL_TICKET_PERMISSION,
+  PAYROLL_GUIDE_PERMISSION,
   SHARED_ACCOUNT_USE,
   SHAREHOLDER_PERMISSIONS,
   hasPermission,
@@ -163,8 +163,9 @@ function MemberForm({ member }: { member: Member | null }) {
       ? SHAREHOLDER_PERMISSIONS.filter((permission) => permissionCatalog.includes(permission.code))
       : [];
   const hasSharedAccount = Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE));
-  const ownerOnlyPermissions =
-    isOwner && permissionCatalog?.includes(MANUAL_TICKET_CREATE) ? [MANUAL_TICKET_PERMISSION] : [];
+  const ownerOnlyPermissions = [MANUAL_TICKET_PERMISSION, PAYROLL_GUIDE_PERMISSION].filter(
+    (permission) => isOwner && permissionCatalog?.includes(permission.code),
+  );
   const links = useSharingLinks({ enabled: isOwner && Boolean(permissionCatalog?.includes(SHARED_ACCOUNT_USE)) });
 
   const reload = async () => {

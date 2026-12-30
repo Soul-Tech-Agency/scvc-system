@@ -1252,7 +1252,7 @@ async fn a_refund_is_a_line_of_the_planting_s_expenses(pool: PgPool) {
         .await
         .unwrap();
     let mut conn = pool.acquire().await.unwrap();
-    let totals = crate::find_totals_of_plantings(&mut conn, api.grain, &[planting])
+    let totals = crate::find_totals_of_plantings(&mut conn, api.grain, &[planting], true)
         .await
         .unwrap();
 

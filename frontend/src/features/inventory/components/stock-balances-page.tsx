@@ -16,10 +16,11 @@ import { EmptyValue, Money, Quantity } from "@/components/shared/formatted-value
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { phoneChips } from "@/lib/filter-chip-sources";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
+import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { isGrain, productCategory, productCategoryText, subcategoryLabel } from "@/lib/product-categories";
 import { useProductChipName } from "@/lib/record-chip-names";
 import type { StockBalance, StockBalanceListParams } from "@/lib/records/stock-balances";
@@ -156,7 +157,7 @@ function BalanceOwner({ balance }: { balance: StockBalance }) {
 
 function useBalanceActions() {
   const canSeeMovements = useCan("movement:read");
-  const canRegister = useCan("movement:create");
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
   return (balance: StockBalance): RowAction[] => [
     ...(canSeeMovements
       ? [{ label: "Ver movimentos", href: `/estoque/movimentos?${balanceQuery(balance)}` }]
@@ -192,7 +193,7 @@ function focusNegativeSwitch(container: HTMLElement | null): void {
 }
 
 function BalancesList() {
-  const canRegister = useCan("movement:create");
+  const canRegister = useCanAny(REGISTER_MOVEMENT);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys: rawKeys } =
     useListFilters(balanceFilters);

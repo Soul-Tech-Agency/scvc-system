@@ -304,13 +304,14 @@ function sameIds(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((id) => right.includes(id));
 }
 
-function rateDefaults(brokerage: ContractBrokerage | null): Pick<ContractFormInput, "rateKind" | "ratePerSack" | "ratePercent" | "rateFixed"> {
+function rateDefaults(brokerage: ContractBrokerage | null): Pick<ContractFormInput, "rateKind" | "ratePerSack" | "ratePercent" | "rateFixed" | "brokerBase"> {
   const terms = brokerage ? rateTerms(brokerage.rate) : null;
   return {
     rateKind: terms?.kind ?? "per_sack",
     ratePerSack: terms?.kind === "per_sack" ? terms.cents : null,
     ratePercent: terms?.kind === "percentage" ? percentValue(terms.percent) : null,
     rateFixed: terms?.kind === "fixed" ? terms.cents : null,
+    brokerBase: brokerage?.on_net ? "net" : "gross",
   };
 }
 
@@ -437,9 +438,12 @@ export function brokerageChanges(
   if (!next) return null;
   const full = brokerageBody(next);
   if (next.broker_id !== current.broker_id) {
-    return { ...full, due_on: dateLocked ? current.due_on : next.due_on };
+    return { ...full, on_net: Boolean(next.on_net), due_on: dateLocked ? current.due_on : next.due_on };
   }
   const body: BrokerageBody = {};
+  if (next.rate.kind === "percentage" && Boolean(next.on_net) !== Boolean(current.on_net)) {
+    body.on_net = Boolean(next.on_net);
+  }
   if (!sameRate(current.rate, next.rate)) body.rate = full.rate;
   if (!dateLocked && next.due_on !== current.due_on) body.due_on = next.due_on;
   return Object.keys(body).length > 0 ? body : undefined;
@@ -1605,7 +1609,7 @@ function ContractReadOnly({ contract }: { contract: Contract }) {
         {contract.brokerage ? (
           <>
             <LabeledValue label={BROKER_TEXTS.broker} value={contract.brokerage.broker_name ?? REMOVED_PARTNER_LABEL} />
-            <LabeledValue label="Comissão" value={rateText(contract.brokerage.rate, contract.kind)} />
+            <LabeledValue label="Comissão" value={rateText(contract.brokerage.rate, contract.kind, contract.brokerage.on_net)} />
             <LabeledValue
               label={BROKER_TEXTS.dueOn}
               value={contract.brokerage.due_on ? formatCalendarDate(contract.brokerage.due_on) : null}

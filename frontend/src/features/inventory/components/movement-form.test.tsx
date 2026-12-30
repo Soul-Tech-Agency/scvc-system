@@ -588,6 +588,23 @@ describe("MovementFormPage", () => {
     expect(bodies).toEqual([]);
   });
 
+  it("offers only entries, exits, sales and other companies to who has only that permission", async () => {
+    renderPage(<MovementFormPage />, {
+      membership: restrictedTo("stock_entry_exit:create", "product:read"),
+      searchParams: "?tipo=loss",
+    });
+
+    await stepHeading("Tipo");
+    const valuesOf = (name: string) =>
+      within(screen.getByRole("group", { name }))
+        .getAllByRole("radio")
+        .map((radio) => radio.getAttribute("value"));
+    expect(valuesOf("Tipo de movimento")).toEqual(["entry", "exit", "transfer"]);
+    expect(screen.getByRole("radio", { name: "Entrada" })).not.toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "Transferência" }));
+    expect(valuesOf("Tipo de transferência")).toEqual(["sale", "company"]);
+  });
+
   it("explains on the kind step why Continuar is disabled for a member who cannot read the products", async () => {
     renderPage(<MovementFormPage />, { membership: restrictedTo("movement:create") });
 

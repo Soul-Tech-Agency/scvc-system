@@ -1786,7 +1786,13 @@ async fn removing_a_fixation_whose_receivable_not_charged_was_reversed_is_refuse
     let commits = kit.store.commits();
 
     let removed = RemoveFixationUseCase::new(kit.repositories.clone())
-        .handle(&owner, RemoveFixationRequest { id: fixation.id(), reason: None })
+        .handle(
+            &owner,
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
         .await
         .map(|_| ());
 

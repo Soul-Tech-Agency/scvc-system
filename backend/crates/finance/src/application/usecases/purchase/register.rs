@@ -14,7 +14,9 @@ use crate::application::usecases::board_price::register::PRODUCT_NOT_GRAIN;
 use crate::application::usecases::brokerage::{
     books_json, brokers, earn, purchase_delivery, settle_books, write_books,
 };
-use crate::application::usecases::commercial::{price_purchase, purchase_title};
+use crate::application::usecases::commercial::{
+    check_over_purchase_contract, price_purchase, purchase_title,
+};
 use crate::application::usecases::contract::register::check_harvest;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
@@ -80,6 +82,7 @@ pub struct RegisterPurchaseResponse {
 pub struct RegisterPurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
+    confirm_over_contract: bool,
 }
 
 impl RegisterPurchaseUseCase {
@@ -87,7 +90,14 @@ impl RegisterPurchaseUseCase {
         Self {
             repositories,
             ports,
+            confirm_over_contract: false,
         }
+    }
+
+    /// The person confirmed the quantity above the purchase contract.
+    pub fn confirming_over_contract(mut self, confirmed: bool) -> Self {
+        self.confirm_over_contract = confirmed;
+        self
     }
 
     pub async fn handle(
@@ -250,6 +260,19 @@ impl RegisterPurchaseUseCase {
             request.contract.map(|contract| contract.request()),
         )
         .await?;
+        let excess = match &contract {
+            Some(contract) => {
+                check_over_purchase_contract(
+                    &self.repositories,
+                    actor,
+                    contract,
+                    purchase.quantity(),
+                    self.confirm_over_contract,
+                )
+                .await?
+            }
+            None => None,
+        };
         let title = if purchase.value().is_some() {
             let category =
                 system_category(&self.repositories, actor, SystemCategory::GrainPurchase).await?;
@@ -285,6 +308,7 @@ impl RegisterPurchaseUseCase {
         .after(json!({
             "purchase": purchase_json(&purchase),
             "title_id": title.as_ref().map(|title| title.id()),
+            "over_contract_excess": excess,
             "withholding_months": months_json(&months),
             "commissions": books_json(&books),
             "negative_balances": negative_balances.iter().map(|balance| json!({
@@ -394,6 +418,44 @@ mod tests {
             Some(kit.harvest.id),
             sacks(sacks_count),
         );
+    }
+
+    #[tokio::test]
+    async fn a_purchase_above_its_contract_is_confirmed_and_priced_by_it() {
+        let kit = Kit::new();
+        with_stock(&kit, 1_000);
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            300,
+            Pricing::Fixed(11_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        let above = || RegisterPurchaseRequest {
+            contract: Some(ContractInput {
+                contract_id: contract.id(),
+                board_price_id: None,
+            }),
+            ..request(&kit, 400, "2026-03-10")
+        };
+        let usecase = || RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let refused = usecase().handle(&kit.owner(), above()).await;
+        let saved = usecase()
+            .confirming_over_contract(true)
+            .handle(&kit.owner(), above())
+            .await
+            .unwrap();
+
+        match refused {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                assert_eq!(code, "allocation_over_contract");
+                assert!(message.contains("6.000 kg (100,00 sc)"), "{message}");
+            }
+            other => panic!("expected the question, got {:?}", other.err()),
+        }
+        assert_eq!(saved.data.value(), Some(4_400_000));
     }
 
     #[tokio::test]

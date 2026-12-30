@@ -80,6 +80,7 @@ export const PLANTING_PAGE_TEXTS = {
   expensesNote: "Entra o valor total de cada conta, paga ou não, na data do primeiro vencimento.",
   expensesEmpty:
     "Nenhuma despesa ligada a este talhão. Ao registrar uma conta a pagar ou um lançamento de saída, escolha o talhão para ela aparecer aqui.",
+  payrollHidden: "Sem os gastos com pessoal: você não tem permissão para ver.",
   payable: "Conta a pagar",
   outgoing: "Lançamento de saída",
   refund: "Reembolso",
@@ -580,6 +581,9 @@ function ExpensesSection({ costs }: { costs: PlantingCosts }) {
       </h2>
       {body}
       {expenses.length > 0 ? <p className="text-sm text-muted-foreground">{PLANTING_PAGE_TEXTS.expensesNote}</p> : null}
+      {costs.payroll_hidden ? (
+        <p className="text-sm text-muted-foreground">{PLANTING_PAGE_TEXTS.payrollHidden}</p>
+      ) : null}
     </section>
   );
 }

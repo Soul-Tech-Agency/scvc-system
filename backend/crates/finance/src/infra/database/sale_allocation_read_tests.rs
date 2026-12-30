@@ -1834,6 +1834,7 @@ async fn a_brokered_allocation_earns_its_commission_and_cancel_keeps_the_cancele
             broker_id: pg.kit.broker,
             rate: CommissionRate::PerSack(10),
             due_on: None,
+            on_net: false,
         },
     );
     let mut changes = UowChanges::audited(ActionPerformed::new(

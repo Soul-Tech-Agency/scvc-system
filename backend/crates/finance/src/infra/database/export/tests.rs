@@ -1882,7 +1882,7 @@ const PURCHASE_WITHHOLDINGS_HEADER: &str =
     "Id da compra;Id do imposto;Nome do imposto;Percentual;Valor retido;Situação";
 const MONTHLY_WITHHOLDINGS_HEADER: &str = "Id;Id do imposto;Mês;Id do favorecido;Vencimento";
 const BROKERAGES_HEADER: &str = "Id;Id do contrato;Id do corretor;Tipo de comissão;Comissão;\
-                                 Data de pagamento;Encerrada em;Criada em";
+                                 Data de pagamento;Encerrada em;Criada em;Percentual sobre";
 const COMMISSIONS_HEADER: &str = "Id;Id da corretagem;Origem;Id da origem;Ganha em;\
                                   Tipo de comissão;Comissão;Valor;Situação;Estornada em;\
                                   Motivo do estorno";
@@ -1890,6 +1890,7 @@ const COMMISSION_REVERSALS_HEADER: &str = "Id;Id da comissão;Valor estornado;C�
                                            Motivo;Estornada em;Criado por;Criado em";
 const BROKER_DEBITS_HEADER: &str = "Id;Id do corretor;Id da corretagem;Id da comissão;\
                                     Id do estorno;Valor já pago;Criado em";
+const COMMISSION_PAYMENTS_HEADER: &str = "Id da baixa;Id da comissão;Valor";
 const QUALITY_STANDARDS_HEADER: &str =
     "Id do produto;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
 const CONTRACT_QUALITY_ITEMS_HEADER: &str =
@@ -1986,6 +1987,10 @@ fn headers() -> [(&'static str, &'static str); 72] {
         (
             "financeiro/debitos_dos_corretores.csv",
             BROKER_DEBITS_HEADER,
+        ),
+        (
+            "financeiro/comissoes_das_baixas.csv",
+            COMMISSION_PAYMENTS_HEADER,
         ),
         (
             "financeiro/padroes_de_classificacao.csv",

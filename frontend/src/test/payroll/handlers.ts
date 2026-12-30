@@ -4,7 +4,12 @@ import type {
   ChargeRatesBody,
   CreateChargeProfileBody,
   ErrorBody,
+  GuidePayableData,
+  RecordGuideBody,
+  RegisterRevenueCodeBody,
   RegisterRubricBody,
+  RevenueCodeData,
+  UpdateGuideBody,
   RubricData,
   CommitImportBody,
   CorrectRunBody,
@@ -627,6 +632,62 @@ export function serveCharges(
         meta: { page: 1, per_page: 100, total: runs.length, missing_competences: [], counts: { total: runs.length, void: 0, differs: 0 } },
       }),
     ),
+  );
+  return record;
+}
+
+export type GuideServer = {
+  recorded: RecordGuideBody[];
+  updated: { id: string; body: UpdateGuideBody }[];
+  removed: { id: string; version: string | null }[];
+  codes: RegisterRevenueCodeBody[];
+};
+
+export function serveGuides({
+  payables = [],
+  codes = [],
+  writeFailure,
+}: { payables?: GuidePayableData[]; codes?: RevenueCodeData[]; writeFailure?: Failure } = {}): GuideServer {
+  const record: GuideServer = { recorded: [], updated: [], removed: [], codes: [] };
+  const rows = [...codes];
+  const saved = (body: { titles?: RecordGuideBody["titles"] | null; lines?: RecordGuideBody["lines"] | null }) => ({
+    data: {
+      id: "guide-saved",
+      competence: "2026-10-01",
+      guide_kind: "dctfweb_darf",
+      period: "monthly",
+      version: 1,
+      titles: body.titles ?? [],
+      lines: body.lines ?? [],
+      created_at: "2026-11-05T12:00:00Z",
+    },
+  });
+  server.use(
+    payrollHttp.get("/payroll/guides/payables", ({ response }) => response(200).json({ data: payables })),
+    payrollHttp.get("/payroll/revenue-codes", ({ response }) => response(200).json({ data: rows })),
+    payrollHttp.post("/payroll/revenue-codes", async ({ request, response }) => {
+      const body = await request.json();
+      record.codes.push(body);
+      const code = { ...body, id: `code-${record.codes.length}`, version: 1 } as RevenueCodeData;
+      rows.push(code);
+      return response(201).json({ data: code });
+    }),
+    payrollHttp.post("/payroll/guides", async ({ request, response }) => {
+      const body = await request.json();
+      record.recorded.push(body);
+      if (writeFailure) return response.untyped(HttpResponse.json(writeFailure.body, { status: writeFailure.status }));
+      return response(201).json(saved(body));
+    }),
+    payrollHttp.patch("/payroll/guides/{id}", async ({ request, params, response }) => {
+      const body = await request.json();
+      record.updated.push({ id: String(params.id), body });
+      if (writeFailure) return response.untyped(HttpResponse.json(writeFailure.body, { status: writeFailure.status }));
+      return response(200).json(saved(body));
+    }),
+    payrollHttp.delete("/payroll/guides/{id}", ({ request, params, response }) => {
+      record.removed.push({ id: String(params.id), version: new URL(request.url).searchParams.get("version") });
+      return response(204).empty();
+    }),
   );
   return record;
 }

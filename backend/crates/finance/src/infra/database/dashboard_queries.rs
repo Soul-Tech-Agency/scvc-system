@@ -264,13 +264,26 @@ const RECEIVING_CAPACITY_TOTALS: &str = concat!(
                     AND s.status <> 'canceled'), 0) AS moved
          FROM sale_contracts c WHERE c.pricing = 'fixed'
          UNION ALL
-         SELECT x.quantity, x.price_per_sack, COALESCE((
-                  SELECT SUM(i.quantity)
-                  FROM finance.sale_items i JOIN finance.sales s ON s.id = i.sale_id
-                  WHERE i.fixation_id = x.id AND s.company_id = $1
-                    AND s.status <> 'canceled'), 0)
-         FROM finance.fixations x JOIN sale_contracts c ON c.id = x.contract_id
-         WHERE x.company_id = $1 AND c.pricing = 'to_be_fixed'
+         SELECT GREATEST(LEAST(free, cap - COALESCE(SUM(free) OVER (
+                  PARTITION BY contract_id ORDER BY fixed_on, created_at, id
+                  ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)), 0),
+                price_per_sack, 0
+         FROM (
+           SELECT x.id, x.contract_id, x.fixed_on, x.created_at, x.price_per_sack,
+                  GREATEST(x.quantity - COALESCE((
+                    SELECT SUM(i.quantity)
+                    FROM finance.sale_items i JOIN finance.sales s ON s.id = i.sale_id
+                    WHERE i.fixation_id = x.id AND s.company_id = $1
+                      AND s.status <> 'canceled'), 0), 0) AS free,
+                  c.quantity - COALESCE((
+                    SELECT SUM(a.quantity)
+                    FROM finance.sale_allocations a
+                    JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+                    WHERE a.contract_id = c.id AND a.company_id = $1 AND a.ended_at IS NULL
+                      AND s.status <> 'canceled'), 0) AS cap
+           FROM finance.fixations x JOIN sale_contracts c ON c.id = x.contract_id
+           WHERE x.company_id = $1 AND c.pricing = 'to_be_fixed'
+         ) fixed
        ) parts
      ), board AS (
        SELECT DISTINCT ON (product_id) product_id, price_per_sack

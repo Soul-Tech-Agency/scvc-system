@@ -843,6 +843,7 @@ async fn legacy_whole_sale(pg: &Pg) -> (Contract, Sale) {
             broker_id: pg.kit.broker,
             rate: CommissionRate::PerSack(10),
             due_on: Some(date("2026-06-30")),
+            on_net: false,
         },
     );
     pg.save(brokerage.id(), |changes| {
@@ -1196,6 +1197,7 @@ async fn a_fixation_values_a_legacy_percentage_commission_kept_under_origin_sale
             broker_id: pg.kit.broker,
             rate: CommissionRate::Percentage(50),
             due_on: Some(date("2026-06-30")),
+            on_net: false,
         },
     );
     pg.save(brokerage.id(), |changes| {
@@ -1295,6 +1297,7 @@ async fn a_new_brokerage_never_earns_again_a_sale_whose_commission_is_under_orig
             broker_id: Some(pg.kit.producer),
             rate: rate("fixed", 50_000),
             due_on: None,
+            on_net: None,
         },
     )
     .await;

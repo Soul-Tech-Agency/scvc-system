@@ -214,6 +214,7 @@ mod tests {
                     quantity: sacks(500),
                     gross: None,
                     alternate: None,
+                    withheld: 0,
                 },
             )
             .unwrap()

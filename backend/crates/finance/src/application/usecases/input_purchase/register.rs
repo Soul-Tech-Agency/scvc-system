@@ -693,10 +693,7 @@ mod tests {
     #[tokio::test]
     async fn the_due_date_goes_with_the_carrier() {
         let kit = Kit::new();
-        for (carrier_id, due_on) in [
-            (Some(kit.carrier), None),
-            (None, Some(date("2026-04-20"))),
-        ] {
+        for (carrier_id, due_on) in [(Some(kit.carrier), None), (None, Some(date("2026-04-20")))] {
             assert!(matches!(
                 RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
                     .handle(

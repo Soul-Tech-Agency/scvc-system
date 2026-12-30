@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
@@ -15,6 +17,8 @@ pub struct Delivery {
     pub date: NaiveDate,
     pub quantity: i64,
     pub gross: Option<i64>,
+    /// The taxes withheld from the gross: a purchase's; 0 for the others.
+    pub withheld: i64,
     /// The other origin the same delivery's commission may be under (ADR 0037 R2 moves no row).
     pub alternate: Option<CommissionOrigin>,
 }
@@ -229,6 +233,53 @@ impl Commission {
     }
 }
 
+/// What a payment marked as paying of a commission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommissionMark {
+    pub company_id: Uuid,
+    pub settlement_id: Uuid,
+    pub commission_id: Uuid,
+    pub amount: i64,
+}
+
+/// What each commission was paid: first what payments marked on it, then the rest of what its
+/// brokerage's payable settled, oldest first. `settled` is by brokerage; a mark on a commission
+/// that no longer counts goes to the rest.
+pub fn paid_shares<'a>(
+    commissions: impl IntoIterator<Item = &'a Commission>,
+    settled: &HashMap<Uuid, i64>,
+    marks: &[CommissionMark],
+) -> HashMap<Uuid, i64> {
+    let mut counted: Vec<&Commission> = commissions
+        .into_iter()
+        .filter(|commission| commission.status().counts())
+        .collect();
+    counted.sort_by_key(|commission| (commission.earned_on, commission.created_at, commission.id));
+    let marked = |commission: &Commission| {
+        marks
+            .iter()
+            .filter(|mark| mark.commission_id == commission.id)
+            .map(|mark| mark.amount)
+            .sum::<i64>()
+            .min(commission.counted())
+    };
+    let mut left = settled.clone();
+    for commission in &counted {
+        if let Some(left) = left.get_mut(&commission.brokerage_id) {
+            *left -= marked(commission);
+        }
+    }
+    let mut shares = HashMap::new();
+    for commission in counted {
+        let own = marked(commission);
+        let left = left.entry(commission.brokerage_id).or_insert(0);
+        let extra = (commission.counted() - own).min((*left).max(0));
+        *left -= extra;
+        shares.insert(commission.id, own + extra);
+    }
+    shares
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,6 +297,7 @@ mod tests {
                 broker_id: Uuid::now_v7(),
                 rate,
                 due_on: None,
+                on_net: false,
             },
         )
     }
@@ -257,6 +309,7 @@ mod tests {
             quantity,
             gross,
             alternate: None,
+            withheld: 0,
         }
     }
 

@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{check_closed_months, conflict, corrupt, lock_employee};
 use crate::application::repositories::traits::time_punch_repository::{
-    PUNCHES_CHANGED, PunchFilter, TimePunchRepository, ValidSpan,
+    OWN_CHANGES_MAX, OwnAdjustment, PUNCHES_CHANGED, PunchFilter, TimePunchRepository, ValidSpan,
 };
 use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
 use crate::enterprise::entities::time_punch_adjustment::{
@@ -138,6 +138,13 @@ async fn insert_adjustment(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct OwnAdjustmentRow {
+    #[sqlx(flatten)]
+    adjustment: AdjustmentRow,
+    punched_at: DateTime<Utc>,
 }
 
 pub struct PgTimePunchRepository {
@@ -363,6 +370,36 @@ impl TimePunchRepository for PgTimePunchRepository {
         .await?
         .into_iter()
         .map(AdjustmentRow::into_adjustment)
+        .collect()
+    }
+
+    async fn own_adjustments(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<OwnAdjustment>, RepositoryError> {
+        sqlx::query_as::<_, OwnAdjustmentRow>(
+            "SELECT a.id, a.company_id, a.punch_id, a.kind, a.before, a.after, a.reason,
+                    a.adjusted_by, a.created_at, p.punched_at
+             FROM staff.time_punch_adjustments a
+             JOIN staff.time_punches p ON p.id = a.punch_id AND p.company_id = a.company_id
+             JOIN staff.employees e ON e.id = p.employee_id AND e.company_id = a.company_id
+             WHERE a.company_id = $1 AND a.created_at >= $2 AND e.user_id = a.adjusted_by
+             ORDER BY a.created_at DESC, a.id DESC
+             LIMIT $3",
+        )
+        .bind(company_id)
+        .bind(since)
+        .bind(OWN_CHANGES_MAX as i64)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(OwnAdjustment {
+                adjustment: row.adjustment.into_adjustment()?,
+                punched_at: row.punched_at,
+            })
+        })
         .collect()
     }
 
@@ -636,6 +673,50 @@ mod tests {
         assert_eq!(read_back[0].reason(), "Ajuste");
         assert_eq!(stored.version(), 2);
         assert_eq!(stored.punched_at(), at(date("2026-10-16"), "11:35"));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn own_adjustments_are_only_those_the_employees_own_user_made(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let mut made = Vec::new();
+        for (time, by) in [
+            ("07:58", pg.world.jose_user),
+            ("11:30", pg.world.manager_user),
+        ] {
+            let mut punch = pg.punch(at(date("2026-10-16"), time)).await;
+            punch.disregard().unwrap();
+            let adjustment =
+                TimePunchAdjustment::new(&punch, Adjustment::Disregard, Some("Duplicada"), by)
+                    .unwrap();
+            pg.punches
+                .save(&punch, &adjustment, &[], &action(punch.id()))
+                .await
+                .unwrap();
+            made.push(adjustment);
+        }
+        let since = made[0].created_at() - chrono::Duration::minutes(1);
+
+        let own = pg
+            .punches
+            .own_adjustments(pg.world.company_id, since)
+            .await
+            .unwrap();
+        let later = pg
+            .punches
+            .own_adjustments(pg.world.company_id, since + chrono::Duration::hours(1))
+            .await
+            .unwrap();
+        let elsewhere = pg
+            .punches
+            .own_adjustments(Uuid::now_v7(), since)
+            .await
+            .unwrap();
+
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].adjustment.id(), made[0].id());
+        assert_eq!(own[0].punched_at, at(date("2026-10-16"), "07:58"));
+        assert!(later.is_empty());
+        assert!(elsewhere.is_empty());
     }
 
     #[sqlx::test(migrations = false)]

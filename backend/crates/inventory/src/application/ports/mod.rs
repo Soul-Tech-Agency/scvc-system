@@ -7,5 +7,6 @@ pub mod membership_directory;
 pub mod partner_directory;
 pub mod sale_directory;
 pub mod shareholder_directory;
+pub mod stock_change_directory;
 pub mod undo_check;
 pub mod user_directory;

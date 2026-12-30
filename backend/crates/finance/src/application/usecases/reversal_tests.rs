@@ -260,7 +260,13 @@ async fn a_fixation_with_a_reversed_share_is_kept_for_its_history() {
     cancel(&kit, &sale).await.unwrap();
 
     let refused = RemoveFixationUseCase::new(kit.repositories.clone())
-        .handle(&kit.owner(), RemoveFixationRequest { id: fixation.id(), reason: None })
+        .handle(
+            &kit.owner(),
+            RemoveFixationRequest {
+                id: fixation.id(),
+                reason: None,
+            },
+        )
         .await
         .map(|_| ());
 

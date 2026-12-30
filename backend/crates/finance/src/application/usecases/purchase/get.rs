@@ -143,6 +143,7 @@ mod tests {
                 quantity: purchase.quantity(),
                 gross: None,
                 alternate: None,
+                withheld: 0,
             },
         )
         .unwrap()

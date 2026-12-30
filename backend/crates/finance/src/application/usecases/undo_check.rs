@@ -149,8 +149,14 @@ async fn of_sale(
         .await?;
     let accounts = versions(titles.iter().chain(fixations.values()));
     if !titles.is_empty() {
-        barter::undo_offsets(repositories, actor, sale, &mut titles, &mut Changes::default())
-            .await?;
+        barter::undo_offsets(
+            repositories,
+            actor,
+            sale,
+            &mut titles,
+            &mut Changes::default(),
+        )
+        .await?;
     }
     Ok(
         match titles.into_iter().find(|title| title.has_settlements()) {

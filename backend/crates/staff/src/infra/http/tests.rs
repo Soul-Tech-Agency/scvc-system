@@ -1206,6 +1206,36 @@ async fn every_route_asks_for_its_own_permission(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_notices_answer_who_reads_and_edits_the_punches(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    api.store_punch(jose, at(days_ago(3), "07:58")).await;
+
+    let (status, view) = api
+        .call(
+            As::Member(&["time_punch:read", "time_punch:update"]),
+            Method::GET,
+            "/time-sheets/notices",
+            None,
+        )
+        .await;
+    let (reader, _) = api
+        .call(
+            As::Member(&["time_punch:read"]),
+            Method::GET,
+            "/time-sheets/notices",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["data"]["incomplete"][0]["employee_id"], json!(jose));
+    assert_eq!(view["data"]["own_adjustments"], json!([]));
+    assert_eq!(view["data"]["own_closings"], json!([]));
+    assert_eq!(reader, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_employee_never_adjusts_closes_or_reopens_not_even_his_own(pool: PgPool) {
     let api = api(&pool).await;
     let jose = api.world.jose.id();
@@ -1493,7 +1523,7 @@ fn every_operation_has_a_unique_staff_id_and_the_company_header() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 21);
+    assert_eq!(ids.len(), 23);
 }
 
 #[test]
@@ -2268,6 +2298,21 @@ mod qa_delta1 {
                 Some(json!({ "admitted_on": new_admission })),
             )
             .await;
+        let (pending, waiting) = api
+            .owner(
+                Method::PATCH,
+                &format!("/employees/{id}"),
+                Some(json!({ "admitted_on": latest })),
+            )
+            .await;
+        sqlx::query(
+            "UPDATE staff.salary_launches
+             SET status = 'launched', employee_payment_id = $1, title_id = $1",
+        )
+        .bind(Uuid::now_v7())
+        .execute(&api.pool)
+        .await
+        .unwrap();
         let (allowed, ok) = api
             .owner(
                 Method::PATCH,
@@ -2276,6 +2321,8 @@ mod qa_delta1 {
             )
             .await;
 
+        assert_eq!(pending, StatusCode::CONFLICT, "{waiting}");
+        assert_eq!(waiting["error"]["code"], "salary_launch_pending");
         assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(body["error"]["code"], "invalid");
         assert_eq!(body["error"]["field"], "admitted_on");

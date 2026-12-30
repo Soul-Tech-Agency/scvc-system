@@ -7,7 +7,8 @@ macro_rules! expense_refunds {
            SELECT r.id, r.amount, r.refunded_on, r.reversed_at,
                   COALESCE(t.category_id, x.category_id,
                            CASE r.origin WHEN 'category' THEN r.origin_id END) AS category_id,
-                  t.partner_id, COALESCE(t.planting_id, x.planting_id) AS planting_id,
+                  t.id AS title_id, t.partner_id,
+                  COALESCE(t.planting_id, x.planting_id) AS planting_id,
                   COALESCE(t.origin = 'employee_payment', FALSE) AS employee_payment
            FROM finance.expense_refunds r
            LEFT JOIN finance.settlements s

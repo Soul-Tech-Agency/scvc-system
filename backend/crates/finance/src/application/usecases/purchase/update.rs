@@ -7,10 +7,10 @@ use uuid::Uuid;
 use super::{ContractInput, SpotPriceInput, label_ids, purchase_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    books_json, brokers, earn, purchase_delivery, settle_books, write_books,
+    books_json, brokers, earn, purchase_delivery, restate, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
-    check_net_total, price_purchase, purchase_title, title_of,
+    check_net_total, check_over_purchase_contract, price_purchase, purchase_title, title_of,
 };
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
@@ -79,6 +79,7 @@ pub struct UpdatePurchaseResponse {
 pub struct UpdatePurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
+    confirm_over_contract: bool,
 }
 
 impl UpdatePurchaseUseCase {
@@ -86,7 +87,14 @@ impl UpdatePurchaseUseCase {
         Self {
             repositories,
             ports,
+            confirm_over_contract: false,
         }
+    }
+
+    /// The person confirmed the quantity above the purchase contract.
+    pub fn confirming_over_contract(mut self, confirmed: bool) -> Self {
+        self.confirm_over_contract = confirmed;
+        self
     }
 
     pub async fn handle(
@@ -157,6 +165,19 @@ impl UpdatePurchaseUseCase {
             request.contract.map(|contract| contract.request()),
         )
         .await?;
+        let excess = match &contract {
+            Some(contract) => {
+                check_over_purchase_contract(
+                    &self.repositories,
+                    actor,
+                    contract,
+                    purchase.quantity(),
+                    self.confirm_over_contract,
+                )
+                .await?
+            }
+            None => None,
+        };
         if request.installments.is_some() && purchase.value().is_none() {
             return Err(invalid(
                 "installments",
@@ -225,6 +246,18 @@ impl UpdatePurchaseUseCase {
             if let Some(contract) = &contract {
                 books.extend(
                     earn(&self.repositories, contract, &purchase_delivery(&purchase)).await?,
+                );
+            }
+            if stored.status() != CommercialStatus::Pending
+                && stored.withheld_value() != purchase.withheld_value()
+            {
+                books.extend(
+                    restate(
+                        &self.repositories,
+                        actor.company_id(),
+                        &purchase_delivery(&purchase),
+                    )
+                    .await?,
                 );
             }
             settle_books(&mut books, &self.repositories, &self.ports, actor).await?;

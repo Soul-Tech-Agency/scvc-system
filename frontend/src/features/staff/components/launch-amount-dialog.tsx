@@ -22,15 +22,17 @@ import { monthText } from "../lib/salary";
 import { launchAmountSchema, type LaunchAmountInput, type LaunchAmountValues } from "../schemas/staff-schemas";
 import { ProblemAlert, problemOf, type Problem } from "./dialog-parts";
 
-export function LaunchAmountDialog({
-  employee,
-  launch,
-  onClose,
-}: {
+type LaunchAmountDialogProps = {
   employee: Employee;
   launch: SalaryLaunch;
   onClose: () => void;
-}) {
+};
+
+export function LaunchAmountDialog(props: LaunchAmountDialogProps) {
+  return <LaunchAmountFlow key={props.launch.id} {...props} />;
+}
+
+function LaunchAmountFlow({ employee, launch, onClose }: LaunchAmountDialogProps) {
   const edit = useEditSalaryLaunchAmount(employee.id, useActiveCompany()?.company.id);
   const [problem, setProblem] = useState<Problem | null>(null);
   const month = monthText(launch.reference_month);

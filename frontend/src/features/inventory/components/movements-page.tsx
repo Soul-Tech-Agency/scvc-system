@@ -17,11 +17,12 @@ import { DateTime, EmptyValue, Quantity } from "@/components/shared/formatted-va
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { Button } from "@/components/ui/button";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { useProductChipName } from "@/lib/record-chip-names";
 import type { Movement, MovementListParams } from "@/lib/records/movements";
 
@@ -110,7 +111,7 @@ function openPeriod(container: HTMLElement | null): void {
 
 function MovementsList() {
   const companyId = useActiveCompany()?.company.id ?? "";
-  const canCreate = useCan("movement:create");
+  const canCreate = useCanAny(REGISTER_MOVEMENT);
   const filtersRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys: rawKeys } = useListFilters(movementFilters);

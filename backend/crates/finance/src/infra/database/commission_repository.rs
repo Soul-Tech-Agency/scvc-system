@@ -10,7 +10,7 @@ use super::figure_rules::reversed_shares;
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
-use crate::enterprise::entities::commission::{Commission, CommissionRecord};
+use crate::enterprise::entities::commission::{Commission, CommissionMark, CommissionRecord};
 use crate::enterprise::value_objects::commission_origin::{CommissionOrigin, CommissionOriginKind};
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 
@@ -188,14 +188,26 @@ impl CommissionRepository for PgCommissionRepository {
         )?;
         let (total, earned, without_due_date, open, settled): (i64, i64, i64, i64, i64) =
             sqlx::query_as(concat!(
-                "WITH counted AS (
-                   SELECT k.id, k.brokerage_id, k.value,
-                          COALESCE(SUM(k.value) OVER (
+                "WITH marks AS (
+                   SELECT m.commission_id, SUM(m.amount) AS amount
+                   FROM finance.settlement_commissions m
+                   JOIN finance.settlements s ON s.id = m.settlement_id AND s.deleted_at IS NULL
+                   WHERE m.company_id = $1
+                   GROUP BY m.commission_id
+                 ), marked AS (
+                   SELECT k.id, k.brokerage_id, k.earned_on, k.created_at, k.value,
+                          LEAST(k.value, COALESCE(m.amount, 0)) AS marked
+                   FROM finance.commissions k
+                   LEFT JOIN marks m ON m.commission_id = k.id
+                   WHERE k.company_id = $1 AND k.status IN ('earned', 'reverted')
+                 ), counted AS (
+                   SELECT k.id, k.brokerage_id, k.value, k.marked,
+                          SUM(k.marked) OVER (PARTITION BY k.brokerage_id) AS all_marked,
+                          COALESCE(SUM(k.value - k.marked) OVER (
                             PARTITION BY k.brokerage_id
                             ORDER BY k.earned_on, k.created_at, k.id
                             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS before
-                   FROM finance.commissions k
-                   WHERE k.company_id = $1 AND k.status IN ('earned', 'reverted')
+                   FROM marked k
                  ), paid AS (
                    SELECT t.origin_id AS brokerage_id, SUM(i.settled - COALESCE(r.amount, 0))
                             - CASE WHEN EXISTS (
@@ -215,7 +227,8 @@ impl CommissionRepository for PgCommissionRepository {
                    GROUP BY t.origin_id
                  ), shares AS (
                    SELECT k.id, k.value,
-                          LEAST(k.value, GREATEST(COALESCE(p.settled, 0) - k.before, 0)) AS share
+                          k.marked + LEAST(k.value - k.marked, GREATEST(
+                            COALESCE(p.settled, 0) - k.all_marked - k.before, 0)) AS share
                    FROM counted k
                    LEFT JOIN paid p ON p.brokerage_id = k.brokerage_id
                  )
@@ -247,5 +260,32 @@ impl CommissionRepository for PgCommissionRepository {
                 settled,
             },
         })
+    }
+
+    async fn paid_marks(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<Vec<CommissionMark>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
+            "SELECT m.settlement_id, m.commission_id, m.amount
+             FROM finance.settlement_commissions m
+             JOIN finance.settlements s ON s.id = m.settlement_id AND s.deleted_at IS NULL
+             JOIN finance.commissions c ON c.id = m.commission_id
+             WHERE m.company_id = $1 AND c.brokerage_id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(brokerage_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(settlement_id, commission_id, amount)| CommissionMark {
+                company_id,
+                settlement_id,
+                commission_id,
+                amount,
+            })
+            .collect())
     }
 }
