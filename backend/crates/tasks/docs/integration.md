@@ -6,7 +6,7 @@
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `MemberDirectory` | `members(company_id, user_ids)`: which of them are members of the company now; `allowed(company_id, user_ids, permission)`: which of them are its owners or hold the permission; `people(company_id, user_ids)`: each one's `name` (`None` for a purged user) and whether he is a member now, members who left included | `party::find_membership`, `party::find_member_contacts`, and `party::find_user_contacts` |
+| `MemberDirectory` | `members(company_id, user_ids)`: which of them are members of the company now; `allowed(company_id, user_ids, permission)`: which of them are its owners or hold the permission; `people(company_id, user_ids)`: each one's `name` (`None` for a purged user, a removed account, and someone who was never a member of the company) and whether he is a member now, members who left included | `party::find_membership`, `party::find_member_contacts`, and, for `people`, `party::find_member_people` |
 | `CompanyDirectory` | `name(company_id)`: the company's name, `None` when it is removed | `party::find_companies` |
 
 ## Gateways
