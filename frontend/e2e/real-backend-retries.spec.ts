@@ -313,13 +313,17 @@ test("a conta a receber whose answer was lost is saved once, also after a reload
         await expect(page.getByRole("combobox", { name: "Receber de" })).toContainText("Cliente Reenvio");
         await page.getByRole("textbox", { name: "Descrição" }).fill("Venda no balcão");
         await choose(page, page, "Categoria", "Venda de grão");
-        await page.getByRole("textbox", { name: "Valor total" }).fill("1.840,00");
+        await page.getByRole("textbox", { name: "Valor total" }).fill(`1.84${saved},00`);
         return page.getByRole("button", { name: "Registrar conta a receber" });
       },
     });
     expect(await world.titles("receivable")).toBe(saved);
   }
   await registerAsNew(page);
+  const warning = page.getByRole("alertdialog", { name: "Esta conta parece repetida" });
+  await expect(warning).toContainText("Venda no balcão: R$ 1.842,00");
+  expect(await world.titles("receivable")).toBe(2);
+  await warning.getByRole("button", { name: "Salvar assim mesmo" }).click();
   await expect(page.getByText("Conta a receber registrada.")).toBeVisible();
   expect(await world.titles("receivable")).toBe(3);
 });
