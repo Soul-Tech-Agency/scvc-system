@@ -46469,7 +46469,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `settlement:create` in either company, or an integration key (`forbidden`) */
+            /** @description Without `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;

@@ -30699,7 +30699,7 @@
             }
           },
           "403": {
-            "description": "Without `settlement:create` in either company, or an integration key (`forbidden`)",
+            "description": "Without `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
