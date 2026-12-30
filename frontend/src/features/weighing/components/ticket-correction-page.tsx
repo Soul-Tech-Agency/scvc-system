@@ -41,7 +41,7 @@ import { InputGroup, InputGroupAddon, InputGroupText } from "@/components/ui/inp
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useCan } from "@/lib/account/active-company-context";
-import { errorMessage, isApiError } from "@/lib/api/api-error";
+import { ApiError, errorMessage, isApiError } from "@/lib/api/api-error";
 import { sayReadError } from "@/lib/api/say-read-error";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate, formatDateTime } from "@/lib/formatters";
@@ -928,8 +928,12 @@ function CorrectionForm({
     const body = { ...diff.body, reason: values.reason.trim() };
     const gross = diff.body.gross_weight_kg ?? undefined;
     if (gross !== undefined && gross > MANUAL_GROSS_MAX_KG) {
-      form.setError("gross_weight_kg", { message: MANUAL_LIMIT_MESSAGES.grossAboveMax }, { shouldFocus: true });
-      return;
+      throw new ApiError({
+        status: 422,
+        code: "invalid",
+        message: MANUAL_LIMIT_MESSAGES.grossAboveMax,
+        field: "gross_weight_kg",
+      });
     }
     const send = (confirmed: boolean) =>
       update.mutateAsync({ id: ticket.id, body: confirmed ? { ...body, weight_confirmed: true } : body });

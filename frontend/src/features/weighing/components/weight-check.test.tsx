@@ -51,7 +51,7 @@ describe("a ticket with a very heavy gross weight", () => {
     expect(screen.getByText(WEIGHT_TO_CHECK)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: WEIGHT_IS_RIGHT }));
     const dialog = await screen.findByRole("alertdialog", {
-      name: "O peso bruto de 62.000 kg do ticket 48213 está certo?",
+      name: /^O peso bruto de 62\.000\skg do ticket 48213 está certo\?$/,
     });
     expect(sent).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: WEIGHT_IS_RIGHT }));
@@ -79,7 +79,7 @@ describe("a ticket with a very heavy gross weight", () => {
 
     expect(await screen.findByText("O peso deste ticket mudou. Confira o novo peso.")).toBeInTheDocument();
     expect(
-      await screen.findByRole("alertdialog", { name: "O peso bruto de 72.000 kg do ticket 48213 está certo?" }),
+      await screen.findByRole("alertdialog", { name: /^O peso bruto de 72\.000\skg do ticket 48213 está certo\?$/ }),
     ).toBeInTheDocument();
   });
 
