@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { focusManager, queryOptions, useQuery } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
@@ -10,7 +10,8 @@ export type ScaleReviewSummary = components["schemas"]["ScaleReviewSummaryData"]
 
 export const SCALE_REVIEW_HREF = "/balanca/revisao";
 export const SCALE_REVIEW_SUMMARY_KEY = ["weighing", "scale-reviews", "summary"] as const;
-export const SUMMARY_REFRESH_MS = 60_000;
+export const SUMMARY_REFRESH_MS = 30_000;
+const HIDDEN_REFRESH_MS = 60_000;
 
 const NEWER_COUNTS: Pick<ScaleReviewSummary, "months_closed" | "awaiting_links" | "rejected" | "possible_duplicates"> = {
   months_closed: 0,
@@ -30,15 +31,21 @@ export function scaleReviewSummaryQueryOptions() {
   });
 }
 
-export function useScaleReviewSummaryQuery(enabled = true, inHiddenTab = false) {
-  return useQuery({
-    ...scaleReviewSummaryQueryOptions(),
-    refetchInterval: (query) => (isUnauthenticated(query.state.error) ? false : SUMMARY_REFRESH_MS),
+export function scaleRefreshing(enabled: boolean, inHiddenTab: boolean) {
+  return {
+    refetchInterval: (query: { state: { error: unknown } }) => {
+      if (isUnauthenticated(query.state.error)) return false as const;
+      return focusManager.isFocused() ? SUMMARY_REFRESH_MS : HIDDEN_REFRESH_MS;
+    },
     refetchIntervalInBackground: inHiddenTab,
     refetchOnWindowFocus: true,
     retry: false,
     enabled,
-  });
+  };
+}
+
+export function useScaleReviewSummaryQuery(enabled = true, inHiddenTab = false) {
+  return useQuery({ ...scaleReviewSummaryQueryOptions(), ...scaleRefreshing(enabled, inHiddenTab) });
 }
 
 function isWeighingCompany(kind: CompanyKind): boolean {

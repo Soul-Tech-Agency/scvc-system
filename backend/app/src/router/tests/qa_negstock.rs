@@ -115,6 +115,11 @@ impl<'a> NegativeStockWorld<'a> {
         producer: (&str, &str, &str),
     ) -> String {
         let ticket = self.ticket(external_id, "outbound", gross, producer).await;
+        self.refuse(&ticket).await;
+        ticket
+    }
+
+    async fn refuse(&self, ticket: &str) {
         sqlx::query(
             "UPDATE weighing.ticket_stock SET stock_status = 'rejected',
                stock_rejection = 'insufficient_stock', repost_due = true
@@ -130,11 +135,10 @@ impl<'a> NegativeStockWorld<'a> {
             "DELETE FROM outbox.events WHERE event_type = 'TicketStockRequested'
                AND payload::text LIKE '%' || $1 || '%'",
         )
-        .bind(&ticket)
+        .bind(ticket)
         .execute(&self.api.pool)
         .await
         .unwrap();
-        ticket
     }
 }
 
@@ -1880,4 +1884,126 @@ async fn qa_grain_reversals_crossing_zero_restore_the_quantity_and_keep_value_ze
             .unwrap();
     assert!(values.iter().all(|value| *value == 0), "{values:?}");
     no_negative_row_has_value(&api).await;
+}
+
+#[sqlx::test]
+async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool: PgPool) {
+    let api = Running::start(pool).await;
+    let world = NegativeStockWorld::new(&api).await;
+    let joao = world
+        .producer("João", "(14) 98888-7777", "529.982.247-25")
+        .await;
+    let today = chrono::Utc::now()
+        .with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive();
+    let older = world
+        .created("/harvests", json!({ "name": "Soja anterior", "crop": "soybean", "starts_on": (today - chrono::TimeDelta::days(400)).to_string(), "ends_on": (today - chrono::TimeDelta::days(31)).to_string() }))
+        .await;
+    let residue = world
+        .created(
+            "/products",
+            json!({ "name": "Quirera", "category": "other", "unit": "kilogram" }),
+        )
+        .await;
+    for line in [
+        json!({ "product_id": world.soy, "owner_id": joao, "harvest_id": older, "quantity": 3_000_000 }),
+        json!({ "product_id": world.soy, "owner_id": joao, "harvest_id": world.harvest, "quantity": 2_000_000 }),
+        json!({ "product_id": world.soy, "harvest_id": world.harvest, "quantity": 9_000_000 }),
+        json!({ "product_id": residue, "quantity": 12_000_000, "cost": 1_200 }),
+    ] {
+        world
+            .posted(json!({ "kind": "entry", "lines": [line] }))
+            .await;
+    }
+    let beyond = world
+        .refused_before_the_rule("9701", 25_000, ("15", "João", &joao))
+        .await;
+    let mut own = Vec::new();
+    for (external_id, code, product) in [("9702", "3", &world.soy), ("9703", "9", &residue)] {
+        let ticket = world
+            .ticket_of(
+                external_id,
+                "outbound",
+                25_000,
+                ("1", "Companhia", &joao),
+                (code, product),
+            )
+            .await;
+        own.push(ticket);
+    }
+    sqlx::query(
+        "UPDATE weighing.participant_aliases SET partner_id = NULL, own_stock = true
+         WHERE external_id = '1'",
+    )
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    for ticket in &own {
+        world.refuse(ticket).await;
+    }
+
+    let listed = world.get("/tickets/refused").await;
+    let line = |ticket: &str| {
+        let lines = listed["data"].as_array().unwrap();
+        lines
+            .iter()
+            .find(|line| line["ticket"]["id"] == ticket)
+            .unwrap()
+    };
+    let places = |ticket: &str| {
+        let harvests = line(ticket)["balance_harvests"].as_array().unwrap();
+        harvests
+            .iter()
+            .map(|harvest| harvest["harvest_name"].clone())
+            .collect::<Vec<_>>()
+    };
+    let every_harvest = [Value::Null, json!("Soja anterior"), json!("Soja atual")];
+    assert_eq!(listed["meta"]["total"], 3, "{listed}");
+    assert_eq!(places(&beyond), every_harvest);
+    assert_eq!(places(&own[0]), every_harvest);
+    assert!(places(&own[1]).is_empty());
+    assert_eq!(
+        line(&own[0])["can_repost"],
+        inventory::grain_ticket_may_go_negative(None)
+    );
+
+    for (ticket, product, owner) in [
+        (&beyond, &world.soy, Some(&joao)),
+        (&own[0], &world.soy, None),
+        (&own[1], &residue, None),
+    ] {
+        let promised = line(ticket);
+        let (status, answer) = world
+            .call(
+                "POST",
+                &format!("/tickets/{ticket}/repost"),
+                Some(json!({})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        api.dispatcher.deliver_pending().await;
+        let sent = world.get(&format!("/tickets/{ticket}")).await;
+        let posted = sent["data"]["stock_status"] == "posted";
+        let left: i64 = sqlx::query_scalar(
+            "SELECT sum(quantity)::bigint FROM inventory.stock_balances
+             WHERE product_id = $1 AND owner_id IS NOT DISTINCT FROM $2",
+        )
+        .bind(product.parse::<Uuid>().unwrap())
+        .bind(owner.map(|owner| owner.parse::<Uuid>().unwrap()))
+        .fetch_one(&api.pool)
+        .await
+        .unwrap();
+
+        assert_eq!(promised["can_repost"], posted, "{promised} {sent}");
+        assert_eq!(
+            promised["repost_blocker"], sent["data"]["stock_rejection"],
+            "{promised} {sent}"
+        );
+        let expected = if posted {
+            &promised["balance_after_kg"]
+        } else {
+            &promised["balance_kg"]
+        };
+        assert_eq!(kg(expected) * 1_000.0, left as f64, "{promised} {sent}");
+    }
 }

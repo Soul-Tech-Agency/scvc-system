@@ -81,8 +81,8 @@ Rules: [Titles from a note](../../../backend/crates/finance/docs/titles-from-fis
 - **AC-3** Given a note received by the company whose duplicatas could not be read, an older one where they were never looked for, one without an XML, or a CT-e, then AC-2 applies to it too. The first keeps the line "As duplicatas desta nota não puderam ser lidas.".
 - **AC-4** Given a note with duplicatas, then the due dates are theirs: a typed one is refused (422 `invalid` on `due_on`).
 - **AC-5** The refusals and warnings are the ones that exist: partner not registered, note changed since the preview, account that looks repeated, closed month. And also:
-  - an entry note (`tpNF` 0) makes no account, neither one the company issued for the grain it bought nor one a customer issued for what it bought from the company: the preview and the confirmation refuse it and point to the purchase or to the sale;
-  - given a purchase, sale, freight, or account of the same partner with the note's amount and a near date, then the preview lists it, and creating the account asks for a confirmation;
+  - an entry note (`tpNF` 0) makes no account, neither one the company issued nor one another company issued: the preview and the confirmation refuse it, and say to register the purchase or the sale when it is one (it may be a return);
+  - given a purchase, sale, freight, or account of the same partner with the note's amount and a near date, then the preview lists it, with only the amount and the date for who may not read it, and creating the account asks for a confirmation;
   - given a producer's note, then the preview says that the account comes out without the Funrural and that a grain purchase is registered in "Compras";
   - given a note whose kept file can't be read any more, then the preview says so, and creating the account asks for a confirmation.
 

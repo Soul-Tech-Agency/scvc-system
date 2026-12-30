@@ -5,7 +5,9 @@ import { isBalanceUse } from "./customer-credit-texts";
 
 export const TITLE_REVERSAL = "reversal";
 
-export const REVERSAL_LABEL = "Estorno da conta";
+export function reversalLabel(titleStatus: string): string {
+  return titleStatus === "reversed" ? "Estorno da conta" : "Estorno de parte da conta";
+}
 
 export function movesNoMoney(purpose: string | null): boolean {
   return purpose === TITLE_REVERSAL || purpose === REFUND_SETTLEMENT || purpose === "encontro" || isBalanceUse(purpose);

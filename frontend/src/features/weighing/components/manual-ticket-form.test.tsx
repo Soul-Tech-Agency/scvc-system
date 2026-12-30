@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { draftKey, writeDraft } from "@/lib/drafts";
 import { notify } from "@/lib/notify";
-import { aPartner } from "@/test/factories";
+import { aHarvest, aPartner } from "@/test/factories";
 import { resetNavigation, router } from "@/test/navigation";
 import { restrictedTo } from "@/test/render";
 
@@ -97,7 +97,7 @@ describe("ManualTicketPage", () => {
     const served = serveManual();
     renderManual(<ManualTicketPage />);
     await fillStepOne();
-    expect(screen.getByText("O cliente, dono do grão.")).toBeInTheDocument();
+    expect(screen.getByText("O dono do grão que entra.")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /^Cliente/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "Saída" }));
     expect(await screen.findByText("Campo do cliente mostrado")).toBeInTheDocument();
@@ -498,7 +498,7 @@ describe("ManualTicketPage", () => {
       await fillStepOne();
       await next("As pesagens");
       expect(moreData()).toHaveAttribute("aria-expanded", "false");
-      expect(moreData()).toHaveTextContent("Descontos, safra, 1ª pesagem, motivo, documento e transporte.");
+      expect(moreData()).toHaveTextContent("Descontos, safra, 1ª pesagem, motivo, documento, cliente e transporte.");
       expect(screen.queryByRole("radio", { name: "Não informado" })).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Voltar" }));
       await stepHeading("O ticket");
@@ -536,6 +536,38 @@ describe("ManualTicketPage", () => {
       expect(moreData()).toHaveAttribute("aria-expanded", "false");
     });
 
+    it("opens when the date falls in more than one harvest, so the warning is read, and closes by hand", async () => {
+      serveRecords({
+        harvests: [
+          safra,
+          aHarvest({
+            id: "01960000-0000-7000-8000-0000000000f2",
+            name: "Soja tardia 2026/27",
+            starts_on: "2026-12-10",
+            ends_on: "2027-05-31",
+          }),
+        ],
+      });
+      renderManual(<ManualTicketPage />);
+      await fillStepOne();
+      await next("As pesagens");
+      await waitFor(() => expect(moreData()).toHaveAttribute("aria-expanded", "true"));
+      expect(screen.getByRole("combobox", { name: /Safra/ })).toHaveAccessibleDescription(
+        /Esta data cai em mais de uma safra de soja\./,
+      );
+      await userEvent.click(moreData());
+      expect(moreData()).toHaveAttribute("aria-expanded", "false");
+
+      const date = screen.getByRole("textbox", { name: "2ª pesagem" });
+      await userEvent.clear(date);
+      await userEvent.type(date, "01122026");
+      expect(moreData()).toHaveAttribute("aria-expanded", "false");
+      await userEvent.clear(date);
+      await userEvent.type(date, "14122026");
+      expect(moreData()).toHaveAttribute("aria-expanded", "true");
+      expect(date).toHaveFocus();
+    });
+
     it("shows the refusal of a server that still requires the reason, and sends the one chosen", async () => {
       const served = serveManual({
         answer: (body) =>
@@ -571,6 +603,30 @@ describe("ManualTicketPage", () => {
       await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
       await waitFor(() => expect(served.created).toHaveLength(1));
       expect(served.created[0]).not.toHaveProperty("reason");
+    });
+
+    it("opens when the restored draft left out the trailer plates, so they are typed again", async () => {
+      writeDraft(draftKey(ME_ID, activeCompany.id, "ticket-manual"), {
+        version: 1,
+        savedAt: "2026-12-15T14:50:00.000Z",
+        step: "ticket",
+        furthest: "pesagens",
+        values: {
+          ...manualTicketDefaults("2026-12-15"),
+          direction: "inbound",
+          product_id: soja.id,
+          producer: joao.id,
+          tractor_plate: undefined,
+          trailer_plates: undefined,
+        },
+        omitted: ["tractor_plate", "trailer_plates"],
+      });
+      renderManual(<ManualTicketPage />);
+      await stepHeading("O ticket");
+      await userEvent.type(screen.getByRole("textbox", { name: "Placa do cavalo" }), "ABC1D23");
+      await next("As pesagens");
+      expect(moreData()).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("button", { name: "Adicionar placa da carreta" })).toBeInTheDocument();
     });
 
     it("restores a draft of the longer form with everything typed, and asks only for the plates again", async () => {

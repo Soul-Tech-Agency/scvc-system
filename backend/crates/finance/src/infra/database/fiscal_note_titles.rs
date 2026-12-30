@@ -63,7 +63,9 @@ impl FiscalNoteTitleRepository for PgFiscalNoteTitles {
         invoice_id: Uuid,
     ) -> Result<Option<Title>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
-        match live_title_id(&mut conn, company_id, invoice_id).await? {
+        let id = live_title_id(&mut conn, company_id, invoice_id).await?;
+        drop(conn);
+        match id {
             Some(id) => {
                 PgTitleRepository::new(self.pool.clone())
                     .find(company_id, id)

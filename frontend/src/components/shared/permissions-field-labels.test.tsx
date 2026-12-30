@@ -18,6 +18,17 @@ describe("PermissionsField labels from the catalogue", () => {
     );
   });
 
+  it("names the payroll totals apart from Folha and says what they can reveal", () => {
+    renderWithProviders(
+      <PermissionsField catalog={["payroll:read", "payroll_summary:read"]} value={[]} onChange={vi.fn()} />,
+    );
+
+    expect(screen.getByRole("checkbox", { name: "Ver Folha" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Ver Custos de pessoal (totais)" })).toHaveAccessibleDescription(
+      "Numa empresa pequena, o total pode ser o salário de uma pessoa.",
+    );
+  });
+
   it("names the import-only permission apart from issuing notes", () => {
     renderWithProviders(
       <PermissionsField catalog={["invoice:create", "invoice_import:create"]} value={[]} onChange={vi.fn()} />,

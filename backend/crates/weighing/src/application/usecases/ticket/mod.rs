@@ -2041,7 +2041,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_stock_records_hold_only_the_stock_state_and_name_no_one() {
+    async fn the_stock_records_hold_only_the_stock_state_and_an_undo_its_reason_and_partners() {
         use std::collections::BTreeSet;
 
         use crate::enterprise::value_objects::stock_status::StockStatus;
@@ -2102,7 +2102,12 @@ mod tests {
             let undone = action.action == "weighing.ticket.revert";
             let personal: &[&str] = if undone { &["/undo_reason"] } else { &[] };
             assert_eq!(action.personal_fields, personal, "{}", action.action);
-            assert!(action.subject_ids.is_empty(), "{}", action.action);
+            let partners = if undone {
+                vec![posted.magno]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(action.subject_ids, partners, "{}", action.action);
             for state in [&action.before, &action.after].into_iter().flatten() {
                 let keys: BTreeSet<&str> = state
                     .as_object()

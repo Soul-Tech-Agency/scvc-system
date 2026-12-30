@@ -3441,7 +3441,6 @@ mod withholdings {
         ListCategoriesRequest, ListCategoriesUseCase,
     };
     use crate::application::usecases::fixtures::{inbox, moment};
-    use crate::application::usecases::purchase::SpotPriceInput;
     use crate::application::usecases::purchase::register::{
         RegisterPurchaseRequest, RegisterPurchaseUseCase,
     };
@@ -3451,6 +3450,7 @@ mod withholdings {
     use crate::application::usecases::purchase::update::{
         UpdatePurchaseRequest, UpdatePurchaseUseCase,
     };
+    use crate::application::usecases::purchase::{ContractInput, SpotPriceInput};
     use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
     use crate::enterprise::entities::producer_withholding::ProducerWithholding;
     use crate::enterprise::entities::purchase::Purchase;
@@ -3812,6 +3812,87 @@ mod withholdings {
             assert_eq!(stored, purchase);
             assert_eq!(stored.withholdings()[0].tax_id(), funrural.id());
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_purchase_above_its_contract_is_read_back_and_exported_in_its_two_prices(
+        pool: PgPool,
+    ) {
+        let (pg, _) = ready(&pool).await;
+        let company_id = pg.company_id();
+        let contract = Contract::new(
+            company_id,
+            ContractTerms {
+                kind: ContractKind::Purchase,
+                partner_id: pg.kit.producer,
+                product_id: pg.kit.soybean.id,
+                harvest_id: pg.kit.harvest.id,
+                quantity: Some(sacks(300)),
+                agreed_value: None,
+                pricing: Pricing::Fixed(11_000),
+                premium: None,
+                payment_modality: PaymentModality::OnDelivery,
+                payment_term_days: None,
+                payment_due_on: None,
+                delivery_from: date("2026-01-01"),
+                delivery_until: date("2026-06-30"),
+                notes: None,
+            },
+        )
+        .unwrap();
+        pg.save_contract(&contract).await;
+
+        let purchase = RegisterPurchaseUseCase::new(pg.repositories.clone(), pg.ports())
+            .typing_price(Some(12_000))
+            .confirming_over_contract(true)
+            .handle(
+                &pg.owner(),
+                RegisterPurchaseRequest {
+                    contract: Some(ContractInput {
+                        contract_id: contract.id(),
+                        board_price_id: None,
+                    }),
+                    ..purchase_request(&pg, "2026-03-11", false)
+                },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let stored = pg
+            .repositories
+            .purchases
+            .find(company_id, purchase.id())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored, purchase);
+        assert_eq!(stored.over_contract().unwrap().quantity, sacks(200));
+        let totals = pg
+            .repositories
+            .contracts
+            .totals(company_id, &[contract.id()])
+            .await
+            .unwrap();
+        let delivered = &totals[&contract.id()];
+        assert_eq!(delivered.delivered, sacks(500));
+        assert_eq!(delivered.delivered_value, 3_300_000 + 2_400_000);
+
+        let files = crate::infra::database::export::export_company(&pool, company_id)
+            .await
+            .unwrap();
+        let items = files
+            .iter()
+            .find(|file| file.path() == "financeiro/itens_das_compras.csv")
+            .unwrap();
+        let text = String::from_utf8(items.bytes().to_vec()).unwrap();
+        assert_eq!(
+            text.lines().skip(1).collect::<Vec<_>>(),
+            [
+                format!("{};1;18000;110,00;;33000,00", purchase.id()),
+                format!("{};2;12000;120,00;;24000,00", purchase.id()),
+            ]
+        );
     }
 
     #[sqlx::test(migrations = false)]

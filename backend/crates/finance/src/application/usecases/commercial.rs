@@ -929,11 +929,16 @@ async fn reference_of(
 /// Off until the user answers CVR-04 (who starts with "Negociar preço").
 pub(crate) const NEGOTIATION_ENFORCED: bool = false;
 
+/// The price typed for the sacks above a fixed-price contract counts when it isn't the contract's.
 pub fn check_negotiation(
     actor: &Actor,
     purchase: &Purchase,
+    contract: Option<&Contract>,
     typed: Option<i64>,
 ) -> Result<(), UseCaseError> {
+    let typed = typed.filter(|price| {
+        contract.is_none_or(|contract| contract.pricing() != Pricing::Fixed(*price))
+    });
     let differs = purchase
         .spot_price()
         .map_or(typed.is_some(), |spot| spot.premium() != 0);
@@ -989,10 +994,47 @@ fn excess_text(grams: i64) -> String {
     )
 }
 
+/// What a purchase passes of its contract, in grams, once confirmed. Above a fixed price, those
+/// sacks take the price a person typed (CVR-08); without one, or with the contract's, nothing
+/// changes.
+pub async fn price_over_contract(
+    repositories: &Repositories,
+    actor: &Actor,
+    purchase: &mut Purchase,
+    contract: Option<&Contract>,
+    typed: Option<i64>,
+    confirmed: bool,
+) -> Result<Option<i64>, UseCaseError> {
+    let Some(contract) = contract else {
+        return Ok(None);
+    };
+    let excess = check_over_purchase_contract(
+        repositories,
+        actor,
+        contract,
+        purchase.quantity(),
+        confirmed,
+    )
+    .await?;
+    if let (Pricing::Fixed(price), Some(typed)) = (contract.pricing(), typed)
+        && typed != price
+    {
+        let Some(excess) = excess else {
+            return Err(super::invalid(
+                "price_per_sack",
+                "O preço desta compra é o do contrato. Só as sacas acima da quantidade dele \
+                 aceitam outro preço.",
+            ));
+        };
+        purchase.price_over_contract(price, excess, typed)?;
+    }
+    Ok(excess)
+}
+
 /// COR V7: a purchase above its contract is accepted at the contract's price once confirmed. The
 /// excess, in grams, or the question to confirm; a member without `contract:read` is not told by
 /// how much. A contract by value has no quantity and asks nothing.
-pub async fn check_over_purchase_contract(
+async fn check_over_purchase_contract(
     repositories: &Repositories,
     actor: &Actor,
     contract: &Contract,
@@ -1132,12 +1174,6 @@ pub async fn price_purchase(
                         return Err(super::invalid(
                             "board_price_id",
                             "Um contrato de preço fixo não usa a lousa.",
-                        ));
-                    }
-                    if typed.is_some() {
-                        return Err(super::invalid(
-                            "price_per_sack",
-                            "Um contrato de preço fixo não aceita outro preço.",
                         ));
                     }
                     purchase.price_by_contract(contract.id(), price, None)?;

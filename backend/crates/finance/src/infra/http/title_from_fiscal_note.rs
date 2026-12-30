@@ -102,10 +102,10 @@ pub struct DraftRegisteredData {
     /// `purchase`, `sale`, `input_purchase`, `freight`, or `title` for an account typed by hand
     #[schema(example = "purchase")]
     kind: String,
-    /// `null` for an account the caller may not see (no `title:read`)
+    /// `null` without the permission to read its kind
     #[schema(required = true)]
     id: Option<Uuid>,
-    /// `null` for an account the caller may not see (no `title:read`)
+    /// `null` without the permission to read its kind
     #[schema(required = true, example = "Compra de 10/12/2026")]
     label: Option<String>,
     #[schema(example = "2026-12-10")]

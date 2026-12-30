@@ -9,6 +9,8 @@ use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::closed_months::connections_apart;
+
 /// `finance::FiscalNoteReader` over fiscal's public query and party's partners (ADR 0018
 /// Decision 9): the note "Criar conta a partir das duplicatas" reads.
 pub struct FiscalNoteReader {
@@ -17,8 +19,12 @@ pub struct FiscalNoteReader {
 }
 
 impl FiscalNoteReader {
-    pub fn new(pool: PgPool, file_storage: Arc<dyn FileStorage>) -> Self {
-        Self { pool, file_storage }
+    /// Over connections of its own: the create reads the note while it holds the note's lock.
+    pub fn new(pool: &PgPool, file_storage: Arc<dyn FileStorage>) -> Self {
+        Self {
+            pool: connections_apart(pool),
+            file_storage,
+        }
     }
 
     async fn partner_of(
@@ -139,7 +145,7 @@ mod tests {
     }
 
     fn reader(pool: &PgPool) -> FiscalNoteReader {
-        FiscalNoteReader::new(pool.clone(), Arc::new(InMemoryFileStorage::default()))
+        FiscalNoteReader::new(pool, Arc::new(InMemoryFileStorage::default()))
     }
 
     async fn seed_note(pool: &PgPool, company_id: Uuid, number: u32, role: &str) -> Uuid {

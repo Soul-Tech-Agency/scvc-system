@@ -53,7 +53,7 @@ export const HARVEST_COMPARISON_TEXTS = {
   total: "Total da safra",
   outside: "Fora dos talhões",
   outsideNote:
-    "Estes valores não entram no custo por área nem no custo por saca. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas. Uma entrada no estoque com custo e a conta dela digitada à parte contam nas duas linhas.",
+    "Destes valores, só os produtos aplicados entram no custo dos talhões. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas. Uma entrada no estoque com custo e a conta dela digitada à parte contam nas duas linhas.",
   applicationsTotal: "Produtos aplicados nos talhões",
   usedOutsideFields: "Usado na safra, fora dos talhões",
   generalExpenses: "Despesas gerais do período",

@@ -402,6 +402,28 @@ async fn the_closed_month_of_the_note_refuses_the_account_with_open_due_months(p
     assert_eq!(body["error"]["code"], "period_closed", "{body}");
 }
 
+/// Neither route holds a connection of the pool while it asks for another: many at once would
+/// leave every company waiting. The create reads the note again while it holds the note's lock.
+#[sqlx::test]
+async fn both_routes_answer_with_a_single_free_connection(pool: PgPool) {
+    let (world, note) = start(pool).await;
+    let confirmation = confirmation(&world, &note).await;
+    let pool = &world.api.pool;
+    let mut taken = Vec::new();
+    while taken.len() + 1 < pool.options().get_max_connections() as usize {
+        taken.push(pool.acquire().await.unwrap());
+    }
+
+    let (status, created) = world.call("POST", CREATE, Some(confirmation)).await;
+    let (_, draft) = world.call("GET", &draft_of(&note), None).await;
+
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert_eq!(
+        draft["data"]["existing_title"]["id"], created["data"]["id"],
+        "{draft}"
+    );
+}
+
 #[sqlx::test]
 async fn an_entry_note_makes_no_account_whoever_issued_it(pool: PgPool) {
     let world = World::start(pool).await;
@@ -411,12 +433,12 @@ async fn an_entry_note_makes_no_account_whoever_issued_it(pool: PgPool) {
         (
             COMPANY_CNPJ,
             SUPPLIER_CNPJ,
-            "Esta é uma nota de entrada da própria empresa. Registre a compra do grão em vez de criar uma conta por aqui.",
+            "Esta é uma nota de entrada da própria empresa e não vira conta. Se for compra de grão, registre a compra.",
         ),
         (
             SUPPLIER_CNPJ,
             COMPANY_CNPJ,
-            "Esta nota é da compra que o cliente fez de você. Registre a venda em vez de criar uma conta por aqui.",
+            "Esta é uma nota de entrada de outra empresa e não vira conta. Se ela comprou de você, registre a venda.",
         ),
     ] {
         let note = import_entry(&world, issuer, seller).await;

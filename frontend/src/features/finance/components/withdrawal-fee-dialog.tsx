@@ -80,6 +80,13 @@ export function waivedFeeLine(charged: number, fee: number): string {
   return `Valor: ${sacksText(charged)} × ${formatMoney(fee)} = ${formatMoney(valueOf(charged, fee))}.`;
 }
 
+export function billChangeLine({ title_id, title_amount }: Pick<Withdrawal, "title_id" | "title_amount">, value: number): string {
+  if (title_id === null || title_amount === null || title_amount === value) return "";
+  return value === 0
+    ? `A conta a receber de ${formatMoney(title_amount)} será removida.`
+    : `A conta a receber muda de ${formatMoney(title_amount)} para ${formatMoney(value)}.`;
+}
+
 export function currentFeeText(fee: number): string {
   return `Hoje: ${formatMoney(fee)} por saca`;
 }
@@ -122,6 +129,7 @@ function FeeForm({
   const defaultFee = settings.data?.drying_cleaning_fee_per_sack ?? null;
   const [current, setCurrent] = useState(savedFee(withdrawal));
   const [rereadFee, setRereadFee] = useState<number | null>(null);
+  const [latest, setLatest] = useState(withdrawal);
   const seen = useRef(current);
   const form = useForm<WithdrawalFeeInput, unknown, WithdrawalFeeValues>({
     resolver: zodResolver(withdrawalFeeSchema),
@@ -133,13 +141,15 @@ function FeeForm({
   const [typed, setTyped] = useState(false);
   const typedNow = useRef(false);
   const waived = withdrawal.waived_quantity > 0;
+  const newFee = typeof fee === "number" && fee >= 0 ? fee : null;
   const line =
-    typeof fee === "number" && fee >= 0
-      ? withdrawal.charged_quantity < withdrawal.quantity
-        ? waivedFeeLine(withdrawal.charged_quantity, fee)
-        : feeLine(withdrawal.quantity, fee, withdrawal.withdrawn_on)
-      : "";
-  const polite = usePoliteText(line);
+    newFee === null
+      ? ""
+      : withdrawal.charged_quantity < withdrawal.quantity
+        ? waivedFeeLine(withdrawal.charged_quantity, newFee)
+        : feeLine(withdrawal.quantity, newFee, withdrawal.withdrawn_on);
+  const billLine = newFee === null ? "" : billChangeLine(latest, valueOf(withdrawal.charged_quantity, newFee));
+  const polite = usePoliteText([line, billLine].filter(Boolean).join(" "));
 
   useEffect(() => {
     form.setFocus("fee");
@@ -152,6 +162,7 @@ function FeeForm({
 
   const takeReread = useCallback(
     (fresh: Withdrawal) => {
+      setLatest(fresh);
       const next = savedFee(fresh);
       if (next === seen.current) return;
       const kept = typedNow.current && form.getValues("fee") !== seen.current;
@@ -262,6 +273,7 @@ function FeeForm({
         )}
       />
       {line ? <p className="text-sm tabular-nums">{line}</p> : null}
+      {billLine ? <p className="text-sm tabular-nums">{billLine}</p> : null}
       {waived ? <p className="text-sm tabular-nums">{`${sacksText(withdrawal.waived_quantity)} saíram com isenção e não entram no valor.`}</p> : null}
       {withdrawal.uncovered_quantity > 0 ? (
         <p className="text-sm tabular-nums">{`${sacksText(withdrawal.uncovered_quantity)} são grão a comprar e não entram no valor.`}</p>

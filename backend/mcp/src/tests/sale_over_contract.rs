@@ -54,6 +54,7 @@ async fn server() -> super::Server {
                     };
                     Json(json!({ "data": {
                         "id": id, "number": "015", "quantity": quantity, "delivered": sc(700),
+                        "pricing": "fixed", "price_per_sack": 11_000,
                     } }))
                     .into_response()
                 }),
@@ -143,6 +144,44 @@ async fn a_load_that_leaves_the_contract_makes_room_for_the_next_one_of_the_batc
 
     assert_eq!(line(&shown, 1), None);
     assert_eq!(flag(&shown, 1), None);
+}
+
+#[tokio::test]
+async fn a_purchase_past_its_contract_shows_the_price_of_each_part() {
+    let server = server().await;
+    let purchase = |quantity: i64, price: Value| {
+        json!({
+            "operation_id": "finance_purchase_register",
+            "body": {
+                "producer_id": OTHER, "product_id": OTHER, "quantity": quantity,
+                "purchased_on": "2026-11-16", "contract": { "contract_id": CONTRACT },
+                "price_per_sack": price,
+            },
+        })
+    };
+
+    for (quantity, price, prices) in [
+        (sc(400), Value::Null, ""),
+        (sc(400), json!(11_000), ""),
+        (
+            sc(400),
+            json!(12_000),
+            " Ficam 300,00 sc a R$ 110,00 (preço do contrato) e 100,00 sc a R$ 120,00: total R$ 45.000,00.",
+        ),
+    ] {
+        let shown = preview(&server, json!([purchase(quantity, price)])).await;
+        assert_eq!(
+            warnings(&shown),
+            [format!(
+                "Acima do contrato 015: esta compra passa a quantidade em 100,00 sc.{prices} Ao confirmar, a compra é lançada mesmo assim."
+            )]
+        );
+        assert_eq!(flag(&shown, 0), Some(&json!(true)));
+    }
+
+    let shown = preview(&server, json!([purchase(sc(300), Value::Null)])).await;
+    assert_eq!(warnings(&shown), Vec::<&str>::new());
+    assert_eq!(flag(&shown, 0), None);
 }
 
 fn split(parts: &[(&str, i64)]) -> Value {

@@ -108,6 +108,7 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
             .map(|text| TicketSearch::new(&text)),
         negative_balance: request.negative_balance,
         removed_at_scale: request.removed_at_scale,
+        scale_excluded: None,
         scale_review: request
             .scale_review
             .as_deref()

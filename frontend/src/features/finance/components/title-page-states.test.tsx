@@ -315,6 +315,20 @@ describe("TitlePage: the line that undid the conta", () => {
     expect(within(baixas).queryByRole("button", { name: /Estornar/ })).not.toBeInTheDocument();
   });
 
+  it("says that it undid only a part while the rest of the conta still counts", async () => {
+    serveTitle(() => ({
+      ...undone("Fixação liberada", "Maria"),
+      status: "partial",
+      amount: 250_000,
+      open_amount: 150_000,
+      installments: [anInstallment({ amount: 250_000, settled: 100_000, open: 150_000, status: "partial" })],
+    }));
+    renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);
+    expect(await screen.findByText("Estorno de parte da conta")).toBeInTheDocument();
+    expect(screen.getByText("Fixação liberada, por Maria")).toBeInTheDocument();
+    expect(screen.queryByText("Estorno da conta")).not.toBeInTheDocument();
+  });
+
   it("says only why when no person undid it", async () => {
     serveTitle(() => undone("Compra recusada pelo estoque", null));
     renderPage(<TitlePage id={TITLE_ID} kind="receivable" />);

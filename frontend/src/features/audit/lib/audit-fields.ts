@@ -92,6 +92,7 @@ export type FieldDisplay =
   | { type: "empty" }
   | { type: "anonymized" }
   | { type: "restricted" }
+  | { type: "other_company" }
   | { type: "text"; text: string }
   | { type: "phone"; value: string }
   | { type: "document"; value: string }
@@ -111,6 +112,7 @@ const YES = "Sim";
 const NO = "Não";
 const ANONYMIZED_TEXT = "Dado anonimizado";
 const RESTRICTED_TEXT = "Dado restrito";
+const OTHER_COMPANY_KEYS: readonly FieldPath[number][] = ["product_id", "owner_id", "harvest_id"];
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -274,10 +276,14 @@ function itemText(path: FieldPath, value: unknown): string {
   return JSON.stringify(value) ?? "";
 }
 
+function isMovementLineId(path: FieldPath): boolean {
+  return path.length === 3 && path[0] === "lines" && typeof path[1] === "number" && OTHER_COMPANY_KEYS.includes(path[2]);
+}
+
 export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
   if (value === null || value === undefined || value === "") return { type: "empty" };
   if (value === ANONYMIZED_VALUE) return { type: "anonymized" };
-  if (value === RESTRICTED_VALUE) return { type: "restricted" };
+  if (value === RESTRICTED_VALUE) return { type: isMovementLineId(path) ? "other_company" : "restricted" };
   if (Array.isArray(value)) {
     return value.length === 0 ? { type: "empty" } : { type: "text", text: value.map((item) => itemText(path, item)).join(", ") };
   }

@@ -5,7 +5,10 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{TicketLabels, TicketSources, ensure_covers_no_ticket, reversal_requested, stock_json};
+use super::{
+    TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, reversal_requested,
+    stock_json,
+};
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::reason::Reason;
@@ -53,10 +56,13 @@ impl RevertTicketUseCase {
         let event = reversal_requested(actor, &ticket, movement_id);
         let mut after = stock_json(&ticket);
         after["undo_reason"] = json!(reason.as_str());
+        let aliases =
+            TicketAliasMap::load(&self.sources.aliases, actor.company_id(), &[&ticket]).await?;
         let action = ActionPerformed::new(actor, "weighing.ticket.revert", "ticket", ticket.id())
             .before(before)
             .after(after)
-            .personal_fields(["/undo_reason"]);
+            .personal_fields(["/undo_reason"])
+            .subject_ids(aliases.partner_ids(&ticket));
         self.ticket_repository
             .save(&ticket, &action, &[event])
             .await?;
@@ -116,6 +122,7 @@ mod tests {
         assert_eq!(action.action, "weighing.ticket.revert");
         assert_eq!(action.after.as_ref().unwrap()["undo_reason"], "Peso errado");
         assert_eq!(action.personal_fields, ["/undo_reason"]);
+        assert_eq!(action.subject_ids, [world.magno]);
     }
 
     #[tokio::test]

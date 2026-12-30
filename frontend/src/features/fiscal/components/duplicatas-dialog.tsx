@@ -67,7 +67,7 @@ export const DUPLICATAS_TEXTS = {
   alreadyHad: "Esta nota já tinha uma conta.",
   seeTitle: "Ver a conta",
   registered: "Este parceiro já tem registro com este valor:",
-  hiddenBill: "Uma conta que você não pode ver",
+  hiddenRecord: "Um registro que você não pode ver",
   registeredHint:
     "Se for o mesmo negócio, não crie outra conta. Para ligar a nota a uma compra, venda ou frete, use Editar.",
   fromProducer:
@@ -118,8 +118,9 @@ function confirmationContent(refusal: unknown): NegativeBalanceContent {
 }
 
 function registeredText({ kind, label, date, amount }: RegisteredBill): string {
+  if (!label) return `${DUPLICATAS_TEXTS.hiddenRecord}: ${formatMoney(amount)}, de ${formatCalendarDate(date)}`;
   const typedOn = kind === "title" ? `, lançada em ${formatCalendarDate(date)}` : "";
-  return `${label ?? DUPLICATAS_TEXTS.hiddenBill}: ${formatMoney(amount)}${typedOn}`;
+  return `${label}: ${formatMoney(amount)}${typedOn}`;
 }
 
 function Warning({ children }: { children: ReactNode }) {

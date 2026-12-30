@@ -27,6 +27,7 @@ pub use application::queries::manual_exit::ManualExitSummary;
 pub use application::queries::product::ProductSummary;
 pub use application::usecases::movement::register::BatchLimits;
 pub use enterprise::outbound_harvest::OutboundHarvest;
+pub use enterprise::stock_policy::grain_ticket_may_go_negative;
 pub use infra::database::covered_tickets::CoveredTickets;
 pub use infra::database::export::export_company;
 pub use infra::database::queries::{

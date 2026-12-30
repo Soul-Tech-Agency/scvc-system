@@ -76,6 +76,24 @@ describe("audit labels", () => {
     ]);
   });
 
+  it("names the advances of a contract, offered with the contract's own actions", () => {
+    expect(actionLabel("finance.contract_advance.register")).toBe("Registro de adiantamento de contrato");
+    expect(actionLabel("finance.contract_advance.reverse")).toBe("Estorno de adiantamento de contrato");
+    expect(actionFitsEntity("finance.contract_advance.register", "contract")).toBe(true);
+    expect(actionOptions("contract").map((option) => option.value)).toEqual([
+      "finance.contract.register",
+      "finance.contract.update",
+      "finance.contract.close",
+      "finance.contract.remove",
+      "finance.contract_advance.register",
+      "finance.contract_advance.reverse",
+    ]);
+  });
+
+  it("names a task marked as seen", () => {
+    expect(actionLabel("tasks.task.seen")).toBe("Tarefa marcada como vista");
+  });
+
   it("shows an unknown action as it came", () => {
     expect(actionLabel("weighing.partner_purged")).toBe("weighing.partner_purged");
     expect(actionLabel("fiscal.invoice.register")).toBe("fiscal.invoice.register");

@@ -195,8 +195,8 @@ fn inputs(installments: &[DraftInstallment]) -> Vec<InstallmentInput> {
         .collect()
 }
 
-/// An entry note (`tpNF` 0) is its issuer's purchase, so it never makes a title here: neither the
-/// company's own one, nor the one a customer issued for what it bought from the company.
+/// An entry note (`tpNF` 0) brings goods in for its issuer, a purchase or a return, so it never
+/// makes a title here, whoever issued it.
 fn refuse_entry(note: &NoteForTitle, direction: Option<NoteDirection>) -> Result<(), UseCaseError> {
     if direction != Some(NoteDirection::Inbound) {
         return Ok(());
@@ -205,10 +205,10 @@ fn refuse_entry(note: &NoteForTitle, direction: Option<NoteDirection>) -> Result
         "fiscal_note_is_entry",
         match note.company_role {
             CompanyRole::Issuer => {
-                "Esta é uma nota de entrada da própria empresa. Registre a compra do grão em vez de criar uma conta por aqui."
+                "Esta é uma nota de entrada da própria empresa e não vira conta. Se for compra de grão, registre a compra."
             }
             CompanyRole::Recipient => {
-                "Esta nota é da compra que o cliente fez de você. Registre a venda em vez de criar uma conta por aqui."
+                "Esta é uma nota de entrada de outra empresa e não vira conta. Se ela comprou de você, registre a venda."
             }
         },
     ))
@@ -219,11 +219,21 @@ fn refuse_entry(note: &NoteForTitle, direction: Option<NoteDirection>) -> Result
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registered {
     pub kind: OperationKind,
-    /// `None`, as the label, for a title the caller may not see (no `title:read`).
+    /// `None`, as the label, without the permission to read its kind.
     pub id: Option<Uuid>,
     pub label: Option<String>,
     pub date: NaiveDate,
     pub amount: i64,
+}
+
+fn read_permission(kind: OperationKind) -> &'static str {
+    match kind {
+        OperationKind::Purchase => "purchase:read",
+        OperationKind::Sale => "sale:read",
+        OperationKind::InputPurchase => "input_purchase:read",
+        OperationKind::Freight => "freight:read",
+        OperationKind::Title => "title:read",
+    }
 }
 
 /// Looks for the note's total and for the sum of its installments, which may be net of the
@@ -261,7 +271,7 @@ async fn registered(
         .filter(|found| (found.date - note.issued_on).num_days().abs() <= SAME_BILL_DAYS)
         .filter_map(|found| {
             let amount = queries.get(found.query)?.total;
-            let shown = found.kind != OperationKind::Title || actor.has("title:read");
+            let shown = actor.has(read_permission(found.kind));
             Some(Registered {
                 kind: found.kind,
                 id: shown.then_some(found.id),
@@ -372,7 +382,6 @@ impl TitleDraftFromFiscalNoteUseCase {
             .notes
             .direction(actor.company_id(), request.invoice_id)
             .await?;
-        refuse_entry(&note, direction)?;
         let registered = registered(&self.deps, actor, &note, &draft).await?;
         let from_producer = self.is_from_producer(actor.company_id(), &draft).await?;
         let partner_name = partner_name(&self.deps, actor.company_id(), draft.partner_id).await?;
@@ -392,6 +401,9 @@ impl TitleDraftFromFiscalNoteUseCase {
             }
             Some(_) => Some(ExistingTitle::Hidden),
         };
+        if existing_title.is_none() {
+            refuse_entry(&note, direction)?;
+        }
         Ok(TitleDraftResponse {
             description: draft.description(partner_name.as_deref()),
             past_due: draft.past_due(request.today),
@@ -1572,11 +1584,11 @@ mod tests {
         for (role, message) in [
             (
                 CompanyRole::Issuer,
-                "Esta é uma nota de entrada da própria empresa. Registre a compra do grão em vez de criar uma conta por aqui.",
+                "Esta é uma nota de entrada da própria empresa e não vira conta. Se for compra de grão, registre a compra.",
             ),
             (
                 CompanyRole::Recipient,
-                "Esta nota é da compra que o cliente fez de você. Registre a venda em vez de criar uma conta por aqui.",
+                "Esta é uma nota de entrada de outra empresa e não vira conta. Se ela comprou de você, registre a venda.",
             ),
         ] {
             let mut note = case.note();
@@ -1603,6 +1615,22 @@ mod tests {
             }
         }
         assert!(case.kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_entry_note_that_already_has_a_title_shows_it() {
+        let case = Case::new();
+        let note = case.note();
+        let owner = case.kit.owner();
+        let made = case.confirm(&owner, note.invoice_id).await.data.unwrap();
+        case.notes
+            .set_direction(note.invoice_id, Some(NoteDirection::Inbound));
+
+        let draft = case.draft(&owner, note.invoice_id).await.unwrap();
+        assert!(matches!(
+            draft.existing_title,
+            Some(ExistingTitle::Visible { id, .. }) if id == made.title.id()
+        ));
     }
 
     #[tokio::test]
@@ -1733,6 +1761,42 @@ mod tests {
                 .map(|found| (found.id, found.label))
                 .collect();
             assert_eq!(seen, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn each_kind_registered_is_named_only_to_who_may_read_it() {
+        let kinds = [
+            (OperationKind::Purchase, "purchase:read"),
+            (OperationKind::Sale, "sale:read"),
+            (OperationKind::InputPurchase, "input_purchase:read"),
+            (OperationKind::Freight, "freight:read"),
+            (OperationKind::Title, "title:read"),
+        ];
+        for (kind, permission) in kinds {
+            let case = Case::new();
+            let note = case.note();
+            let id = case.register(kind, "2026-11-03", 300_000, false);
+            let (own, others): (Vec<&str>, Vec<&str>) = kinds
+                .iter()
+                .map(|(_, read)| *read)
+                .partition(|read| *read == permission);
+
+            for (reads, shown) in [(own, Some(id)), (others, None)] {
+                let actor = case.kit.member(&[&CREATOR[..], &reads[..]].concat());
+                let draft = case.draft(&actor, note.invoice_id).await.unwrap();
+                assert_eq!(
+                    draft.registered,
+                    [Registered {
+                        kind,
+                        id: shown,
+                        label: shown.map(|_| "Registro de 2026-11-03".to_string()),
+                        date: date("2026-11-03"),
+                        amount: 300_000,
+                    }],
+                    "{permission}: {reads:?}"
+                );
+            }
         }
     }
 

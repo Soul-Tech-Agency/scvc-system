@@ -133,11 +133,12 @@ const STEP_TITLES = {
 };
 
 const OWNER_HELP = {
-  inbound: "O cliente, dono do grão.",
+  inbound: "O dono do grão que entra.",
   outbound: "O dono do grão que sai.",
 } as const;
 
 const MORE_SUMMARY = "1ª pesagem, motivo, documento e transporte.";
+const MORE_INBOUND_SUMMARY = "1ª pesagem, motivo, documento, cliente e transporte.";
 const MORE_FIELDS = [
   "first_date",
   "first_time",
@@ -422,15 +423,24 @@ function MoreData({
   form,
   fields,
   summary,
+  startsOpen,
+  hasWarning,
   children,
 }: {
   form: FormApi;
   fields: readonly (keyof ManualTicketInput)[];
   summary: string;
+  startsOpen: boolean;
+  hasWarning: boolean;
   children: ReactNode;
 }) {
   const { errors } = useFormState({ control: form.control });
-  const [open, setOpen] = useState(() => hasTypedAny(form.getValues(), fields));
+  const [open, setOpen] = useState(() => startsOpen || hasWarning || hasTypedAny(form.getValues(), fields));
+  const [seenWarning, setSeenWarning] = useState(hasWarning);
+  if (hasWarning !== seenWarning) {
+    setSeenWarning(hasWarning);
+    if (hasWarning) setOpen(true);
+  }
   if (!open && fields.some((name) => errors[name])) setOpen(true);
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
@@ -639,12 +649,11 @@ function ManualTicketForm() {
   const overlapping = (harvests.data?.data ?? []).filter(
     (harvest) => harvest.starts_on <= day && day <= harvest.ends_on,
   ).length;
-  const harvestHelp = [
-    "Sem escolher, o estoque usa a safra do período do ticket.",
-    overlapping > 1 && crop
+  const overlapWarning =
+    showsHarvest && crop && overlapping > 1
       ? `Esta data cai em mais de uma safra de ${cropLabel(crop).toLocaleLowerCase("pt-BR")}. O sistema escolheu a que começou por último; troque se for outra.`
-      : null,
-  ]
+      : null;
+  const harvestHelp = ["Sem escolher, o estoque usa a safra do período do ticket.", overlapWarning]
     .filter(Boolean)
     .join(" ");
 
@@ -825,7 +834,7 @@ function ManualTicketForm() {
       description: "Os horários são os de Brasília. O que está no ticket de papel.",
       fields: ["gross_weight_kg", "tare_weight_kg", "second_date", "second_time", ...moreFields],
       sensitive: [{ name: "trailer_plates", label: "placas da carreta" }],
-      render: () => (
+      render: ({ omitted }) => (
         <>
           {focusSecond ? <FocusSecondDate form={form} onDone={() => setFocusSecond(false)} /> : null}
           <WeightFields form={form} grain={grain} />
@@ -835,7 +844,9 @@ function ManualTicketForm() {
           <MoreData
             form={form}
             fields={moreFields}
-            summary={outbound ? MORE_SUMMARY : `Descontos, ${showsHarvest ? "safra, " : ""}${MORE_SUMMARY}`}
+            summary={outbound ? MORE_SUMMARY : `Descontos, ${showsHarvest ? "safra, " : ""}${MORE_INBOUND_SUMMARY}`}
+            startsOpen={omitted.includes("trailer_plates")}
+            hasWarning={overlapWarning !== null}
           >
             {outbound ? null : <ManualDiscountFields netGrams={net === null ? null : net * 1000} />}
             <div className="grid gap-4 md:grid-cols-2 md:items-start">

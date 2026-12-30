@@ -107,7 +107,7 @@ describe("MyTasksPage", () => {
     expect(await seriousAxeViolations(container)).toEqual([]);
   });
 
-  it("marks a new task, names a task without an area and draws the notice, without marking anything as seen (AC-30, AC-31)", async () => {
+  it("marks a new task, names a task without an area and draws the notice of the deadlines, without marking anything as seen (AC-30, AC-31)", async () => {
     let seen = 0;
     serveMine(() => [{ ...late, is_new: true, area: null }, today]);
     server.use(
@@ -126,7 +126,7 @@ describe("MyTasksPage", () => {
     expect(within(lateList).getByText("nº 1 · Sem área")).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "Vencem hoje (1)" })).queryByText("Nova")).not.toBeInTheDocument();
     expect(await screen.findByRole("heading", { level: 2, name: "Tarefas que precisam de você" })).toBeInTheDocument();
-    expect(screen.getByText("1 tarefa nova para você")).toBeInTheDocument();
+    expect(screen.queryByText(/nova para você/)).not.toBeInTheDocument();
     expect(screen.getByText("1 tarefa sua vence hoje")).toBeInTheDocument();
     expect(screen.getByText("1 tarefa sua está atrasada")).toBeInTheDocument();
     expect(await seriousAxeViolations(container)).toEqual([]);

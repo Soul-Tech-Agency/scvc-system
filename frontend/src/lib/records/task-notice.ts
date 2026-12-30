@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { formatCount } from "@/lib/formatters";
+import { isUnauthenticated } from "@/lib/query-client";
 
 export type TaskNotice = components["schemas"]["TaskNoticeData"];
 
@@ -13,11 +14,12 @@ async function fetchTaskNotice(signal?: AbortSignal): Promise<TaskNotice> {
   return dataOf(await api.GET("/tasks/mine/notice", { signal })).data;
 }
 
-export function useTaskNoticeQuery(enabled = true) {
+export function useTaskNoticeQuery(enabled = true, inHiddenTab = false) {
   return useQuery({
     queryKey: TASK_NOTICE_KEY,
     queryFn: ({ signal }) => fetchTaskNotice(signal),
-    refetchInterval: NOTICE_REFRESH_MS,
+    refetchInterval: (query) => (isUnauthenticated(query.state.error) ? false : NOTICE_REFRESH_MS),
+    refetchIntervalInBackground: inHiddenTab,
     refetchOnWindowFocus: true,
     retry: false,
     enabled,
@@ -31,7 +33,6 @@ export function needYouText(count: number): string {
 export function taskNoticeLines(notice: TaskNotice | undefined): { id: string; text: string }[] {
   if (!notice) return [];
   return [
-    { id: "new", count: notice.new, one: "tarefa nova para você", many: "tarefas novas para você" },
     { id: "due_today", count: notice.due_today, one: "tarefa sua vence hoje", many: "tarefas suas vencem hoje" },
     { id: "overdue", count: notice.overdue, one: "tarefa sua está atrasada", many: "tarefas suas estão atrasadas" },
   ]

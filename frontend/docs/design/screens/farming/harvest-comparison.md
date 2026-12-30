@@ -89,7 +89,7 @@ A section after the notes, `h2` "Fora dos talhões", for whoever opens the page 
 | "Despesas gerais do período" | `general_expenses` |
 | "Juros e multas das contas dos talhões" | `interest_total` |
 
-Below them: "Estes valores não entram no custo por área nem no custo por saca. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas. Uma entrada no estoque com custo e a conta dela digitada à parte contam nas duas linhas." The section is not shown in the empty states. Its texts are proposals.
+Below them: "Destes valores, só os produtos aplicados entram no custo dos talhões. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas. Uma entrada no estoque com custo e a conta dela digitada à parte contam nas duas linhas." The section is not shown in the empty states. Its texts are proposals.
 
 With `payroll_hidden`, a line after the notes of the table says "Sem os gastos com pessoal: você não tem permissão para ver." (the dashboard's text).
 

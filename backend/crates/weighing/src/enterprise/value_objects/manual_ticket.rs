@@ -307,6 +307,7 @@ pub fn check_not_future(
 
 pub fn manual_tractor_plate(input: Option<&str>) -> Result<Plate, DomainError> {
     Plate::parse("tractor_plate", input.unwrap_or_default())?
+        .filter(|plate| plate.as_str().contains(char::is_numeric))
         .ok_or_else(|| invalid("tractor_plate", "Informe a placa do cavalo."))
 }
 
@@ -430,17 +431,16 @@ mod tests {
     }
 
     #[test]
-    fn the_tractor_plate_is_required() {
-        for input in [None, Some(""), Some(" - ")] {
+    fn the_tractor_plate_is_required_and_has_a_number() {
+        for input in [None, Some(""), Some(" - "), Some("SEM PLACA")] {
             assert_eq!(
                 field_of(manual_tractor_plate(input).unwrap_err()),
                 ("tractor_plate", "Informe a placa do cavalo.".to_string())
             );
         }
-        assert_eq!(
-            manual_tractor_plate(Some("abc-1d23")).unwrap().as_str(),
-            "ABC1D23"
-        );
+        for (input, plate) in [("abc-1d23", "ABC1D23"), ("AB 123 CD", "AB123CD")] {
+            assert_eq!(manual_tractor_plate(Some(input)).unwrap().as_str(), plate);
+        }
     }
 
     #[test]

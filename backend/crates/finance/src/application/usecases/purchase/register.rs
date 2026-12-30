@@ -16,7 +16,7 @@ use crate::application::usecases::brokerage::{
     books_json, brokers, earn, purchase_delivery, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
-    check_negotiation, check_over_purchase_contract, price_purchase, purchase_title,
+    check_negotiation, price_over_contract, price_purchase, purchase_title,
 };
 use crate::application::usecases::contract::register::check_harvest;
 use crate::application::usecases::period_lock;
@@ -119,7 +119,8 @@ impl RegisterPurchaseUseCase {
         }
     }
 
-    /// The price a person typed in place of the lousa plus the premium.
+    /// The price a person typed in place of the lousa plus the premium or, with a fixed-price
+    /// contract, for the sacks above it.
     pub fn typing_price(mut self, price_per_sack: Option<i64>) -> Self {
         self.typed_price = price_per_sack;
         self
@@ -342,20 +343,16 @@ impl RegisterPurchaseUseCase {
             self.typed_price,
         )
         .await?;
-        check_negotiation(actor, &purchase, self.typed_price)?;
-        let excess = match &contract {
-            Some(contract) => {
-                check_over_purchase_contract(
-                    &self.repositories,
-                    actor,
-                    contract,
-                    purchase.quantity(),
-                    self.confirm_over_contract,
-                )
-                .await?
-            }
-            None => None,
-        };
+        check_negotiation(actor, &purchase, contract.as_ref(), self.typed_price)?;
+        let excess = price_over_contract(
+            &self.repositories,
+            actor,
+            &mut purchase,
+            contract.as_ref(),
+            self.typed_price,
+            self.confirm_over_contract,
+        )
+        .await?;
         let title = if purchase.value().is_some() {
             let category =
                 system_category(&self.repositories, actor, SystemCategory::GrainPurchase).await?;
@@ -503,6 +500,7 @@ mod tests {
     };
     use crate::enterprise::entities::board_price::BoardPrice;
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+    use crate::enterprise::value_objects::commission_rate::CommissionRate;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
@@ -642,6 +640,106 @@ mod tests {
             other => panic!("expected the question, got {:?}", other.err()),
         }
         assert_eq!(saved.data.value(), Some(4_400_000));
+        assert_eq!(saved.data.over_contract(), None);
+    }
+
+    async fn buy_at(
+        kit: &Kit,
+        contract_id: Uuid,
+        sacks_count: i64,
+        price: i64,
+        confirmed: bool,
+    ) -> Result<Purchase, UseCaseError> {
+        RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .typing_price(Some(price))
+            .confirming_over_contract(confirmed)
+            .handle(
+                &kit.member(&["purchase:create"]),
+                RegisterPurchaseRequest {
+                    contract: Some(ContractInput {
+                        contract_id,
+                        board_price_id: None,
+                    }),
+                    ..request(kit, sacks_count, "2026-03-10")
+                },
+            )
+            .await
+            .map(|response| response.data)
+    }
+
+    fn fixed_contract(kit: &Kit) -> Uuid {
+        with_stock(kit, 1_000);
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            300,
+            Pricing::Fixed(11_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.brokerage(
+            &contract,
+            CommissionRate::Percentage(100),
+            Some("2026-06-30"),
+        );
+        contract.id()
+    }
+
+    #[tokio::test]
+    async fn the_sacks_above_the_contract_take_the_price_typed_in_one_bill() {
+        let kit = Kit::new();
+        let contract_id = fixed_contract(&kit);
+        kit.withholding_tax("Funrural", 163, true);
+
+        assert!(matches!(
+            buy_at(&kit, contract_id, 400, 12_000, false).await,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "allocation_over_contract",
+                ..
+            }))
+        ));
+        let split = buy_at(&kit, contract_id, 400, 12_000, true).await.unwrap();
+
+        let over = split.over_contract().unwrap();
+        assert_eq!(over.contract_price_per_sack, 11_000);
+        assert_eq!((over.quantity, over.price_per_sack), (sacks(100), 12_000));
+        assert_eq!(split.value(), Some(3_300_000 + 1_200_000));
+        assert_eq!(split.withheld_value(), Some(73_350));
+        assert_eq!(kit.payable_of(split.id()).amount(), 4_426_650);
+        assert_eq!(kit.commissions()[0].value(), Some(45_000));
+        let audited = kit.store.actions().pop().unwrap().after.unwrap();
+        assert_eq!(
+            audited["purchase"]["over_contract"]["value"],
+            json!(1_200_000)
+        );
+        assert_eq!(audited["over_contract_excess"], json!(sacks(100)));
+
+        let all_above = buy_at(&kit, contract_id, 50, 12_000, true).await.unwrap();
+        assert_eq!(all_above.over_contract().unwrap().quantity, sacks(50));
+        assert_eq!(all_above.value(), Some(600_000));
+    }
+
+    #[tokio::test]
+    async fn the_sacks_inside_the_contract_never_take_another_price() {
+        let kit = Kit::new();
+        let contract_id = fixed_contract(&kit);
+
+        for confirmed in [false, true] {
+            assert!(matches!(
+                buy_at(&kit, contract_id, 300, 12_000, confirmed).await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "price_per_sack",
+                    ..
+                }))
+            ));
+        }
+        assert!(kit.store.state().purchases.is_empty());
+
+        let inside = buy_at(&kit, contract_id, 300, 11_000, false).await.unwrap();
+        let above = buy_at(&kit, contract_id, 100, 11_000, true).await.unwrap();
+        assert_eq!(inside.value(), Some(3_300_000));
+        assert_eq!(above.value(), Some(1_100_000));
+        assert_eq!(inside.over_contract().or(above.over_contract()), None);
     }
 
     #[tokio::test]
@@ -2650,7 +2748,6 @@ mod tests {
         use crate::application::usecases::purchase::ContractInput;
         use crate::enterprise::entities::contract::Contract;
         use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
-        use crate::enterprise::value_objects::commission_rate::CommissionRate;
         use crate::enterprise::value_objects::commission_status::CommissionStatus;
 
         fn purchase_contract(kit: &Kit) -> Contract {
