@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
@@ -7,12 +8,19 @@ use serde_json::Value;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, InboxEntry};
 use shared_kernel::idempotency::{self, Attempt, Stored};
 use shared_kernel::value_objects::PartnerType;
-use shared_kernel::{DomainError, Page, PageRequest, RepositoryError, UseCaseError, inbox, outbox};
+use shared_kernel::{
+    DomainError, Page, PageRequest, RepositoryError, UseCaseError, contention, inbox, outbox,
+};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::discount_alias_repository::DiscountAliasRow;
+use super::do_not_post::{
+    Held, covering_exits, enqueue, exits_by_ids, held_at_scale, hold_exit, hold_load,
+    hold_possible_duplicate, movements_near, possible_duplicates, recorded,
+};
 use super::field_changes::{changes_from_json, changes_json};
+use super::manual_exits::ManualExits;
 use super::manual_tickets;
 use super::participant_alias_repository::ParticipantAliasRow;
 use super::product_alias_repository::ProductAliasRow;
@@ -22,9 +30,10 @@ use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
 use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AdmitManual, AlertBatch, AutoReversalDigest, AwaitingScale, CapNotice,
-    Decide, DueRemoval, Duplicates, ManualChoices, ManualSlot, PresenceVerdict, Recorded, RedoView,
-    RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
-    TicketFilter, TicketKey, TicketRepository,
+    CoveringExit, Decide, DecideMark, DueRemoval, Duplicates, ExitChoice, ManualChoices,
+    ManualSlot, NearestExits, PossibleDuplicate, PresenceVerdict, Recorded, RedoView, RedoWrite,
+    ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter,
+    TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::scale_change::{ScaleChange, ScaleChangeRecord};
 use crate::enterprise::entities::scale_redo::{RedoCandidate, ScaleRedo, ScaleRedoRecord};
@@ -38,6 +47,7 @@ use crate::enterprise::entities::ticket::{
 use crate::enterprise::value_objects::deletion_reason::DeletionReason;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::DiscountWeight;
+use crate::enterprise::value_objects::do_not_post::{CoveringExitKind, DoNotPost};
 use crate::enterprise::value_objects::manual_ticket::{ManualTicketData, TicketOrigin};
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
 use crate::enterprise::value_objects::plate::Plate;
@@ -47,6 +57,8 @@ use crate::enterprise::value_objects::scale_review::{
 };
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::enterprise::value_objects::weights::moment;
+
+const MANUAL_TICKET: &str = "manual_ticket";
 
 macro_rules! not_held_at_scale {
     () => {
@@ -66,7 +78,8 @@ macro_rules! select_tickets {
                 t.deleted_at, k.stock_status, k.stock_movement_id, k.stock_rejection,
                 k.harvest_id, k.stock_weight_grams, k.alerted_at, k.negative_balance_grams,
                 k.negative_balance_harvest_id, k.repost_due, k.posted_harvest_id,
-                k.posted_harvest_known, k.not_posted_at IS NOT NULL AS do_not_post,
+                k.posted_harvest_known, k.not_posted_at, k.not_posted_by_user_id,
+                k.not_posted_reason, k.covered_by, k.covered_by_id,
                 k.covered_quantity_grams, k.posted_anyway_for
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
@@ -157,7 +170,10 @@ macro_rules! filter_tickets {
             AND (($2::uuid IS NULL AND $22::boolean IS NOT TRUE) OR EXISTS (
                   SELECT 1 FROM weighing.scales s WHERE s.id = t.scale_id AND s.kind = 'scale'))
             AND ($25::text IS NULL OR EXISTS (
-                  SELECT 1 FROM weighing.scales s WHERE s.id = t.scale_id AND s.kind = $25))"
+                  SELECT 1 FROM weighing.scales s WHERE s.id = t.scale_id AND s.kind = $25))
+            AND ($30::boolean IS NULL OR (k.stock_status = 'rejected'
+                  AND k.stock_rejection IS NOT DISTINCT FROM 'possible_duplicate') = $30)
+            AND ($31::boolean IS NULL OR (k.not_posted_at IS NOT NULL) = $31)"
     };
 }
 
@@ -193,7 +209,11 @@ struct TicketRow {
     repost_due: bool,
     posted_harvest_id: Option<Uuid>,
     posted_harvest_known: bool,
-    do_not_post: bool,
+    not_posted_at: Option<DateTime<Utc>>,
+    not_posted_by_user_id: Option<Uuid>,
+    not_posted_reason: Option<String>,
+    covered_by: Option<String>,
+    covered_by_id: Option<Uuid>,
     covered_quantity_grams: Option<i64>,
     posted_anyway_for: Option<String>,
 }
@@ -579,6 +599,25 @@ impl TicketRow {
                 })
             })
         };
+        let mark = match (
+            self.not_posted_at,
+            self.not_posted_by_user_id,
+            self.not_posted_reason,
+            self.covered_by,
+            self.covered_by_id,
+        ) {
+            (Some(at), Some(user_id), Some(reason), Some(covered_by), Some(covered_by_id)) => {
+                Some(DoNotPost {
+                    at,
+                    user_id,
+                    reason,
+                    covered_by: covered_by.parse::<CoveringExitKind>().map_err(corrupt)?,
+                    covered_by_id,
+                    covered_quantity_grams: self.covered_quantity_grams,
+                })
+            }
+            _ => None,
+        };
         Ticket::restore(TicketRecord {
             id: self.id,
             company_id: self.company_id,
@@ -631,8 +670,8 @@ impl TicketRow {
             .map_err(corrupt)?
             .with_repost_due(self.repost_due)
             .with_posted_harvest(self.posted_harvest_known.then_some(self.posted_harvest_id))
-            .with_do_not_post(self.do_not_post)
-            .with_do_not_post_details(self.covered_quantity_grams, self.posted_anyway_for),
+            .with_do_not_post(mark)
+            .with_posted_anyway_for(self.posted_anyway_for),
             scale_removals: children.scale_removals.remove(&self.id).unwrap_or_default(),
             scale_changes: children.scale_changes.remove(&self.id).unwrap_or_default(),
             last_presence_observed_at: self.last_presence_observed_at,
@@ -1167,19 +1206,25 @@ async fn notice_cap(
     Ok(())
 }
 
+const DEADLOCK_DETECTED: &str = "40P01";
+
 fn is_removal_key(constraint: &str) -> bool {
     REMOVALS_UNIQUE_KEYS.contains(&constraint)
 }
 
+/// Also a deadlock: the report locks the ticket's row before the load's lock,
+/// the others the load first (`hold_load`).
 fn is_removal_race(error: &UseCaseError) -> bool {
     match error {
         UseCaseError::Repository(RepositoryError::Conflict(name)) => is_removal_key(name),
         UseCaseError::Repository(RepositoryError::Unexpected(source)) => source
             .downcast_ref::<sqlx::Error>()
             .and_then(sqlx::Error::as_database_error)
-            .filter(|database| database.is_unique_violation())
-            .and_then(|database| database.constraint())
-            .is_some_and(is_removal_key),
+            .is_some_and(|database| {
+                database.code().as_deref() == Some(DEADLOCK_DETECTED)
+                    || (database.is_unique_violation()
+                        && database.constraint().is_some_and(is_removal_key))
+            }),
         _ => false,
     }
 }
@@ -1339,7 +1384,20 @@ async fn write_children(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), 
     write_scale_changes(conn, ticket).await
 }
 
-async fn insert_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), RepositoryError> {
+/// Whether this save compares the ticket with the others of its load (#150).
+fn compares_load(ticket: &Ticket) -> bool {
+    ticket.manual().is_none()
+        && (ticket.stock().status() == StockStatus::Requested || ticket.stock().do_not_post())
+}
+
+async fn insert_ticket(
+    conn: &mut PgConnection,
+    ticket: &Ticket,
+) -> Result<Option<Held>, RepositoryError> {
+    let compared = compares_load(ticket);
+    if compared {
+        hold_load(conn, ticket).await?;
+    }
     sqlx::query(
         "INSERT INTO weighing.tickets
            (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
@@ -1392,33 +1450,46 @@ async fn insert_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     .bind(stock.repost_due())
     .execute(&mut *conn)
     .await?;
-    write_children(conn, ticket).await
+    write_children(conn, ticket).await?;
+    if compared {
+        return hold_possible_duplicate(conn, ticket).await;
+    }
+    Ok(None)
 }
 
-async fn covered_ticket(
+/// The code of a ticket not removed that the exit covers; `covered_by` says
+/// whether `id` is a `manual_ticket` or a `movement` of inventory.
+pub(super) async fn covered_ticket(
     conn: &mut PgConnection,
     company_id: Uuid,
+    covered_by: &str,
     id: Uuid,
-) -> Result<Option<String>, RepositoryError> {
-    Ok(sqlx::query_scalar(
-        "SELECT t.scale_code
+) -> Result<Option<(Uuid, String)>, RepositoryError> {
+    Ok(sqlx::query_as(
+        "SELECT t.id, t.scale_code
          FROM weighing.ticket_stock k
          JOIN weighing.tickets t ON t.id = k.ticket_id
-         WHERE k.covered_by_id = $2 AND k.covered_by = 'manual_ticket'
+         WHERE k.covered_by_id = $2 AND k.covered_by = $3
            AND t.company_id = $1 AND t.deleted_at IS NULL
          ORDER BY t.created_at, t.id
          LIMIT 1",
     )
     .bind(company_id)
     .bind(id)
+    .bind(covered_by)
     .fetch_optional(conn)
     .await?)
 }
 
-/// The mark is never written here, only kept: `not_posted_*` and `covered_by*`
-/// stay as they are in the row. A manual ticket that covers a marked one is
-/// refused, read under the lock of its row, which marking takes too.
-async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), RepositoryError> {
+/// A manual ticket that covers a marked one is refused, read under the lock of
+/// its row, which marking takes too.
+async fn update_ticket(
+    conn: &mut PgConnection,
+    ticket: &Ticket,
+) -> Result<Option<Held>, RepositoryError> {
+    if compares_load(ticket) {
+        hold_load(conn, ticket).await?;
+    }
     let updated = sqlx::query(
         "UPDATE weighing.tickets
          SET scale_code = $3, direction = $4, tare_weight_kg = $5, gross_weight_kg = $6,
@@ -1448,7 +1519,7 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
         return Err(RepositoryError::Conflict("weighing.tickets".to_string()));
     }
     if ticket.manual().is_some()
-        && covered_ticket(conn, ticket.company_id(), ticket.id())
+        && covered_ticket(conn, ticket.company_id(), MANUAL_TICKET, ticket.id())
             .await?
             .is_some()
     {
@@ -1457,12 +1528,23 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
         ));
     }
     let stock = ticket.stock();
+    let mark = stock.mark();
+    let sent_now = ticket.manual().is_none()
+        && stock.status() == StockStatus::Requested
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT stock_status <> 'requested' FROM weighing.ticket_stock WHERE ticket_id = $1",
+        )
+        .bind(ticket.id())
+        .fetch_one(&mut *conn)
+        .await?;
     sqlx::query(
         "UPDATE weighing.ticket_stock
          SET stock_status = $2, stock_movement_id = $3, stock_rejection = $4, harvest_id = $5,
              stock_weight_grams = $6, alerted_at = $7, negative_balance_grams = $8,
              negative_balance_harvest_id = $9, repost_due = $10, posted_harvest_id = $11,
-             posted_harvest_known = $12
+             posted_harvest_known = $12, posted_anyway_for = $13, not_posted_at = $14,
+             not_posted_by_user_id = $15, not_posted_reason = $16, covered_by = $17,
+             covered_by_id = $18, covered_quantity_grams = $19
          WHERE ticket_id = $1",
     )
     .bind(ticket.id())
@@ -1481,10 +1563,21 @@ async fn update_ticket(conn: &mut PgConnection, ticket: &Ticket) -> Result<(), R
     .bind(stock.repost_due())
     .bind(stock.posted_harvest().flatten())
     .bind(stock.posted_harvest().is_some())
+    .bind(stock.posted_anyway_for())
+    .bind(mark.map(|mark| mark.at))
+    .bind(mark.map(|mark| mark.user_id))
+    .bind(mark.map(|mark| mark.reason.as_str()))
+    .bind(mark.map(|mark| mark.covered_by.as_str()))
+    .bind(mark.map(|mark| mark.covered_by_id))
+    .bind(mark.and_then(|mark| mark.covered_quantity_grams))
     .execute(&mut *conn)
     .await?;
     manual_tickets::update_manual(conn, ticket).await?;
-    write_children(conn, ticket).await
+    write_children(conn, ticket).await?;
+    if sent_now {
+        return hold_possible_duplicate(conn, ticket).await;
+    }
+    Ok(None)
 }
 
 async fn insert_event(conn: &mut PgConnection, event: &ScaleEvent) -> Result<(), RepositoryError> {
@@ -1674,11 +1767,22 @@ async fn resolve(
 
 pub struct PgTicketRepository {
     pool: PgPool,
+    manual_exits: Option<Arc<dyn ManualExits>>,
 }
 
 impl PgTicketRepository {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            manual_exits: None,
+        }
+    }
+
+    /// What finds and holds inventory's manual exits; without it none covers a
+    /// ticket.
+    pub fn with_manual_exits(mut self, manual_exits: Arc<dyn ManualExits>) -> Self {
+        self.manual_exits = Some(manual_exits);
+        self
     }
 
     async fn admit(
@@ -1689,16 +1793,17 @@ impl PgTicketRepository {
         let mut tx = self.pool.begin().await?;
         let resolved = resolve(&mut tx, candidates).await?;
         let admission = admit(&resolved).map_err(corrupt)?;
-        insert_ticket(&mut tx, &admission.ticket).await?;
+        let held = insert_ticket(&mut tx, &admission.ticket).await?;
         if let Some(event) = &admission.scale_event {
             insert_event(&mut tx, event).await?;
         }
-        outbox::enqueue(&mut tx, &admission.action, &admission.events).await?;
+        let records = vec![(&admission.action, admission.events.as_slice())];
+        let held = enqueue(&mut tx, held, records).await?;
         if let Some(alert) = &admission.alert {
             ticket_alerts::record(&mut tx, alert).await?;
         }
         tx.commit().await?;
-        Ok(admission.ticket)
+        Ok(held.unwrap_or(admission.ticket))
     }
 
     async fn amend(
@@ -1709,16 +1814,17 @@ impl PgTicketRepository {
         let mut tx = self.pool.begin().await?;
         let resolved = resolve(&mut tx, candidates).await?;
         let admission = apply(&resolved).map_err(corrupt)?;
-        update_ticket(&mut tx, &admission.ticket).await?;
+        let held = update_ticket(&mut tx, &admission.ticket).await?;
         if let Some(event) = &admission.scale_event {
             insert_event(&mut tx, event).await?;
         }
-        outbox::enqueue(&mut tx, &admission.action, &admission.events).await?;
+        let records = vec![(&admission.action, admission.events.as_slice())];
+        let held = enqueue(&mut tx, held, records).await?;
         if let Some(alert) = &admission.alert {
             ticket_alerts::record(&mut tx, alert).await?;
         }
         tx.commit().await?;
-        Ok(admission.ticket)
+        Ok(held.unwrap_or(admission.ticket))
     }
 
     async fn report_once(
@@ -1743,6 +1849,7 @@ impl PgTicketRepository {
             return Ok(None);
         };
         let verdict = decide(&ticket)?;
+        let mut held = None;
         match &verdict.step {
             PresenceStep::Ignored | PresenceStep::Limited => return Ok(Some(verdict)),
             PresenceStep::Moved { mark, .. } => {
@@ -1756,7 +1863,7 @@ impl PgTicketRepository {
                 mark_presence(&mut tx, &ticket, *mark, false).await?;
                 match &verdict.repost {
                     Some(repost) => {
-                        update_ticket(&mut tx, &repost.ticket).await?;
+                        held = update_ticket(&mut tx, &repost.ticket).await?;
                         write_removal(&mut tx, ticket.id(), &repost.removal, false).await?;
                     }
                     None => write_removal(&mut tx, ticket.id(), after, false).await?,
@@ -1766,8 +1873,8 @@ impl PgTicketRepository {
         if let Some(action) = &verdict.action {
             outbox::enqueue(&mut tx, action, &verdict.events).await?;
         }
-        for recorded in verdict.repost.iter().flat_map(|repost| &repost.records) {
-            outbox::enqueue(&mut tx, &recorded.action, &recorded.events).await?;
+        if let Some(repost) = &verdict.repost {
+            enqueue(&mut tx, held, recorded(&repost.records)).await?;
         }
         tx.commit().await.map_err(RepositoryError::from)?;
         Ok(Some(verdict))
@@ -1928,6 +2035,8 @@ impl TicketRepository for PgTicketRepository {
         .bind(manual_number)
         .bind(product_ids)
         .bind(partner_ids)
+        .bind(filter.possible_duplicate)
+        .bind(filter.do_not_post)
         .fetch_all(&mut *conn)
         .await?;
         let total: i64 = sqlx::query_scalar(concat!(
@@ -1964,6 +2073,8 @@ impl TicketRepository for PgTicketRepository {
         .bind(manual_number)
         .bind(product_ids)
         .bind(partner_ids)
+        .bind(filter.possible_duplicate)
+        .bind(filter.do_not_post)
         .fetch_one(&mut *conn)
         .await?;
         let items = hydrate(&mut conn, company_id, rows).await?;
@@ -2044,13 +2155,74 @@ impl TicketRepository for PgTicketRepository {
         manual_tickets::duplicates(&mut conn, company_id, direction, plate, day).await
     }
 
+    async fn possible_duplicates(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<Vec<PossibleDuplicate>, RepositoryError> {
+        let mut conn = self.pool.acquire().await?;
+        possible_duplicates(&mut conn, company_id, ticket_ids).await
+    }
+
     async fn covered_ticket(
         &self,
         company_id: Uuid,
         id: Uuid,
-    ) -> Result<Option<String>, RepositoryError> {
+    ) -> Result<Option<(Uuid, String)>, RepositoryError> {
         let mut conn = self.pool.acquire().await?;
-        covered_ticket(&mut conn, company_id, id).await
+        covered_ticket(&mut conn, company_id, MANUAL_TICKET, id).await
+    }
+
+    async fn covering_exits(
+        &self,
+        company_id: Uuid,
+        product_id: Uuid,
+        near: DateTime<Utc>,
+    ) -> Result<NearestExits, RepositoryError> {
+        let movements =
+            movements_near(self.manual_exits.as_deref(), company_id, product_id, near).await?;
+        let mut conn = self.pool.acquire().await?;
+        covering_exits(&mut conn, company_id, product_id, near, movements).await
+    }
+
+    async fn exits_by_ids(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<CoveringExit>, RepositoryError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let movements = match &self.manual_exits {
+            Some(exits) => exits.find_by_ids(company_id, ids).await?,
+            None => Vec::new(),
+        };
+        let mut conn = self.pool.acquire().await?;
+        exits_by_ids(&mut conn, company_id, ids, movements).await
+    }
+
+    async fn mark_do_not_post(
+        &self,
+        choice: &ExitChoice,
+        decide: &DecideMark<'_>,
+    ) -> Result<Ticket, UseCaseError> {
+        let mut tx = self.pool.begin().await.map_err(RepositoryError::from)?;
+        let exit = hold_exit(&mut tx, self.manual_exits.as_deref(), choice).await?;
+        let write = decide(exit.as_ref())?;
+        update_ticket(&mut tx, &write.ticket)
+            .await
+            .map_err(contention)?;
+        if let Some(moved) = &write.moved_from {
+            update_ticket(&mut tx, moved).await.map_err(contention)?;
+            if !held_at_scale(&mut tx, moved.id()).await? {
+                return Err(UseCaseError::Repository(removals_conflict()));
+            }
+        }
+        for recorded in &write.records {
+            outbox::enqueue(&mut tx, &recorded.action, &recorded.events).await?;
+        }
+        tx.commit().await.map_err(RepositoryError::from)?;
+        Ok(write.ticket)
     }
 
     async fn find_event(
@@ -2088,7 +2260,8 @@ impl TicketRepository for PgTicketRepository {
         let mut tx = self.pool.begin().await?;
         insert_event(&mut tx, event).await?;
         if let Some(ticket) = ticket {
-            update_ticket(&mut tx, ticket).await?;
+            let held = update_ticket(&mut tx, ticket).await?;
+            enqueue(&mut tx, held, Vec::new()).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -2099,12 +2272,12 @@ impl TicketRepository for PgTicketRepository {
         ticket: &Ticket,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        update_ticket(&mut tx, ticket).await?;
-        outbox::enqueue(&mut tx, action, events).await?;
+        let held = update_ticket(&mut tx, ticket).await?;
+        let held = enqueue(&mut tx, held, vec![(action, events)]).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(held)
     }
 
     async fn report_presence(
@@ -2136,7 +2309,7 @@ impl TicketRepository for PgTicketRepository {
         ticket: &Ticket,
         removal: &ScaleRemoval,
         records: &[Recorded],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         self.save_scale_resolution(ticket, removal, records, None, None)
             .await
     }
@@ -2148,9 +2321,9 @@ impl TicketRepository for PgTicketRepository {
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
         reversal_cap: Option<ReversalCap>,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        update_ticket(&mut tx, ticket).await?;
+        let held = update_ticket(&mut tx, ticket).await?;
         if let Some(cap) = reversal_cap {
             check_cap(&mut tx, ticket.company_id(), cap, None).await?;
         }
@@ -2158,11 +2331,9 @@ impl TicketRepository for PgTicketRepository {
         if let Some(notice) = cap_notice {
             notice_cap(&mut tx, ticket.company_id(), notice).await?;
         }
-        for recorded in records {
-            outbox::enqueue(&mut tx, &recorded.action, &recorded.events).await?;
-        }
+        let held = enqueue(&mut tx, held, recorded(records)).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(held)
     }
 
     async fn save_scale_change_resolution(
@@ -2171,9 +2342,9 @@ impl TicketRepository for PgTicketRepository {
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
         reversal_cap: Option<ReversalCap>,
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        update_ticket(&mut tx, ticket).await?;
+        let held = update_ticket(&mut tx, ticket).await?;
         if let Some(cap) = reversal_cap {
             let saving = ticket.pending_scale_change().map(ScaleChange::id);
             check_cap(&mut tx, ticket.company_id(), cap, saving).await?;
@@ -2181,11 +2352,9 @@ impl TicketRepository for PgTicketRepository {
         if let Some(notice) = cap_notice {
             notice_cap(&mut tx, ticket.company_id(), notice).await?;
         }
-        for recorded in records {
-            outbox::enqueue(&mut tx, &recorded.action, &recorded.events).await?;
-        }
+        let held = enqueue(&mut tx, held, recorded(records)).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(held)
     }
 
     async fn find_redos(
@@ -2337,10 +2506,11 @@ impl TicketRepository for PgTicketRepository {
         ticket: Option<(&Ticket, &ScaleRemoval)>,
         redos: &[RedoWrite],
         records: &[Recorded],
-    ) -> Result<(), RepositoryError> {
+    ) -> Result<Option<Ticket>, RepositoryError> {
         let mut tx = self.pool.begin().await?;
+        let mut held = None;
         if let Some((ticket, removal)) = ticket {
-            update_ticket(&mut tx, ticket).await?;
+            held = update_ticket(&mut tx, ticket).await?;
             write_removal(&mut tx, ticket.id(), removal, false).await?;
         }
         for write in redos.iter().filter(|write| write.read_as.is_some()) {
@@ -2349,11 +2519,9 @@ impl TicketRepository for PgTicketRepository {
         for write in redos.iter().filter(|write| write.read_as.is_none()) {
             write_redo(&mut tx, company_id, write).await?;
         }
-        for recorded in records {
-            outbox::enqueue(&mut tx, &recorded.action, &recorded.events).await?;
-        }
+        let held = enqueue(&mut tx, held, recorded(records)).await?;
         tx.commit().await.map_err(RepositoryError::from)?;
-        Ok(())
+        Ok(held)
     }
 
     async fn scale_changes_due(
@@ -2539,11 +2707,9 @@ impl TicketRepository for PgTicketRepository {
             return Ok(false);
         }
         if let Some(change) = change {
-            update_ticket(&mut tx, change.ticket).await?;
+            let held = update_ticket(&mut tx, change.ticket).await?;
             outbox::enqueue(&mut tx, change.action, &[]).await?;
-            for recorded in change.extra {
-                outbox::enqueue(&mut tx, &recorded.action, &recorded.events).await?;
-            }
+            enqueue(&mut tx, held, recorded(change.extra)).await?;
             if let Some(removal) = change.scale_removal {
                 write_removal(
                     &mut tx,
@@ -2569,8 +2735,9 @@ impl TicketRepository for PgTicketRepository {
             return Ok(false);
         }
         for repost in reposts {
-            update_ticket(&mut tx, &repost.ticket).await?;
-            outbox::enqueue(&mut tx, &repost.action, &repost.events).await?;
+            let held = update_ticket(&mut tx, &repost.ticket).await?;
+            let records = vec![(&repost.action, repost.events.as_slice())];
+            enqueue(&mut tx, held, records).await?;
         }
         tx.commit().await?;
         Ok(true)
@@ -4297,6 +4464,25 @@ mod race_tests {
 
         assert!(is_removal_race(&open));
         assert!(is_removal_race(&detected));
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_deadlock_is_retried_and_no_other_refusal_of_a_lock_is(pool: PgPool) {
+        let deadlock = refused(
+            &pool,
+            "SELECT 1",
+            "DO $$ BEGIN RAISE EXCEPTION 'deadlock' USING ERRCODE = '40P01'; END $$",
+        )
+        .await;
+        let lock_timeout = refused(
+            &pool,
+            "SELECT 1",
+            "DO $$ BEGIN RAISE EXCEPTION 'timeout' USING ERRCODE = '55P03'; END $$",
+        )
+        .await;
+
+        assert!(is_removal_race(&deadlock));
+        assert!(!is_removal_race(&lock_timeout));
     }
 
     #[test]

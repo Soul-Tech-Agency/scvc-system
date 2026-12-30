@@ -504,6 +504,29 @@ describe("MovementPage, estorno of a manual movement", () => {
     }
   });
 
+  it("links to the ticket that the exit covers, and leaves only Fechar", async () => {
+    const message = "Esta saída cobre o ticket 1234. Desfaça o «Não lançar» do ticket antes.";
+    serveMovement();
+    serveReverse(() =>
+      refusal(422, {
+        code: "exit_covers_ticket",
+        message,
+        details: [
+          { path: "ticket_id", message: "t1" },
+          { path: "scale_code", message: "1234" },
+        ],
+      }),
+    );
+    renderPage(<MovementPage id="m1" />);
+
+    const dialog = await openDialog("Estornar a saída de Score Flexi?");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    expect(within(dialog).getByRole("link", { name: "Ver o ticket 1234" })).toHaveAttribute("href", "/balanca/tickets/t1");
+    expect(within(dialog).queryByRole("button", { name: "Estornar" })).toBeNull();
+  });
+
   it("keeps the reason on a lost connection and lets the person try again", async () => {
     serveMovement();
     serveReverse(() => HttpResponse.error());

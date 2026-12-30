@@ -7,8 +7,10 @@ import { formatQuantity } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 import type { Contract } from "../api/contracts";
-import { kindOfContract } from "../lib/contracts";
-import { PartialMarginBadge, ToBeFixedBadge, UnpricedMarginBadge } from "./finance-badges";
+import { NOT_BY_VALUE_TEXT, kindOfContract } from "../lib/contracts";
+import { BY_VALUE_TEXTS, deliveredValueText, valueProgress } from "../lib/contracts-by-value";
+import { unpricedText } from "../lib/commercial";
+import { OverContractBadge, PartialMarginBadge, ToBeFixedBadge, UnpricedMarginBadge } from "./finance-badges";
 
 export const MARGIN_TEXTS = {
   label: "Margem bruta",
@@ -71,10 +73,23 @@ export function PerSackMoney({ value, abbr = false, className }: { value: number
   );
 }
 
-export function ProgressBar({ value, max, className }: { value: number; max: number; className?: string }) {
+export function ProgressBar({
+  value,
+  max,
+  label,
+  className,
+}: {
+  value: number;
+  max: number;
+  label?: string;
+  className?: string;
+}) {
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   return (
-    <span aria-hidden="true" className={cn("block h-1.5 w-full overflow-hidden rounded-full bg-muted", className)}>
+    <span
+      {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
+      className={cn("block h-1.5 w-full overflow-hidden rounded-full bg-muted", className)}
+    >
       <span className="block h-full rounded-full bg-primary" style={{ width: `${Math.round(ratio * 100)}%` }} />
     </span>
   );
@@ -82,6 +97,16 @@ export function ProgressBar({ value, max, className }: { value: number; max: num
 
 export function ContractPrice({ contract }: { contract: Contract }) {
   if (contract.pricing === "fixed") return <Money value={contract.price_per_sack} per="sc" />;
+  if (contract.agreed_value != null) {
+    return (
+      <span className="flex flex-col items-start">
+        <span>{BY_VALUE_TEXTS.boardPrice}</span>
+        {contract.premium ? (
+          <span className="text-sm text-muted-foreground tabular-nums">{`+ ${formatMoney(contract.premium)} / sc`}</span>
+        ) : null}
+      </span>
+    );
+  }
   return (
     <span className="flex flex-col items-start gap-1">
       <ToBeFixedBadge />
@@ -111,6 +136,7 @@ export function MarginTotal({ contract }: { contract: Pick<Contract, "margin_tot
 
 export function MarginCell({ contract, align = "end" }: { contract: Contract; align?: "start" | "end" }) {
   const shown = marginCase(contract);
+  if (contract.agreed_value != null) return <EmptyValue hiddenText={NOT_BY_VALUE_TEXT} />;
   if (shown === "none") return <EmptyValue />;
   if (shown === "unpriced") return <UnpricedMarginBadge />;
   return (
@@ -135,6 +161,21 @@ export function DeliveredText({ contract, abbr = false }: { contract: Contract; 
       title={contract.quantity === null ? delivered : `${delivered} de ${kilos(contract.quantity)}`}
     >
       {abbr ? <SackAbbr text={text} /> : text}
+    </span>
+  );
+}
+
+export function DeliveredValue({ contract, align = "end" }: { contract: Contract; align?: "start" | "end" }) {
+  const progress = valueProgress(contract);
+  if (!progress) return null;
+  return (
+    <span className={cn("flex flex-col gap-1", align === "end" ? "items-end text-right" : "items-start")}>
+      <span className="tabular-nums">{deliveredValueText(progress)}</span>
+      <ProgressBar value={progress.delivered} max={progress.agreed} className="w-28" />
+      {progress.unpricedGrams > 0 ? (
+        <span className="text-sm text-muted-foreground tabular-nums">{unpricedText(progress.unpricedGrams)}</span>
+      ) : null}
+      {progress.over > 0 ? <OverContractBadge label={BY_VALUE_TEXTS.over} /> : null}
     </span>
   );
 }

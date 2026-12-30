@@ -548,7 +548,8 @@ impl Kit {
                 partner_id: Uuid::now_v7(),
                 product_id: self.soybean.id,
                 harvest_id: self.harvest.id,
-                quantity: sacks(500),
+                quantity: Some(sacks(500)),
+                agreed_value: None,
                 pricing: Pricing::Fixed(6_500),
                 premium: None,
                 payment_modality: PaymentModality::OnDelivery,
@@ -603,7 +604,8 @@ impl Kit {
                 partner_id,
                 product_id: self.soybean.id,
                 harvest_id: self.harvest.id,
-                quantity: sacks(sacks_count),
+                quantity: Some(sacks(sacks_count)),
+                agreed_value: None,
                 pricing,
                 premium: if kind == ContractKind::Purchase && pricing.is_to_be_fixed() {
                     Some(100)

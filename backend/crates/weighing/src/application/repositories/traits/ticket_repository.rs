@@ -17,6 +17,7 @@ use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::AlertReason;
 use crate::enterprise::value_objects::direction::Direction;
+use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
 use crate::enterprise::value_objects::manual_ticket::{SourceDocument, manual_number};
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::period::Period;
@@ -240,6 +241,81 @@ impl OriginFilter {
     }
 }
 
+/// A ticket marked "Não lançar" that an exit typed by hand covers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoveredTicket {
+    pub ticket_id: Uuid,
+    pub scale_code: String,
+    pub weight_grams: i64,
+    pub removed_at_scale: bool,
+    /// `Ticket::load_key` of the ticket.
+    pub load_key: Option<String>,
+}
+
+/// An exit of the company's own stock typed by hand, in the stock (#150 AC-3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoveringExit {
+    pub kind: CoveringExitKind,
+    pub id: Uuid,
+    pub product_id: Uuid,
+    pub partner_id: Option<Uuid>,
+    pub occurred_at: DateTime<Utc>,
+    pub quantity_grams: i64,
+    /// The manual ticket's number, "M-{n}"; none for a movement.
+    pub code: Option<String>,
+    pub covers: Vec<CoveredTicket>,
+}
+
+impl CoveringExit {
+    /// What the exit still has, without counting `leaving`, a ticket that gives
+    /// its place to another.
+    pub fn free_grams(&self, leaving: Option<Uuid>) -> i64 {
+        let used: i64 = self
+            .covers
+            .iter()
+            .filter(|covered| Some(covered.ticket_id) != leaving)
+            .map(|covered| covered.weight_grams)
+            .sum();
+        (self.quantity_grams - used).max(0)
+    }
+}
+
+/// The nearest exits, and whether the company has more of them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NearestExits {
+    pub exits: Vec<CoveringExit>,
+    pub has_more: bool,
+}
+
+pub struct ExitChoice {
+    pub company_id: Uuid,
+    pub kind: CoveringExitKind,
+    pub id: Uuid,
+}
+
+pub struct MarkWrite {
+    pub ticket: Ticket,
+    /// The ticket deleted at the scale whose exit goes to `ticket` (AC-19).
+    pub moved_from: Option<Ticket>,
+    pub records: Vec<Recorded>,
+}
+
+/// Decides the mark from the exit read under its lock, `None` when it isn't one
+/// that can cover a ticket.
+pub type DecideMark<'a> =
+    dyn Fn(Option<&CoveringExit>) -> Result<MarkWrite, UseCaseError> + Send + Sync + 'a;
+
+/// Two scale tickets that may be the same load (#150), one of them marked "Não
+/// lançar": `ticket_id` is the one asked about, `other_*` the one it matches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PossibleDuplicate {
+    pub ticket_id: Uuid,
+    pub other_id: Uuid,
+    pub other_code: String,
+    pub other_do_not_post: bool,
+    pub other_removed_at_scale: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DuplicateMatch {
     pub id: Uuid,
@@ -310,6 +386,8 @@ pub struct TicketFilter {
     pub scale_kept: Option<bool>,
     pub scale_redo_target: Option<bool>,
     pub origin: Option<OriginFilter>,
+    pub possible_duplicate: Option<bool>,
+    pub do_not_post: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -408,13 +486,52 @@ pub trait TicketRepository: Send + Sync {
         day: NaiveDate,
     ) -> Result<Duplicates, RepositoryError>;
 
-    /// The code of a ticket not removed that is marked "Não lançar" against the
+    /// The scale tickets not removed with the same load key (`Ticket::load_key`)
+    /// as each of `ticket_ids`: for one not marked "Não lançar", the marked ones,
+    /// unless a person already posted it anyway for that key; for a marked one,
+    /// those posted or on their way. Read each time, never stored.
+    async fn possible_duplicates(
+        &self,
+        company_id: Uuid,
+        ticket_ids: &[Uuid],
+    ) -> Result<Vec<PossibleDuplicate>, RepositoryError>;
+
+    /// The id and the code of a ticket not removed that is marked "Não lançar" against the
     /// manual ticket `id`, if any.
     async fn covered_ticket(
         &self,
         company_id: Uuid,
         id: Uuid,
-    ) -> Result<Option<String>, RepositoryError>;
+    ) -> Result<Option<(Uuid, String)>, RepositoryError>;
+
+    /// The exits typed by hand of `product_id`, manual `Exit`s and `Posted`
+    /// manual tickets of the company's own stock, the 50 of each nearest to
+    /// `near`, nearest first, each with the tickets it covers.
+    async fn covering_exits(
+        &self,
+        company_id: Uuid,
+        product_id: Uuid,
+        near: DateTime<Utc>,
+    ) -> Result<NearestExits, RepositoryError>;
+
+    /// The exits that cover marked tickets (`DoNotPost::covered_by_id`), in one
+    /// read for all of them; one no longer in the stock is left out.
+    async fn exits_by_ids(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<CoveringExit>, RepositoryError>;
+
+    /// Marks a ticket "Não lançar" in one transaction. The exit is locked first,
+    /// before any other lock, and read after that, so two tickets never take the
+    /// last of it and it isn't reversed meanwhile; then `decide` runs and what
+    /// it answers is saved. `Conflict` when a ticket changed since it was read,
+    /// or `moved_from` came back to the scale.
+    async fn mark_do_not_post(
+        &self,
+        choice: &ExitChoice,
+        decide: &DecideMark<'_>,
+    ) -> Result<Ticket, UseCaseError>;
 
     async fn find_event(
         &self,
@@ -429,12 +546,17 @@ pub trait TicketRepository: Send + Sync {
         ticket: Option<&Ticket>,
     ) -> Result<(), RepositoryError>;
 
+    /// Every write that sends a scale ticket to the stock compares it, in its
+    /// transaction, with the tickets marked "Não lançar" (`possible_duplicates`).
+    /// On a match the ticket is saved `Rejected` with `possible_duplicate`, its
+    /// request to the stock isn't published, and that ticket is answered here;
+    /// `None` when it was saved as given.
     async fn save(
         &self,
         ticket: &Ticket,
         action: &ActionPerformed,
         events: &[EventEnvelope],
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Option<Ticket>, RepositoryError>;
 
     async fn report_presence(
         &self,
@@ -444,12 +566,14 @@ pub trait TicketRepository: Send + Sync {
         decide: &Decide<'_>,
     ) -> Result<Option<PresenceVerdict>, UseCaseError>;
 
+    /// Answers the ticket as it was saved when the comparison of loads kept it
+    /// out of the stock; the two saves below do too.
     async fn save_scale_removal(
         &self,
         ticket: &Ticket,
         removal: &ScaleRemoval,
         records: &[Recorded],
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Option<Ticket>, RepositoryError>;
 
     async fn save_scale_resolution(
         &self,
@@ -458,15 +582,16 @@ pub trait TicketRepository: Send + Sync {
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
         reversal_cap: Option<ReversalCap>,
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Option<Ticket>, RepositoryError>;
 
+    /// Answers as `save`.
     async fn save_scale_change_resolution(
         &self,
         ticket: &Ticket,
         records: &[Recorded],
         cap_notice: Option<CapNotice>,
         reversal_cap: Option<ReversalCap>,
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Option<Ticket>, RepositoryError>;
 
     /// Tickets of every company, not removed, whose change episode is
     /// `open` with the stock not in flight; by `(detected_at, episode id)`
@@ -529,7 +654,7 @@ pub trait TicketRepository: Send + Sync {
         ticket: Option<(&Ticket, &ScaleRemoval)>,
         redos: &[RedoWrite],
         records: &[Recorded],
-    ) -> Result<(), RepositoryError>;
+    ) -> Result<Option<Ticket>, RepositoryError>;
 
     /// Tickets of every company, not removed, whose deletion episode waits
     /// for the resolver: `open` with the stock not in flight, or reversed by

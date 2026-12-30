@@ -1243,9 +1243,9 @@ async fn write_contract(
                    (id, company_id, kind, partner_id, product_id, harvest_id, quantity, pricing,
                     price_per_sack, premium, payment_modality, payment_term_days, payment_due_on,
                     delivery_from, delivery_until, notes, closed_at, version, created_at, deleted_at,
-                    number)
+                    number, agreed_value)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                         $17, $18, $19, $20, $21)",
+                         $17, $18, $19, $20, $21, $22)",
             )
             .bind(contract.id())
             .bind(contract.company_id())
@@ -1268,17 +1268,24 @@ async fn write_contract(
             .bind(contract.created_at())
             .bind(contract.deleted_at())
             .bind(contract.number().map(ContractNumber::as_str))
+            .bind(contract.agreed_value())
             .execute(&mut *conn)
             .await?;
         }
         Stored::Changed(contract) => {
+            let shortfall = contract.shortfall();
             let updated = sqlx::query(
                 "UPDATE finance.contracts
                  SET harvest_id = $4, quantity = $5, pricing = $6, price_per_sack = $7,
                      premium = $8, payment_modality = $9, payment_term_days = $10,
                      payment_due_on = $11, delivery_from = $12, delivery_until = $13, notes = $14,
-                     closed_at = $15, deleted_at = $16, number = $17, version = version + 1
-                 WHERE id = $1 AND company_id = $2 AND version = $3",
+                     closed_at = $15, deleted_at = $16, number = $17, agreed_value = $18,
+                     shortfall_owed_by = $19, shortfall_quantity = $20,
+                     shortfall_contract_price = $21, shortfall_board_price = $22,
+                     shortfall_suggested_amount = $23, shortfall_amount = $24,
+                     version = version + 1
+                 WHERE id = $1 AND company_id = $2 AND version = $3
+                   AND (closed_at IS NULL OR $15::timestamptz IS NOT NULL)",
             )
             .bind(contract.id())
             .bind(contract.company_id())
@@ -1297,6 +1304,13 @@ async fn write_contract(
             .bind(contract.closed_at())
             .bind(contract.deleted_at())
             .bind(contract.number().map(ContractNumber::as_str))
+            .bind(contract.agreed_value())
+            .bind(shortfall.map(|charged| charged.owed_by.as_str()))
+            .bind(shortfall.map(|charged| charged.quantity))
+            .bind(shortfall.and_then(|charged| charged.contract_price))
+            .bind(shortfall.and_then(|charged| charged.board_price))
+            .bind(shortfall.and_then(|charged| charged.suggested_amount))
+            .bind(shortfall.map(|charged| charged.amount))
             .execute(&mut *conn)
             .await?;
             expect_one(updated.rows_affected(), "contracts")?;

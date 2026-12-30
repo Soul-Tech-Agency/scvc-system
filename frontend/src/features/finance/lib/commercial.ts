@@ -171,9 +171,12 @@ export function saleItemOrigin(sale: Sale, item: SaleItem): string {
     const since = momentText(item.board_price_effective_at);
     const markup = item.price_per_sack === null ? null : item.price_per_sack - item.board_price;
     const base = `Lousa de ${formatMoney(item.board_price)}${since ? ` (desde ${since})` : ""}`;
-    return markup === null ? base : `${base} mais acréscimo da retirada de ${formatMoney(markup)}`;
+    if (markup === null) return base;
+    const extra = sale.contract_pricing === "board_price" ? "adicional do contrato" : "acréscimo da retirada";
+    return `${base} mais ${extra} de ${formatMoney(markup)}`;
   }
   if (item.price_per_sack === null) {
+    if (sale.contract_pricing === "board_price") return "Sem preço: falta a lousa do dia da saída";
     return sale.contract_pricing === "to_be_fixed" ? "Sem preço: espera uma fixação" : "Sem preço";
   }
   if (sale.price_per_sack !== null) return "Preço digitado";

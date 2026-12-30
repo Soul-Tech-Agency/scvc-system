@@ -51,6 +51,7 @@ The scale (backlog #6, #7, #8), grain merchants only:
 |---|---|---|
 | Tickets | `/balanca/tickets` | `screens/weighing/tickets.md` |
 | Um ticket (com o relançamento, o desfazer e a remoção) | `/balanca/tickets/{id}` | `screens/weighing/ticket.md` |
+| "Não lançar" (dialogs, the mark, the waiting ticket, the filter) | `/balanca/tickets`, `/balanca/tickets/{id}` | `screens/weighing/ticket-do-not-post.md` |
 | Corrigir ticket | `/balanca/tickets/{id}/corrigir` | `screens/weighing/ticket-correction.md` |
 | Marcar ou desmarcar pesagem avulsa (a dialog opened from the list and the detail) | none | `screens/weighing/third-party-dialog.md` |
 | Vincular código (a dialog opened from the code lists and the ticket) | none | `screens/weighing/link-alias-dialog.md` |
@@ -75,6 +76,7 @@ Finance and contracts (backlog #9 and #10), both company kinds. The finance spec
 | Contratos | `/comercial/contratos` | `screens/finance/contracts.md` |
 | Um contrato (entregas, fixações, ligações e margem) | `/comercial/contratos/{id}` | `screens/finance/contract.md` |
 | Cadastrar ou editar contrato | `/comercial/contratos/novo`, `/comercial/contratos/{id}/editar` | `screens/finance/contract-form.md` |
+| Contrato por valor (form, page, list, purchase, sale, totals, farm position, print) | the routes of those screens | `screens/finance/contract-by-value.md` |
 | Troca por insumos no contrato de venda, e "Compensado na troca" nas contas (changes to the contract form and page, the conta, and the input purchase) | `/comercial/contratos/…`, `/financeiro/{tipo}/{id}` | `screens/finance/contract-barter.md` |
 | Registrar fixação (a dialog opened from a sale contract) | none | `screens/finance/fixation-dialog.md` |
 | Ligar contratos (a dialog opened from a contract) | none | `screens/finance/contract-link-dialog.md` |

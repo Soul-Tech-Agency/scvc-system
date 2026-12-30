@@ -39,7 +39,6 @@ import {
   useTicketCount,
   useTickets,
   type Direction,
-  type StockStatus,
   type Ticket,
   type TicketListParams,
   type TicketParticipant,
@@ -61,15 +60,18 @@ import {
   REMOVED_PARTNER,
   REMOVED_PRODUCT,
   ROLE_FILTER_ORDER,
-  STOCK_STATUSES,
-  STOCK_STATUS_LABELS,
+  SITUATIONS,
+  SITUATION_LABELS,
+  SITUATION_PARAMS,
   awaitingLinksLine,
   codeName,
+  possibleDuplicateLine,
   rejectedLine,
   ticketCountText,
   ticketHref,
   ticketsFoundText,
   type PartnerType,
+  type Situation,
 } from "../lib/labels";
 import { isForbidden } from "../lib/page-errors";
 import { SENT_BEFORE_RULE, discountsTotal, participantOf, sentBeforeRule } from "../lib/ticket-view";
@@ -84,6 +86,10 @@ export const TICKETS_DESCRIPTION =
   "Cada pesagem que a balança termina chega aqui sozinha. O ticket entra no estoque quando o produto e o produtor estão vinculados ao cadastro do sistema.";
 export const AWAITING_EMPTY_TEXT =
   "Nenhum ticket está aguardando vínculo. Tudo o que chegou já foi para o estoque ou foi recusado.";
+const SITUATION_EMPTY_TEXT: Partial<Record<Situation, string>> = {
+  awaiting_links: AWAITING_EMPTY_TEXT,
+  nao_lancado: "Nenhum ticket marcado «Não lançar».",
+};
 export const FILTERED_EMPTY_TEXT =
   "Nenhum ticket corresponde ao período, à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.";
 export const TICKET_GONE = "Esse ticket não existe mais.";
@@ -111,7 +117,7 @@ const CHIP_NAME_LOADING = "…";
 
 const ticketFilters = {
   busca: searchParser,
-  situacao: parseAsStringLiteral(STOCK_STATUSES),
+  situacao: parseAsStringLiteral(SITUATIONS),
   sentido: parseAsStringLiteral(DIRECTIONS),
   balanca: parseAsString,
   origem: parseAsStringLiteral(ORIGINS),
@@ -129,7 +135,7 @@ const SHEET_KEYS = ["situacao", "sentido", "balanca_status", "origem", "balanca"
 
 const periodKeys = { periodo: parseAsString, de: parseAsString, ate: parseAsString };
 
-const STATUS_OPTIONS = STOCK_STATUSES.map((value) => ({ value, label: STOCK_STATUS_LABELS[value] }));
+const SITUATION_OPTIONS = SITUATIONS.map((value) => ({ value, label: SITUATION_LABELS[value] }));
 const DIRECTION_OPTIONS = DIRECTIONS.map((value) => ({ value, label: DIRECTION_LABELS[value] }));
 const ORIGIN_OPTIONS = ORIGINS.map((value) => ({ value, label: ORIGIN_LABELS[value] }));
 const ROLE_OPTIONS = ROLE_FILTER_ORDER.map((value) => ({ value, label: PARTNER_TYPE_LABELS[value] }));
@@ -146,7 +152,7 @@ type Bool = (typeof BOOLEAN_VALUES)[number];
 
 type FilterValues = {
   period: PeriodValue;
-  situacao: StockStatus | null;
+  situacao: Situation | null;
   sentido: Direction | null;
   balanca: string | null;
   origem: TicketOrigin | null;
@@ -305,6 +311,7 @@ function TicketsList() {
   const scales = useScales(1, { enabled: canReadScales });
   const awaiting = useTicketCount("awaiting_links");
   const rejected = useTicketCount("rejected");
+  const duplicates = useTicketCount("conferir_duplicado");
   const entriesFor = useTicketListEntries();
   const chips = useChipNames(filters.participante, filters.produto_balanca);
   const names = useFilterNames(filters.produto, filters.parceiro);
@@ -315,7 +322,7 @@ function TicketsList() {
     ...pagination.apiParams,
     ...period.apiParams(today),
     ...(filters.busca ? { search: filters.busca } : {}),
-    ...(filters.situacao ? { stock_status: filters.situacao } : {}),
+    ...(filters.situacao ? SITUATION_PARAMS[filters.situacao] : {}),
     ...(filters.sentido ? { direction: filters.sentido } : {}),
     ...(filters.origem ? { origin: filters.origem } : {}),
     ...(filters.balanca && filters.origem !== "manual" ? { scale_id: filters.balanca } : {}),
@@ -342,16 +349,16 @@ function TicketsList() {
   const sheetActive = activeKeys.filter((key) =>
     (SHEET_KEYS as readonly string[]).includes(String(key)),
   ).length;
-  const countsSettled = !awaiting.isPending && !rejected.isPending;
+  const countsSettled = !awaiting.isPending && !rejected.isPending && !duplicates.isPending;
 
   const clearAll = () => {
     clearFilters();
     void setPeriodKeys(null);
   };
 
-  const showSituation = (status: StockStatus) => {
+  const showSituation = (situation: Situation) => {
     clearFilters();
-    setFilters({ situacao: status });
+    setFilters({ situacao: situation });
     period.setValue({ preset: "todos", from: null, to: null });
   };
 
@@ -383,6 +390,14 @@ function TicketsList() {
       id: "rejected",
       text: rejectedLine(rejected.data ?? 0),
       actions: <AttentionButton onClick={() => showSituation("rejected")}>Ver tickets</AttentionButton>,
+    });
+  }
+
+  if ((duplicates.data ?? 0) > 0 && filters.situacao !== "conferir_duplicado") {
+    lines.push({
+      id: "conferir_duplicado",
+      text: possibleDuplicateLine(duplicates.data ?? 0),
+      actions: <AttentionButton onClick={() => showSituation("conferir_duplicado")}>Ver tickets</AttentionButton>,
     });
   }
 
@@ -538,7 +553,7 @@ function TicketsList() {
     />
   ) : isFiltered ? (
     <FilteredEmpty
-      description={filters.situacao === "awaiting_links" ? AWAITING_EMPTY_TEXT : FILTERED_EMPTY_TEXT}
+      description={(filters.situacao && SITUATION_EMPTY_TEXT[filters.situacao]) ?? FILTERED_EMPTY_TEXT}
       onClear={clearAll}
     />
   ) : (
@@ -598,7 +613,7 @@ function TicketsList() {
       {
         key: "situacao",
         label: "Situação",
-        value: filters.situacao ? STOCK_STATUS_LABELS[filters.situacao] : null,
+        value: filters.situacao ? SITUATION_LABELS[filters.situacao] : null,
         onRemove: () => setFilters({ situacao: null }),
       },
       {
@@ -695,9 +710,9 @@ function TicketsList() {
                 <FilterSelect
                   label="Situação"
                   allLabel="Todas"
-                  options={STATUS_OPTIONS}
+                  options={SITUATION_OPTIONS}
                   value={draft.situacao}
-                  onChange={(next) => change({ situacao: pick(STOCK_STATUSES, next) })}
+                  onChange={(next) => change({ situacao: pick(SITUATIONS, next) })}
                 />
               </FilterField>
               <FilterField kind="select">
@@ -889,7 +904,11 @@ function TicketsList() {
       ) : null}
       {target ? (
         <TicketDialogs
-          ticket={target.ticket}
+          ticket={
+            (target.dialog === "do-not-post" || target.dialog === "remove"
+              ? tickets.data?.data.find((ticket) => ticket.id === target.ticket.id)
+              : null) ?? target.ticket
+          }
           dialog={target.dialog}
           onClose={close}
           onRefresh={() => void tickets.refetch()}

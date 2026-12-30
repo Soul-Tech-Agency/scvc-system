@@ -2827,6 +2827,23 @@ mod tests {
             self.0.register(movements, inbox, records).await
         }
 
+        async fn register_exit_reversal(
+            &self,
+            company_id: Uuid,
+            exit_id: Uuid,
+            reversals: &[Movement],
+            records: crate::application::repositories::traits::movement_repository::RecordMovements<
+                '_,
+            >,
+        ) -> Result<
+            crate::application::repositories::traits::movement_repository::ExitReversal,
+            shared_kernel::RepositoryError,
+        > {
+            self.0
+                .register_exit_reversal(company_id, exit_id, reversals, records)
+                .await
+        }
+
         async fn register_attempt(
             &self,
             movement: &Movement,

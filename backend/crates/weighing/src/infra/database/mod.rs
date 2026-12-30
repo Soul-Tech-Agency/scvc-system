@@ -9,16 +9,22 @@ macro_rules! normalized_code {
 mod auto_reversal_tests;
 pub mod company_data_repository;
 pub mod discount_alias_repository;
+mod do_not_post;
 #[cfg(test)]
 mod do_not_post_tests;
 pub mod export;
 pub mod field_changes;
+pub mod manual_exits;
 #[cfg(test)]
 mod manual_ticket_tests;
 mod manual_tickets;
 #[cfg(test)]
+mod mark_tests;
+#[cfg(test)]
 mod migration_tests;
 pub mod participant_alias_repository;
+#[cfg(test)]
+mod possible_duplicate_tests;
 #[cfg(test)]
 mod presence_tests;
 pub mod product_alias_repository;
@@ -83,7 +89,8 @@ pub(crate) mod testing {
         ScaleReviewSummary, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
     };
     use crate::application::repositories::traits::ticket_repository::{
-        AdmitManual, Duplicates, ManualChoices,
+        AdmitManual, CoveringExit, DecideMark, Duplicates, ExitChoice, ManualChoices, NearestExits,
+        PossibleDuplicate,
     };
     use crate::application::usecases::fixtures::{World, integration};
     use crate::application::usecases::ticket::TicketSources;
@@ -340,11 +347,19 @@ pub(crate) mod testing {
                 .await
         }
 
+        async fn possible_duplicates(
+            &self,
+            company_id: Uuid,
+            ticket_ids: &[Uuid],
+        ) -> Result<Vec<PossibleDuplicate>, RepositoryError> {
+            self.inner.possible_duplicates(company_id, ticket_ids).await
+        }
+
         async fn covered_ticket(
             &self,
             company_id: Uuid,
             id: Uuid,
-        ) -> Result<Option<String>, RepositoryError> {
+        ) -> Result<Option<(Uuid, String)>, RepositoryError> {
             self.inner.covered_ticket(company_id, id).await
         }
 
@@ -354,6 +369,34 @@ pub(crate) mod testing {
             tried_scales: &mut Vec<Uuid>,
         ) -> Result<Option<Box<dyn AlertBatch>>, RepositoryError> {
             self.inner.begin_alert_dispatch(now, tried_scales).await
+        }
+
+        async fn covering_exits(
+            &self,
+            company_id: Uuid,
+            product_id: Uuid,
+            near: DateTime<Utc>,
+        ) -> Result<NearestExits, RepositoryError> {
+            self.inner
+                .covering_exits(company_id, product_id, near)
+                .await
+        }
+
+        async fn exits_by_ids(
+            &self,
+            company_id: Uuid,
+            ids: &[Uuid],
+        ) -> Result<Vec<CoveringExit>, RepositoryError> {
+            self.inner.exits_by_ids(company_id, ids).await
+        }
+
+        async fn mark_do_not_post(
+            &self,
+            choice: &ExitChoice,
+            decide: &DecideMark<'_>,
+        ) -> Result<Ticket, UseCaseError> {
+            self.rival_writes_first().await;
+            self.inner.mark_do_not_post(choice, decide).await
         }
 
         async fn find_event(
@@ -379,7 +422,7 @@ pub(crate) mod testing {
             ticket: &Ticket,
             action: &ActionPerformed,
             events: &[EventEnvelope],
-        ) -> Result<(), RepositoryError> {
+        ) -> Result<Option<Ticket>, RepositoryError> {
             self.rival_writes_first().await;
             self.inner.save(ticket, action, events).await
         }
@@ -402,7 +445,7 @@ pub(crate) mod testing {
             ticket: &Ticket,
             removal: &ScaleRemoval,
             records: &[Recorded],
-        ) -> Result<(), RepositoryError> {
+        ) -> Result<Option<Ticket>, RepositoryError> {
             self.rival_writes_first().await;
             self.inner
                 .save_scale_removal(ticket, removal, records)
@@ -416,7 +459,7 @@ pub(crate) mod testing {
             records: &[Recorded],
             cap_notice: Option<CapNotice>,
             reversal_cap: Option<ReversalCap>,
-        ) -> Result<(), RepositoryError> {
+        ) -> Result<Option<Ticket>, RepositoryError> {
             self.rival_writes_first().await;
             self.inner
                 .save_scale_resolution(ticket, removal, records, cap_notice, reversal_cap)
@@ -437,7 +480,7 @@ pub(crate) mod testing {
             records: &[Recorded],
             cap_notice: Option<CapNotice>,
             reversal_cap: Option<ReversalCap>,
-        ) -> Result<(), RepositoryError> {
+        ) -> Result<Option<Ticket>, RepositoryError> {
             self.rival_writes_first().await;
             self.inner
                 .save_scale_change_resolution(ticket, records, cap_notice, reversal_cap)
@@ -499,7 +542,7 @@ pub(crate) mod testing {
             ticket: Option<(&Ticket, &ScaleRemoval)>,
             redos: &[RedoWrite],
             records: &[Recorded],
-        ) -> Result<(), RepositoryError> {
+        ) -> Result<Option<Ticket>, RepositoryError> {
             self.rival_writes_first().await;
             self.inner
                 .save_redos(company_id, ticket, redos, records)

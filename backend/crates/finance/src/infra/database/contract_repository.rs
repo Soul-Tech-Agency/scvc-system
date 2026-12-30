@@ -7,6 +7,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::corrupt;
+use super::figure_rules::left_value;
 use crate::application::repositories::traits::contract_repository::{
     AggregateFigure, ContractFilter, ContractGroupTotals, ContractRepository, ContractTotals,
 };
@@ -16,6 +17,7 @@ use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::contract_shortfall::{ContractShortfall, ShortfallDebtor};
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
 use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::value_left::ValueLeft;
 
 macro_rules! select_contracts {
     () => {
@@ -56,7 +58,24 @@ macro_rules! filter_contracts {
             AND ($10::boolean IS NULL OR EXISTS (
               SELECT 1 FROM finance.contract_attachments a
               WHERE a.contract_id = finance.contracts.id AND a.removed_at IS NULL) = $10)
-            AND ($11::boolean IS NULL OR $11 = COALESCE(
+            AND ($11::boolean IS NULL OR $11 = CASE
+              WHEN finance.contracts.agreed_value IS NOT NULL THEN
+              CASE finance.contracts.kind
+                WHEN 'purchase' THEN (
+                  SELECT COALESCE(SUM(i.value), 0) FROM finance.purchases p
+                  JOIN finance.purchase_items i ON i.purchase_id = p.id
+                  WHERE p.company_id = finance.contracts.company_id
+                    AND p.contract_id = finance.contracts.id
+                    AND p.status NOT IN ('canceled', 'reverted'))
+                ELSE (
+                  SELECT COALESCE(SUM(i.value), 0) FROM finance.sale_allocations a
+                  JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+                  JOIN finance.sale_items i ON i.allocation_id = a.id
+                  WHERE a.company_id = finance.contracts.company_id
+                    AND a.contract_id = finance.contracts.id
+                    AND a.ended_at IS NULL AND s.status NOT IN ('canceled', 'reverted'))
+              END >= finance.contracts.agreed_value
+              ELSE
               CASE finance.contracts.kind
                 WHEN 'purchase' THEN (
                   SELECT COALESCE(SUM(i.quantity), 0) FROM finance.purchases p
@@ -69,7 +88,7 @@ macro_rules! filter_contracts {
                   WHERE a.company_id = finance.contracts.company_id
                     AND a.contract_id = finance.contracts.id
                     AND a.ended_at IS NULL AND s.status <> 'canceled')
-              END >= finance.contracts.quantity, false))"
+              END >= finance.contracts.quantity END)"
     };
 }
 
@@ -77,7 +96,8 @@ macro_rules! aggregate_contracts {
     () => {
         concat!(
             "WITH f AS (
-               SELECT id, harvest_id, product_id, kind, closed_at, quantity, pricing, price_per_sack
+               SELECT id, harvest_id, product_id, kind, closed_at, quantity, pricing, price_per_sack,
+                      agreed_value
                FROM finance.contracts",
             filter_contracts!(),
             "), alloc AS (
@@ -123,12 +143,15 @@ macro_rules! aggregate_contracts {
                       COALESCE(f.quantity, 0)::numeric AS q,
                       GREATEST(f.quantity::numeric - COALESCE(d.dl, 0), 0) AS r,
                       COALESCE(d.pq, 0) AS pq, COALESCE(d.pa, 0) AS pa,
-                      COALESCE(x.fq, 0) AS fq, COALESCE(x.fa, 0) AS fa
+                      COALESCE(x.fq, 0) AS fq, COALESCE(x.fa, 0) AS fa,
+                      ",
+            left_value!("f"),
+            " AS left_value
                FROM f
                LEFT JOIN delivered d ON d.contract_id = f.id
                LEFT JOIN fixed x ON x.contract_id = f.id
              ), priced AS (
-               SELECT harvest_id, product_id, kind, is_open, q, r,
+               SELECT harvest_id, product_id, kind, is_open, q, r, left_value,
                  CASE WHEN is_fixed THEN q
                       WHEN kind = 'sale' THEN LEAST(fq, q)
                       ELSE LEAST(pq, q) END AS c_pq,
@@ -148,14 +171,17 @@ macro_rules! aggregate_contracts {
                       SUM(q) AS c_qty, SUM(q - c_pq) AS c_unpriced,
                       ROUND(SUM(c_pa) / 60000) AS c_value,
                       SUM(r) AS m_qty, SUM(r - m_pq) AS m_unpriced,
-                      ROUND(SUM(m_pa) / 60000) AS m_value
+                      ROUND(SUM(m_pa) / 60000) AS m_value,
+                      COUNT(*) FILTER (WHERE left_value > 0) AS v_contracts,
+                      SUM(left_value) AS v_left
                FROM priced GROUP BY harvest_id, product_id, kind, is_open
              )
              SELECT harvest_id, product_id, kind, is_open,
                     c_qty::bigint AS c_qty, c_unpriced::bigint AS c_unpriced,
                     CASE WHEN abs(c_value) <= 9223372036854775807 THEN c_value::bigint END AS c_value,
                     m_qty::bigint AS m_qty, m_unpriced::bigint AS m_unpriced,
-                    CASE WHEN abs(m_value) <= 9223372036854775807 THEN m_value::bigint END AS m_value
+                    CASE WHEN abs(m_value) <= 9223372036854775807 THEN m_value::bigint END AS m_value,
+                    v_contracts, v_left::bigint AS v_left
              FROM grouped"
         )
     };
@@ -173,6 +199,8 @@ struct GroupRow {
     m_qty: i64,
     m_unpriced: i64,
     m_value: Option<i64>,
+    v_contracts: i64,
+    v_left: i64,
 }
 
 impl GroupRow {
@@ -191,6 +219,10 @@ impl GroupRow {
                 quantity: self.m_qty,
                 unpriced_quantity: self.m_unpriced,
                 value: self.m_value,
+            },
+            by_value: ValueLeft {
+                contracts: self.v_contracts,
+                value: self.v_left,
             },
         })
     }
@@ -278,7 +310,7 @@ impl ContractRow {
             harvest_id: self.harvest_id,
             quantity: self.quantity,
             agreed_value: self.agreed_value,
-            pricing: Pricing::restore(&self.pricing, self.price_per_sack).map_err(corrupt)?,
+            pricing: Pricing::new(&self.pricing, self.price_per_sack).map_err(corrupt)?,
             premium: self.premium,
             payment_modality: self
                 .payment_modality
@@ -301,7 +333,7 @@ impl ContractRow {
     }
 }
 
-type PricedTotals = (Uuid, i64, i64, Option<i64>, i64);
+type PricedTotals = (Uuid, i64, i64, Option<i64>, i64, i64);
 
 pub struct PgContractRepository {
     pool: PgPool,
@@ -402,13 +434,19 @@ impl ContractRepository for PgContractRepository {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, ContractTotals>, RepositoryError> {
-        let kinds: Vec<(Uuid, String)> = sqlx::query_as(
-            "SELECT id, kind FROM finance.contracts WHERE company_id = $1 AND id = ANY($2)",
+        let kinds: Vec<(Uuid, String, bool)> = sqlx::query_as(
+            "SELECT id, kind, agreed_value IS NOT NULL
+             FROM finance.contracts WHERE company_id = $1 AND id = ANY($2)",
         )
         .bind(company_id)
         .bind(ids)
         .fetch_all(&self.pool)
         .await?;
+        let by_value: Vec<Uuid> = kinds
+            .iter()
+            .filter(|(_, _, by_value)| *by_value)
+            .map(|(id, _, _)| *id)
+            .collect();
         let purchases: Vec<PricedTotals> = sqlx::query_as(
             "SELECT p.contract_id,
                     SUM(i.quantity)::bigint,
@@ -416,14 +454,17 @@ impl ContractRepository for PgContractRepository {
                     ROUND(SUM(i.quantity::numeric * i.price_per_sack)
                       FILTER (WHERE i.price_per_sack IS NOT NULL)
                       / NULLIF(SUM(i.quantity) FILTER (WHERE i.price_per_sack IS NOT NULL), 0))::bigint,
-                    0::bigint
+                    0::bigint,
+                    COALESCE(SUM(i.value), 0)::bigint
              FROM finance.purchases p
              JOIN finance.purchase_items i ON i.purchase_id = p.id
              WHERE p.company_id = $1 AND p.contract_id = ANY($2) AND p.status <> 'canceled'
+               AND (p.status <> 'reverted' OR p.contract_id <> ALL($3))
              GROUP BY p.contract_id",
         )
         .bind(company_id)
         .bind(ids)
+        .bind(&by_value)
         .fetch_all(&self.pool)
         .await?;
         let sales: Vec<PricedTotals> = sqlx::query_as(
@@ -431,23 +472,27 @@ impl ContractRepository for PgContractRepository {
                     SUM(a.quantity)::bigint,
                     COALESCE(SUM(i.priced), 0)::bigint,
                     ROUND(SUM(i.amount) / NULLIF(SUM(i.priced), 0))::bigint,
-                    COALESCE(SUM(i.unpriced), 0)::bigint
+                    COALESCE(SUM(i.unpriced), 0)::bigint,
+                    COALESCE(SUM(i.value), 0)::bigint
              FROM finance.sale_allocations a
              JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
              LEFT JOIN LATERAL (
                SELECT SUM(quantity) FILTER (WHERE price_per_sack IS NOT NULL) AS priced,
                       SUM(quantity::numeric * price_per_sack)
                         FILTER (WHERE price_per_sack IS NOT NULL) AS amount,
-                      SUM(quantity) FILTER (WHERE price_per_sack IS NULL) AS unpriced
+                      SUM(quantity) FILTER (WHERE price_per_sack IS NULL) AS unpriced,
+                      SUM(value) AS value
                FROM finance.sale_items
                WHERE allocation_id = a.id
              ) i ON true
              WHERE a.company_id = $1 AND a.contract_id = ANY($2) AND a.ended_at IS NULL
                AND s.status <> 'canceled'
+               AND (s.status <> 'reverted' OR a.contract_id <> ALL($3))
              GROUP BY a.contract_id",
         )
         .bind(company_id)
         .bind(ids)
+        .bind(&by_value)
         .fetch_all(&self.pool)
         .await?;
         let fixations: Vec<(Uuid, i64, Option<i64>)> = sqlx::query_as(
@@ -485,9 +530,9 @@ impl ContractRepository for PgContractRepository {
             .collect();
         let covered: HashMap<Uuid, i64> = covered.into_iter().collect();
         let mut totals = HashMap::new();
-        for (id, kind) in kinds {
-            let (_, delivered, priced_quantity, average_price, unpriced) =
-                priced.get(&id).copied().unwrap_or((id, 0, 0, None, 0));
+        for (id, kind, _) in kinds {
+            let (_, delivered, priced_quantity, average_price, unpriced, delivered_value) =
+                priced.get(&id).copied().unwrap_or((id, 0, 0, None, 0, 0));
             let (fixed_quantity, fixation_average_price) =
                 fixed.get(&id).copied().unwrap_or((0, None));
             let is_purchase = kind == ContractKind::Purchase.as_str();
@@ -495,6 +540,7 @@ impl ContractRepository for PgContractRepository {
                 id,
                 ContractTotals {
                     delivered,
+                    delivered_value,
                     priced_quantity,
                     average_price,
                     fixed: if is_purchase {

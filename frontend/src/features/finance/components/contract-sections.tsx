@@ -389,7 +389,7 @@ export function DeliveriesSection({
 }) {
   const kind = kindOfContract(contract.kind);
   const texts = CONTRACT_KIND_TEXTS[kind];
-  const purchaseFixations = kind === "purchase" && contract.pricing === "to_be_fixed";
+  const purchaseFixations = kind === "purchase" && contract.pricing === "to_be_fixed" && contract.agreed_value == null;
   const title = purchaseFixations ? SECTION_TEXTS.fixations : `Entregas (${texts.operations})`;
   const caption = purchaseFixations ? SECTION_TEXTS.fixationsCaption : SECTION_TEXTS.deliveriesCaption;
   const registerLink = canRegister ? (

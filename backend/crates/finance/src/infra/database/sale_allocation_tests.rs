@@ -96,7 +96,8 @@ impl Pg {
                 partner_id: self.kit.buyer,
                 product_id: self.kit.soybean.id,
                 harvest_id: self.kit.harvest.id,
-                quantity: sacks(1_000),
+                quantity: Some(sacks(1_000)),
+                agreed_value: None,
                 pricing,
                 premium: None,
                 payment_modality: match pricing {

@@ -11,6 +11,7 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import type { WaitedQuery } from "@/lib/wait-window";
 
+import { SITUATION_PARAMS, type Situation } from "../lib/labels";
 import { manualTicketKeys, ticketKeys, type TicketListParams } from "./keys";
 
 export type Ticket = components["schemas"]["TicketData"];
@@ -64,11 +65,11 @@ export function ticketQueryOptions(id: string) {
   });
 }
 
-export function ticketCountQueryOptions(status: StockStatus) {
+export function ticketCountQueryOptions(situation: Situation) {
   return queryOptions({
-    queryKey: ticketKeys.count(status),
+    queryKey: ticketKeys.count(situation),
     queryFn: async ({ signal }) =>
-      (await fetchTickets({ stock_status: status, per_page: 1 }, signal)).meta.total,
+      (await fetchTickets({ ...SITUATION_PARAMS[situation], per_page: 1 }, signal)).meta.total,
   });
 }
 
@@ -76,8 +77,8 @@ export function useTickets(params: TicketListParams) {
   return useQuery({ ...ticketListQueryOptions(params), placeholderData: keepPreviousData });
 }
 
-export function useTicketCount(status: StockStatus) {
-  return useQuery(ticketCountQueryOptions(status));
+export function useTicketCount(situation: Situation) {
+  return useQuery(ticketCountQueryOptions(situation));
 }
 
 export function useTicket(
@@ -87,8 +88,9 @@ export function useTicket(
   return useQuery({ ...ticketQueryOptions(id), refetchInterval });
 }
 
-function settle(queryClient: QueryClient, ticket: Ticket) {
+export function settle(queryClient: QueryClient, ticket: Ticket) {
   queryClient.setQueryData(ticketKeys.detail(ticket.id), ticket);
+  void queryClient.invalidateQueries({ queryKey: ticketKeys.details() });
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),
     queryClient.invalidateQueries({ queryKey: ticketKeys.counts() }),

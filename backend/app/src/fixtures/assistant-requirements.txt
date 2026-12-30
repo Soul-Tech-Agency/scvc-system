@@ -168,6 +168,8 @@ weighing_scale_redo_reject ticket:update
 weighing_scale_register scale:create
 weighing_scale_remove scale:delete
 weighing_scale_update scale:update
+weighing_ticket_do_not_post ticket:update
+weighing_ticket_do_not_post_undo ticket:update
 weighing_ticket_register ticket:create
 weighing_ticket_remove ticket:delete
 weighing_ticket_repost ticket:update

@@ -9,7 +9,7 @@ import { server } from "@/test/msw/server";
 import { setViewportWidth } from "@/test/match-media";
 import { restrictedTo } from "@/test/render";
 
-import { WITHOUT_QUANTITY, aContract, sacks } from "../test/factories";
+import { aContract, aContractByValue, sacks } from "../test/factories";
 import { farmCompany, renderPage, serveHarvests } from "../test/helpers";
 import { FARM_POSITION_TEXTS, FarmHarvestPositionPage, closedShortText, excessText } from "./farm-harvest-position-page";
 
@@ -186,23 +186,43 @@ describe("FarmHarvestPositionPage", () => {
     expect(screen.queryByText(/Encerrado sem entregar/)?.textContent ?? null).toBe(line);
   });
 
-  it("keeps a contract without a quantity apart from what was sold (#149 AC-8)", async () => {
-    const byValue = aContract({ id: "c7", kind: "sale", partner_name: "Empresa D", ...WITHOUT_QUANTITY, delivered: sacks(300) });
+  it("counts what a contract by value delivered and shows the rest in reais (#149 AC-8)", async () => {
+    const byValue = aContractByValue({
+      id: "c7",
+      kind: "sale",
+      partner_name: "Empresa D",
+      pricing: "fixed",
+      price_per_sack: 12_000,
+      premium: null,
+      delivered: sacks(300),
+      unpriced_delivered: 0,
+    });
     serve({ contracts: [DELIVERED_CONTRACTS[0]!, byValue] });
     render();
 
     const table = await screen.findByRole("table", { name: "Contratos de venda desta safra" });
-    expect(figure("Vendido em contrato")).toHaveTextContent(/5\.000,00\s*sc/);
-    expect(figure("Vendido em contrato")).toHaveTextContent(/1 contrato$/);
-    expect(figure("A vender")).toHaveTextContent(/7\.000,00\s*sc/);
-    expect(figure("Fixado")).toHaveTextContent(/5\.000,00\s*sc/);
+    expect(figure("Vendido em contrato")).toHaveTextContent(/5\.300,00\s*sc/);
+    expect(figure("Vendido em contrato")).toHaveTextContent(/1 contratoMais R\$\s64\.000,00 em 1 contrato por valor$/);
+    expect(figure("A vender")).toHaveTextContent(/6\.700,00\s*sc/);
+    expect(figure("Fixado")).toHaveTextContent(/5\.300,00\s*sc/);
     expect(figure("Entregue")).toHaveTextContent(/2\.300,00\s*sc/);
     expect(figure("A entregar")).toHaveTextContent(/3\.000,00\s*sc/);
     expect(screen.getByText("A vender não desconta contratos por valor.")).toBeInTheDocument();
     const cells = within(within(table).getAllByRole("row")[2]!).getAllByRole("cell");
-    for (const index of [2, 4, 5]) expect(within(cells[index]!).getByText("—")).toBeInTheDocument();
+    expect(cells[2]).toHaveTextContent(/^R\$\s100\.000,00por valor$/);
     expect(cells[3]).toHaveTextContent(/^300,00\s*sc$/);
-    expect(cells[4]).not.toHaveTextContent("contrato encerrado");
+    expect(cells[4]).toHaveTextContent(/^R\$\s64\.000,00$/);
+    expect(cells[5]).toHaveTextContent(/^300,00\s*scFixo$/);
+  });
+
+  it("says in reais what a closed contract by value left behind, without the note of the open ones (#149 AC-8)", async () => {
+    serve({ contracts: [aContractByValue({ id: "c8", kind: "sale", pricing: "fixed", status: "closed" })] });
+    render();
+
+    const table = await screen.findByRole("table", { name: "Contratos de venda desta safra" });
+    expect(screen.getByText(/^Encerrado sem entregar em contratos por valor: R\$\s64\.000,00$/)).toBeInTheDocument();
+    expect(screen.queryByText(FARM_POSITION_TEXTS.byValueNote)).not.toBeInTheDocument();
+    expect(within(within(table).getAllByRole("row")[1]!).getAllByRole("cell")[4]).toHaveTextContent("contrato encerrado");
   });
 
   it("draws the note about contracts by value only when there is one (#149 AC-8)", async () => {

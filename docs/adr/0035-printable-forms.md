@@ -522,6 +522,8 @@ One constant in `printable_forms` (`DocumentCatalog::CURRENT`), served by `GET /
 | `date` (Data) | `date.today` (Hoje), `date.today_words` (Hoje por extenso) | every source |
 | `document` (Documento) | `document.number` (Número do documento) | every source |
 
+**Note (2026-12-27, #149):** since contracts by value, a sale contract at the lousa may have a premium, so `contract.premium_per_sack` is offered with `sale_contract` too; it prints for a contract at the lousa and `""` for any other sale contract. This replaces "`purchase_contract` only" above and wherever this ADR repeats it.
+
 - Slice 2 adds `contract.additional_buyers`, `contract.quality_standard` and the `purchase.*` group (AC-76, AC-77). Never offered: margin, links, average linked price, fixations, CADPRO, the other side's contracts.
 - The screen shows a chip as "{group label} › {key label}", the partner group under the role's label ("Vendedor › CPF/CNPJ"); the accessible name is "Variável: {group label}, {key label}".
 
