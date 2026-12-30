@@ -736,6 +736,16 @@ class Estado(Comum):
 
     # ---------- o ensaio inteiro ----------
 
+    def relatorio_r2(self, quando):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "r2-dry-run.sql")) as arquivo:
+            consulta = arquivo.read()
+        antes = self.foto_quieta()
+        saida = self.docker("exec", "-i", f"{self.id}-postgres", "psql", "-X", "-v", "ON_ERROR_STOP=1",
+                            "-U", "scvc", "-d", "scvc", entrada=consulta, prazo=300)
+        (self.pasta / "logs" / f"r2-dry-run-{quando}.txt").write_text(saida)
+        self.marca(self.item(f"relatório r2, {quando}: roda até o fim e não muda nada"),
+                   antes == self.foto_quieta() and "DR-10" in saida, f"{len(saida.splitlines())} linhas")
+
     def ciclo(self):
         (ida, antiga, nova), (volta, _, de_volta), (de_novo_, _, outra_vez) = self.passos
         self.le_rotas()
@@ -761,12 +771,14 @@ class Estado(Comum):
         self.respostas_antes = da_antiga = self.respostas()
         self.marca(self.item("dados criados na antiga"), True, ", ".join(
             f"{t} {len(self.dados_antes[t])}" for t in TOCADAS))
+        self.relatorio_r2("antes")
         sem_conferir = self.sem_conferir()
         self.sonda = base.Sonda(self.portas)
         try:
             time.sleep(6)
             self.troca("a", ida, antiga, nova)
             self.confere_migracao(sem_conferir)
+            self.relatorio_r2("depois")
 
             self.grava_na_nova()
             na_nova = self.abre_tudo()
