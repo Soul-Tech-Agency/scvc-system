@@ -26,6 +26,8 @@ export const REFUSE_LABEL = "Recusar ticket";
 export const WAITING_TEXT = "Este ticket foi digitado à mão. Ele só entra no estoque depois que um responsável aprovar.";
 export const ASK_APPROVER = "Peça ao dono ou a quem tem a permissão «Aprovar ticket manual».";
 export const CORRECT_TO_ASK = "Quando alguém corrigir o ticket, ele volta a esperar aprovação.";
+export const RELAUNCH_TO_APPROVE =
+  "O ticket mudou e precisa de aprovação. Falta relançar: só depois disso um responsável pode aprovar.";
 const BLOCKING = { conflict: null, manual_ticket_not_waiting: null, not_found: null };
 
 type Approval = NonNullable<ManualInfo["approval"]>;

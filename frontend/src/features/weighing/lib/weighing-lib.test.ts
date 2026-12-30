@@ -62,7 +62,7 @@ describe("ticket view", () => {
 
     const ownStock = rejectionCause("insufficient_stock", aTicket({ product: grain, participants: [own] }));
     expect(ownStock.text).toBe(
-      "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o ticket entra na sobra técnica no fechamento da safra.",
+      "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o dono escolhe no fechamento da safra: sobra técnica ou a entrada que faltou lançar.",
     );
     expect(ownStock.fix).toBeNull();
     expect(rejectionCause("insufficient_stock", aTicket({ product: seed, participants: [own] })).text).toMatch(/^O estoque da companhia/);

@@ -106,6 +106,7 @@ impl Bench {
                 movement_id: Uuid::now_v7(),
                 negative_balance: None,
                 harvest: Some(Some(self.harvest)),
+                residue: None,
             },
         )
         .await;
@@ -705,7 +706,8 @@ async fn the_posting_history_columns_are_additive_and_leave_every_row_as_it_was(
     in_stock(bench.send(weight("9001", 33_100, "e-2", &bench.pg)).await);
     let rows = || async {
         sqlx::query_as::<_, (String, String)>(
-            "SELECT (to_jsonb(k) - 'ever_posted' - 'stock_rejection_title_id' - 'without_harvest')::text,
+            "SELECT (to_jsonb(k) - 'ever_posted' - 'stock_rejection_title_id' - 'without_harvest' - 'residue_movement_id' - 'residue_product_id'
+                         - 'residue_grams' - 'residue_skipped')::text,
                     (to_jsonb(g) - 'links_checked_at' - 'decision_reason')::text
              FROM weighing.ticket_stock k
              JOIN weighing.ticket_scale_changes g ON g.ticket_id = k.ticket_id",

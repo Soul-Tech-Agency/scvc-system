@@ -244,14 +244,16 @@ pub async fn update_manual(
     sqlx::query(
         "UPDATE weighing.manual_tickets m
          SET source_document = $3, source_document_key = $4, approval_decided_at = $5,
-             approval_decided_by_user_id = $6, approval_refusal_reason = $7
+             approval_decided_by_user_id = $6, approval_refusal_reason = $7,
+             approval_required = $8
          FROM weighing.tickets t
          WHERE m.ticket_id = $1 AND t.id = m.ticket_id AND t.company_id = $2
            AND (m.source_document IS DISTINCT FROM $3
                 OR m.source_document_key IS DISTINCT FROM $4
                 OR m.approval_decided_at IS DISTINCT FROM $5
                 OR m.approval_decided_by_user_id IS DISTINCT FROM $6
-                OR m.approval_refusal_reason IS DISTINCT FROM $7)",
+                OR m.approval_refusal_reason IS DISTINCT FROM $7
+                OR m.approval_required IS DISTINCT FROM $8)",
     )
     .bind(ticket.id())
     .bind(ticket.company_id())
@@ -260,6 +262,7 @@ pub async fn update_manual(
     .bind(manual.approval.decision().map(|decision| decision.at))
     .bind(manual.approval.decision().map(|decision| decision.user_id))
     .bind(manual.approval.refusal_reason())
+    .bind(manual.approval.is_required())
     .execute(&mut *conn)
     .await?;
     Ok(())

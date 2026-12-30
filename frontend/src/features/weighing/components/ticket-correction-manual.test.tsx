@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { errorBody } from "@/test/factories";
 import { HttpResponse } from "msw";
 
+import { notify } from "@/lib/notify";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 
+import { settledText } from "../lib/use-waited-ticket";
 import { renderPage, serveTicket } from "../test/helpers";
 import { aTicketDiscount } from "../test/factories";
 import { MANUAL_TICKET_ID, aManualTicket, pick, serveRecords } from "../test/manual";
@@ -81,6 +83,41 @@ describe("TicketCorrectionPage of a manual ticket", () => {
         reason: "Produtor trocado",
       },
     ]);
+  });
+
+  it("relaunches after the correction and says the ticket waits for approval", async () => {
+    serveTicket(aManualTicket({ stock_status: "reverted", stock_movement_id: null }));
+    server.use(
+      http.patch("/tickets/{id}", ({ response }) =>
+        response(200).json({ data: aManualTicket({ stock_status: "reverted", stock_movement_id: null, corrected: true }) }),
+      ),
+    );
+    const reposts: unknown[] = [];
+    server.use(
+      http.post("/tickets/{id}/repost", async ({ request, response }) => {
+        reposts.push(await request.json());
+        return response(200).json({
+          data: aManualTicket({
+            stock_status: "rejected",
+            stock_rejection: "awaiting_approval",
+            stock_movement_id: null,
+          }),
+        });
+      }),
+    );
+    const success = vi.spyOn(notify, "success");
+    renderPage(<TicketCorrectionPage id={MANUAL_TICKET_ID} />);
+
+    await screen.findByRole("heading", { level: 1, name: "Corrigir ticket M-12" });
+    await pick("Produtor", /Magno Antonio/);
+    await typeReason("Produtor trocado");
+    await userEvent.click(screen.getAllByRole("button", { name: "Salvar e relançar" })[1]);
+
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith(`Ticket corrigido. ${settledText("esperando_aprovacao")}`),
+    );
+    expect(reposts).toEqual([{}]);
+    expect(router.push).toHaveBeenCalledWith(`/balanca/tickets/${MANUAL_TICKET_ID}`);
   });
 
   it("corrects the discounts by percentage and shows the new final weight", async () => {

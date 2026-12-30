@@ -53,7 +53,7 @@ impl RevertTicketUseCase {
         let event = EventEnvelope::new(
             actor,
             &TicketStockReversalRequested {
-                residue_movement_id: None,
+                residue_movement_id: ticket.stock().residue_movement_id(),
                 ticket_id: ticket.id(),
                 company_id: ticket.company_id(),
                 movement_id,
@@ -83,6 +83,7 @@ mod tests {
 
     use super::*;
     use crate::application::usecases::fixtures::{World, member, owner};
+    use crate::enterprise::value_objects::residue::{ResidueAnswer, TicketResidue};
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> RevertTicketUseCase {
@@ -122,6 +123,32 @@ mod tests {
         assert_eq!(action.action, "weighing.ticket.revert");
         assert_eq!(action.after.as_ref().unwrap()["undo_reason"], "Peso errado");
         assert_eq!(action.personal_fields, ["/undo_reason"]);
+    }
+
+    #[tokio::test]
+    async fn undoing_a_load_asks_the_stock_to_take_its_residue_back() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+        let residue = TicketResidue::new(Uuid::now_v7(), Uuid::now_v7(), 600_000).unwrap();
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_residue(Some(ResidueAnswer::Recorded(residue)));
+        });
+
+        usecase(&world)
+            .handle(
+                &member(world.company_id, &["ticket:update"]),
+                RevertTicketRequest {
+                    id: ticket.id(),
+                    reason: "Peso errado".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            world.store.published::<TicketStockReversalRequested>()[0].residue_movement_id,
+            Some(residue.movement_id())
+        );
     }
 
     #[tokio::test]

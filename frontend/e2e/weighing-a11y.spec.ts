@@ -27,7 +27,7 @@ test.describe("Balanças: accessibility in every state", () => {
     await openAs(page, "/balanca/balancas");
 
     await expect(page.getByRole("table", { name: "Lista de balanças" }).or(page.getByRole("list", { name: "Lista de balanças" }))).toBeVisible();
-    await expect(page.getByText("Os avisos vão para os donos.").first()).toBeVisible();
+    await expect(page.getByText("Escolha outro responsável.").first()).toBeVisible();
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Ações de Balança da matriz" }).first().click();
@@ -106,7 +106,7 @@ test.describe("Balanças: accessibility in every state", () => {
     await openAs(page, "/balanca/balancas/s3");
 
     await expect(page.getByRole("combobox", { name: "Responsável" })).toContainText("Ex-membro");
-    await expect(page.getByText("Escolha outro responsável: esta pessoa não recebe mais o aviso.")).toBeVisible();
+    await expect(page.getByText("Escolha outro responsável: esta pessoa não vê mais os avisos.")).toBeVisible();
     await expectAccessible(page);
 
     await page.getByRole("button", { name: "Remover balança" }).click();

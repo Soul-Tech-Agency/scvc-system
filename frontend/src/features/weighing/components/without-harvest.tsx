@@ -13,11 +13,13 @@ import { notify } from "@/lib/notify";
 import type { Ticket } from "../api/tickets";
 import { useChooseWithoutHarvest, type TicketChoice } from "../api/without-harvest";
 import { ticketCountText } from "../lib/labels";
+import { isManualTicket } from "../lib/manual-ticket";
 import { WITHOUT_HARVEST_ACTIVE } from "../lib/without-harvest";
 
 export const LEAVE_WITHOUT_HARVEST = "Deixar sem safra";
 export const UNDO_WITHOUT_HARVEST = "Desfazer «Sem safra»";
 export const SELECT_TICKETS_HELP = "Marque os tickets que ficam sem safra.";
+export const ASKS_APPROVAL_AGAIN = "O ticket manual já aprovado volta a esperar a aprovação de um responsável.";
 export const NOTHING_TO_CHANGE = "Nenhum dos tickets marcados pode mudar agora.";
 const IN_STOCK: readonly Ticket["stock_status"][] = ["requested", "posted", "reversal_requested"];
 
@@ -168,11 +170,14 @@ export function WithoutHarvestBar({ selection }: { selection: TicketSelection })
               : "O estoque volta a escolher a safra quando o ticket for lançado."
         }
         notice={
-          inStock.length > 0 ? (
-            <p className="text-sm wrap-anywhere">
-              {`Ficam como estão, porque já foram para o estoque: ${codes(inStock)}. Para mudar, desfaça o lançamento antes.`}
-            </p>
-          ) : null
+          <>
+            {changing.some(isManualTicket) ? <p className="text-sm">{ASKS_APPROVAL_AGAIN}</p> : null}
+            {inStock.length > 0 ? (
+              <p className="text-sm wrap-anywhere">
+                {`Ficam como estão, porque já foram para o estoque: ${codes(inStock)}. Para mudar, desfaça o lançamento antes.`}
+              </p>
+            ) : null}
+          </>
         }
         confirmLabel={leaving ? LEAVE_WITHOUT_HARVEST : UNDO_WITHOUT_HARVEST}
         pendingLabel="Salvando…"

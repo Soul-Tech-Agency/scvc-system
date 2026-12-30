@@ -35,6 +35,7 @@ import { ticketKeys } from "../api/keys";
 import { useRepostTicket, type RepostTicketBody, type Ticket } from "../api/tickets";
 import { duplicateLines } from "../lib/do-not-post";
 import { POSSIBLE_DUPLICATE, REFRESH_LABEL, situationOf, type SituationTicket } from "../lib/labels";
+import { manualOf } from "../lib/manual-ticket";
 import { isNotFound } from "../lib/page-errors";
 import { settledText } from "../lib/use-waited-ticket";
 import { kilos, movementWord } from "./stock-dialogs";
@@ -46,6 +47,7 @@ export const HARVEST_HELP =
   "Sem escolher: na entrada, o estoque usa a safra do período do ticket; na saída, usa primeiro o grão sem safra e depois a safra mais antiga, dividindo a carga quando uma não basta.";
 export const HARVEST_NOT_FOUND = "Safra não encontrada.";
 export const CHOOSE_ANOTHER_HARVEST = "Escolha outra safra.";
+export const HARVEST_ASKS_APPROVAL = "Com outra safra, o ticket volta a esperar a aprovação de um responsável.";
 export const NEWEST_HARVEST = "Mais recente";
 export const POST_ANYWAY_LABEL = "Lançar mesmo assim";
 export const POST_ANYWAY_WARNING =
@@ -314,6 +316,11 @@ export function RepostTicketDialog({
                   <FieldDescription id={helpId}>{HARVEST_HELP}</FieldDescription>
                 )}
               </Field>
+              <p role="status" className="text-sm empty:hidden">
+                {manualOf(ticket)?.approval?.status === "approved" && harvest !== defaultHarvest(ticket)
+                  ? HARVEST_ASKS_APPROVAL
+                  : null}
+              </p>
             </fieldset>
           ) : null}
           {anyway ? (
