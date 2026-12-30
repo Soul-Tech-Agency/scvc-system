@@ -12,8 +12,8 @@ use crate::start::ReadPosition;
 pub const ACTIVITY_KEPT: i64 = 500;
 pub const DONE_KEPT_DAYS: i64 = 30;
 pub const FAILED_KEPT_DAYS: i64 = 30;
-pub const QUEUE_MAX_DAYS: i64 = 90;
-pub const QUEUE_WARN_DAYS: i64 = 60;
+pub const QUEUE_MAX_DAYS: i64 = 30;
+pub const QUEUE_WARN_DAYS: i64 = 20;
 pub const EXPIRED_CODE: &str = "queue_expired";
 /// The API's message text is kept up to this many characters (QA Security INFO-1).
 pub const MESSAGE_KEPT_CHARS: usize = 500;
@@ -610,6 +610,7 @@ impl Store {
         )?)
     }
 
+    /// A ticket already sent with this content writes nothing: the scans read it again all day.
     pub fn offer(&mut self, offer: &Offer<'_>, now: DateTime<Utc>) -> StoreResult<OfferResult> {
         let tx = self.conn.transaction()?;
         let fp = offer.fingerprint.as_str();
@@ -641,7 +642,8 @@ impl Store {
             } else {
                 if last_sent.as_deref() == Some(fp) {
                     tx.execute(
-                        "UPDATE tickets SET state = 'sent', problem = NULL, held = 0, last_read_fp = ?2, updated_at = ?3 WHERE external_id = ?1",
+                        "UPDATE tickets SET state = 'sent', problem = NULL, held = 0, last_read_fp = ?2, updated_at = ?3 WHERE external_id = ?1
+                           AND (state <> 'sent' OR problem IS NOT NULL OR held <> 0 OR last_read_fp IS NOT ?2)",
                         params![offer.external_id, fp, ts(now)],
                     )?;
                     tx.commit()?;
@@ -1183,6 +1185,8 @@ impl Store {
         )? as u64)
     }
 
+    /// An item past `QUEUE_MAX_DAYS` leaves the queue as failed (`EXPIRED_CODE`), and its row is
+    /// not purged while the ticket still needs "Reenviar": it never disappears unsent.
     pub fn housekeeping(&mut self, now: DateTime<Utc>) -> StoreResult<Housekeeping> {
         let done_cutoff = ts(now - chrono::Duration::days(DONE_KEPT_DAYS));
         let failed_cutoff = ts(now - chrono::Duration::days(FAILED_KEPT_DAYS));
@@ -1207,8 +1211,11 @@ impl Store {
             [&failed_cutoff],
         )?;
         let purged_failed = tx.execute(
-            "DELETE FROM outbox WHERE state = 'failed' AND COALESCE(finished_at, enqueued_at) < ?1",
-            [&failed_cutoff],
+            &format!(
+                "DELETE FROM outbox AS o WHERE o.state = 'failed' AND COALESCE(o.finished_at, o.enqueued_at) < ?1
+                   AND NOT (o.last_code IS ?2 AND {SHOWN_FAILED})"
+            ),
+            params![failed_cutoff, EXPIRED_CODE],
         )?;
         let purged_done = tx.execute(
             "DELETE FROM outbox WHERE state IN ('done', 'superseded') AND COALESCE(finished_at, enqueued_at) < ?1",
@@ -1416,7 +1423,7 @@ impl Store {
             .map(|o| {
                 Ok((
                     count as u64,
-                    parse_ts(&o)? + chrono::Duration::days(QUEUE_MAX_DAYS),
+                    (parse_ts(&o)? + chrono::Duration::days(QUEUE_MAX_DAYS)).max(now),
                 ))
             })
             .transpose()

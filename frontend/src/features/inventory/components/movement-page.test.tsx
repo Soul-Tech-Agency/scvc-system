@@ -161,6 +161,34 @@ describe("MovementPage", () => {
     expect(screen.getByRole("link", { name: "Ver o ticket" })).toHaveAttribute("href", "/balanca/tickets/t1");
   });
 
+  it("sends the residue of a load's cleaning to its ticket and offers no estorno", async () => {
+    serveMovement(
+      aMovement({
+        id: "m5",
+        kind: "entry",
+        origin: "ticket_residue",
+        origin_id: "t1",
+        transfer_purpose: null,
+        lines: [
+          aMovementLine({
+            product_name: "Resíduo de Soja",
+            category: "animal_feed",
+            subcategory: "soybean_meal",
+            harvest_id: null,
+            harvest_name: null,
+          }),
+        ],
+      }),
+    );
+    renderPage(<MovementPage id="m5" />);
+
+    expect(await screen.findByText(/desfaça o lançamento no ticket/)).toBeInTheDocument();
+    for (const name of ["Resíduo da limpeza", "Ver o ticket"]) {
+      expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/balanca/tickets/t1");
+    }
+    expect(screen.queryByRole("button", { name: /Estornar/ })).not.toBeInTheDocument();
+  });
+
   it("explains that a harvest closing adjustment is fixed with another adjustment", async () => {
     serveMovement(
       aMovement({ id: "m4", kind: "adjustment", origin: "harvest_closing", origin_id: "f1", transfer_purpose: null }),

@@ -54,7 +54,6 @@ use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
 use crate::enterprise::entities::scale::Scale;
 use crate::enterprise::entities::scale_change::ScaleChange;
-use crate::enterprise::entities::scale_redo::RedoCandidate;
 use crate::enterprise::entities::scale_removal::ScaleRemoval;
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::entities::ticket_change::{CorrectionSource, FieldChange, FieldValue};
@@ -851,15 +850,6 @@ impl TicketPossibleDuplicateData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct ScaleRedoCandidateData {
-    ticket_id: Uuid,
-    #[schema(example = "1201")]
-    scale_code: String,
-    #[schema(example = "120")]
-    difference_kg: String,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
 pub struct TicketResidueData {
     #[schema(example = "600")]
     weight_kg: String,
@@ -1492,9 +1482,6 @@ pub struct TicketData {
     scale_redos: Option<Vec<ScaleRedoData>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
-    scale_redo_candidates: Option<Vec<ScaleRedoCandidateData>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
     possible_duplicates: Option<Vec<TicketPossibleDuplicateData>>,
     created_at: DateTime<Utc>,
     #[schema(required = true)]
@@ -1690,7 +1677,6 @@ impl TicketData {
                     .collect()
             }),
             scale_redos: None,
-            scale_redo_candidates: None,
             possible_duplicates: None,
             created_at: ticket.created_at(),
             deleted_at: ticket.deleted_at(),
@@ -1743,30 +1729,11 @@ impl TicketBody {
         self
     }
 
-    fn with_redos(
-        mut self,
-        ticket: &Ticket,
-        redos: &[RedoView],
-        candidates: &[RedoCandidate],
-        labels: &TicketLabels,
-    ) -> Self {
+    fn with_redos(mut self, ticket: &Ticket, redos: &[RedoView], labels: &TicketLabels) -> Self {
         self.data.scale_redos = Some(
             redos
                 .iter()
                 .map(|view| ScaleRedoData::new(ticket.id(), view, labels))
-                .collect(),
-        );
-        self.data.scale_redo_candidates = Some(
-            candidates
-                .iter()
-                .map(|candidate| ScaleRedoCandidateData {
-                    ticket_id: candidate.ticket_id,
-                    scale_code: candidate.scale_code.clone(),
-                    difference_kg: kilograms(
-                        candidate.final_weight_grams - ticket.final_weight_grams(),
-                    )
-                    .to_string(),
-                })
                 .collect(),
         );
         self
@@ -2102,12 +2069,7 @@ pub async fn get(
         .await?;
     Ok(Json(
         TicketBody::new(&response.data, &response.labels, &actor)
-            .with_redos(
-                &response.data,
-                &response.redos,
-                &response.redo_candidates,
-                &response.labels,
-            )
+            .with_redos(&response.data, &response.redos, &response.labels)
             .with_possible_duplicates(&response.data, &response.possible_duplicates),
     ))
 }
@@ -2928,7 +2890,7 @@ pub async fn decline_scale_change(
     params(("id" = Uuid, Path, description = "The pair's id (`scale_redos[].id`)")),
     responses(
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
-        (status = 200, description = "\"Não é este\" / \"Desfazer ligação\": the pair is `rejected` (never suggested again); answers the old ticket (the one deleted at the scale)", body = TicketBody),
+        (status = 200, description = "\"Não é este\" / \"Desfazer ligação\": the pair is `rejected`; answers the old ticket (the one deleted at the scale)", body = TicketBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such pair in the company (`not_found`)", body = ErrorBody),

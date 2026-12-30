@@ -15,7 +15,7 @@ vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextN
 vi.setConfig({ testTimeout: 30_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
-const OWN = "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, o dono escolhe no fechamento da safra: sobra técnica ou a entrada que faltou lançar.";
+const OWN = "O estoque da companhia não tem essa quantidade. Se o grão saiu mesmo, escolha no fechamento da safra: sobra técnica ou a entrada que faltou lançar.";
 const STALE =
   "O estoque recusou este ticket pela regra antiga, quando o saldo do parceiro não podia ficar negativo. Relance o ticket: ele entra no estoque e, se faltar saldo, o saldo fica negativo com um aviso em Estoque.";
 const STALE_SHORT = "recusado pela regra antiga de saldo; relance o ticket.";

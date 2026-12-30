@@ -1672,7 +1672,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - Canonical docs: `backend/crates/inventory/docs/tickets-and-purchases.md` (Tickets) and `docs/adr/0055-outbound-oldest-harvest-first.md`.
 ## 2026-12-29: the automatic reversal of tickets ends (user)
 
-"Não quero mais que exista." Nothing deleted or changed at the scale is reversed, applied, reposted or paired without a person, whatever a scale's stored setting says; everything goes to "Para revisar", with what the ticket is linked to (BAL-32, BAL-36). A remade ticket is only suggested (BAL-41). The daily summary and the cap notice are no longer sent. Kept: plate, driver and carrier on a posted ticket are filled in without review (2026-12-03). Replaces the automatic parts of the decisions of 2026-12-03 (AC-62, AC-67, AC-72, AC-75 to AC-78, AC-21 to AC-27). No stored data changes. Rules: `backend/crates/weighing/docs/scale-removals.md`.
+"Não quero mais que exista." Nothing deleted or changed at the scale is reversed, applied, reposted or paired without a person, whatever a scale's stored setting says; everything goes to "Para revisar", with what the ticket is linked to (BAL-32, BAL-36). A remade ticket is neither paired nor suggested by the system: a person pairs it by hand (BAL-41). The daily summary and the cap notice are no longer sent. Kept: plate, driver and carrier on a posted ticket are filled in without review (2026-12-03). Replaces the automatic parts of the decisions of 2026-12-03 (AC-62, AC-67, AC-72, AC-75 to AC-78, AC-21 to AC-27). No stored data changes. Rules: `backend/crates/weighing/docs/scale-removals.md`.
 
 **What it covers (review of 2026-12-29, BAL-32 and BAL-35).** A change at the scale that moves the stock waits for "Aceitar" on every ticket ever posted, also when reversed or kept since, and on a swap between "avulso" and "com produtor". A ticket never posted keeps taking the scale's version by itself, unless a person corrected it by hand: then it waits too (BAL-33). The producer's purchases are not in the links: `finance` does not tie a purchase to a ticket.
 
@@ -1824,3 +1824,9 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - A fixação of a purchase contract is a purchase, so it is refused too.
 - "Desatualizado" is read from the stock at each request; nothing is stored.
 - Canonical docs: `backend/crates/finance/docs/harvest-position.md` (The closing), `backend/crates/finance/docs/stock-and-pricing.md` (Registering a purchase).
+
+## 2026-12-30: the scale program finds unlogged corrections sooner and keeps a ticket for 30 days (BAL-03, BAL-04)
+
+- **User (2026-12-29):** an unsent ticket leaves the queue after 30 days instead of 90 (the warning from 20 is our number) and stays listed until "Reenviar"; a change the scale's log does not record must show up in about 30 seconds without weighing on the scale's computer.
+- **How:** the last 2 days are read again every 30 seconds, the last 30 days stay at every 5 minutes, and only that check looks for deletions.
+- Canonical doc: `docs/product/features/scale-app.md`.

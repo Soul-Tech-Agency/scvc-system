@@ -371,8 +371,7 @@ async fn switched_on_a_manual_exit_asks_first_and_a_closed_month_and_an_input_st
 /// Doubt 10: only the undoing of the ticket takes its sold residue below zero, and a new entry
 /// covers it.
 #[sqlx::test(migrations = false)]
-async fn switched_on_a_residue_goes_below_zero_only_when_its_ticket_is_undone(pool: PgPool) {
-    let _next_release = company_negative::switch_on();
+async fn a_residue_goes_below_zero_only_when_its_ticket_is_undone(pool: PgPool) {
     migrate(&pool).await;
     let residue = diesel(Uuid::now_v7());
     stored(&pool, &[&residue]).await;

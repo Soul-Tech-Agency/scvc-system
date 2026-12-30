@@ -471,6 +471,35 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
+        async fn an_undo_answered_without_the_residue_still_undoes_the_ticket(pool: PgPool) {
+            let delivery = Delivery::new(pool).await;
+            let (ticket, movement_id) = delivery.reverting().await;
+            sqlx::query(
+                "UPDATE weighing.ticket_stock
+                 SET residue_movement_id = $2, residue_product_id = $2, residue_grams = 600000
+                 WHERE ticket_id = $1",
+            )
+            .bind(ticket.id())
+            .bind(Uuid::now_v7())
+            .execute(&delivery.pg.pool)
+            .await
+            .unwrap();
+
+            delivery
+                .deliver(&TicketStockReversed {
+                    residue_reversal_id: None,
+                    ticket_id: ticket.id(),
+                    company_id: delivery.pg.company_id(),
+                    movement_id,
+                })
+                .await;
+
+            let reverted = delivery.pg.stored(ticket.id()).await;
+            assert_eq!(reverted.stock().status(), StockStatus::Reverted);
+            assert_eq!(reverted.stock().residue_answer(), None);
+        }
+
+        #[sqlx::test(migrations = false)]
         async fn a_load_with_no_residue_product_is_posted_and_keeps_the_reason(pool: PgPool) {
             let delivery = Delivery::new(pool).await;
             let ticket = delivery.requested().await;

@@ -295,6 +295,11 @@ No other `TicketsLog` column is granted: not `Observacoes`, not the snapshot's n
 - **Daily full rescan** from the setup date (fingerprint), in addition to the 30-day rescan every 5 minutes; the "discount-only edit" test of fact 11 is no longer needed.
 - **409 `ticket_in_stock` with `Retry-After`:** the blocked item is retried after `Retry-After` (300 s) instead of 1 hour; no other answer changes.
 
+**Delta (2026-12-29), user: the last 2 days every 30 s, and 30 days in the queue.** Amends item 4 above, Decision 4, and Decision 5:
+- **A change the log does not record** shows up in about 30 s instead of 5 minutes: every 30 s the core also calls `read_window(since = now − 2 days)` and compares the fingerprints. The 30-day rescan stays at every 5 minutes, and the absence path stays only with it: a read of 2 days never takes a missing ticket as deleted.
+- **Light on the scale's computer:** that read goes after a 10-second read that worked, is skipped after one that took more than 2 s, and never runs together with another read. The budgets of Decision 15 for the rescan and for each query hold for it too; they are measured on the scale's computer before the version is installed there.
+- **Queue limit:** an item not sent leaves the queue after 30 days instead of 90, with a warning from 20, and stays listed until "Reenviar" sends it.
+
 ## Decision 17: transport data (driver, carrier, plates) and the transport-only resend
 
 **Status:** proposed (Software Architect, 2026-12-03), after the user's defect report of 2026-12-03: scale tickets arrive in the system without the driver ("motorista"). The user's rules (2026-12-03, decided):

@@ -57,7 +57,7 @@ His pay is not here. A manager with `employee_payment:read` has the link "Ver pa
 | Função | the function; "—" when cleared | `job_title` |
 | Admissão (a diarista: **Início**) | `DateTime` (date only) | `admitted_on` |
 | Desligamento (a diarista: **Fim**) | the date, or "—" | `terminated_on` |
-| Ponto do dia | "Aparece mesmo sem marcação" or "Aparece só quando bate o ponto" | `expected_to_punch`; `null` follows the kind |
+| Ponto do dia | "Aparece mesmo sem marcação" or "Aparece só quando bate o ponto"; with nothing chosen, what the kind means: "Conforme o tipo: aparece mesmo sem marcação" (a PJ or a diarista: "Conforme o tipo: aparece só quando bate o ponto") | `expected_to_punch`; `null` follows the kind |
 | Setor (not a diarista) | the cost center's name, "—", or "Setor removido" | `cost_center_id`, named by `GET /payroll/cost-centers` |
 | Observações | the text, or "—" | `notes` |
 

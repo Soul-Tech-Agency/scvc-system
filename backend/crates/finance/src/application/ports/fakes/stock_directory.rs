@@ -21,6 +21,7 @@ struct Moved {
 pub struct FakeStockDirectory {
     balances: Mutex<HashMap<BalanceKey, i64>>,
     reversed: Mutex<Vec<(Uuid, Uuid)>>,
+    losses_and_adjustments: Mutex<Vec<(Uuid, Uuid)>>,
     moved: Mutex<Vec<Moved>>,
 }
 
@@ -42,6 +43,13 @@ impl FakeStockDirectory {
 
     pub fn reverse(&self, company_id: Uuid, movement_id: Uuid) {
         self.reversed
+            .lock()
+            .unwrap()
+            .push((company_id, movement_id));
+    }
+
+    pub fn lose_or_adjust(&self, company_id: Uuid, movement_id: Uuid) {
+        self.losses_and_adjustments
             .lock()
             .unwrap()
             .push((company_id, movement_id));
@@ -137,6 +145,18 @@ impl StockDirectory for FakeStockDirectory {
     async fn is_reversed(&self, company_id: Uuid, movement_id: Uuid) -> Result<bool, UseCaseError> {
         Ok(self
             .reversed
+            .lock()
+            .unwrap()
+            .contains(&(company_id, movement_id)))
+    }
+
+    async fn is_loss_or_adjustment(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<bool, UseCaseError> {
+        Ok(self
+            .losses_and_adjustments
             .lock()
             .unwrap()
             .contains(&(company_id, movement_id)))

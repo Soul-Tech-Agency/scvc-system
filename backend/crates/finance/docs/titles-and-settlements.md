@@ -220,7 +220,7 @@ Not user decisions (ADR 0042 defaults): in one company, the reversal is the owne
 
 ## Encontro de contas
 
-A payable and a receivable of one partner of one company settle each other (`POST /offsets`, `finance_offset_register`; ADR 0048 D2 on `agent/arch-offset`, without its D7.1: a sócio's accounts are accepted, user 2026-12-29). One commit: one `finance.offsets` row (`encontro`) and one `offset` settlement on one installment of each title, of the same amount; no account and no transaction; `Idempotency-Key` optional. Register and reversal are built; the candidates and the title screen too; there is no list of all encontros, filters or export yet. Closed to the assistant.
+A payable and a receivable of one partner of one company settle each other (`POST /offsets`, `finance_offset_register`; ADR 0048 D2 on `agent/arch-offset`, without its D7.1: a sócio's accounts are accepted, user 2026-12-29). One commit: one `finance.offsets` row (`encontro`) and one `offset` settlement on one installment of each title, of the same amount; no account and no transaction; `Idempotency-Key` optional. Register, reversal, the candidates, the title screen and the list with its filters and export (see "Encontros de contas, the list") are built. Closed to the assistant.
 
 - **Who:** a person who is an owner or holds `settlement:create`. A non-owner is refused a payable created at or after the receivable that is his own, of unknown author or created through an integration key (D4.2). With a sócio only the owner records it (the stricter reading; the user still has to confirm).
 - **Body:** `purpose`, `payable` and `receivable` (`title_id`, `installment_number`, `version`), `amount`, `settled_on`, `reason` (1 to 200 characters, no control or invisible character).

@@ -1782,6 +1782,20 @@ mod tests {
             None,
         ))
         .unwrap();
+        let residue = Movement::new(MovementDraft {
+            origin: MovementOrigin::TicketResidue(Uuid::now_v7()),
+            ..draft(
+                MovementKind::Entry,
+                vec![line(
+                    company_id,
+                    Uuid::now_v7(),
+                    None,
+                    10,
+                    LineCost::Known(0),
+                )],
+            )
+        })
+        .unwrap();
 
         assert_eq!(reversal.reversibility(), Err(NotReversible::IsReversal));
         for movement in [
@@ -1789,6 +1803,7 @@ mod tests {
             correction,
             ticket,
             applied,
+            residue,
         ] {
             assert_eq!(
                 movement.reversibility(),

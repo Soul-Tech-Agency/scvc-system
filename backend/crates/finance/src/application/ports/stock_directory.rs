@@ -46,6 +46,14 @@ pub trait StockDirectory: Send + Sync {
 
     async fn is_reversed(&self, company_id: Uuid, movement_id: Uuid) -> Result<bool, UseCaseError>;
 
+    /// Neither has a sale or a withdrawal here to undo, and the event of its reversal doesn't say
+    /// what it reverses.
+    async fn is_loss_or_adjustment(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<bool, UseCaseError>;
+
     /// Of these harvests, the ones whose stock got a movement after the closing (by the moment it
     /// was recorded, of any kind, a reversal included), besides the closing's own sobra and tickets.
     async fn harvests_moved_since(
