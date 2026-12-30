@@ -28,8 +28,8 @@ r1 = r4.r1
 
 # Unico lugar das versoes da 4; a de partida e a nova da 3.
 r1.ANTIGA = r3_nova.r1.NOVA
-r1.NOVA = "80b2a99d8de2f57b7c68a2f33963764a0874de82"
-r1.VOLTA = "be8bd3e9ec528dec945f4ef1529d036672f89ef6"
+r1.NOVA = "ba1084425a600921ab1b4dcb25ee5021ff5531d6"
+r1.VOLTA = "641318d3a06588cd13a17264fdfa575917bcc929"
 r1.QUANTAS = 10
 V_DESPESAS = "volta: PERDIDO, o relatório de despesas mostra o encontro como permuta, com o pago igual"
 

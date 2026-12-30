@@ -23,8 +23,8 @@ Parada, MOTIVO, EstadoR1 = r4.Parada, r4.MOTIVO, r4.EstadoR1
 
 # Unico lugar das versoes da 5; a de partida e a nova da 4.
 r1.ANTIGA = r1.NOVA
-r1.NOVA = "9e64f59ad0da761166cc5343d1616547c5ed7594"
-r1.VOLTA = "90be8b80aa10f4691ae2f398dac670069125b722"  # o commit de volta-r5.patch em cima da ANTIGA
+r1.NOVA = "3241e096f34c0983315c6961fb3084dbdca030fd"
+r1.VOLTA = "7a785e94900f6f1bd77b51641633241a589221d8"  # o commit de volta-r5.patch em cima da ANTIGA
 r1.QUANTAS = 5
 r1.PADROES.update({
     ("weighing.tickets", "warns_heavy_weight"): False,
