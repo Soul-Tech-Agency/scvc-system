@@ -36,7 +36,6 @@ import {
   TO_BE_FIXED_LABEL,
   kindOfContract,
 } from "../lib/contracts";
-import { ALLOCATION_STATUS_TEXTS, type AllocationStatus } from "../lib/sale-split";
 import { SHAREHOLDER_TEXTS, shareholderCase } from "../lib/shareholder-exemption";
 import { NOT_CHARGED_KIND_TEXTS, notChargedSeal, notChargedWordsOf } from "../lib/not-charged-texts";
 import type { Withdrawal } from "../api/withdrawals";
@@ -219,18 +218,6 @@ export function ToBeFixedBadge() {
 
 export function OverContractBadge({ label }: { label: string }) {
   return <StatusBadge variant="warning" icon={TriangleAlert} label={label} />;
-}
-
-const ALLOCATION_BADGES = {
-  allocated: { variant: "success", icon: CircleCheck },
-  partial: { variant: "warning", icon: TriangleAlert },
-  none: { variant: "outline", icon: CircleDashed },
-  reversed: { variant: "outline", icon: Undo2 },
-  partly_reversed: { variant: "outline", icon: Undo2 },
-} as const;
-
-export function AllocationStatusBadge({ status }: { status: AllocationStatus }) {
-  return <StatusBadge {...ALLOCATION_BADGES[status]} label={ALLOCATION_STATUS_TEXTS[status]} />;
 }
 
 export function PartialMarginBadge({ withTitle = false }: { withTitle?: boolean }) {

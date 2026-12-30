@@ -108,7 +108,6 @@ fn draft() -> ReversalDraft {
         created_by: None,
         sale_id: None,
         amount: None,
-        due_on: None,
     }
 }
 

@@ -206,7 +206,6 @@ pub fn purchase_status(status: CommercialStatus) -> &'static str {
 pub fn producer_note(note: ProducerNote) -> &'static str {
     match note {
         ProducerNote::WithNote => "Com nota",
-        ProducerNote::NoteToCome => "Nota ainda vai chegar",
         ProducerNote::WithoutNote => "Sem nota",
     }
 }

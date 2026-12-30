@@ -45,16 +45,6 @@ const CREDIT_CARD: &str = "Escolha uma conta que não seja de cartão de crédit
 const REVERSE_BOTH: &str =
     "Esta baixa vale nas duas companhias. O estorno precisa ser feito nas duas ao mesmo tempo.";
 
-/// Off in this release: the version before it lets one side of the pair be undone alone.
-pub const BOTH_SIDES_PAYMENT_ACTIVE: bool = false;
-
-pub fn both_sides_payment_off() -> UseCaseError {
-    rule(
-        "both_sides_payment_off",
-        "A baixa nas duas companhias ainda não está disponível. Dê baixa em cada companhia.",
-    )
-}
-
 pub fn settled_on_both_sides() -> UseCaseError {
     rule("settlement_on_both_sides", REVERSE_BOTH)
 }

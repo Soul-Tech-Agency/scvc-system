@@ -165,6 +165,19 @@ export function useTerminateEmployee(id: string) {
   );
 }
 
+export function useChangeEmployeeKind(id: string, companyId?: string) {
+  return useStaffMutation(
+    async (body: components["schemas"]["ChangeEmployeeKindBody"]) =>
+      dataOf(
+        await api.POST("/employees/{id}/change-kind", {
+          params: { path: { id } },
+          body,
+          headers: companyHeaders(companyId),
+        }),
+      ).data,
+  );
+}
+
 export function useRemoveEmployee() {
   const queryClient = useQueryClient();
   return useMutation({

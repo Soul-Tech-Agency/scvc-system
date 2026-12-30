@@ -500,6 +500,27 @@ describe("the salary reads of the form when another tab changed the company", ()
 });
 
 describe("EmployeePage, Salário lançado", () => {
+  it("links a month refused for its deductions to what repeats, from that month", async () => {
+    const employee = anEmployee({ salary: 250000, salary_due_rule: "fifth_business_day", salary_category_name: "Salários" });
+    serveEmployee(employee);
+    serveSalaryLaunches([
+      aLaunch({
+        status: "failed",
+        failure_code: "salary_deductions_exceed",
+        failure_message: "Os descontos passam do salário.",
+        title_id: null,
+        employee_payment_id: null,
+      }),
+    ]);
+    renderPage(<EmployeePage id={employee.id} />);
+
+    const table = await screen.findByRole("table", { name: "Salário lançado de José da Silva" });
+    expect(within(table).getByRole("link", { name: /^Ajustar os descontos de todo mês a partir de/ })).toHaveAttribute(
+      "href",
+      `/financeiro/pagamentos-a-funcionarios/salarios?mes=2026-09&todo_mes=${employee.partner_id}`,
+    );
+  });
+
   it("lists the launched months with their situation and an overdue summary", async () => {
     serveEmployee(anEmployee({ salary: 250000, salary_due_rule: "fifth_business_day", salary_category_name: "Salários" }));
     serveSalaryLaunches([

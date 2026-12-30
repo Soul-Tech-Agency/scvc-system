@@ -15,7 +15,6 @@ pub enum ReversalReason {
     WithdrawalCanceled,
     FreightUndone,
     StatementReversed,
-    ContractReopened,
 }
 
 text_enum!(ReversalReason, "reason_code", "Motivo do estorno inválido.", {
@@ -32,9 +31,12 @@ text_enum!(ReversalReason, "reason_code", "Motivo do estorno inválido.", {
     WithdrawalCanceled => "withdrawal_canceled",
     FreightUndone => "freight_undone",
     StatementReversed => "statement_reversed",
-    ContractReopened => "contract_reopened",
 });
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
+)]
 impl ReversalReason {
     pub fn text(self) -> &'static str {
         match self {
@@ -51,7 +53,6 @@ impl ReversalReason {
             Self::WithdrawalCanceled => "Retirada não cobrada",
             Self::FreightUndone => "Frete desfeito",
             Self::StatementReversed => "Medição de serviço estornada",
-            Self::ContractReopened => "Contrato reaberto",
         }
     }
 
@@ -103,8 +104,7 @@ mod tests {
                 "withdrawal_undone",
                 "withdrawal_canceled",
                 "freight_undone",
-                "statement_reversed",
-                "contract_reopened"
+                "statement_reversed"
             ]
         );
     }

@@ -1,9 +1,7 @@
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use crate::enterprise::entities::withholding_notice::WithholdingNotice;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -16,8 +14,6 @@ pub struct ProducerTax {
     pub tax: WithholdingTax,
     pub setting: Option<bool>,
 }
-
-pub const MAX_NOTICES: usize = 100;
 
 #[async_trait]
 pub trait WithholdingTaxRepository: Send + Sync {
@@ -54,12 +50,4 @@ pub trait WithholdingTaxRepository: Send + Sync {
         company_id: Uuid,
         producer_id: Uuid,
     ) -> Result<Vec<ProducerTax>, RepositoryError>;
-
-    /// The newest notices since a moment, newest first, at most `MAX_NOTICES`.
-    async fn notices(
-        &self,
-        company_id: Uuid,
-        since: DateTime<Utc>,
-        only_moves: bool,
-    ) -> Result<Vec<WithholdingNotice>, RepositoryError>;
 }

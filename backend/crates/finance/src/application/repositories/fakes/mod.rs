@@ -56,7 +56,6 @@ use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::card::Card;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::commission::Commission;
-use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
@@ -79,7 +78,6 @@ use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::entities::withdrawal::Withdrawal;
-use crate::enterprise::entities::withholding_notice::WithholdingNotice;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,13 +139,10 @@ pub struct State {
     pub repeating_salary_lines: Vec<RepeatingSalaryLines>,
     pub freights: Vec<Freight>,
     pub withholding_taxes: Vec<WithholdingTax>,
-    pub withholding_notices: Vec<WithholdingNotice>,
     pub producer_withholdings: Vec<ProducerWithholding>,
     pub monthly_withholdings: Vec<MonthlyWithholding>,
     pub brokerages: Vec<Brokerage>,
     pub commissions: Vec<Commission>,
-    pub commission_reversals: Vec<CommissionReversal>,
-    pub broker_debit_proposals: Vec<BrokerDebitProposal>,
     pub quality_standards: Vec<QualityStandard>,
     pub contract_qualities: Vec<ContractQuality>,
     pub harvest_closings: Vec<HarvestClosing>,
@@ -249,14 +244,6 @@ impl FakeFinance {
         self.titles()
             .into_iter()
             .filter(|title| !title.is_removed())
-            .collect()
-    }
-
-    /// Neither removed nor reversed.
-    pub fn active_titles(&self) -> Vec<Title> {
-        self.live_titles()
-            .into_iter()
-            .filter(|title| !title.is_reversed())
             .collect()
     }
 }

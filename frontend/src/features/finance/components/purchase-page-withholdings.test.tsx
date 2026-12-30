@@ -84,7 +84,6 @@ describe("PurchasePage: taxes withheld", () => {
   it.each([
     [null, "Não informado", "Informar se há nota"],
     ["with_note", "Tem nota", "Mudar a resposta"],
-    ["note_to_come", "A nota ainda vai chegar", "Mudar a resposta"],
     ["without_note", "Não tem nota", "Mudar a resposta"],
   ] as const)("shows the producer's note %s and lets it change while nothing was paid", async (note, text, link) => {
     servePurchase(() => ({ ...withheld, producer_note: note }));

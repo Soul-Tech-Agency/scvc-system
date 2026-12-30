@@ -278,7 +278,7 @@ describe("EmployeeEditPage", () => {
     );
     renderPage(<EmployeeEditPage id={employee.id} />);
     const user = userEvent.setup();
-    expect(await screen.findByText("O tipo não muda depois de salvo.")).toBeInTheDocument();
+    expect(await screen.findByText("Para trocar o tipo, use Mudar tipo na página do funcionário.")).toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
     const notes = screen.getByLabelText(/Observações/);
     await user.clear(notes);

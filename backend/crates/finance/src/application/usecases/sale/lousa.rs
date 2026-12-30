@@ -16,7 +16,6 @@ use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
-use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
 /// The price of a load of a contract at the lousa: the entry's plus the contract's adicional.
@@ -128,34 +127,6 @@ pub async fn price_left_behind(
     for sale in waiting {
         try_price(repositories, ports, actor, sale).await;
     }
-}
-
-/// The sale as it is after the lousa of its contract had a chance to price it: one registered
-/// while the sale was being saved never saw it.
-pub(super) async fn price_if_left_behind(
-    repositories: &Repositories,
-    ports: &Ports,
-    actor: &Actor,
-    sale: Sale,
-) -> Result<Sale, UseCaseError> {
-    let company_id = actor.company_id();
-    let Some(contract_id) = sale
-        .contract_id()
-        .filter(|_| sale.status() == CommercialStatus::Pending)
-    else {
-        return Ok(sale);
-    };
-    let contract = repositories.contracts.find(company_id, contract_id).await?;
-    if !contract.is_some_and(|contract| contract.pricing() == Pricing::BoardPrice) {
-        return Ok(sale);
-    }
-    let saved = repositories.sales.find(company_id, sale.id()).await?;
-    price_left_behind(repositories, ports, actor, saved.into_iter().collect()).await;
-    Ok(repositories
-        .sales
-        .find(company_id, sale.id())
-        .await?
-        .unwrap_or(sale))
 }
 
 /// Whether the load was priced, in its own transaction; a failure is only logged.

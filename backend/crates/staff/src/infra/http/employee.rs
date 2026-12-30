@@ -12,6 +12,7 @@ use super::error::StaffError;
 use super::salary::{LaunchedMonthData, PaidAtOldAmountData, SalaryDueRuleData};
 use super::{StaffState, present};
 use crate::application::usecases::employee::EmployeeLabels;
+use crate::application::usecases::employee::change_kind::ChangeEmployeeKindRequest;
 use crate::application::usecases::employee::get::GetEmployeeRequest;
 use crate::application::usecases::employee::get_own::GetOwnEmployeeRequest;
 use crate::application::usecases::employee::list::ListEmployeesRequest;
@@ -135,6 +136,23 @@ pub struct UpdateEmployeeBody {
 pub struct TerminateEmployeeBody {
     #[schema(example = "2026-09-30")]
     terminated_on: Option<NaiveDate>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ChangeEmployeeKindBody {
+    #[schema(value_type = Option<EmploymentKindData>, example = "registered")]
+    kind: Option<String>,
+    /// The first day in the new kind; the current record ends the day before.
+    #[schema(example = "2026-12-01")]
+    starts_on: Option<NaiveDate>,
+    /// As in the register, for the new kind.
+    #[schema(example = 250_000)]
+    salary: Option<i64>,
+    #[schema(minimum = 1, maximum = 28, example = 10)]
+    pay_day: Option<i64>,
+    salary_category_id: Option<Uuid>,
+    /// As in the register.
+    previous_month_paid: Option<bool>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -597,6 +615,56 @@ pub async fn terminate(
         data: EmployeeData::new(&response.data, &response.labels)
             .canceled(&response.withdrawn_months, &response.labels),
     }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/employees/{id}/change-kind",
+    operation_id = "staff_employee_change_kind",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The employee's id")),
+    request_body = ChangeEmployeeKindBody,
+    responses(
+        (status = 201, description = "The new record, of the new kind and with the same account, with `launched_months`, and `canceled_months` of the one that ended; `partner_document` and `user_phone` are `null` unless the caller has `employee:read`", body = EmployeeBody),
+        (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `employee:update` or `employee:create`, or `employee_payment:read` and `employee_payment:create` for a new kind `registered` or `contractor` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
+        (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The employee was changed at the same time (`conflict`), or a month is still being launched (`salary_launch_pending`)", body = ErrorBody),
+        (status = 422, description = "The record already has a last day (`employee_already_ended`), an income category (`category_kind_mismatch`), a past-due month to ask about with no `previous_month_paid` (`previous_month_unanswered`), or invalid data (`invalid`, with `field`: `kind`, also for the current one; `starts_on`, on or before the admission or the last punch, not the first day of the current or a later month when the employee has a salary, or with a paid salary from it on; `salary`, `pay_day`, `salary_category_id`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn change_kind(
+    State(usecases): StaffState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ChangeEmployeeKindBody>,
+) -> Result<(StatusCode, Json<EmployeeBody>), StaffError> {
+    let response = usecases
+        .change_employee_kind
+        .handle(
+            &actor,
+            ChangeEmployeeKindRequest {
+                id,
+                kind: body.kind,
+                starts_on: body.starts_on,
+                salary: body.salary,
+                pay_day: body.pay_day,
+                salary_category_id: body.salary_category_id,
+                previous_month_paid: body.previous_month_paid,
+            },
+        )
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(EmployeeBody {
+            data: EmployeeData::new(&response.data, &response.labels)
+                .launched(&response.launched, &response.labels)
+                .canceled(&response.withdrawn_months, &response.labels),
+        }),
+    ))
 }
 
 #[utoipa::path(

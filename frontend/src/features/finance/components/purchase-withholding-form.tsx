@@ -201,7 +201,7 @@ function PurchaseWithholdingForm({
   const gross = priced ? purchase.gross_value : null;
   const startChoices = useMemo(() => initialChoices(purchase, options), [purchase, options]);
   const startInstallments = useMemo(() => initialInstallments(title), [title]);
-  const savedNote: ProducerNote | null = purchase.producer_note === "note_to_come" ? "with_note" : (purchase.producer_note ?? null);
+  const savedNote: ProducerNote | null = purchase.producer_note ?? null;
   const schema = useMemo(() => purchaseWithholdingSchema({ gross, split, savedNote }), [gross, split, savedNote]);
   const form = useForm<PurchaseWithholdingFormInput, unknown, UpdatePurchaseBody>({
     resolver: zodResolver(schema),

@@ -5,9 +5,11 @@ import { MONTH_NAMES, monthEnd, spokenMonth } from "@/lib/month";
 
 import type { Closing, DisregardedPunch, Pair, SheetDay } from "../api/time-clock";
 
-export type Mark = "adjusted" | "disregarded" | "long" | "incomplete" | "in_progress";
+export type Mark = "adjusted" | "disregarded" | "long" | "incomplete" | "in_progress" | "to_check";
 
-export const MARK_ORDER: readonly Mark[] = ["long", "incomplete", "in_progress", "adjusted", "disregarded"];
+export const MARK_ORDER: readonly Mark[] = ["long", "incomplete", "to_check", "in_progress", "adjusted", "disregarded"];
+
+export const TO_CHECK_MARKS: ReadonlySet<Mark> = new Set(["long", "incomplete", "to_check"]);
 
 const SHORT_WEEKDAYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const LONG_WEEKDAYS = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
@@ -80,6 +82,7 @@ export function pairText(
 ): string {
   const mark = (adjusted: boolean) => (star && adjusted ? "*" : "");
   const entry = `${formatTime(pair.entrada.at)}${mark(pair.entrada.adjusted)}`;
+  if (pair.without_entrada) return `${open === "print" ? "sem entrada" : "—"} → ${entry}`;
   if (!pair.saida) return `${entry} → ${OPEN_TEXT[open]}`;
   const exit = `${formatTime(pair.saida.at)}${mark(pair.saida.adjusted)}`;
   const exitDay = instantDate(pair.saida.at);
@@ -89,6 +92,7 @@ export function pairText(
 }
 
 export function spokenPair(pair: Pair): string {
+  if (pair.without_entrada) return `Saída às ${formatTime(pair.entrada.at)}, sem entrada`;
   const entry = `Entrada às ${formatTime(pair.entrada.at)}`;
   return pair.saida ? `${entry}, saída às ${formatTime(pair.saida.at)}` : `${entry}, sem saída`;
 }
@@ -99,6 +103,7 @@ export function marksOf(day: { pairs: readonly Pair[]; disregarded: readonly Dis
     if (pair.long) found.add("long");
     if (pair.incomplete) found.add("incomplete");
     if (pair.in_progress) found.add("in_progress");
+    if (pair.entrada.to_check || pair.saida?.to_check) found.add("to_check");
     if (pair.entrada.adjusted || pair.saida?.adjusted) found.add("adjusted");
   }
   if (day.incomplete) found.add("incomplete");
@@ -108,10 +113,16 @@ export function marksOf(day: { pairs: readonly Pair[]; disregarded: readonly Dis
 
 export type PunchRole = "entrada" | "saida";
 
+export const ROLE_LABELS: Readonly<Record<PunchRole, string>> = { entrada: "Entrada", saida: "Saída" };
+
+export function firstRole(pair: Pair): PunchRole {
+  return pair.without_entrada ? "saida" : "entrada";
+}
+
 export function punchRoles(pairs: readonly Pair[]): Map<string, PunchRole> {
   const roles = new Map<string, PunchRole>();
   for (const pair of pairs) {
-    roles.set(pair.entrada.punch_id, "entrada");
+    roles.set(pair.entrada.punch_id, firstRole(pair));
     if (pair.saida) roles.set(pair.saida.punch_id, "saida");
   }
   return roles;

@@ -136,7 +136,7 @@ Closes the same amount of the receivable in A and of the payable in B, together 
 - **Reversal:** 404 when it isn't the company's or was already reversed; 422 `intercompany_settlement_side_purged` once the other company was purged. While a pair is live, the payment's reversal answers `intercompany_title_has_settlements`.
 - **Audit:** `finance.intercompany_settlement.create` / `.reverse`, one copy per company (the active one first), each with its own title and offset and the other company's **name** only; `/reason`, `/reversal_reason` and `/title/description` are personal; `read_permission` `title:read`.
 - **Locks:** the register locks the payment `FOR SHARE`, the reversal locks the pair's row `FOR UPDATE`, both before any title; then the titles, the pair, the offsets, the settlements.
-- **Export:** each company's `baixas.csv` and `compensacoes.csv` carry its own rows, "Não cobrado entre companhias". `financeiro/acertos_entre_companhias.csv` has a row per `intercompany_settlements` where the company is a side, reversed ones included, of every kind (a balance paid on both sides too): its own settlement's or offset's id, and the other company only by name.
+- **Export:** each company's `baixas.csv` and `compensacoes.csv` carry its own rows, "Não cobrado entre companhias".
 
 ## Paying the balance on both sides at once (SOC-22, SOC-P2)
 
@@ -150,7 +150,6 @@ Closes the same amount of the receivable in A and of the payable in B, together 
 - The ordinary `POST /settlements` still settles one side, as before; whether to refuse it is the user's decision.
 - `GET /intercompany-settlements/differing` (`title:read` in both): the balances whose open amount differs between the companies. Read only.
 - **Audit:** `finance.settlement.register` and `finance.settlement.remove` in each company, with its own ids, the pair's id and the other company's name.
-- **Off in this release:** `BOTH_SIDES_PAYMENT_ACTIVE` (`src/application/usecases/intercompany/both_sides.rs`) is `false`: the register and terms routes answer 422 `both_sides_payment_off` and `can_settle_both_sides` is `false`; reading, the reversal of both sides and the refusal of a one-side undo work. The next release sets it to `true`.
 - **Going back:** the version before reads these settlements as ordinary ones and lets one side be undone alone. The migration `20270203100000` only widens the kinds; its down refuses while a `payment` exists.
 
 ## Purge (D4.3)

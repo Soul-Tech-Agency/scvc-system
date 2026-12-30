@@ -1724,16 +1724,6 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Existing colheitas don't change**, and nothing already saved is checked.
 - Canonical doc: `backend/crates/farming/docs/harvest-records.md` (Confirmations).
 
-## 2026-12-28: undone sales, contracts and commissions, five rules (user)
-
-- **R1, fixation and contract:** a fixation whose sales were all undone is kept, and so is its contract. A contract registered by mistake, with every sale reversed, must be able to leave the default list (a status or a filter), without being deleted. Not built.
-- **R2, broker's debit proposal:** canceled by itself only while nothing was collected or offset. When the commission payment is reversed in part, the proposal is reduced by that part. When the broker already returned money or had it deducted, it is not canceled: the case is shown to the user. Not built.
-- **R3, purchases and withdrawals:** they become "Estornado" too and are never deleted, after this delivery. The effect on the Funrural goes to the user before it is built.
-- **R4, "Com saldo não alocado":** only the part that was reversed is hidden. A part of the sale still active and not allocated keeps showing. Built.
-- **R5, deleting a commission:** in two releases. The unpaid commission becomes "Estornada" and the change of broker stays allowed. Until the second release, the change that would delete it is refused with a message that says what to do. Commissions already paid do not change. First release built.
-- **Linking the old receivables and commissions to their allocations:** the code is written and tested with invented data only. Before any run on real data, the user gets the list, with the sales that could not be matched and why. It runs only after the user's "pode aplicar".
-- Canonical docs: `contracts.md` (R1), `brokerage.md` (R2, R5) and `purchases-sales-withdrawals.md` (R3, R4) in `backend/crates/finance/docs/`.
-
 ## 2026-12-29: who registers a loss, an adjustment and a correction (EST-P2, EST-P8, user)
 
 - **Their own permission.** `movement:create` keeps its code and reach and implies the new `stock_entry_exit:create` (entries, exits, sales by transfer, other companies), so no saved permission changes and nobody loses it on the day of the release: the owner separates a person by swapping one for the other.

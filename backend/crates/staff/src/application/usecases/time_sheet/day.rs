@@ -35,6 +35,7 @@ pub struct DayToCheck {
     pub date: NaiveDate,
     pub long_pair: bool,
     pub incomplete: bool,
+    pub chosen_role: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,14 +131,15 @@ impl GetTimeSheetDayUseCase {
                 now,
             );
             for (day, line) in book.range(check_from..=today) {
-                if (line.has_long_pair() || line.incomplete()) && !months.contains(Month::of(*day))
-                {
+                let wrong = line.has_long_pair() || line.incomplete() || line.has_role_to_check();
+                if wrong && !months.contains(Month::of(*day)) {
                     to_check.push(DayToCheck {
                         employee_id: employee.id(),
                         employee_name: name.clone(),
                         date: *day,
                         long_pair: line.has_long_pair(),
                         incomplete: line.incomplete(),
+                        chosen_role: line.has_role_to_check(),
                     });
                 }
             }
@@ -183,10 +185,11 @@ impl GetTimeSheetDayUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::{World, date, days_ago, member, owner};
+    use crate::application::usecases::fixtures::{World, at, date, days_ago, member, owner};
     use crate::enterprise::entities::time_sheet_closing::{
         TimeSheetClosing, TimeSheetClosingRecord,
     };
+    use crate::enterprise::value_objects::pairing::PunchRole;
 
     fn usecase(world: &World) -> GetTimeSheetDayUseCase {
         GetTimeSheetDayUseCase::new(world.store.clone(), world.sources())
@@ -319,6 +322,7 @@ mod tests {
                     date: days_ago(2),
                     long_pair: true,
                     incomplete: false,
+                    chosen_role: false,
                 },
                 DayToCheck {
                     employee_id: world.jose.id(),
@@ -326,6 +330,7 @@ mod tests {
                     date: days_ago(5),
                     long_pair: false,
                     incomplete: true,
+                    chosen_role: false,
                 },
             ]
         );
@@ -354,6 +359,26 @@ mod tests {
             .iter()
             .map(|check| check.employee_id)
             .collect()
+    }
+
+    #[tokio::test]
+    async fn a_role_the_employee_picked_is_to_check() {
+        let world = World::new();
+        world.punch_choosing(&world.jose, at(days_ago(2), "07:00"), PunchRole::Entrada);
+        world.punch(&world.jose, at(days_ago(2), "11:00"));
+
+        let view = usecase(&world)
+            .handle(
+                &owner(world.company_id),
+                GetTimeSheetDayRequest { date: None },
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!(view.to_check.len(), 1);
+        assert!(view.to_check[0].chosen_role);
+        assert!(!view.to_check[0].incomplete);
     }
 
     #[tokio::test]

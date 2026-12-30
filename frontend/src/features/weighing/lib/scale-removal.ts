@@ -112,7 +112,6 @@ const REASON_SENTENCES: Readonly<Record<string, string>> = {
   harvest_change: "Troca de safra.",
   date_other_harvest: "A nova data cai em outra safra.",
   harvest_unknown: "A safra do lançamento não está registrada.",
-  month_closed: "Mês fechado no financeiro.",
   fee_charged: "Taxa de secagem e limpeza já cobrada.",
 };
 

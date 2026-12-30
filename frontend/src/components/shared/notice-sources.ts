@@ -7,7 +7,6 @@ import { useReopenNotices } from "@/components/shared/reopen-notices";
 import { useStockChangeNotices } from "@/components/shared/stock-change-notices";
 import { useTimeClockNotices } from "@/components/shared/time-clock-notices";
 import { useWeighingNotices } from "@/components/shared/weighing-notices";
-import { useWithholdingNotices } from "@/components/shared/withholding-notices";
 import type { CompanyKind } from "@/lib/navigation";
 import type { Membership } from "@/lib/permissions";
 
@@ -19,7 +18,6 @@ export function useNoticeSources(kind: CompanyKind, membership: Membership): Not
     useNegativeStockNotices(membership),
     useCertificateNotices(membership.role === "owner"),
     usePurchaseNotices(membership),
-    useWithholdingNotices(kind, membership),
     useReopenNotices(membership),
     useContractNotices(membership),
     useTimeClockNotices(membership),

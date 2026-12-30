@@ -136,7 +136,7 @@ A `useFieldArray`, opened with the sale's active `allocations[]` in `position` o
 - **Adicionar contrato** (`outline`, `Plus`): adds an empty line and focuses its picker. Disabled at 20 lines with the helper "A venda aceita no máximo 20 contratos." (AC-4).
 - **Removing a line** is immediate (no confirmation: nothing is saved until **Salvar divisão**); a hidden polite status says "Linha {n} removida." and focus goes to the next line's picker, or to "Adicionar contrato".
 - **A locked line** (its own receivable has a baixa or an offset: `allocations[i].title_has_settlements`, or the requested `allocations[i].locked`): the picker and the quantity are read-only, a `Lock` icon with the hidden text "Linha travada" sits before the number, the remove button is absent, and the line's second row says "Esta venda já tem recebimento. Estorne as baixas para mudar a divisão." with the link "Ver a conta" (`title:read`). The page never sends a change to it; if the API still answers `title_has_settlements`, see Errors.
-- **A line of a contract a fixar whose fixation receivable has a baixa (Q-9 (b), decided)** is **not** locked: it may change while that fixation receivable stays at or above what was already settled on it. The change needs "Motivo da correção" (`correction.note`; without it `sale_allocation_locked`), even on a sale without a note. The page can't know the result, so it lets the clerk edit; when the change would take the receivable below the settled amount, the API refuses with `title_has_settlements` and the error shows under that line (Errors). The line's second row says, as a hint, "A conta da fixação já tem baixa: a parte paga não pode sair deste contrato."
+- **A line of a contract a fixar whose fixation receivable has a baixa (Q-9 (b), decided)** is **not** locked: it may change while that fixation receivable stays at or above what was already settled on it. The page can't know the result, so it lets the clerk edit; when the change would take the receivable below the settled amount, the API refuses with `title_has_settlements` and the error shows under that line (Errors). The line's second row says, as a hint, "A conta da fixação já tem baixa: a parte paga não pode sair deste contrato."
 
 ### Over the contract (AC-11, decision 4)
 
@@ -184,7 +184,7 @@ A short list, worked out on the screen by comparing the form with the sale as lo
 - "{n} conta(s) a receber: uma por contrato com preço fixo, cada uma com o preço e o vencimento do seu contrato." (new or changed `Fixed` lines)
 - "As linhas a fixar entram nas contas das fixações do contrato." (a `ToBeFixed` line)
 - "A conta da linha do contrato {número} é refeita." (a kept contract whose quantity changed: it ends and starts again, D6)
-- "A conta do contrato {número} é estornada." (a removed line with a receivable and no baixa)
+- "A conta do contrato {número} é removida." (a removed line with a receivable and no baixa)
 - "A comissão do corretor segue cada parte." (any contract with a brokerage; shown to everyone, it names no value; the values are on the sale page for `commission:read`)
 - "A compensação na troca do contrato {número} segue só a parte dele." (a contract with a troca)
 - Nothing changed: the list says "Nada mudou." and **Salvar divisão** sends nothing (toast "Alterações salvas.", as the other forms).
@@ -197,7 +197,7 @@ A short list, worked out on the screen by comparing the form with the sale as lo
 
 Helper: "Fica no histórico da venda, com a divisão de antes e a de depois." The field sits right above the footer. The note is personal data (D7.f): it is never put in a toast or the URL.
 
-A sale with a payment but **no** note needs a reason only when a changed line a fixar has a baixa on its fixation receivable (AC-30, AC-31a); its locked lines simply can't change (above), and the other lines change freely (AC-29).
+A sale with a payment but **no** note needs no reason: its locked lines simply can't change (above), and the other lines change freely (AC-29).
 
 ## Actions
 

@@ -483,16 +483,9 @@ impl Purchase {
         self.check_pending()
     }
 
-    /// Without the producer's note nothing is withheld, so the taxes it had leave it. `NoteToCome`
-    /// is only read in this release.
+    /// Without the producer's note nothing is withheld, so the taxes it had leave it.
     pub fn answer_note(&mut self, note: ProducerNote) -> Result<(), DomainError> {
         self.check_open()?;
-        if note == ProducerNote::NoteToCome {
-            return Err(DomainError::Invalid {
-                field: "producer_note",
-                message: "Informe se a compra tem nota do produtor ou não.".to_string(),
-            });
-        }
         if note == ProducerNote::WithoutNote {
             self.withholdings.clear();
         }
@@ -1230,20 +1223,6 @@ mod tests {
         purchase.answer_note(ProducerNote::WithNote).unwrap();
         purchase.withhold(&[funrural]).unwrap();
         assert_eq!(purchase.net_value(), Some(590_220));
-    }
-
-    #[test]
-    fn a_note_still_to_come_is_read_and_never_taken_as_an_answer() {
-        let mut purchase = priced_at_60(100);
-
-        assert!(matches!(
-            purchase.answer_note(ProducerNote::NoteToCome),
-            Err(DomainError::Invalid {
-                field: "producer_note",
-                ..
-            })
-        ));
-        assert_eq!(purchase.producer_note(), None);
     }
 
     #[test]

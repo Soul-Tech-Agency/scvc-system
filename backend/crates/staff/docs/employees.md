@@ -40,7 +40,7 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 
 - The same record. A diarista is a partner of type `Funcionário` (with CPF and phone, as every partner), with a function (e.g., "Serviços gerais", "Colheita") and a start date. Nothing is required of a registered employee that a diarista lacks, and nothing extra is asked of him.
 - **Not terminated per day.** A diarista stays `Active` between the days he works. He is terminated only when he won't come back, the same way, with the same effects on his access (see Terminating).
-- **Kind never changes.** A diarista later registered (CLT) is terminated as a diarista, on the day before the registration, and registered again as `Registered`, with the registration date as admission. Each relationship keeps its own dates.
+- **The kind of a record never changes; the person changes kind with a new record.** See Changing the kind.
 - **The time clock is optional.** A diarista with an account punches like anyone (`docs/time-clock.md`): his sheet's days with punches are his days worked. One without an account isn't in the time clock: his days are on his pay (`Diária`, with the number of days, in `crates/finance/docs/employee-payments.md`).
 
 ### Value objects
@@ -64,6 +64,17 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 - **An account linked after the publication:** linking an account to a record whose termination was already published publishes nothing, so its access stays; the manager removes it in Membros, or changes `terminated_on`, which publishes again. The employee's page shows the access that is left.
 - **The access ends right after the answer, not in it:** `party` handles `EmployeeTerminated` asynchronously, so the answer of `terminate` (or `update`) can still say `user_is_member: true` when the termination is already in effect; a read some seconds later says `false`.
 
+## Changing the kind
+
+`change_kind` (FOL F11, FOL-01, user 2026-12-29) moves a person between `Registered`, `Contractor` and `DayLaborer`, in any direction. In one transaction the current record ends the day before `starts_on` and a new one opens on it, with the same partner, account, function, remarks and day-view choice, and the salary fields the new kind needs.
+
+- The punches, sheets, launched months and payments stay with the record they were made in.
+- The access isn't interrupted: the new record exists before the termination could be published.
+- `starts_on` is after the first day in the current kind and after the last valid punch; the refusal names the day.
+- **Who has a salary changes only on the 1st of the current month or of a later one**, so no month has two salaries of the same person. The months already launched from `starts_on` on are withdrawn and launched again by the new record. One with any payment refuses the change.
+- A new salary follows the register's rules: the first month is proportional, and a month past its due date is asked about.
+- What was typed for a withdrawn month alone (lines, an edited amount) goes with it; the repeating lines are the person's, so they stay.
+
 ## Usecases
 
 | Usecase | Who can | Rules |
@@ -73,13 +84,14 @@ Decided by the user: there are diaristas (day laborers), and they may punch the 
 | get_own | the employee himself | `GetOwnEmployeeUseCase`: the current employee linked to the caller in the active company; `not_admitted_yet` when there is none and the caller's next record has a later `admitted_on`; 404 `not_found` otherwise |
 | update | owner or `employee:update` | not `kind` (an unknown field, 400 `bad_request`); `job_title`, `admitted_on`, `notes`, `expected_to_punch` (`null` follows the kind again), `user_id` (link another account, or `null` to unlink; a change needs `time_punch:update` too), and `terminated_on: null` (undo a termination); see Employee |
 | terminate | owner or `employee:update` | `TerminateEmployeeUseCase`: sets `terminated_on`; see Terminating; withdraws the salary months after the one that pays the termination month |
+| change_kind | owner or `employee:update` + `employee:create` | `ChangeEmployeeKindUseCase`; a new `Registrado` or `PJ` also needs `employee_payment:read` + `employee_payment:create`; see Changing the kind |
 | remove | owner or `employee:delete` | only while he has no punch (`DomainError::Rule` with code `employee_has_records`); for an employee registered by mistake; one who left is terminated, not removed; withdraws every unpaid salary month |
 | purge | owner only | same rule as `remove`; also works on a removed employee; refused while a salary month is pending, launched or being canceled (`employee_has_salary_launches`: remove him first) |
 | salary preview, salary launches | see `docs/salary.md` | |
 
 ## Routes
 
-The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `POST /employees/{id}/terminate` (with `terminated_on`).
+The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `POST /employees/{id}/terminate` (with `terminated_on`), and `POST /employees/{id}/change-kind` (201, the new record).
 
 - Responses embed `partner_name` and `partner_document` (`PartnerDirectory`, the CPF as stored), `status`, and, for a linked account, `user_phone`, `user_is_member`, `user_is_owner` (`false` when no longer a member), and `user_member_since` (`MembershipDirectory`; the Brasília day the current membership began, the one `party` compares with `terminated_on` before ending the access; `null` when not a member), and `user_rehired` (see Terminating), all without `member:read`, so the page shows "Acesso pelo celular (14) 99999-9999" or that the account is no longer a member.
 - In the answers of `register`, `update`, `terminate`, `remove`, and `purge`, `partner_document` and `user_phone` are `null` unless the caller has `employee:read` (the same rule as the sheet's documents in `docs/time-clock.md`); the other fields stay.
@@ -94,6 +106,8 @@ The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `PO
 | `employee_account_in_use` | 409 | Esta conta já está ligada a outro funcionário. | linking an account linked to another employee without `terminated_on` |
 | `not_admitted_yet` | 422 | Seu ponto começa em {dd/mm/yyyy}. | `get_own` by an employee whose admission is still to come |
 | `not_a_member` | 422 | Esta conta não é membro da companhia. | linking an account that isn't a member of the company |
+| `employee_already_ended` | 422 | Este funcionário já tem data de desligamento. Desfaça o desligamento para mudar o tipo. | `change_kind` of a record with `terminated_on` |
+| `invalid` (`starts_on`) | 422 | names the day or the month | `change_kind` with a date outside the rules of Changing the kind |
 | `employee_has_records` | 422 | O funcionário já tem marcações de ponto. Use Desligar. | `remove` or `purge` of an employee with punches |
 | `employee_has_salary_launches` | 422 | Remova o funcionário antes: isso cancela os salários lançados ainda não pagos. | `purge` while a salary month is `requested`, `launched` or `withdrawing` |
 | `category_kind_mismatch` | 422 | Escolha uma categoria de despesa. | a salary category of kind `income` |
@@ -107,7 +121,7 @@ A partner of another company or removed, or a user id that is no account, answer
 
 ## Audit
 
-`staff.employee.register`, `.update`, `.terminate`, `.remove`, and `.purge`, with `/job_title` and `/notes` as personal fields, and the partner and the linked user (before and after, when it changes) in `subject_ids`. They never carry the salary: it has its own records (`staff.employee.salary_set`, `.salary_launch`, `.salary_launch_cancel`, see `docs/salary.md`).
+`staff.employee.register`, `.update`, `.terminate`, `.change_kind` (on the ended record, with `new_employee_id` and `new_kind`; the new one has its own `.register`), `.remove`, and `.purge`, with `/job_title` and `/notes` as personal fields, and the partner and the linked user (before and after, when it changes) in `subject_ids`. They never carry the salary: it has its own records (`staff.employee.salary_set`, `.salary_launch`, `.salary_launch_cancel`, see `docs/salary.md`).
 
 ## Tables
 

@@ -105,7 +105,8 @@ impl Scene {
     fn body(&self, kind: &str, month: &str) -> Value {
         json!({
             "employee_id": self.jose, "kind": kind, "reference_month": month, "amount": 250_000,
-            "category_id": self.salaries, "due_on": "2026-10-05"
+            "category_id": self.salaries, "due_on": "2026-10-05",
+            "confirm_smaller_salary": true
         })
     }
 

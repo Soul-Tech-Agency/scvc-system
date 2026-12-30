@@ -92,20 +92,9 @@ pub struct ErrorDetail {
     /// otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub difference_cents: Option<i64>,
-    /// ADR 0037: the title that blocks `title_has_settlements` and `sale_split_locked`; omitted
-    /// otherwise.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title_id: Option<uuid::Uuid>,
-    /// ADR 0041 §6c: the contract of the refused part of a sale; omitted otherwise.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub contract_id: Option<uuid::Uuid>,
-    /// ADR 0041 §6c: the contracts taken past their quantity by `allocation_over_contract`;
-    /// omitted when empty.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub over_contract: Vec<ErrorOverContract>,
 }
 
-pub use crate::error::{ErrorDuplicateTitle, ErrorOpenAccount, ErrorOverContract, PeriodScope};
+pub use crate::error::{ErrorDuplicateTitle, ErrorOpenAccount, PeriodScope};
 
 /// The product's unit of an `ErrorBalance`, as `ProductData.unit` (schema only).
 #[derive(ToSchema)]
@@ -327,9 +316,6 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
         conflicting_template_id,
         page_count,
         duplicates,
-        title_id,
-        contract_id,
-        over_contract,
     } = detailed;
     let status = match status {
         DetailedStatus::NotFound => StatusCode::NOT_FOUND,
@@ -350,9 +336,6 @@ fn detailed_parts(detailed: Detailed) -> (StatusCode, ErrorBody) {
             conflicting_template_id,
             page_count,
             duplicates,
-            title_id,
-            contract_id,
-            over_contract,
             ..ErrorDetail::default()
         },
     };
@@ -751,37 +734,6 @@ mod tests {
             .into(),
             StatusCode::UNPROCESSABLE_ENTITY,
             json!({ "error": { "code": "document_too_long", "message": "O documento passa de 10 páginas. Encurte o texto ou divida em dois modelos.", "page_count": 12 } }),
-        )
-        .await;
-    }
-
-    #[tokio::test]
-    async fn a_detailed_refusal_carries_its_title_its_contract_and_the_contracts_it_passes() {
-        let id = Uuid::now_v7();
-        assert_error(
-            Detailed::new(
-                DetailedStatus::UnprocessableEntity,
-                "allocation_over_contract",
-                "Mensagem.",
-            )
-            .with_field("allocations[1].quantity")
-            .with_title(id)
-            .with_contract(id)
-            .with_over_contract(vec![ErrorOverContract {
-                contract_id: id,
-                number: "015".to_string(),
-                excess: 1_500_000,
-            }])
-            .into(),
-            StatusCode::UNPROCESSABLE_ENTITY,
-            json!({ "error": {
-                "code": "allocation_over_contract",
-                "message": "Mensagem.",
-                "field": "allocations[1].quantity",
-                "title_id": id,
-                "contract_id": id,
-                "over_contract": [{ "contract_id": id, "number": "015", "excess": 1_500_000 }]
-            } }),
         )
         .await;
     }

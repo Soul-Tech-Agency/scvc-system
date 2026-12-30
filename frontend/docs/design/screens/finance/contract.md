@@ -231,9 +231,9 @@ One row per fixation, oldest first. Registered with `fixation-dialog.md`.
 | Preço | `Money` with `per="sc"`: the buyer's, typed | right | `price_per_sack` |
 | Usada | how much of the fixation sales took: "600,00 de 1.000,00 sc" (the API also gives `free_quantity`, the part no sale took yet) | right | `used_quantity`, `quantity` |
 | Conta a receber | the receivable's value as a link to `/financeiro/contas-a-receber/{receivable_id}` (with `title:read`), and its situation badge; "—" when the fixation has none yet | right | `receivable_id`, `receivable_amount`, `receivable_status` (`open`, `partial`, `settled`) |
-| (Ações) | "Remover" (`ghost`, `sm`; owner or `fixation:delete`): always enabled | right | — |
+| (Ações) | "Remover" (`ghost`, `sm`; owner or `fixation:delete`): disabled with "Uma venda usa esta fixação." when `used_quantity` is above zero | right | — |
 
-**Remover a fixação (`simple`):** title "Remover a fixação de {quantidade} sc a {preço}?"; text "Ela sai do contrato, e a conta a receber dela também. Esta ação não pode ser desfeita.", or, when `used_quantity` is above zero, "As cargas que ela precificou voltam a aguardar preço, e o que a conta a receber dela tem em aberto é estornado. Com algum valor já recebido, estorne a baixa antes. Esta ação não pode ser desfeita."; the reason "Motivo da remoção" is required; buttons "Cancelar" and "Remover". Success: toast "Fixação removida." A refusal (`title_has_settlements`, `title_has_offset_history`) shows its message in an `Alert` inside the dialog.
+**Remover a fixação (`simple`):** title "Remover a fixação de {quantidade} sc a {preço}?"; text "Ela sai do contrato, e a conta a receber dela também. Só é possível enquanto nenhuma venda usa esta fixação. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Fixação removida." If the API refuses with `fixation_in_use`, its message shows in an `Alert` inside the dialog with the line "Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda." and the link "Ver as vendas deste contrato".
 
 ### Fixações (purchase contract a fixar) and Entregas (the others)
 
@@ -395,7 +395,7 @@ Stories: "As an owner, I want to link purchase contracts to sale contracts, so t
 ## Open points
 
 - Answered by the API as built: the figures `effective_price` and `unpriced_delivered` (Q42) and the filter `contract_id` on the delivery lists (Q36) exist. Still open in `design-system.md`, 14.2: reopening a contract (Q44) and a quantity above the contract (Q45). The API refuses a fixation above the contract (`fixation_exceeds_contract`); the module names no refusal for a purchase or a sale above the contract's quantity, so the warning "As entregas passam do que o contrato prevê" stays.
-- A sale fixation removal that the API refuses (money received) is shown as above; `contract_in_use` on removing the contract is in `contracts.md`.
+- A sale fixation removal that the API refuses (`fixation_in_use`) is shown as above; `contract_in_use` on removing the contract is in `contracts.md`.
 ## On a farm
 
 Decided by the user, 2026-10-26 (AC-4). For a farm the page works for a **sale contract** only.

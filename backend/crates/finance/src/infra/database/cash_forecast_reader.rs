@@ -74,14 +74,12 @@ const PENDING: &str = concat!(
        SELECT x.contract_id, SUM(x.quantity) AS quantity FROM (
          SELECT p.contract_id, i.quantity
          FROM finance.purchases p JOIN finance.purchase_items i ON i.purchase_id = p.id
-         WHERE p.company_id = $1 AND p.status NOT IN ('canceled', 'reverted')
-           AND p.contract_id IS NOT NULL
+         WHERE p.company_id = $1 AND p.status <> 'canceled' AND p.contract_id IS NOT NULL
          UNION ALL
          SELECT a.contract_id, a.quantity
          FROM finance.sale_allocations a
          JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
          WHERE a.company_id = $1 AND a.ended_at IS NULL AND s.status <> 'canceled'
-           AND (s.status <> 'reverted' OR a.quantity < s.quantity)
        ) x GROUP BY x.contract_id
      ), waiting AS (
        SELECT c.kind FROM finance.contracts c LEFT JOIN moved m ON m.contract_id = c.id

@@ -44,6 +44,7 @@ import {
   MEMBERS_PATH,
   READ_ONLY_TEXT,
   editEmployeeHref,
+  employeeHref,
   employeeTimeHref,
   endLabel,
   historyHref,
@@ -59,6 +60,7 @@ import { isForbidden, isNotFound } from "../lib/page-errors";
 import { useReadAfterTermination } from "../lib/read-after-termination";
 import { stillHasAccess, stillHasAccessText, undoText } from "../lib/termination";
 import { EmployeeAccessDialog, type AccessMode } from "./employee-access-dialog";
+import { EmployeeChangeKindDialog, kindsToChange } from "./employee-change-kind-dialog";
 import { EmployeeTerminateDialog } from "./employee-terminate-dialog";
 import { RemoveEmployeeDialog } from "./remove-employee-dialog";
 import { SalaryLaunchesSection } from "./salary-launches-section";
@@ -71,6 +73,7 @@ const TRAIL = [{ label: "Funcionários", href: EMPLOYEES_PATH }] as const;
 
 type Open =
   | { kind: "access"; mode: AccessMode }
+  | { kind: "change-kind" }
   | { kind: "terminate" }
   | { kind: "undo" }
   | { kind: "remove" }
@@ -79,6 +82,7 @@ type Open =
 function usePermissions() {
   const isOwner = useIsOwner();
   const canUpdate = useCan("employee:update");
+  const canCreate = useCan("employee:create");
   const canUpdatePartner = useCan("partner:update");
   const canDelete = useCan("employee:delete");
   const canCreateMember = useCan("member:create");
@@ -87,6 +91,7 @@ function usePermissions() {
   const canLinkAccount = isOwner || (canUpdate && canUpdatePunches);
   return {
     canUpdate,
+    canChangeKind: canUpdate && canCreate,
     canUpdatePartner,
     canDelete,
     canGiveAccess: canLinkAccount && (isOwner || canCreateMember),
@@ -206,8 +211,16 @@ function AccessSection({
 
 function MoreActions({ employee, open }: { employee: Employee; open: (next: Open) => void }) {
   const permissions = usePermissions();
+  const { canSet } = useSalaryAccess();
   const item = "max-md:min-h-11";
+  const canChangeKind =
+    permissions.canChangeKind && employee.terminated_on === null && kindsToChange(employee.kind, canSet).length > 0;
   const entries = [
+    canChangeKind ? (
+      <DropdownMenuItem key="change-kind" className={item} onSelect={() => open({ kind: "change-kind" })}>
+        Mudar tipo
+      </DropdownMenuItem>
+    ) : null,
     permissions.canUpdate && employee.terminated_on === null ? (
       <DropdownMenuItem key="terminate" className={item} onSelect={() => open({ kind: "terminate" })}>
         Desligar
@@ -336,7 +349,7 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
                 {KIND_LABELS[employee.kind]}
                 {dayLaborer ? (
                   <span className="text-sm text-muted-foreground">
-                    Se ele for registrado (CLT), desligue-o e cadastre-o de novo como Registrado.
+                    Se ele for registrado (CLT), use Mudar tipo, em Mais ações.
                   </span>
                 ) : null}
               </span>
@@ -413,6 +426,17 @@ function EmployeeDetails({ employee, onRefetch }: { employee: Employee; onRefetc
         onOpenChange={closeDialog}
         onRefresh={onRefetch}
       />
+      {dialog?.kind === "change-kind" ? (
+        <EmployeeChangeKindDialog
+          employee={employee}
+          onClose={() => setDialog(null)}
+          onRefresh={onRefetch}
+          onChanged={(changed) => {
+            setDialog(null);
+            router.push(employeeHref(changed.id));
+          }}
+        />
+      ) : null}
       <EmployeeTerminateDialog
         employee={employee}
         open={dialog?.kind === "terminate"}

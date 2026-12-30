@@ -264,6 +264,7 @@ impl Http {
             &self.world.jose_actor(),
             RegisterOwnPunchRequest {
                 last_punch_id: None,
+                role: None,
                 retry: Some(RequestKey {
                     key,
                     request_hash: "a".repeat(64),

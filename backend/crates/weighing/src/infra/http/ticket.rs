@@ -860,7 +860,6 @@ data_enum!(ScaleReviewReasonData, ReviewReason, {
     ThirdPartyChange,
     DateOtherHarvest,
     HarvestUnknown,
-    MonthClosed,
 });
 
 data_enum!(RemovalOriginData, RemovalOrigin, { AppReport, Reconciliation });
