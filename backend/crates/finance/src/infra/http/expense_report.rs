@@ -30,7 +30,8 @@ pub struct ExpenseRangeData {
 }
 
 /// Cents. `offset_paid` is the part of `paid` that came from barter offsets; `paid_by_other`, the
-/// part paid with someone else's card that the company will not pay back (ADR 0053).
+/// part paid with someone else's card that the company will not pay back (ADR 0053); `encontro_paid`,
+/// the part settled by an encontro de contas.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ExpenseAmountsData {
     #[schema(example = 18_540_000)]
@@ -40,6 +41,7 @@ pub struct ExpenseAmountsData {
     previous_paid: i64,
     year_before_paid: i64,
     offset_paid: i64,
+    encontro_paid: i64,
     paid_by_other: i64,
 }
 
@@ -53,6 +55,7 @@ pub struct ExpenseCategoryData {
     previous_paid: i64,
     year_before_paid: i64,
     offset_paid: i64,
+    encontro_paid: i64,
     paid_by_other: i64,
 }
 
@@ -224,6 +227,7 @@ fn data(response: ExpenseReportResponse) -> ExpenseReportData {
                 previous_paid: line.amounts.previous_paid,
                 year_before_paid: line.amounts.year_before_paid,
                 offset_paid: line.amounts.offset_paid,
+                encontro_paid: line.amounts.encontro_paid,
                 paid_by_other: line.amounts.paid_by_other,
             })
             .collect(),
@@ -282,6 +286,7 @@ fn amounts(amounts: ExpenseAmounts) -> ExpenseAmountsData {
         previous_paid: amounts.previous_paid,
         year_before_paid: amounts.year_before_paid,
         offset_paid: amounts.offset_paid,
+        encontro_paid: amounts.encontro_paid,
         paid_by_other: amounts.paid_by_other,
     }
 }

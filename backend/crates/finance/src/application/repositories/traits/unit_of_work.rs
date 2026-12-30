@@ -433,6 +433,9 @@ pub struct Changes {
     pub service: ServiceChanges,
     /// ADR 0042 D8.2: the sócio's reference prices (insert only) and bill marks.
     pub shareholder: ShareholderChanges,
+    /// ADR 0048 D9.1: `(company, partner)` whose encontro reasons are replaced; text only, so no
+    /// month is touched.
+    pub forgotten_encontros: Option<(Uuid, Uuid)>,
     pub actions: Vec<ActionPerformed>,
     pub events: Vec<EventEnvelope>,
     pub inbox: Option<InboxEntry>,

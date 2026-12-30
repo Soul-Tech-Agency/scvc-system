@@ -1435,6 +1435,7 @@ impl UnitOfWork for FakeFinance {
             suggested_partner_numbers: _,
             service,
             shareholder,
+            forgotten_encontros,
             mut actions,
             events,
             inbox,
@@ -1767,6 +1768,27 @@ impl UnitOfWork for FakeFinance {
             Some(derived) => settled_salary_events(&state, derived, &settled),
             None => Vec::new(),
         };
+        if let Some((company_id, partner_id)) = forgotten_encontros {
+            let theirs: Vec<Uuid> = state
+                .settlements
+                .iter()
+                .filter(|settlement| settlement.company_id() == company_id)
+                .filter(|settlement| {
+                    state.titles.iter().any(|title| {
+                        title.id() == settlement.title_id()
+                            && title.partner_id() == Some(partner_id)
+                    })
+                })
+                .filter_map(|settlement| settlement.offset_id())
+                .collect();
+            for offset in state.offsets.iter_mut().filter(|offset| {
+                theirs.contains(&offset.id())
+                    && offset.purpose()
+                        == crate::enterprise::value_objects::offset_purpose::OffsetPurpose::Encontro
+            }) {
+                offset.forget_reasons();
+            }
+        }
         state.actions.extend(actions);
         state.events.extend(events);
         state.events.extend(settled_events);

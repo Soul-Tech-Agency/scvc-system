@@ -54,7 +54,8 @@ pub struct EncontroSideData {
     title_id: Uuid,
     #[schema(example = "payable")]
     kind: &'static str,
-    description: String,
+    /// `null` for who lacks `title:read`
+    description: Option<String>,
     installment_number: i16,
     settlement_id: Uuid,
 }
@@ -67,9 +68,11 @@ pub struct EncontroData {
     settled_on: NaiveDate,
     reason: Option<String>,
     partner_id: Uuid,
+    /// `null` without `title:read` and `partner:read`
     partner_name: Option<String>,
     payable: EncontroSideData,
     receivable: EncontroSideData,
+    /// `null` for who lacks `title:read`
     created_by_name: Option<String>,
     created_at: DateTime<Utc>,
 }
@@ -128,13 +131,13 @@ impl From<RegisterEncontroResponse> for EncontroBody {
     request_body = RegisterEncontroBody,
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the encontro the first request saved; nothing is saved", body = EncontroBody),
-        (status = 201, description = "The encontro: one offset (`encontro`) and one settlement on each of the two installments; no account and no transaction", body = EncontroBody),
+        (status = 201, description = "The encontro: one offset (`encontro`) and one settlement on each of the two installments; no account and no transaction. Without `title:read` the descriptions, `created_by_name` and `partner_name` are `null`; `partner_name` also needs `partner:read`", body = EncontroBody),
         (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create`, or an integration key; or, for who isn't an owner, a sócio's accounts, or a payable of his own, of an integration or of unknown author created at or after the receivable (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such title or installment in the company, or the title was removed (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such title or installment in the company, the title was removed, or it is a payroll title the caller can't see (`not_found`)", body = ErrorBody),
         (status = 409, description = "A title changed since its `version` or at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "`invalid` (amount, date, reason); `encontro_title_kinds`, `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch`, `encontro_partner_purged`, `title_has_reimbursement`, `settlement_exceeds_installment`, `period_closed`; `idempotency_key_reused`", body = ErrorBody),
+        (status = 422, description = "`invalid` (amount, date, reason); `encontro_title_kinds`, `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch`, `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement`, `settlement_exceeds_installment`, `period_closed`; `idempotency_key_reused`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

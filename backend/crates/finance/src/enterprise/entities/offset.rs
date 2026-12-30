@@ -112,6 +112,8 @@ pub fn exceeds_open() -> DomainError {
     }
 }
 
+pub const FORGOTTEN_REASON: &str = "Removido a pedido do titular";
+
 pub struct PlannedOffset {
     pub offset: Offset,
     pub settlements: Vec<Settlement>,
@@ -582,6 +584,14 @@ impl Offset {
             self.deleted_at = Some(at);
             self.reversed_by = Some(by);
             self.reversal_reason = Some(reason.into_string());
+        }
+    }
+
+    /// ADR 0048 D9.1: the typed texts go when the partner asks to be forgotten; nothing else does.
+    pub fn forget_reasons(&mut self) {
+        self.reason = Some(FORGOTTEN_REASON.to_string());
+        if self.reversal_reason.is_some() {
+            self.reversal_reason = Some(FORGOTTEN_REASON.to_string());
         }
     }
 
