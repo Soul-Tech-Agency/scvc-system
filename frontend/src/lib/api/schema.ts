@@ -41495,7 +41495,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A sale item uses it (`fixation_in_use`), its receivable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or its receivable has a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`) */
+            /** @description Its receivable has settlements (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or its receivable has a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`, only when no load uses it); a paid percentage commission of a load it priced refuses with `title_has_settlements` */
             422: {
                 headers: {
                     [name: string]: unknown;

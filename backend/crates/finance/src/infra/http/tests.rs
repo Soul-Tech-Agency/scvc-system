@@ -4972,7 +4972,7 @@ async fn the_receivables_of_the_fixations_always_equal_the_value_of_the_items_th
         .await;
     assert_eq!(
         (cannot, cannot_code.as_str()),
-        (StatusCode::UNPROCESSABLE_ENTITY, "fixation_in_use")
+        (StatusCode::UNPROCESSABLE_ENTITY, "title_has_settlements")
     );
     let canceled = api.ok(Method::GET, &format!("/sales/{second}"), None).await;
     assert_eq!(canceled["data"]["status"], "canceled");

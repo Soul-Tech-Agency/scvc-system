@@ -252,14 +252,14 @@ async fn a_member_cannot_reverse_money_in_a_closed_month() {
 }
 
 #[tokio::test]
-async fn a_fixation_with_a_reversed_share_is_kept_for_its_history() {
+async fn a_fixation_whose_loads_were_all_undone_goes_and_its_receivable_stays() {
     let kit = Kit::new();
     let contract = to_be_fixed(&kit);
     let fixation = kit.fixation(&contract, 600, 13_000, "2026-03-10");
     let sale = delivered(&kit, &contract, 900).await;
     cancel(&kit, &sale).await.unwrap();
 
-    let refused = RemoveFixationUseCase::new(kit.repositories.clone())
+    RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
             &kit.owner(),
             RemoveFixationRequest {
@@ -268,18 +268,16 @@ async fn a_fixation_with_a_reversed_share_is_kept_for_its_history() {
             },
         )
         .await
-        .map(|_| ());
+        .unwrap();
 
-    assert!(
-        matches!(
-            refused,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "title_has_offset_history",
-                ..
-            }))
-        ),
-        "{refused:?}"
-    );
+    assert!(kit.store.state().fixations.is_empty());
+    let receivable = kit
+        .store
+        .live_titles()
+        .into_iter()
+        .find(|title| title.origin() == TitleOrigin::Fixation(fixation.id()))
+        .unwrap();
+    assert_eq!(receivable.open_amount(), 0);
 }
 
 #[tokio::test]

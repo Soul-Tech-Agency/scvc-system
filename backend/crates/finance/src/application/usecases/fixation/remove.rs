@@ -4,13 +4,21 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::fixation_json;
-use crate::application::repositories::traits::unit_of_work::Changes;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::brokerage::{
+    Book, books_json, brokers, contract_sale_delivery, move_deliveries, settle_books, write_books,
+};
 use crate::application::usecases::commercial::title_of;
-use crate::application::usecases::{Repositories, rule};
+use crate::application::usecases::not_charged::origin_guard::settled_refusal;
+use crate::application::usecases::reversal::{asked_by, reverse_title};
+use crate::application::usecases::{Ports, Repositories};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
-use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::entities::sale::Sale;
+use crate::enterprise::entities::title::{Title, title_has_settlements};
+use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::reopen_reason::ReopenReason;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct RemoveFixationRequest {
@@ -25,11 +33,15 @@ pub struct RemoveFixationResponse {
 
 pub struct RemoveFixationUseCase {
     repositories: Repositories,
+    ports: Ports,
 }
 
 impl RemoveFixationUseCase {
-    pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
     }
 
     pub async fn handle(
@@ -58,12 +70,6 @@ impl RemoveFixationUseCase {
             .get(&fixation.id())
             .copied()
             .unwrap_or(0);
-        if used > 0 {
-            return Err(rule(
-                "fixation_in_use",
-                "Esta fixação já precificou vendas e não pode ser apagada.",
-            ));
-        }
         let title = title_of(
             &self.repositories,
             actor.company_id(),
@@ -80,30 +86,48 @@ impl RemoveFixationUseCase {
             .map(|share| share.reversed)
             .sum();
         if let Some(settled) = title.as_ref().filter(|title| title.settled() > reversed) {
-            return Err(
-                crate::application::usecases::not_charged::origin_guard::settled_refusal(
-                    &self.repositories,
-                    actor.company_id(),
-                    &[settled.id()],
-                    title_has_settlements(),
-                )
-                .await,
-            );
+            return Err(settled_refusal(
+                &self.repositories,
+                actor.company_id(),
+                &[settled.id()],
+                title_has_settlements(),
+            )
+            .await);
         }
-        if let Some(title) = &title
-            && self
-                .repositories
-                .settlements
-                .has_offset_history(actor.company_id(), title.id())
-                .await?
-        {
+        let history = match &title {
+            Some(title) => {
+                self.repositories
+                    .settlements
+                    .has_offset_history(actor.company_id(), title.id())
+                    .await?
+            }
+            None => false,
+        };
+        let open = title.as_ref().map_or(0, Title::open_amount);
+        if used == 0 && history && open > 0 {
             return Err(crate::application::usecases::title::purge::title_has_offset_history());
         }
+        let keeps_title = used > 0 || history;
         let contract = self
             .repositories
             .contracts
             .find(actor.company_id(), fixation.contract_id())
             .await?;
+
+        let (sales, books) = match &contract {
+            Some(contract) if used > 0 => self.release_loads(actor, contract, &fixation).await?,
+            _ => (Vec::new(), Vec::new()),
+        };
+        let mut after = json!({ "reason": reason.as_ref().map(ReopenReason::as_str) });
+        if let Some(object) = after.as_object_mut() {
+            if !sales.is_empty() {
+                let ids: Vec<Uuid> = sales.iter().map(Sale::id).collect();
+                object.insert("released_sale_ids".to_string(), json!(ids));
+            }
+            if !books.is_empty() {
+                object.insert("commissions".to_string(), books_json(&books));
+            }
+        }
 
         let mut changes = Changes::audited(
             ActionPerformed::new(actor, "finance.fixation.remove", "fixation", fixation.id())
@@ -111,27 +135,43 @@ impl RemoveFixationUseCase {
                     "fixation": fixation_json(&fixation),
                     "title_id": title.as_ref().map(|title| title.id()),
                 }))
-                .after(json!({ "reason": reason.as_ref().map(ReopenReason::as_str) }))
+                .after(after)
                 .personal_fields(["/reason"])
-                .subject_ids(contract.as_ref().map(Contract::partner_id)),
+                .subject_ids(
+                    contract
+                        .as_ref()
+                        .map(Contract::partner_id)
+                        .into_iter()
+                        .chain(brokers(&books)),
+                ),
         );
-        if let Some(title) = &title {
+        if keeps_title {
+            if let Some(title) = title.filter(|_| open > 0)
+                && let Some(sale) = sales.first()
+            {
+                let cause = asked_by(actor, ReversalReason::FixationReleased);
+                let part = Some((open, fixation.fixed_on()));
+                reverse_title(title, cause, sale.id(), part, &mut changes)?;
+            }
+        } else if let Some(title) = title {
             crate::application::usecases::title::purge::audit_purged_links(
                 &self.repositories,
                 actor,
-                title,
+                &title,
                 &mut changes,
             )
             .await?;
             crate::application::usecases::shareholder::audit_purged_marks(
                 &self.repositories,
                 actor,
-                title,
+                &title,
                 &mut changes,
             )
             .await?;
+            changes.purged_titles.push(title);
         }
-        changes.purged_titles.extend(title);
+        write_books(&books, &mut changes);
+        changes.sales.extend(sales.into_iter().map(Stored::Changed));
         changes.deleted_fixations.push(fixation.clone());
         changes.touched_contracts.extend(contract);
         self.repositories
@@ -142,15 +182,81 @@ impl RemoveFixationUseCase {
 
         Ok(RemoveFixationResponse { data: fixation })
     }
+
+    /// The loads the fixation priced, sent back to waiting for a price, and the percentage
+    /// commissions on them, reversed and waiting again. Refused when one of those was paid.
+    async fn release_loads(
+        &self,
+        actor: &Actor,
+        contract: &Contract,
+        fixation: &Fixation,
+    ) -> Result<(Vec<Sale>, Vec<Book>), UseCaseError> {
+        let company_id = actor.company_id();
+        let on_value = self
+            .repositories
+            .brokerages
+            .current_of(company_id, &[contract.id()])
+            .await?
+            .iter()
+            .any(|brokerage| matches!(brokerage.rate(), CommissionRate::Percentage(_)));
+        let mut released = Vec::new();
+        let mut origins = Vec::new();
+        let mut earned = Vec::new();
+        for mut sale in self
+            .repositories
+            .sales
+            .of_contract(company_id, contract.id())
+            .await?
+        {
+            let priced = sale.items().iter().any(|item| {
+                item.fixation_id() == Some(fixation.id()) && sale.stands(item.allocation_id())
+            });
+            if !priced {
+                continue;
+            }
+            sale.release_fixation(fixation.id());
+            if on_value {
+                let delivery = contract_sale_delivery(&sale, contract.id());
+                origins.extend(std::iter::once(delivery.origin).chain(delivery.alternate));
+                earned.push((contract.clone(), delivery));
+            }
+            released.push(sale);
+        }
+        if origins.is_empty() {
+            return Ok((released, Vec::new()));
+        }
+        let cause = asked_by(actor, ReversalReason::FixationReleased);
+        let mut books = move_deliveries(
+            &self.repositories,
+            company_id,
+            &origins,
+            Some(cause),
+            &earned,
+        )
+        .await?;
+        for book in &books {
+            if origins.iter().any(|origin| book.overpaid_on(*origin)) {
+                let payable: Vec<Uuid> = book.payable().map(Title::id).into_iter().collect();
+                return Err(settled_refusal(
+                    &self.repositories,
+                    company_id,
+                    &payable,
+                    title_has_settlements(),
+                )
+                .await);
+            }
+        }
+        settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
+        Ok((released, books))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
-
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, sacks};
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
+    use crate::enterprise::value_objects::commercial_status::CommercialStatus;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
@@ -172,7 +278,7 @@ mod tests {
         let contract = contract(&kit);
         let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
 
-        RemoveFixationUseCase::new(kit.repositories.clone())
+        RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.member(&["fixation:delete"]),
                 RemoveFixationRequest {
@@ -192,7 +298,7 @@ mod tests {
         let contract = contract(&kit);
         let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
 
-        RemoveFixationUseCase::new(kit.repositories.clone())
+        RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.owner(),
                 RemoveFixationRequest {
@@ -212,7 +318,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_fixation_a_sale_uses_is_kept() {
+    async fn removing_a_fixation_sends_its_load_back_to_waiting_for_a_price() {
         let kit = Kit::new();
         let contract = contract(&kit);
         let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
@@ -234,21 +340,22 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(matches!(
-            RemoveFixationUseCase::new(kit.repositories.clone())
-                .handle(
-                    &kit.owner(),
-                    RemoveFixationRequest {
-                        id: fixation.id(),
-                        reason: None,
-                    }
-                )
-                .await,
-            Err(UseCaseError::Domain(DomainError::Rule {
-                code: "fixation_in_use",
-                ..
-            }))
-        ));
+        RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RemoveFixationRequest {
+                    id: fixation.id(),
+                    reason: None,
+                },
+            )
+            .await
+            .unwrap();
+
+        let state = kit.store.state();
+        assert!(state.fixations.is_empty());
+        assert_eq!(state.sales[0].status(), CommercialStatus::Pending);
+        assert_eq!(state.sales[0].unpriced_quantity(), sacks(50));
+        assert!(state.titles.iter().all(|title| title.open_amount() == 0));
     }
 
     #[tokio::test]
@@ -257,7 +364,7 @@ mod tests {
         let contract = contract(&kit);
         let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
 
-        RemoveFixationUseCase::new(kit.repositories.clone())
+        RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .handle(
                 &kit.owner(),
                 RemoveFixationRequest {
@@ -285,7 +392,7 @@ mod tests {
         let kit = Kit::new();
 
         assert!(matches!(
-            RemoveFixationUseCase::new(kit.repositories.clone())
+            RemoveFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
                 .handle(
                     &kit.member(&["fixation:create"]),
                     RemoveFixationRequest {

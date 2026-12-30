@@ -1102,7 +1102,7 @@ async fn a_new_buyer_reverses_a_shares_receivable_and_creates_the_share_again_in
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_whole_reverted_load_still_counts_in_its_contract(pool: PgPool) {
+async fn a_whole_reverted_load_leaves_its_contract(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let contract = pg.contract(Pricing::Fixed(12_000)).await;
     let sale = pg.sale(sacks(100)).await;
@@ -1132,7 +1132,7 @@ async fn a_whole_reverted_load_still_counts_in_its_contract(pool: PgPool) {
         .await;
 
     assert_eq!(undone.sale.status(), CommercialStatus::Reverted);
-    assert_eq!(pg.delivered(&contract).await, sacks(100));
+    assert_eq!(pg.delivered(&contract).await, 0);
 }
 
 async fn commissions_of_sales(pool: &PgPool) -> Vec<(String, String, Option<i64>)> {

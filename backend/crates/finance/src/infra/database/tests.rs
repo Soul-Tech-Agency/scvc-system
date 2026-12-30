@@ -596,7 +596,7 @@ async fn allocating_a_sale_and_removing_its_fixation_at_once_never_leaves_a_pric
     pg.categories().await;
     let owner = pg.owner();
     let update = UpdateSaleUseCase::new(pg.repositories.clone(), pg.ports());
-    let remove = RemoveFixationUseCase::new(pg.repositories.clone());
+    let remove = RemoveFixationUseCase::new(pg.repositories.clone(), pg.ports());
 
     for round in 0..ROUNDS {
         let contract = pg.sale_contract(1_000);
@@ -681,9 +681,8 @@ async fn allocating_a_sale_and_removing_its_fixation_at_once_never_leaves_a_pric
             allocated.as_ref().map(|_| ()),
             removed.as_ref().map(|_| ()),
         );
-        assert_eq!(
-            priced_items > 0,
-            receivables > 0,
+        assert!(
+            priced_items == 0 || receivables > 0,
             "round {round}: item without receivable"
         );
         assert!(

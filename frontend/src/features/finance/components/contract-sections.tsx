@@ -2,7 +2,7 @@
 
 import { Split } from "lucide-react";
 import Link from "next/link";
-import { useId, type ReactNode, type RefObject } from "react";
+import { type ReactNode, type RefObject } from "react";
 
 import { DateTime, EmptyValue, Money } from "@/components/shared/formatted-values";
 import { LoadingState } from "@/components/shared/loading-state";
@@ -47,7 +47,6 @@ export const SECTION_TEXTS = {
   noFixations: "Nenhuma fixação ainda.",
   noDeliveries: "Nenhuma entrega ainda.",
   noLinks: "Nenhuma ligação.",
-  fixationUsed: "Uma venda usa esta fixação.",
   register: "Registrar fixação",
   splitTicket: "Dividir ticket",
   planning: "A ligação é só de planejamento: não muda estoque, compras, vendas nem contas.",
@@ -252,8 +251,6 @@ function RemoveFixationButton({
   wide: boolean;
   onRemove: () => void;
 }) {
-  const hintId = useId();
-  const used = fixation.used_quantity > 0;
   return (
     <span className={cn("inline-flex flex-col gap-1", wide ? "items-stretch" : "items-end")}>
       <Button
@@ -261,20 +258,10 @@ function RemoveFixationButton({
         variant={wide ? "outline" : "ghost"}
         size={wide ? "default" : "sm"}
         aria-label={`Remover a fixação de ${formatCalendarDate(fixation.fixed_on)}`}
-        aria-disabled={used || undefined}
-        aria-describedby={used ? hintId : undefined}
-        onClick={() => {
-          if (!used) onRemove();
-        }}
-        className={cn(used && "cursor-not-allowed opacity-60")}
+        onClick={onRemove}
       >
         Remover
       </Button>
-      {used ? (
-        <span id={hintId} className="text-xs text-muted-foreground">
-          {SECTION_TEXTS.fixationUsed}
-        </span>
-      ) : null}
     </span>
   );
 }

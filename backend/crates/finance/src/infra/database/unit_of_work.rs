@@ -1542,7 +1542,10 @@ async fn delete_fixation(
          WHERE f.id = $1 AND f.company_id = $2
            AND NOT EXISTS (
              SELECT 1 FROM finance.sale_items i JOIN finance.sales s ON s.id = i.sale_id
-             WHERE i.fixation_id = f.id AND s.status <> 'canceled')",
+             WHERE i.fixation_id = f.id AND s.status <> 'canceled'
+               AND (s.status <> 'reverted' OR EXISTS (
+                 SELECT 1 FROM finance.sale_allocations a
+                 WHERE a.id = i.allocation_id AND a.ended_at IS NULL AND a.quantity < s.quantity)))",
     )
     .bind(fixation.id())
     .bind(fixation.company_id())
