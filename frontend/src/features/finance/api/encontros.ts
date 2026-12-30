@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { api, dataOf } from "@/lib/api/client";
@@ -28,10 +28,17 @@ function refreshAfterEncontro(queryClient: QueryClient) {
 }
 
 export function useEncontroCandidates(titleId: string, enabled: boolean) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: candidatesKey(titleId),
-    queryFn: async ({ signal }) =>
-      dataOf(await api.GET("/titles/{id}/encontro-candidates", { params: { path: { id: titleId } }, signal })).data,
+    queryFn: async ({ signal, pageParam }) =>
+      dataOf(
+        await api.GET("/titles/{id}/encontro-candidates", {
+          params: { path: { id: titleId }, query: { page: pageParam } },
+          signal,
+        }),
+      ),
+    initialPageParam: 1,
+    getNextPageParam: ({ meta }) => (meta.page * meta.per_page < meta.total ? meta.page + 1 : undefined),
     enabled,
     staleTime: 0,
     retry: false,
@@ -41,7 +48,7 @@ export function useEncontroCandidates(titleId: string, enabled: boolean) {
 export function useRegisterEncontro(titleId: string) {
   const queryClient = useQueryClient();
   const keyOf = useRegisterKeys(REGISTER_ENCONTRO_PATH);
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: ({ answerLost, ...body }: RegisterEncontroBody & { answerLost?: boolean }) =>
       keyOf(titleId).send(async (key) => {
         const result = await api.POST(REGISTER_ENCONTRO_PATH, {
@@ -57,6 +64,7 @@ export function useRegisterEncontro(titleId: string) {
       return refreshPermissionsOnForbidden(queryClient, error);
     },
   });
+  return { ...mutation, renew: () => keyOf(titleId).renew() };
 }
 
 export function useReverseEncontro() {

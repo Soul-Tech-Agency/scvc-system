@@ -3,6 +3,9 @@ use chrono::Utc;
 use shared_kernel::RepositoryError;
 use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::idempotency::CLAIMED;
+use uuid::Uuid;
+
+use crate::enterprise::entities::offset::{Offset, OffsetRecord};
 
 use super::contract_repository::highest_sequence;
 use super::employee_payment_repository::{registered_salary_month, stored_lines};
@@ -1786,7 +1789,28 @@ impl UnitOfWork for FakeFinance {
                     && offset.purpose()
                         == crate::enterprise::value_objects::offset_purpose::OffsetPurpose::Encontro
             }) {
-                offset.forget_reasons();
+                let forgotten =
+                    || crate::enterprise::entities::offset::FORGOTTEN_REASON.to_string();
+                let replaced = Offset::restore(OffsetRecord {
+                    id: offset.id(),
+                    company_id: offset.company_id(),
+                    purpose: offset.purpose(),
+                    contract_id: offset.contract_id(),
+                    sale_id: offset.sale_id(),
+                    amount: offset.amount(),
+                    settled_on: offset.settled_on(),
+                    created_at: offset.created_at(),
+                    deleted_at: offset.deleted_at(),
+                    reason: Some(forgotten()),
+                    created_by: offset.created_by(),
+                    reversed_by: offset.reversed_by(),
+                    reversal_reason: offset.reversal_reason().map(|_| forgotten()),
+                    intercompany_settlement_id: offset.intercompany_settlement_id(),
+                    reason_code: offset.reason_code(),
+                });
+                if let Ok(replaced) = replaced {
+                    *offset = replaced;
+                }
             }
         }
         state.actions.extend(actions);

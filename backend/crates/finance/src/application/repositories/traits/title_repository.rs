@@ -92,6 +92,9 @@ pub struct TitleFilter {
     pub q: Option<String>,
     /// Only the titles with a live "Não cobrar" (#140 A2.6).
     pub not_charged: bool,
+    /// Only the titles an encontro accepts (ADR 0048 D2.2): no payroll, withheld tax,
+    /// inter-company, monthly withholding, reimbursement or "Pago em nome do sócio" mark.
+    pub offsettable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +112,13 @@ pub trait TitleRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<TitleAuthor>, RepositoryError>;
+
+    /// The known authors of the titles; one with none is left out.
+    async fn authors(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, TitleAuthor>, RepositoryError>;
 
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError>;
 

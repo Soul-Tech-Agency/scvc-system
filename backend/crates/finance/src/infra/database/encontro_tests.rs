@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::{Datelike, Duration, NaiveDate};
 use shared_kernel::events::{ActionPerformed, InboxEntry};
-use shared_kernel::{Caller, RepositoryError, UseCaseError};
+use shared_kernel::{Caller, PageRequest, RepositoryError, UseCaseError};
 use std::sync::Arc;
 
 use sqlx::PgPool;
@@ -12,8 +12,8 @@ use super::testing::migrate;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::encontro::{
-    EncontroSideInput, ForgetEncontroReasonsUseCase, RegisterEncontroRequest,
-    RegisterEncontroResponse, RegisterEncontroUseCase,
+    EncontroCandidatesUseCase, EncontroSideInput, ForgetEncontroReasonsUseCase,
+    RegisterEncontroRequest, RegisterEncontroResponse, RegisterEncontroUseCase,
 };
 use crate::application::usecases::fixtures::Kit;
 use crate::application::usecases::not_charged::reverse::{
@@ -22,6 +22,7 @@ use crate::application::usecases::not_charged::reverse::{
 use crate::application::usecases::settlement::register::{
     RegisterSettlementRequest, RegisterSettlementUseCase,
 };
+use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -256,7 +257,7 @@ async fn a_month_closed_between_the_check_and_the_lock_refuses_the_encontro(pool
 
     let result = register(&repositories, &kit, &payable, &receivable).await;
 
-    assert!(result.is_err());
+    assert!(matches!(result, Err(UseCaseError::PeriodClosed { .. })));
     let written: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM finance.offsets)
               + (SELECT count(*) FROM finance.settlements)",
@@ -281,9 +282,10 @@ async fn a_purged_partner_loses_the_typed_reason_of_his_encontros_only(pool: PgP
             .await
             .unwrap()
     };
+    let system = kit.system();
     let run = |partner_id| {
         forget.handle(
-            &kit.system(),
+            &system,
             partner_id,
             InboxEntry {
                 event_id: Uuid::now_v7(),
@@ -333,11 +335,51 @@ async fn a_month_closed_between_the_check_and_the_lock_refuses_the_reversal(pool
         )
         .await;
 
-    assert!(result.is_err());
+    assert!(matches!(result, Err(UseCaseError::PeriodClosed { .. })));
     let reversed: i64 =
         sqlx::query_scalar("SELECT count(*) FROM finance.offsets WHERE deleted_at IS NOT NULL")
             .fetch_one(&pool)
             .await
             .unwrap();
     assert_eq!(reversed, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn both_accounts_are_still_read_after_the_reversal(pool: PgPool) {
+    let kit = Kit::new();
+    let (repositories, payable, receivable) = seeded(&pool, &kit).await;
+    let owner = kit.owner();
+    let candidates = EncontroCandidatesUseCase::new(repositories.clone(), kit.ports.clone())
+        .handle(&owner, payable.id(), PageRequest::new(None, None).unwrap())
+        .await
+        .unwrap();
+    assert_eq!((candidates.total, candidates.candidates.len()), (1, 1));
+    let saved = register(&repositories, &kit, &payable, &receivable)
+        .await
+        .unwrap();
+    let get = GetTitleUseCase::new(repositories.clone(), kit.ports.clone());
+    let live = get
+        .handle(&owner, GetTitleRequest { id: payable.id() })
+        .await
+        .unwrap();
+    ReverseOffsetUseCase::new(repositories.clone(), kit.ports.clone())
+        .for_title(Some(payable.id()))
+        .handle(
+            &owner,
+            ReverseOffsetRequest {
+                id: saved.offset.id(),
+                reason: "Acordo desfeito pelo parceiro".to_string(),
+                version: live.data.title.version(),
+            },
+        )
+        .await
+        .unwrap();
+
+    for id in [payable.id(), receivable.id()] {
+        let read = get.handle(&owner, GetTitleRequest { id }).await.unwrap();
+
+        assert_eq!(read.encontros.len(), 1);
+        assert!(read.encontros[0].reversed.is_some());
+        assert_eq!(read.data.title.settled(), 0);
+    }
 }

@@ -115,6 +115,9 @@ pub struct InstallmentData {
     overdue: bool,
     /// Who paid it and will be paid back: `open` is owed to them (ADR 0053)
     reimbursement: Option<InstallmentReimbursementData>,
+    /// The part of `settled_money` settled by an encontro de contas
+    #[schema(required = false)]
+    encontro: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -225,6 +228,9 @@ pub struct TitleData {
     settled_amount: i64,
     /// The live "Não cobrado" / "Perdoado pelo credor" (#140)
     not_charged_amount: i64,
+    /// The part of `settled_amount` settled by an encontro de contas
+    #[schema(required = false)]
+    encontro_amount: i64,
     /// "Estornado": what a reversal took back, in part or in full. `amount` = `settled_amount` +
     /// `not_charged_amount` + `reversed_amount` + `open_amount`
     reversed_amount: i64,
@@ -296,6 +302,7 @@ impl TitleData {
             amount: title.amount(),
             settled_amount: title.settled() - not_charged - reversed,
             not_charged_amount: not_charged,
+            encontro_amount: labels.encontro_share(title.id(), None),
             reversed_amount: reversed,
             open_amount: title.open_amount(),
             status: status.to_string(),
@@ -317,6 +324,7 @@ impl TitleData {
                         settled: installment.settled(),
                         settled_money: installment.settled() - not_charged - reversed,
                         not_charged,
+                        encontro: labels.encontro_share(title.id(), Some(installment.number())),
                         reversed,
                         open: installment.open(),
                         status: installment_status(installment, reversed).to_string(),

@@ -4,6 +4,11 @@ import type { TitleKind } from "./labels";
 
 export const ENCONTRO_LABEL = "Encontro de contas";
 
+export const ENCONTRO_SETTLED: Readonly<Record<TitleKind, string>> = {
+  payable: "Pago por encontro de contas",
+  receivable: "Recebido por encontro de contas",
+};
+
 export const ENCONTRO_DIALOG_TEXTS = {
   title: (partner: string) => `Encontro de contas com ${partner}`,
   thisTitle: (description: string, installment: number, open: number) =>
@@ -24,6 +29,7 @@ export const ENCONTRO_DIALOG_TEXTS = {
   reason: "Motivo",
   reasonHelper: "Obrigatório. Diga o que foi combinado. Não escreva dados pessoais.",
   check: "Conferir",
+  loadMore: "Carregar mais contas",
   loading: "Carregando…",
   reviewTitle: "Confira antes de registrar",
   sideLabel: { payable: "Conta a pagar", receivable: "Conta a receber" } as Readonly<Record<TitleKind, string>>,

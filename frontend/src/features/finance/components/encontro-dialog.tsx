@@ -28,13 +28,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
-import { LOST_ANSWER_CODE, isEarlierRecordError } from "@/lib/api/register-key";
+import {
+  LOST_ANSWER_CODE,
+  REGISTER_AS_NEW_LABEL,
+  isEarlierRecordError,
+  isFirstAnswerLost,
+} from "@/lib/api/register-key";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
-import { useEncontroCandidates, useRegisterEncontro, type EncontroCandidate } from "../api/encontros";
+import {
+  useEncontroCandidates,
+  useRegisterEncontro,
+  type EncontroCandidate,
+  type RegisterEncontroBody,
+} from "../api/encontros";
 import { refreshTitleQueries, type TitleDetail } from "../api/titles";
 import {
   ENCONTRO_DIALOG_TEXTS as TEXTS,
@@ -59,7 +69,11 @@ const FIELD_OF: Readonly<Record<string, keyof EncontroFormInput>> = {
   period_closed: "date",
 };
 
-type Problem = { message: string; action: "close" | "refresh" | null };
+type Problem = { message: string; action: "close" | "refresh" | "lost" | "another" | null };
+
+type ReviewSide = { side: TitleKind; description: string; installment: number; open: number };
+
+type Sent = { body: RegisterEncontroBody; sides: readonly ReviewSide[] };
 
 const keyOf = (candidate: EncontroCandidate) => `${candidate.title_id}:${candidate.installment_number}`;
 
@@ -67,6 +81,7 @@ function EncontroForm({
   title,
   kind,
   candidates,
+  more,
   register,
   onRefresh,
   onClose,
@@ -75,6 +90,7 @@ function EncontroForm({
   title: TitleDetail;
   kind: TitleKind;
   candidates: readonly EncontroCandidate[];
+  more: { available: boolean; pending: boolean; load: () => void };
   register: ReturnType<typeof useRegisterEncontro>;
   onRefresh: () => Promise<unknown>;
   onClose: () => void;
@@ -83,13 +99,13 @@ function EncontroForm({
   const isOwner = useIsOwner();
   const formId = useId();
   const [today] = useState(() => todayInBrasilia());
-  const [sent, setSent] = useState<EncontroFormValues | null>(null);
+  const [sent, setSent] = useState<Sent | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [answerLost, setAnswerLost] = useState(false);
   const installments = title.installments.filter((installment) => installment.open > 0);
   const locked = (candidate: EncontroCandidate) => candidate.owner_reason !== null && !isOwner;
   const selectable = candidates.filter((candidate) => !locked(candidate));
-  const onlyOne = selectable.length === 1 ? selectable[0] : null;
+  const onlyOne = !more.available && selectable.length === 1 ? selectable[0] : null;
   const first = installments[0];
   const installmentOf = (number: string) => installments.find((each) => String(each.number) === number) ?? first;
   const candidateOf = (key: string) => candidates.find((each) => keyOf(each) === key) ?? null;
@@ -118,8 +134,6 @@ function EncontroForm({
     name: ["installment", "candidate", "reason"],
   });
   const { maxAmount, floor } = limitsOf({ installment: installmentValue, candidate: candidateValue });
-  const mine = installmentOf(installmentValue);
-  const other = candidateOf(candidateValue);
   const busy = register.isPending;
 
   const suggestAmount = (installment: string, candidate: string) => {
@@ -141,12 +155,12 @@ function EncontroForm({
       return;
     }
     if (error.code === LOST_ANSWER_CODE) {
-      setAnswerLost(true);
-      setProblem({ message: error.message, action: null });
+      if (isFirstAnswerLost(error)) setAnswerLost(true);
+      setProblem({ message: error.message, action: "lost" });
       return;
     }
     if (isEarlierRecordError(error.code)) {
-      setProblem({ message: error.message, action: "close" });
+      setProblem({ message: error.message, action: "another" });
       return;
     }
     if (error.code === "conflict") {
@@ -160,25 +174,45 @@ function EncontroForm({
     setProblem({ message: error.message, action: "close" });
   };
 
-  const confirm = async () => {
-    if (!sent || !mine || !other) return;
-    setProblem(null);
-    const own = { title_id: title.id, installment_number: mine.number, version: title.version };
+  const otherKind: TitleKind = kind === "payable" ? "receivable" : "payable";
+
+  const check = (values: EncontroFormValues) => {
+    const installment = installmentOf(String(values.installment));
+    const candidate = candidateOf(values.candidate);
+    if (!installment || !candidate) return;
+    const own = { title_id: title.id, installment_number: installment.number, version: title.version };
     const theirs = {
-      title_id: other.title_id,
-      installment_number: other.installment_number,
-      version: other.version,
+      title_id: candidate.title_id,
+      installment_number: candidate.installment_number,
+      version: candidate.version,
     };
-    try {
-      await register.mutateAsync({
+    setProblem(null);
+    setSent({
+      body: {
         purpose: "encontro",
         payable: kind === "payable" ? own : theirs,
         receivable: kind === "payable" ? theirs : own,
-        amount: sent.amount,
-        settled_on: sent.settled_on,
-        reason: sent.reason,
-        answerLost,
-      });
+        amount: values.amount,
+        settled_on: values.settled_on,
+        reason: values.reason,
+      },
+      sides: [
+        { side: kind, description: title.description, installment: installment.number, open: installment.open },
+        {
+          side: otherKind,
+          description: candidate.description,
+          installment: candidate.installment_number,
+          open: candidate.open_amount,
+        },
+      ],
+    });
+  };
+
+  const confirm = async () => {
+    if (!sent) return;
+    setProblem(null);
+    try {
+      await register.mutateAsync({ ...sent.body, answerLost });
     } catch (error) {
       fail(error);
       return;
@@ -196,19 +230,11 @@ function EncontroForm({
     form.setValue("amount", null);
   };
 
-  const otherKind: TitleKind = kind === "payable" ? "receivable" : "payable";
-  const review =
-    sent && mine && other
-      ? [
-          { side: kind, description: title.description, installment: mine.number, open: mine.open },
-          {
-            side: otherKind,
-            description: other.description,
-            installment: other.installment_number,
-            open: other.open_amount,
-          },
-        ]
-      : null;
+  const registerAnother = () => {
+    register.renew();
+    setAnswerLost(false);
+    void refresh();
+  };
 
   return (
     <>
@@ -222,42 +248,44 @@ function EncontroForm({
                 {TEXTS.refresh}
               </Button>
             ) : null}
+            {problem.action === "lost" || problem.action === "another" ? (
+              <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={registerAnother}>
+                {REGISTER_AS_NEW_LABEL}
+              </Button>
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}
-      {review && sent ? (
+      {sent ? (
         <div className="flex flex-col gap-4 text-sm wrap-anywhere">
           <h3 className="font-medium">{TEXTS.reviewTitle}</h3>
-          <span className="text-2xl font-semibold tabular-nums">{formatMoney(sent.amount)}</span>
-          {review.map((side) => (
+          <span className="text-2xl font-semibold tabular-nums">{formatMoney(sent.body.amount)}</span>
+          {sent.sides.map((side) => (
             <dl key={side.side} className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
               <dt className="text-muted-foreground">{TEXTS.sideLabel[side.side]}</dt>
               <dd className="text-right">{TEXTS.sideLine(side.description, side.installment)}</dd>
               <dt className="text-muted-foreground">{TEXTS.openNow}</dt>
               <dd className="text-right tabular-nums">{formatMoney(side.open)}</dd>
               <dt className="text-muted-foreground">{TEXTS.openAfter}</dt>
-              <dd className="text-right tabular-nums">{formatMoney(side.open - sent.amount)}</dd>
+              <dd className="text-right tabular-nums">{formatMoney(side.open - sent.body.amount)}</dd>
             </dl>
           ))}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
             <dt className="text-muted-foreground">{TEXTS.date}</dt>
-            <dd className="text-right">{formatCalendarDate(sent.settled_on)}</dd>
+            <dd className="text-right">{formatCalendarDate(sent.body.settled_on)}</dd>
             <dt className="text-muted-foreground">{TEXTS.reason}</dt>
-            <dd className="text-right">{sent.reason}</dd>
+            <dd className="text-right">{sent.body.reason}</dd>
           </dl>
-          <p className="text-muted-foreground">{TEXTS.confirmation(sent.amount)}</p>
+          <p className="text-muted-foreground">{TEXTS.confirmation(sent.body.amount)}</p>
         </div>
       ) : null}
       <form
         id={formId}
         noValidate
-        hidden={review !== null}
+        hidden={sent !== null}
         onSubmit={(event) => {
           event.stopPropagation();
-          void form.handleSubmit((values) => {
-            setProblem(null);
-            setSent(values);
-          })(event);
+          void form.handleSubmit(check)(event);
         }}
       >
         <div className="flex flex-col gap-4">
@@ -325,6 +353,19 @@ function EncontroForm({
                     </label>
                   ))}
                 </RadioGroup>
+                {more.available ? (
+                  <PendingButton
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="self-start max-sm:h-11 max-sm:w-full"
+                    pending={more.pending}
+                    pendingLabel={TEXTS.loading}
+                    onClick={more.load}
+                  >
+                    {TEXTS.loadMore}
+                  </PendingButton>
+                ) : null}
                 {fieldState.error ? (
                   <FieldErrorMessage
                     id={`${formId}-candidate`}
@@ -377,11 +418,11 @@ function EncontroForm({
         </div>
       </form>
       <DialogFooter className="max-sm:flex-col-reverse max-sm:gap-2">
-        {problem?.action === "close" ? (
+        {problem?.action === "close" || problem?.action === "another" ? (
           <Button type="button" variant="outline" className="max-sm:h-11 max-sm:w-full" onClick={onClose}>
             {TEXTS.close}
           </Button>
-        ) : review ? (
+        ) : sent ? (
           <>
             <Button
               type="button"
@@ -389,11 +430,15 @@ function EncontroForm({
               disabled={busy}
               className="max-sm:h-11 max-sm:w-full"
               onClick={() => {
+                if (problem?.action === "lost") {
+                  onClose();
+                  return;
+                }
                 setProblem(null);
                 setSent(null);
               }}
             >
-              {TEXTS.back}
+              {problem?.action === "lost" ? TEXTS.close : TEXTS.back}
             </Button>
             <PendingButton
               type="button"
@@ -440,15 +485,19 @@ export function EncontroDialog({
   const queryClient = useQueryClient();
   const returnFocus = useReturnFocus(onCloseAutoFocus);
   const busy = register.isPending;
-  const close = () => onOpenChange(false);
+  const close = () => {
+    register.reset();
+    onOpenChange(false);
+  };
+  const list = candidates.data?.pages.flatMap((page) => page.data);
   const partner = title.partner_name ?? "";
   const first = title.installments.find((installment) => installment.open > 0);
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (busy && !next) return;
-        onOpenChange(next);
+        if (next) onOpenChange(true);
+        else if (!busy) close();
       }}
     >
       <DialogContent
@@ -462,15 +511,15 @@ export function EncontroDialog({
             {first ? TEXTS.thisTitle(title.description, first.number, first.open) : title.description}
           </DialogDescription>
         </DialogHeader>
-        {candidates.isError ? (
+        {candidates.isError && !list ? (
           <ErrorAlert message={errorMessage(candidates.error)} onRetry={() => void candidates.refetch()} />
-        ) : !candidates.data ? (
+        ) : !list ? (
           <div className="flex flex-col gap-2" aria-busy="true">
             <span className="sr-only">{TEXTS.loading}</span>
             <Skeleton className="h-16" />
             <Skeleton className="h-16" />
           </div>
-        ) : candidates.data.length === 0 ? (
+        ) : list.length === 0 && register.isIdle ? (
           <>
             <p className="font-medium">{TEXTS.emptyTitle}</p>
             <p className="text-sm text-muted-foreground">{TEXTS.emptyText[kind](partner)}</p>
@@ -484,7 +533,12 @@ export function EncontroDialog({
           <EncontroForm
             title={title}
             kind={kind}
-            candidates={candidates.data}
+            candidates={list}
+            more={{
+              available: candidates.hasNextPage,
+              pending: candidates.isFetchingNextPage,
+              load: () => void candidates.fetchNextPage(),
+            }}
             register={register}
             onRefresh={() => refreshTitleQueries(queryClient)}
             onClose={close}

@@ -40,6 +40,8 @@ pub struct NotChargedShare {
     pub installment_number: i16,
     pub amount: i64,
     pub reversed: i64,
+    /// The live `encontro` share; never part of `amount`.
+    pub encontro: i64,
 }
 
 #[async_trait]

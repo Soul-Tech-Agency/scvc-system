@@ -23,6 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useCan } from "@/lib/account/active-company-context";
 import { useActiveCompanyId, useCompanyWhileOpen } from "@/lib/active-company";
 import { errorMessage } from "@/lib/api/api-error";
+import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { usePageError } from "@/lib/page-hold";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -95,6 +96,7 @@ import { counterpartCompanyOf } from "../shared-accounts/intercompany";
 import { BOTH_SIDES_TEXTS, alsoSettledIn } from "../shared-accounts/texts";
 import { BrokerageContractLink, OriginLink, TitleOrigin, useOriginHref } from "./title-origin";
 import { TitleSalaryLines } from "./salary-advances";
+import { ENCONTRO_SETTLED } from "../lib/encontro-texts";
 import { useTitleEncontros } from "./title-encontros";
 import { useTitleNotCharged } from "./title-not-charged";
 import {
@@ -316,6 +318,20 @@ function PartnerValue({ title }: { title: TitleDetail }) {
   return <TextLink href={partnerPath(title.partner_id)}>{title.partner_name}</TextLink>;
 }
 
+function InstallmentMoney({ installment, kind }: { installment: Installment; kind: TitleKind }) {
+  const offset = installment.encontro ?? 0;
+  return (
+    <>
+      <Money value={installmentMoney(installment) - offset} />
+      {offset > 0 ? (
+        <span className="block text-xs text-muted-foreground">
+          {`${ENCONTRO_SETTLED[kind]}: ${formatMoney(offset)}`}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function InstallmentStatus({
   installment,
   kind,
@@ -327,7 +343,12 @@ function InstallmentStatus({
 }) {
   return (
     <span className="flex flex-wrap items-center gap-1.5">
-      <TitleStatusBadge status={installmentStatusOf(installment)} kind={kind} origin={origin} />
+      <TitleStatusBadge
+        status={installmentStatusOf(installment)}
+        kind={kind}
+        origin={origin}
+        offsetOnly={installment.encontro === installment.settled_money}
+      />
       {installment.overdue ? <OverdueBadge /> : null}
     </span>
   );
@@ -448,7 +469,7 @@ function InstallmentsSection({
                     <Money value={installment.amount} />
                   </TableCell>
                   <TableCell className="px-3 text-right">
-                    <Money value={installmentMoney(installment)} />
+                    <InstallmentMoney installment={installment} kind={kind} />
                   </TableCell>
                   {showNotCharged ? (
                     <TableCell className="px-3 text-right">
@@ -489,7 +510,7 @@ function InstallmentsSection({
                 </dd>
                 <dt className="text-muted-foreground">{settledLabel}</dt>
                 <dd className="text-right">
-                  <Money value={installmentMoney(installment)} />
+                  <InstallmentMoney installment={installment} kind={kind} />
                 </dd>
                 {showNotCharged ? (
                   <>
@@ -1012,7 +1033,12 @@ function TitleView({
         badges={
           <>
             <TitleKindBadge kind={kind} />
-            <TitleStatusBadge status={title.status} kind={kind} origin={title.origin} />
+            <TitleStatusBadge
+              status={title.status}
+              kind={kind}
+              origin={title.origin}
+              offsetOnly={title.encontro_amount === title.settled_amount}
+            />
             {notCharged.seal}
             {title.overdue ? <OverdueBadge /> : null}
           </>
@@ -1083,7 +1109,13 @@ function TitleView({
           {title.author ? <LabeledValue label="Criada por" value={authorText(title.author)} /> : null}
           <TitleSalaryLines title={title} />
           <LabeledValue label="Total" value={<Money value={title.amount} />} />
-          <LabeledValue label={texts.settledAmount} value={<Money value={title.settled_amount} />} />
+          <LabeledValue
+            label={texts.settledAmount}
+            value={<Money value={title.settled_amount - (title.encontro_amount ?? 0)} />}
+          />
+          {title.encontro_amount ? (
+            <LabeledValue label={ENCONTRO_SETTLED[kind]} value={<Money value={title.encontro_amount} />} />
+          ) : null}
           {notCharged.row}
           <LabeledValue label="Em aberto" value={<Money value={title.open_amount} />} />
         </LabeledValueList>

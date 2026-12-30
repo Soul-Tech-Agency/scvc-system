@@ -21,6 +21,7 @@ use crate::application::usecases::{
     Ports, Repositories, attempt_of, invalid, record_removed, require_system, rule,
 };
 use crate::enterprise::entities::offset::{EncontroDraft, Offset};
+use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{Title, title_has_reimbursement};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::offset_reason::check_encontro_reason;
@@ -42,6 +43,28 @@ pub const AFTER_TODAY: &str = "A data do acordo não pode ser depois de hoje.";
 pub const OWN_PAYABLE: &str = "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia.";
 pub const UNKNOWN_AUTHOR: &str = "Não se sabe quem lançou esta conta a pagar (ela é anterior a este controle). Este encontro de contas precisa ser feito por um dono da companhia.";
 pub const INTEGRATION_PAYABLE: &str = "Esta conta a pagar foi lançada por uma integração depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia.";
+
+/// ADR 0048 D4.2: who isn't an owner doesn't offset a payable he, an integration or nobody known
+/// created at or after the partner's debt.
+fn owner_reason(
+    actor: &Actor,
+    user_id: Uuid,
+    payable: &Title,
+    receivable: &Title,
+    author: Option<TitleAuthor>,
+) -> Option<OwnerReason> {
+    if actor.is_owner() || payable.created_at() < receivable.created_at() {
+        return None;
+    }
+    match author {
+        None => Some(OwnerReason::Unknown),
+        Some(TitleAuthor::Integration) => Some(OwnerReason::Integration),
+        Some(TitleAuthor::User(id) | TitleAuthor::Assistant(id)) if id == user_id => {
+            Some(OwnerReason::Own)
+        }
+        Some(_) => None,
+    }
+}
 
 /// The caller: a person who is an owner or holds `settlement:create`.
 pub fn authorize(actor: &Actor) -> Result<Uuid, UseCaseError> {
@@ -208,33 +231,6 @@ impl RegisterEncontroUseCase {
         Ok(partner_id)
     }
 
-    /// ADR 0048 D4.2: who isn't an owner doesn't offset a payable he, an integration or nobody
-    /// known created at or after the partner's debt.
-    async fn owner_reason(
-        &self,
-        actor: &Actor,
-        user_id: Uuid,
-        payable: &Title,
-        receivable: &Title,
-    ) -> Result<Option<OwnerReason>, UseCaseError> {
-        if actor.is_owner() || payable.created_at() < receivable.created_at() {
-            return Ok(None);
-        }
-        let author = self
-            .repositories
-            .titles
-            .author(actor.company_id(), payable.id())
-            .await?;
-        Ok(match author {
-            None => Some(OwnerReason::Unknown),
-            Some(TitleAuthor::Integration) => Some(OwnerReason::Integration),
-            Some(TitleAuthor::User(id) | TitleAuthor::Assistant(id)) if id == user_id => {
-                Some(OwnerReason::Own)
-            }
-            Some(_) => None,
-        })
-    }
-
     async fn save(
         &self,
         actor: &Actor,
@@ -271,10 +267,12 @@ impl RegisterEncontroUseCase {
         }
         let settings = self.repositories.settings.get(company_id).await?;
         check_shareholder(actor, settings.shareholder_ids().contains(&partner_id))?;
-        match self
-            .owner_reason(actor, user_id, &payable, &receivable)
-            .await?
-        {
+        let author = self
+            .repositories
+            .titles
+            .author(company_id, payable.id())
+            .await?;
+        match owner_reason(actor, user_id, &payable, &receivable, author) {
             Some(OwnerReason::Own) => return Err(owner_because(OWN_PAYABLE)),
             Some(OwnerReason::Unknown) => return Err(owner_because(UNKNOWN_AUTHOR)),
             Some(OwnerReason::Integration) => return Err(owner_because(INTEGRATION_PAYABLE)),
@@ -441,6 +439,13 @@ pub struct EncontroCandidate {
     pub owner_reason: Option<OwnerReason>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncontroCandidatePage {
+    pub candidates: Vec<EncontroCandidate>,
+    /// Accounts, not installments.
+    pub total: i64,
+}
+
 pub struct EncontroCandidatesUseCase {
     register: RegisterEncontroUseCase,
 }
@@ -452,11 +457,13 @@ impl EncontroCandidatesUseCase {
         }
     }
 
+    /// Paged by account, in the list's order; the number of queries doesn't grow with the page.
     pub async fn handle(
         &self,
         actor: &Actor,
         title_id: Uuid,
-    ) -> Result<Vec<EncontroCandidate>, UseCaseError> {
+        page: PageRequest,
+    ) -> Result<EncontroCandidatePage, UseCaseError> {
         let user_id = authorize(actor)?;
         actor.require("title:read")?;
         let company_id = actor.company_id();
@@ -478,52 +485,54 @@ impl EncontroCandidatesUseCase {
             }),
             partner_id: Some(partner_id),
             status: Some(TitleStatusFilter::Open),
+            offsettable: true,
             ..TitleFilter::default()
         };
+        let found = repositories
+            .titles
+            .list(company_id, &filter, today(), &page)
+            .await?;
+        let payable_ids: Vec<Uuid> = found
+            .items
+            .iter()
+            .chain(std::iter::once(&title))
+            .filter(|each| each.kind() == TitleKind::Payable)
+            .map(Title::id)
+            .collect();
+        let authors = repositories
+            .titles
+            .authors(company_id, &payable_ids)
+            .await?;
         let mut candidates = Vec::new();
-        for number in 1.. {
-            let page = PageRequest::new(Some(number), Some(100))?;
-            let found = repositories
-                .titles
-                .list(company_id, &filter, today(), &page)
-                .await?;
-            for other in &found.items {
-                match self.register.refusal(actor, other).await {
-                    Ok(_) => {}
-                    Err(error @ UseCaseError::Repository(_)) => return Err(error),
-                    Err(_) => continue,
-                }
-                let (payable, receivable) = match title.kind() {
-                    TitleKind::Payable => (&title, other),
-                    TitleKind::Receivable => (other, &title),
-                };
-                let owner_reason = self
-                    .register
-                    .owner_reason(actor, user_id, payable, receivable)
-                    .await?;
-                candidates.extend(
-                    other
-                        .installments()
-                        .iter()
-                        .filter(|installment| installment.open() > 0)
-                        .map(|installment| EncontroCandidate {
-                            title_id: other.id(),
-                            kind: other.kind(),
-                            description: other.description().to_string(),
-                            installment_number: installment.number(),
-                            due_on: installment.due_on(),
-                            open_amount: installment.open(),
-                            version: other.version(),
-                            earliest_on: issued_on(&title).max(issued_on(other)),
-                            owner_reason,
-                        }),
-                );
-            }
-            if i64::from(number) * 100 >= found.total {
-                break;
-            }
+        for other in &found.items {
+            let (payable, receivable) = match title.kind() {
+                TitleKind::Payable => (&title, other),
+                TitleKind::Receivable => (other, &title),
+            };
+            let author = authors.get(&payable.id()).copied();
+            let owner_reason = owner_reason(actor, user_id, payable, receivable, author);
+            candidates.extend(
+                other
+                    .installments()
+                    .iter()
+                    .filter(|installment| installment.open() > 0)
+                    .map(|installment| EncontroCandidate {
+                        title_id: other.id(),
+                        kind: other.kind(),
+                        description: other.description().to_string(),
+                        installment_number: installment.number(),
+                        due_on: installment.due_on(),
+                        open_amount: installment.open(),
+                        version: other.version(),
+                        earliest_on: issued_on(&title).max(issued_on(other)),
+                        owner_reason,
+                    }),
+            );
         }
-        Ok(candidates)
+        Ok(EncontroCandidatePage {
+            candidates,
+            total: found.total,
+        })
     }
 }
 
@@ -593,6 +602,14 @@ pub async fn title_encontros(
         Some(partner_id) => !ports.partners.exists(company_id, partner_id).await?,
         None => false,
     };
+    let offset_ids: Vec<Uuid> = settlements
+        .iter()
+        .filter_map(Settlement::offset_id)
+        .collect();
+    let offsets = repositories
+        .settlements
+        .offsets(company_id, &offset_ids)
+        .await?;
     let mut encontros = Vec::new();
     for mine in settlements
         .iter()
@@ -601,10 +618,9 @@ pub async fn title_encontros(
         let Some(offset_id) = mine.offset_id() else {
             continue;
         };
-        let offset = repositories
-            .settlements
-            .offset(company_id, offset_id)
-            .await?
+        let offset = offsets
+            .iter()
+            .find(|offset| offset.id() == offset_id)
             .ok_or(UseCaseError::NotFound("offset"))?;
         let other = settlements
             .iter()
@@ -1175,8 +1191,9 @@ mod tests {
         title: &Title,
     ) -> Result<Vec<EncontroCandidate>, UseCaseError> {
         EncontroCandidatesUseCase::new(kit.repositories.clone(), kit.ports.clone())
-            .handle(actor, title.id())
+            .handle(actor, title.id(), PageRequest::new(None, None).unwrap())
             .await
+            .map(|page| page.candidates)
     }
 
     #[tokio::test]

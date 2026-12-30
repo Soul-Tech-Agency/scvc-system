@@ -30,3 +30,10 @@ Every encontro of the title, live and reversed: date, amount, installment, the o
 Reason of 10 to 200 characters. Says both accounts open again. A purged partner: says the typed reason won't be kept. A closed month refuses.
 
 While an encontro is live, removing the account is disabled with "Estorne o encontro de contas antes.", and its settlement line has no "Estornar".
+
+## Lists, lost answers and amounts
+
+- Candidates come one page of accounts at a time; "Carregar mais contas" adds the next page, and the only line is preselected only when there is no further page.
+- "Conferir" fixes what will be sent. After a lost answer "Registrar encontro" resends the same body with the same key and "Voltar" gives place to "Fechar"; a new key only comes from "Registrar outro".
+- What an encontro settled reads "Pago por encontro de contas" / "Recebido por encontro de contas", apart from "Pago" / "Recebido"; an account or installment settled only by it reads "Compensada".
+- The documents picker offers no encontro row for a receipt.
