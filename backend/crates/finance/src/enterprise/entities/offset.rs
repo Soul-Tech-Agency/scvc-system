@@ -54,6 +54,14 @@ pub struct OffsetDraft {
     pub settled_on: NaiveDate,
 }
 
+pub struct EncontroDraft {
+    pub company_id: Uuid,
+    pub amount: i64,
+    pub settled_on: NaiveDate,
+    pub reason: String,
+    pub created_by: Uuid,
+}
+
 pub struct NotChargedDraft {
     pub company_id: Uuid,
     pub amount: i64,
@@ -103,6 +111,8 @@ pub fn exceeds_open() -> DomainError {
         message: "O valor passa do que está em aberto.".to_string(),
     }
 }
+
+pub const FORGOTTEN_REASON: &str = "Removido a pedido do titular";
 
 pub struct PlannedOffset {
     pub offset: Offset,
@@ -248,6 +258,48 @@ impl Offset {
             offset,
             settlements,
         }))
+    }
+
+    /// ADR 0048 D2.1: one settlement on each side, of the same amount; neither goes above what is
+    /// open on its installment.
+    pub fn encontro(
+        draft: EncontroDraft,
+        payable: (&mut Title, i16),
+        receivable: (&mut Title, i16),
+    ) -> Result<PlannedOffset, DomainError> {
+        let offset = Offset {
+            id: Uuid::now_v7(),
+            company_id: draft.company_id,
+            purpose: OffsetPurpose::Encontro,
+            contract_id: None,
+            sale_id: None,
+            amount: draft.amount,
+            settled_on: draft.settled_on,
+            created_at: Utc::now(),
+            deleted_at: None,
+            reason: Some(draft.reason),
+            created_by: Some(draft.created_by),
+            reversed_by: None,
+            reversal_reason: None,
+            intercompany_settlement_id: None,
+            reason_code: None,
+        };
+        let mut settlements = Vec::with_capacity(2);
+        for (title, number) in [payable, receivable] {
+            title.settle(number, offset.amount)?;
+            settlements.push(Settlement::offset(
+                offset.company_id,
+                offset.id,
+                title.id(),
+                number,
+                offset.amount,
+                offset.settled_on,
+            )?);
+        }
+        Ok(PlannedOffset {
+            offset,
+            settlements,
+        })
     }
 
     pub fn restore(record: OffsetRecord) -> Result<Self, DomainError> {
@@ -532,6 +584,14 @@ impl Offset {
             self.deleted_at = Some(at);
             self.reversed_by = Some(by);
             self.reversal_reason = Some(reason.into_string());
+        }
+    }
+
+    /// ADR 0048 D9.1: the typed texts go when the partner asks to be forgotten; nothing else does.
+    pub fn forget_reasons(&mut self) {
+        self.reason = Some(FORGOTTEN_REASON.to_string());
+        if self.reversal_reason.is_some() {
+            self.reversal_reason = Some(FORGOTTEN_REASON.to_string());
         }
     }
 

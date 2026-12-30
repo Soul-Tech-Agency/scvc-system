@@ -112,6 +112,25 @@ impl SettlementRepository for FakeFinance {
         Ok(has_offset_history(&self.state(), company_id, title_id))
     }
 
+    async fn has_live_encontro(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<bool, RepositoryError> {
+        let state = self.state();
+        Ok(state.settlements.iter().any(|settlement| {
+            settlement.company_id() == company_id
+                && title_ids.contains(&settlement.title_id())
+                && !settlement.is_removed()
+                && state.offsets.iter().any(|offset| {
+                    Some(offset.id()) == settlement.offset_id()
+                    && offset.deleted_at().is_none()
+                    && offset.purpose()
+                        == crate::enterprise::value_objects::offset_purpose::OffsetPurpose::Encontro
+                })
+        }))
+    }
+
     async fn has_live_not_charged(
         &self,
         company_id: Uuid,

@@ -74,6 +74,13 @@ pub trait SettlementRepository: Send + Sync {
         title_id: Uuid,
     ) -> Result<bool, RepositoryError>;
 
+    /// Whether any of the titles has a live settlement of a live `encontro` offset.
+    async fn has_live_encontro(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<bool, RepositoryError>;
+
     /// #140 A11.2: whether any of the titles has a live settlement of a live `not_charged` or
     /// `creditor_forgave` offset.
     async fn has_live_not_charged(

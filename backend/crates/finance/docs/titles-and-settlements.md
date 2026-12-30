@@ -198,6 +198,20 @@ Not user decisions (ADR 0042 defaults): in one company, the reversal is the owne
 
 `POST /settlements` takes `adjustment_reason` (up to 500 characters, only with interest or a discount), stored in `finance.settlements.adjustment_reason`, shown on the account's page and in the company's export. The "Dar baixa" dialog requires it when either is above zero; the API keeps it optional so other clients don't break. Not asked: a correction of a baixa, another company's account, a card bill payment. The audit of a payment with a reason is read only by who reads the title (`payroll:read` for a payroll one). A correction that leaves no interest and no discount clears it, and the preview of the assistant shows it. A difference in the buyer's weight is typed this way, with the buyer's ticket as the receipt.
 
+## Encontro de contas
+
+A payable and a receivable of one partner of one company settle each other (`POST /offsets`, `finance_offset_register`; ADR 0048 D2 on `agent/arch-offset`, without its D7.1: a sócio's accounts are accepted, user 2026-12-29). One commit: one `finance.offsets` row (`encontro`) and one `offset` settlement on one installment of each title, of the same amount; no account and no transaction; `Idempotency-Key` optional. Register and reversal are built; there is no list, candidates or screen, so it is not released. Closed to the assistant.
+
+- **Who:** a person who is an owner or holds `settlement:create`. A non-owner is refused a payable created at or after the receivable that is his own, of unknown author or created through an integration key (D4.2). With a sócio only the owner records it (the stricter reading; the user still has to confirm).
+- **Body:** `purpose`, `payable` and `receivable` (`title_id`, `installment_number`, `version`), `amount`, `settled_on`, `reason` (1 to 200 characters, no control or invisible character).
+- **Refused:** a date after today or before the newer title's issue date; other than one payable and one receivable (`encontro_title_kinds`); a payroll or employee-payment title, a withheld tax by origin or category (`encontro_title_excluded`); an inter-company title (`offset_title_intercompany`) or one with a reimbursement; different partners (`encontro_partner_mismatch`); a partner no longer found (`encontro_partner_purged`); an amount above either open amount (`settlement_exceeds_installment`); a closed month (`period_closed`); a title changed since `version` (409).
+- **Answer:** descriptions and `created_by_name` only with `title:read`; `partner_name` also needs `partner:read`. A payroll title is `not_found` for who can't see it.
+- **"Pago em nome do sócio":** such a payable is refused (`encontro_shareholder_mark`), and a title in a live encontro can't be marked (`shareholder_bill_has_offset`), until the sócio's account records it (ADR 0048 D7.2).
+- **Reversal:** `POST /offsets/{id}/reverse` with `reason` (10 to 200 characters), `title_id` and its `version`; only the owner, on screen. Both titles open again by the amounts of the encontro; the row is kept, marked reversed; a second reversal is `not_found`; a closed month refuses.
+- **Origin:** while the encontro is live, undoing the operation behind either title is refused as for any settled title, with "Estorne o encontro de contas antes.".
+- **Partner purged:** `finance.PartnerPurged` replaces the reason and the reversal reason with "Removido a pedido do titular"; a later reversal stores that text, not the typed one.
+- **Not built:** the list of operations undone in a race with an encontro (D6.4), the write-once trigger and the month backstop on `finance.offsets` (D9, D5).
+
 ## Who created a title
 
 `created_by_kind` and `created_by` (ADR 0048 D4.1) are written when the title is inserted, from the commit's first action: a person (`user`, with the member), the assistant at a member's request (`assistant`, with the member; it counts as that member's title) or an integration key (`integration`, which key is not kept). A title written by a subscriber or a job, and every title from before, has none. Neither they nor `created_at` ever change.

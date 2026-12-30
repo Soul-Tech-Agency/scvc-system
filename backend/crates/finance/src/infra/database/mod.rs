@@ -208,6 +208,8 @@ mod competence_tests;
 #[cfg(test)]
 mod contract_attachment_tests;
 #[cfg(test)]
+mod encontro_tests;
+#[cfg(test)]
 mod contract_buyer_tests;
 #[cfg(test)]
 mod contract_by_value_migration_tests;

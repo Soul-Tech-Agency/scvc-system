@@ -3269,6 +3269,24 @@ impl PgUnitOfWork {
                 write_offset(&mut tx, change).await?;
             }
         }
+        if let Some((company_id, partner_id)) = changes.forgotten_encontros {
+            sqlx::query(
+                "UPDATE finance.offsets o
+                 SET reason = $3,
+                     reversal_reason = CASE WHEN o.reversal_reason IS NOT NULL THEN $3 END
+                 WHERE o.company_id = $1 AND o.purpose = 'encontro'
+                   AND EXISTS (SELECT 1 FROM finance.settlements s
+                               JOIN finance.titles t
+                                 ON t.id = s.title_id AND t.company_id = s.company_id
+                               WHERE s.offset_id = o.id AND s.company_id = $1
+                                 AND t.partner_id = $2)",
+            )
+            .bind(company_id)
+            .bind(partner_id)
+            .bind(crate::enterprise::entities::offset::FORGOTTEN_REASON)
+            .execute(&mut *tx)
+            .await?;
+        }
         write_uses(&mut tx, &changes.paid_by_other.used).await?;
         write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;
         for change in &changes.intercompany_payments {
