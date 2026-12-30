@@ -1,8 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { Toaster } from "sonner";
-import { describe, expect, it, vi } from "vitest";
+import { toast, Toaster } from "sonner";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { companyKeys } from "@/lib/account/keys";
 import type { components } from "@/lib/api/schema";
@@ -102,6 +102,10 @@ function refusePreview(code: string, message: string) {
     http.post("/invoices/issue/preview", ({ response }) => response(422).json(errorBody(code, message))),
   );
 }
+
+afterEach(() => {
+  toast.dismiss();
+});
 
 describe("IssueInvoiceDialog", () => {
   it("describes the sale, starts on the text, and says the system picks the rule", async () => {
