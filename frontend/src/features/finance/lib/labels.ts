@@ -219,8 +219,8 @@ const ORIGIN_UNDO: Readonly<Record<string, { notice: string; hint: string }>> = 
   },
   contract_shortfall: {
     notice:
-      "Esta conta é a diferença cobrada no encerramento de um contrato. O encerramento não pode ser desfeito. Se o valor não for devido, o dono pode usar “Não cobrar” ou, numa conta a pagar, “Dívida perdoada pelo credor”.",
-    hint: "Vem do encerramento de um contrato: não dá para desfazer.",
+      "Esta conta é a diferença cobrada no encerramento de um contrato. Se o valor não for devido, o dono pode reabrir o contrato, enquanto a conta não tem pagamento, usar “Não cobrar” ou, numa conta a pagar, “Dívida perdoada pelo credor”.",
+    hint: "Vem do encerramento de um contrato: o dono pode reabrir o contrato.",
   },
 };
 
