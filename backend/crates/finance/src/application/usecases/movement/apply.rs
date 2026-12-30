@@ -675,7 +675,13 @@ impl ApplyMovementUseCase {
         ) {
             return Ok(MovementOutcome::Ignored);
         }
-        if reverses_an_exit_or_a_sale(own) {
+        if reverses_an_exit_or_a_sale(own)
+            && !self
+                .ports
+                .stock
+                .is_loss_or_adjustment(actor.company_id(), reversed_id)
+                .await?
+        {
             return Err(UseCaseError::NotFound("sale"));
         }
         Ok(MovementOutcome::Ignored)
@@ -3335,6 +3341,29 @@ mod tests {
             MovementOutcome::Ignored
         );
         assert_eq!(kit.store.commits(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_reversal_of_a_loss_or_an_adjustment_waits_for_no_sale() {
+        let kit = Kit::new();
+        for owner_id in [None, Some(kit.producer)] {
+            let loss = movement(
+                &kit,
+                MovementKind::Loss,
+                None,
+                vec![change(&kit, owner_id, -sacks(1))],
+            );
+            let undone = reversal_of(&loss);
+            assert!(matches!(
+                apply(&kit, undone.clone()).await,
+                Err(UseCaseError::NotFound("sale"))
+            ));
+
+            kit.stock.lose_or_adjust(kit.company_id, loss.movement_id);
+
+            assert_eq!(apply(&kit, undone).await.unwrap(), MovementOutcome::Ignored);
+        }
+        assert!(kit.store.titles().is_empty());
     }
 
     #[tokio::test]

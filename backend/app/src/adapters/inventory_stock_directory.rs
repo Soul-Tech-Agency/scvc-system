@@ -91,6 +91,23 @@ impl finance::StockDirectory for InventoryStockDirectory {
         Ok(reversed)
     }
 
+    async fn is_loss_or_adjustment(
+        &self,
+        company_id: Uuid,
+        movement_id: Uuid,
+    ) -> Result<bool, UseCaseError> {
+        let found = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM inventory.movements
+                            WHERE id = $2 AND company_id = $1 AND kind IN ('loss', 'adjustment'))",
+        )
+        .bind(company_id)
+        .bind(movement_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(shared_kernel::RepositoryError::from)?;
+        Ok(found)
+    }
+
     async fn harvests_moved_since(
         &self,
         company_id: Uuid,
@@ -206,7 +223,7 @@ mod tests {
             "INSERT INTO inventory.movements
                (id, company_id, kind, origin, origin_id, reason, occurred_at, created_at)
              VALUES ($1, $2, $3, $4, $5,
-                     CASE WHEN $3 = 'adjustment' THEN 'Sobra técnica' END, now(), now())",
+                     CASE WHEN $3 IN ('adjustment', 'loss') THEN 'Sobra técnica' END, now(), now())",
         )
         .bind(id)
         .bind(company_id)
@@ -240,6 +257,25 @@ mod tests {
         );
         // A movement may carry another company's lines: that company asking still sees it.
         assert!(directory.is_reversed(Uuid::now_v7(), exit).await.unwrap());
+    }
+
+    #[sqlx::test]
+    async fn only_the_companys_own_losses_and_adjustments_are_told_apart(pool: PgPool) {
+        inventory::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let directory = InventoryStockDirectory::new(pool.clone());
+        for (kind, expected) in [
+            ("loss", true),
+            ("adjustment", true),
+            ("exit", false),
+            ("entry", false),
+        ] {
+            let id = movement(&pool, company_id, kind, "manual", None).await;
+            let asked = |company_id| directory.is_loss_or_adjustment(company_id, id);
+
+            assert_eq!(asked(company_id).await.unwrap(), expected, "{kind}");
+            assert!(!asked(Uuid::now_v7()).await.unwrap(), "{kind}");
+        }
     }
 
     async fn line(pool: &PgPool, company_id: Uuid, movement_id: Uuid, harvest_id: Uuid) {
