@@ -140,7 +140,7 @@ Phone (360 px): the pairs stack; the title area is two lines (the kind and the p
 | Primary button (one at most) | a sale contract a fixar, open: "Registrar fixação" (owner or `fixation:create`) · a purchase contract, open: "Registrar compra" (a contract a fixar: "Registrar fixação"; owner or `purchase:create`), which goes to `/comercial/compras/nova?contrato={id}` · any other open contract: "Ligar a contrato de {venda\|compra}" (owner or `contract_link:create`) |
 | Button "Editar" | `outline`; owner or `contract:update`; goes to `/comercial/contratos/{id}/editar` |
 | Button "Imprimir contrato" | `outline`, `Printer`, **after "Editar"**; owner or (`contract:read` and `printable_form:issue`), and only when the company has a published, not archived document template for this contract's kind; one template goes to its issue with this contract chosen, several ask "Qual modelo?"; **also on a closed contract**. Specified in `contract-print.md` (#87 v6, AC-65) |
-| Menu "Mais ações" | "Ligar a contrato de …" (when it is not already the primary); "Encerrar contrato" (owner or `contract:update`; open); "Ver as compras (vendas) deste contrato" (goes to `/comercial/compras?contrato={id}&periodo=todos`, or vendas; with `purchase:read` or `sale:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `contract:delete`, `text-destructive`; disabled with the second line "Tem entregas ou fixações." when `delivered` or `fixed` is above zero) |
+| Menu "Mais ações" | "Ligar a contrato de …" (when it is not already the primary); "Encerrar contrato" (owner or `contract:update`; open); "Ver as compras (vendas) deste contrato" (goes to `/comercial/compras?contrato={id}&periodo=todos`, or vendas; with `purchase:read` or `sale:read`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Remover" (owner or `contract:delete`, `text-destructive`; disabled with the second line "Tem entregas ou fixações." when `delivered` or `fixed` is above zero, or "Tem adiantamento." while an advance is not reversed) |
 
 On a closed contract there is no primary button, no "Editar", no "Registrar", no "Ligar", and no "Encerrar". It keeps "Imprimir contrato" (a closed contract can be printed, M-13 of #87 v6) and the broker's payment date ("Definir a data de pagamento" in the section "Corretor e comissão", Q120, decided), because a broker may be paid after the contract is closed. It keeps a second one, the contract's number (`contract-number-dialog.md`), which is changed at any time, also on a closed contract.
 
@@ -157,6 +157,10 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`):
 | More than the contract | `delivered` or `fixed` is above `quantity` | `warning`: "As entregas passam do que o contrato prevê em {x} sc." (Q45). A sale contract adds the badge **Acima do contrato** in the header (#121 AC-11: an allocation confirmed above the quantity) |
 
 ## Content
+
+### Adiantamentos
+
+`contract-advances.md`, sections 1 to 3. With any advance, live or reversed, it is the first section, right after the notices; with none, it comes after "Andamento".
 
 ### O contrato
 
@@ -297,6 +301,7 @@ Under the table: "A ligação é só de planejamento: não muda estoque, compras
 | Ligar a contrato, Alterar a quantidade | opens the dialog | see `contract-link-dialog.md` |
 | Remover a ligação | the confirmation above | `DELETE /contract-links/{id}` (finance, contract link remove) |
 | Remover a fixação | the confirmation above | `DELETE /fixations/{id}` (finance, fixation remove) |
+| Registrar adiantamento, Estornar (an advance) | opens the dialog | see `contract-advances.md` |
 | Encerrar contrato | `simple` `ConfirmDialog` as in `contracts.md` (pending "Encerrando…"); success: toast "Contrato encerrado." and the page reloads as closed | `POST /contracts/{id}/close` |
 | Remover | `simple` `ConfirmDialog` as in `contracts.md`; success: toast "Contrato removido." and back to the list. When the contract has a broker, the text adds "O corretor, as comissões e a conta a pagar dele também saem." If the API refuses with `title_has_settlements` (the broker's conta already has a baixa, AC-13), its message shows in an `Alert` inside the dialog, with the line "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato." and the link "Ver a conta a pagar" | `DELETE /contracts/{id}` |
 | Definir ou mudar a data de pagamento ao corretor | opens the dialog | see `broker-due-date-dialog.md` |

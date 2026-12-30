@@ -86,10 +86,11 @@ The API gives no total of the period (no `meta.totals` on this list): the header
 |---|---|---|
 | Editar | owner or `transaction:update`. Disabled with the second line "Vem de uma baixa: corrija a baixa na conta." for a baixa's lançamento | goes to `/financeiro/lancamentos/{id}/editar` (`transaction-edit.md`); a transfer's side opens the whole transfer |
 | Ver a conta | the origin is a baixa and the member may read it | goes to the conta's page |
+| Ver o contrato | the lançamento is of a contract's advance (`contract-advances.md`, section 10) and the member has `contract:read` | goes to the contract's page |
 | Corrigir a baixa | the origin is a baixa, owner or `settlement:delete` with `settlement:create`, and the item gives the baixa's id | goes to the conta's page with `?baixa={settlement_id}`, which starts `settlement-edit-dialog.md` |
 | Ver o extrato de {conta} | the origin is a transfer | sets `conta` to the other account |
 | Ver histórico | owner or `change_record:read` | goes to `/auditoria/alteracoes?entidade=transaction&registro={id}` |
-| Remover | owner or `transaction:delete`; separated by a `Separator`, `text-destructive`. Disabled with the second line "Vem de uma baixa: estorne a baixa na conta." for a baixa's lançamento | the confirmation below |
+| Remover | owner or `transaction:delete`; separated by a `Separator`, `text-destructive`. Disabled with the second line "Vem de uma baixa: estorne a baixa na conta." for a baixa's lançamento, and with the sentence of `contract-advances.md`, section 10, for one of an advance | the confirmation below |
 
 The menu button is named "Ações do lançamento {descrição}".
 
@@ -97,7 +98,7 @@ The menu button is named "Ações do lançamento {descrição}".
 
 - A manual lançamento: title "Remover o lançamento «{descrição}»?"; text "Ele sai do extrato e o saldo da conta volta ao que era. Esta ação não pode ser desfeita."
 - A transfer: title "Remover a transferência?"; text "Os dois lados saem: a saída de {conta de origem} e a entrada em {conta de destino}. Os dois saldos voltam ao que eram. Esta ação não pode ser desfeita."
-- Buttons "Cancelar" and "Remover". Success: toast "Lançamento removido." ("Transferência removida.") and the list reloads. If the API refuses with `transaction_from_settlement`, its message shows in an `Alert` inside the dialog, with the line "Para desfazer este lançamento, estorne a baixa na página da conta." and the link "Ver a conta".
+- Buttons "Cancelar" and "Remover". Success: toast "Lançamento removido." ("Transferência removida.") and the list reloads. If the API refuses with `transaction_from_settlement`, its message shows in an `Alert` inside the dialog, with the line "Para desfazer este lançamento, estorne a baixa na página da conta." and the link "Ver a conta". `transaction_of_contract_advance` shows its message the same way, with nothing else.
 
 ## Actions
 
