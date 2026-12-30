@@ -72,7 +72,7 @@ payroll:create  payroll:read  payroll:update  payroll_guide:manage  payroll_summ
 | File | What it covers | Read it when |
 |---|---|---|
 | `docs/public-queries.md` | what other modules read through `app`: whether a sector exists, the cost of each talhão | changing or using `cost_center_exists` or `find_field_costs` |
-| `docs/import-template.md` | the CSV template, detection, limits, mapping and problems | changing the import |
+| `docs/import-template.md` | the CSV and Excel template, detection, limits, mapping and problems | changing the import |
 | `docs/run-documents.md` | the accountant's PDF: the single request, the file sent in parts, the same bytes twice | changing `POST /payroll/runs/{id}/documents` or its precheck |
 | `docs/data-export.md` | the `folha/` files of the company export | changing a table or the export |
 | `docs/period-close.md` | what a month closed in the financeiro (#129) locks here | recording or importing a run or a version, a guide, or an allocation of a past competência |

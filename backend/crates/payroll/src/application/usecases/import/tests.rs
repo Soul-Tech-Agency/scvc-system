@@ -6,9 +6,11 @@ use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::commit::{
-    CommitImportDependencies, CommitImportRequest, CommitImportUseCase, CommitOutcome,
+    CommitImportDependencies, CommitImportRequest, CommitImportResponse, CommitImportUseCase,
+    CommitOutcome,
 };
 use super::validate::{ValidateImportRequest, ValidateImportUseCase};
+use crate::application::import::xlsx::tests::from_csv;
 use crate::application::ports::clock::FixedClock;
 use crate::application::repositories::fakes::store::AttachFailure;
 use crate::application::usecases::fixtures::{
@@ -181,6 +183,100 @@ async fn the_october_csv_validates_and_commits_once() {
         setup.world.store.action_names(),
         ["payroll.import.run", "payroll.run.record"]
     );
+}
+
+#[tokio::test]
+async fn the_october_sheet_reads_as_its_csv_and_follows_the_same_rules() {
+    let setup = setup();
+    let actor = folha(setup.world.company_id);
+    let month = "2026-10-01".parse().unwrap();
+    let store = &setup.world.store;
+    let sheet = from_csv(&october_csv());
+    let recorded =
+        |response: CommitImportResponse| matches!(response.data, CommitOutcome::Recorded(_));
+
+    let validated = validate(&setup, NOW)
+        .handle(&actor, request(sheet.clone()))
+        .await
+        .unwrap();
+    assert_eq!(validated.data.problems(), []);
+    assert_eq!(validated.data.format().as_str(), "xlsx");
+    assert_eq!(validated.employees, 5);
+    assert_eq!(validated.totals.earnings, REPORTED_EARNINGS);
+    assert_eq!(validated.totals.net, REPORTED_NET);
+    assert_eq!(validated.detected.separator, None);
+    assert_eq!(validated.detected.encoding, None);
+    assert!(store.runs.lock().unwrap().is_empty());
+
+    store.closed_months.close(setup.world.company_id, month);
+    let refused = commit(&setup, NOW)
+        .handle(&actor, commit_request(validated.data.id()))
+        .await;
+    assert_eq!(closed_month(refused.map(recorded)), "2026-10-01");
+    assert!(store.runs.lock().unwrap().is_empty());
+    store.closed_months.reopen(setup.world.company_id, month);
+
+    for _ in 0..2 {
+        let answer = commit(&setup, NOW)
+            .handle(&actor, commit_request(validated.data.id()))
+            .await
+            .unwrap();
+        assert!(recorded(answer));
+    }
+    let again = validate(&setup, NOW)
+        .handle(&actor, request(sheet))
+        .await
+        .unwrap();
+    let refused = commit(&setup, NOW)
+        .handle(&actor, commit_request(again.data.id()))
+        .await;
+    assert_eq!(conflict_code(refused.map(recorded)), "run_changed");
+    assert_eq!(store.versions.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_wrong_line_of_a_sheet_is_reported_by_its_number_and_blocks_the_whole_file() {
+    let setup = setup();
+    let actor = folha(setup.world.company_id);
+    let broken = october_csv().replacen(";998;", ";9999;", 1);
+
+    let failed = validate(&setup, NOW)
+        .handle(&actor, request(from_csv(&broken)))
+        .await
+        .unwrap();
+
+    assert_eq!(failed.data.status(), ImportStatus::Failed);
+    let problem = &failed.data.problems()[0];
+    assert_eq!(problem.code, "rubric_not_found");
+    assert_eq!(problem.row, Some(5));
+    assert_eq!(
+        rule_code(
+            commit(&setup, NOW)
+                .handle(&actor, commit_request(failed.data.id()))
+                .await
+                .map(|response| matches!(response.data, CommitOutcome::Recorded(_)))
+        ),
+        "import_failed"
+    );
+    assert!(setup.world.store.runs.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_cpf_that_excel_kept_as_a_number_gets_its_zeros_back() {
+    let setup = setup();
+    let actor = folha(setup.world.company_id);
+    let csv = october_csv()
+        + "10/2026;mensal;01234567890;;Tratorista;1000,00;220,00;8781;;1000,00;1000,00;1000,00;80,00;1000,00\n";
+
+    let validated = validate(&setup, NOW)
+        .handle(&actor, request(from_csv(&csv)))
+        .await
+        .unwrap();
+
+    let problems = validated.data.problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].code, "employee_not_found");
+    assert!(problems[0].message.contains("012.***.***-90"));
 }
 
 #[tokio::test]
@@ -396,7 +492,8 @@ async fn refuses_xls_oversized_files_and_members_without_folha() {
         .handle(&actor, request(b"PK\x03\x04rest".to_vec()))
         .await
         .unwrap();
-    assert_eq!(xlsx.data.problems()[0].code, "xlsx_unavailable");
+    assert_eq!(xlsx.data.problems()[0].code, "file_unreadable");
+    assert_eq!(xlsx.data.status(), ImportStatus::Failed);
     assert_eq!(
         forbidden(
             usecase
