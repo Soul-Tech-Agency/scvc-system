@@ -1968,7 +1968,7 @@ const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fecha
 const MONTH_MARKS_HEADER: &str =
     "Id;Id do fechamento;Mês;Id da nota;Número da nota;Cancelada na SEFAZ em";
 
-fn headers() -> [(&'static str, &'static str); 76] {
+fn headers() -> [(&'static str, &'static str); 79] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
@@ -2185,7 +2185,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 76] = [
+    let rows: [Vec<String>; 79] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2567,6 +2567,9 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             s.partner_member,
             s.partner_member
         )],
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),
