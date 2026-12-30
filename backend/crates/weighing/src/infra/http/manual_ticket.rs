@@ -4,6 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use shared_kernel::http::{ApiJson, ErrorBody, IdempotentJson};
 use shared_kernel::value_objects::PartnerType;
@@ -18,6 +19,7 @@ use crate::application::usecases::ticket::check_duplicates::{
 use crate::application::usecases::ticket::register_manual::{
     RegisterManualTicketRequest, RegisterManualTicketUseCase,
 };
+use crate::enterprise::value_objects::manual_discount::ManualDiscountKind;
 
 pub struct ManualTicketUseCases {
     pub register: RegisterManualTicketUseCase,
@@ -56,6 +58,42 @@ impl ManualPartnersBody {
     }
 }
 
+/// Percentages of the net weight; the system works out the kilograms.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ManualDiscountsBody {
+    #[serde(default)]
+    #[schema(value_type = Option<String>, example = "4")]
+    moisture: Option<Decimal>,
+    #[serde(default)]
+    #[schema(value_type = Option<String>, example = "1")]
+    impurity: Option<Decimal>,
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    burnt: Option<Decimal>,
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    broken: Option<Decimal>,
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    damaged: Option<Decimal>,
+}
+
+impl ManualDiscountsBody {
+    pub fn typed(self) -> Vec<(ManualDiscountKind, Decimal)> {
+        [
+            (ManualDiscountKind::Moisture, self.moisture),
+            (ManualDiscountKind::Impurity, self.impurity),
+            (ManualDiscountKind::Burnt, self.burnt),
+            (ManualDiscountKind::Broken, self.broken),
+            (ManualDiscountKind::Damaged, self.damaged),
+        ]
+        .into_iter()
+        .filter_map(|(kind, percentage)| percentage.map(|percentage| (kind, percentage)))
+        .collect()
+    }
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterManualTicketBody {
@@ -70,6 +108,8 @@ pub struct RegisterManualTicketBody {
     gross_weight_kg: i32,
     #[schema(example = 15_000)]
     tare_weight_kg: i32,
+    #[serde(default)]
+    manual_discounts: Option<ManualDiscountsBody>,
     #[serde(default)]
     #[schema(example = "2026-12-15T13:50:00-03:00")]
     first_weighing_at: Option<DateTime<Utc>>,
@@ -141,7 +181,7 @@ pub struct DuplicateCheckBodyData {
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per ticket, sent again with every retry of the same request. For 7 days, the same key and body answer the ticket the first request saved, and save nothing")),
     request_body(
         content = RegisterManualTicketBody,
-        description = "A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, at least 10 characters, technical ceiling of 10.000, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused"
+        description = "A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, at least 10 characters, technical ceiling of 10.000, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. `manual_discounts`, on an entry only: the percentage of each kind, 0 to 100 with up to 3 decimal places; the kilograms are worked out as the scale's. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused"
     ),
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the ticket the first request saved, as it is now for a caller with `ticket:read`, and as it was created, without what the stock answered since, for any other; nothing is saved and no number is used", body = TicketBody),
@@ -151,7 +191,7 @@ pub struct DuplicateCheckBodyData {
         (status = 403, description = "Missing `manual_ticket:create`, or not a person (an integration key, even with `ticket:create`) (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such product, partner, or harvest in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A write at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written; the `Idempotency-Key` already saved a ticket with another body, or one corrected since for a caller without `ticket:read` (`idempotency_key_reused`), or that ticket was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "Invalid data (`invalid`, with `field`: a weight, a time after now, the reason or its text, the document, a plate, more than 5 trailer plates, `partners.producer`, `manual_discounts` on an exit or above 100%, `manual_discounts.<kind>`); the gross weight from 60.000 kg without `weight_confirmed` (`weight_confirmation_required`, `field` `gross_weight_kg`); a product not measured in kilograms (`product_not_in_kilograms`); a date in a harvest with a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`). Nothing is written; the `Idempotency-Key` already saved a ticket with another body, or one corrected since for a caller without `ticket:read` (`idempotency_key_reused`), or that ticket was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -171,6 +211,7 @@ pub async fn register(
                 own_stock: body.own_stock.unwrap_or(false),
                 gross_weight_kg: body.gross_weight_kg,
                 tare_weight_kg: body.tare_weight_kg,
+                discounts: body.manual_discounts.unwrap_or_default().typed(),
                 first_weighing_at: body.first_weighing_at,
                 second_weighing_at: body.second_weighing_at,
                 tractor_plate: body.tractor_plate,

@@ -46,7 +46,7 @@ Who has it: the office clerk who types the paper ticket; the owner, who wants th
 - **AC-9. Harvest.** Given an inbound manual ticket, then the user may choose its harvest (`harvest_id`) or leave it for `inventory`; an outbound one follows the outbound rule (FIFO by harvest once #99 is built). Rule: [Stock, `harvest_id`](../../../backend/crates/weighing/docs/stock.md#stock).
 - **AC-10. Closed harvest.** Given a manual ticket whose date falls in a harvest of the product with a closing in force, then 422 "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela." and nothing is written. When the month close (#129) exists, a manual ticket follows the same lock as the other typed dates. Reposts are not blocked (Q-C, 2026-11-04). Rule: [Manual ticket](../../../backend/crates/weighing/docs/tickets.md#manual-ticket).
 - **AC-11. No pesagem avulsa.** The create form offers no "Pesagem avulsa", and a correction of a manual ticket cannot mark it. Rule: [Manual ticket](../../../backend/crates/weighing/docs/tickets.md#manual-ticket).
-- **AC-12. Discounts (slice 2).** Given an inbound manual ticket, when the user adds discounts, each has a kind from the company's list of discount kinds for manual tickets (registered by users, e.g. Umidade, Impureza; who registers them: Q-16 (manual)), the kilograms typed with up to 3 decimals (never computed by the system, as the scale's are stored as received), and optionally the measured value and percentage; a kind marked moisture counts for `drying` and the drying and cleaning fee exactly as a scale code marked moisture. Rule: [Manual ticket](../../../backend/crates/weighing/docs/tickets.md#manual-ticket), [Discount](../../../backend/crates/weighing/docs/tickets.md#discount), [DiscountAlias](../../../backend/crates/weighing/docs/linking.md#discountalias).
+- **AC-12. Discounts (slice 2; built).** Given an inbound manual ticket, when the user types the percentage of Umidade, Impureza, Ardido, Quebrado or Avariado, the system works out the kilograms with the scale tickets' calculation and the stock takes the final weight; Umidade counts for `drying` and the drying and cleaning fee as a scale code marked moisture. No other kind exists, and an exit takes none (user, 2026-12-30; replaces the kinds registered by users with typed kilograms, Q-6 and Q-16 (manual)). Rule: [Discounts](../../../backend/crates/weighing/docs/manual-tickets.md#discounts).
 - **AC-26. Possible duplicate warning (S1).** Given a new manual ticket whose tractor plate and direction match another ticket not removed (scale or manual) whose second weighing is on the same day (Brasília time), when the user saves, then the screen warns "Já existe o ticket {código} com a placa {placa} neste dia. Confira se não é o mesmo caminhão." and the user may still save it; without a tractor plate there is no warning. Rule: [Manual ticket](../../../backend/crates/weighing/docs/tickets.md#manual-ticket).
 
 ### After creating
@@ -74,7 +74,7 @@ Who has it: the office clerk who types the paper ticket; the owner, who wants th
 | Slice | What the user gets | Modules | Waits for |
 |---|---|---|---|
 | S1 | Create, list, mark, filter, correct, revert, repost, remove a manual ticket without discounts (enough for outbound tickets, which have no discounts, and for inbound ones without discounts), with the possible-duplicate warning on saving; export, audit, every downstream read (AC-1 to AC-11, AC-13 to AC-21, AC-24, AC-26) | `weighing`, frontend; `data_export` reads through `weighing` | the Architect's model; Q-14 (manual) |
-| S2 | Discounts on inbound manual tickets, with moisture for drying and the fee (AC-12) | `weighing`, frontend | Q-16 (manual) |
+| S2 | Built: discounts on inbound manual tickets, five fixed kinds by percentage, with moisture for drying and the fee (AC-12) | `weighing`, frontend | none |
 | S3 | The paper ticket's attachment (AC-25) | `weighing`, file storage, frontend | #33 |
 | S4 | The "Possível duplicado" mark and its filter (AC-27) | `weighing`, frontend | S1 |
 | — | The assistant (AC-23) and the refusal alert (AC-22) come with the assistant's next batch and with #101 | `mcp`, `notification` | those batches |
@@ -117,8 +117,4 @@ If the user prefers inbound tickets only with discounts, S1 and S2 ship together
   - (a) De 10 a 500 caracteres, como o "Outro" do motivo de exclusão na balança.
   - (b) De 3 a 500 caracteres, como o motivo da correção.
   - **Recomendo (a):** obriga a explicar de verdade um caso fora da lista.
-- **Q-16 (manual). Quem cadastra os tipos de desconto dos tickets manuais (etapa 2).**
-  - (a) Quem já pode marcar os códigos de desconto da balança como umidade (`discount_alias:update`).
-  - (b) Uma permissão nova, "Cadastrar tipos de desconto".
-  - (c) Só o dono.
-  - **Recomendo (a):** é a mesma pessoa que hoje cuida da marcação de umidade, que decide a taxa de secagem.
+- **Q-16 (manual):** no longer needed: the kinds are fixed (user, 2026-12-30).

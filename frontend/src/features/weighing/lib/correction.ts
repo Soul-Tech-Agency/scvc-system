@@ -2,6 +2,12 @@ import { formatCalendarDate, formatCount, formatDateTime } from "@/lib/formatter
 import { formatQuantity, kgDecimalToGrams } from "@/lib/units";
 import { isCalendarDate } from "@/lib/validators";
 
+import {
+  MANUAL_DISCOUNTS,
+  NO_MANUAL_DISCOUNTS,
+  manualDiscountsText,
+  type ManualDiscountsInput,
+} from "./manual-discounts";
 import { isManualTicket, manualOf, type ManualPartners } from "./manual-ticket";
 import type { Ticket, TicketParticipant, TicketProduct, UpdateTicketBody } from "../api/tickets";
 import {
@@ -10,6 +16,7 @@ import {
   canonicalDecimal,
   isDirection,
   isTime,
+  manualDiscountPercentages,
   normalizePlate,
   type CorrectionInput,
 } from "../schemas/correction-schema";
@@ -73,6 +80,15 @@ export function manualParticipantChoice(participant: TicketParticipant | null): 
   return { id: participant.partner_id, name: participant.partner_name ?? REMOVED_PARTNER, code: null, link: null, grain: false };
 }
 
+export function manualDiscountsOf(ticket: Ticket): ManualDiscountsInput {
+  const typed: ManualDiscountsInput = { ...NO_MANUAL_DISCOUNTS };
+  for (const { kind } of MANUAL_DISCOUNTS) {
+    const discount = ticket.discounts.find((each) => each.external_id === kind);
+    typed[kind] = decimalWithComma(discount?.discount_percentage ?? null) ?? "";
+  }
+  return typed;
+}
+
 export function correctionDefaults(ticket: Ticket): CorrectionInput {
   const first = brasiliaParts(ticket.first_weighing_at);
   const second = brasiliaParts(ticket.second_weighing_at);
@@ -86,6 +102,7 @@ export function correctionDefaults(ticket: Ticket): CorrectionInput {
       driver: manualParticipantChoice(participantOf(ticket, "driver")),
       grain_merchant: manualParticipantChoice(participantOf(ticket, "grain_merchant")),
       discounts: [],
+      manual_discounts: manualDiscountsOf(ticket),
       third_party: false,
       manual: true,
       source_document: manualOf(ticket)?.source_document ?? "",
@@ -128,6 +145,7 @@ function scaleDefaults(
       discount_percentage: decimalWithComma(discount.discount_percentage) ?? "",
       weight_kg: discount.weight_kg,
     })),
+    manual_discounts: { ...NO_MANUAL_DISCOUNTS },
     third_party: ticket.third_party,
     reason: "",
     manual: false,
@@ -146,6 +164,7 @@ export function stockFieldDefaults(ticket: Ticket) {
     product: defaults.product,
     producer: defaults.producer,
     customer: defaults.customer,
+    manual_discounts: defaults.manual_discounts,
     third_party: defaults.third_party,
   };
 }
@@ -244,6 +263,13 @@ function manualDiff(ticket: Ticket, input: CorrectionInput, locked: boolean, bod
     lines.push(line(`participants.${role}`, choiceSummary(before), choiceSummary(after)));
   }
   if (Object.keys(partners).length > 0) body.partners = partners;
+  const before = manualDiscountsText(manualDiscountPercentages(manualDiscountsOf(ticket)) ?? {});
+  const percentages = input.direction === "outbound" ? {} : manualDiscountPercentages(input.manual_discounts);
+  const after = percentages ? manualDiscountsText(percentages) : before;
+  if (!locked && percentages && after !== before) {
+    if (input.direction !== "outbound") body.manual_discounts = percentages;
+    lines.push(line("discounts", before || EMPTY_TEXT, after || EMPTY_TEXT));
+  }
   const document = input.source_document.trim();
   const original = manualOf(ticket)?.source_document ?? "";
   if (document !== original) {

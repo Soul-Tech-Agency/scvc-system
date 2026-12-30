@@ -75,7 +75,7 @@ export const ACTION_LABELS: Readonly<Record<string, string>> = {
   "weighing.ticket.do_not_post_undone": "«Não lançar» desfeito",
   "weighing.ticket.do_not_post_moved": "Saída passou para outro ticket",
   "weighing.ticket.possible_duplicate": "Esperando conferência de duplicado",
-  "weighing.ticket.single_discount_approved": "Desconto único conferido",
+  "weighing.ticket.single_discount_approved": "Desconto conferido",
   "weighing.ticket.weight_checked": "Peso conferido",
   "weighing.ticket.without_harvest": "Escolha de «Sem safra»",
   "weighing.participant_alias.update": "Vínculo de código de participante",

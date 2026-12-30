@@ -6,6 +6,7 @@ use shared_kernel::{Actor, DomainError, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources};
+use crate::application::ports::product_catalog::CatalogProduct;
 use crate::application::repositories::traits::ticket_repository::{
     OriginFilter, PartnerFilter, PossibleDuplicate, RedoView, TicketFilter, TicketRepository,
     TicketSearch,
@@ -118,6 +119,7 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
         awaiting_month: request.awaiting_month,
         do_not_post: request.do_not_post,
         single_discount_waiting: request.single_discount_waiting,
+        discounted_product_ids: Vec::new(),
         weight_check_waiting: request.weight_check_waiting,
         removed: request.removed.unwrap_or(false),
     })
@@ -154,6 +156,9 @@ impl ListTicketsUseCase {
         let mut filter = filter(request)?;
         self.search_registries(actor.company_id(), &mut filter)
             .await?;
+        if filter.single_discount_waiting.is_some() {
+            filter.discounted_product_ids = self.discounted_products(actor.company_id()).await?;
+        }
 
         let tickets = self
             .ticket_repository
@@ -191,6 +196,24 @@ impl ListTicketsUseCase {
         })
     }
 
+    async fn discounted_products(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
+        let linked = self
+            .sources
+            .aliases
+            .products
+            .linked_product_ids(company_id)
+            .await?;
+        Ok(self
+            .sources
+            .products
+            .find(company_id, &linked)
+            .await?
+            .into_iter()
+            .filter(CatalogProduct::expects_discounts)
+            .map(|product| product.id)
+            .collect())
+    }
+
     async fn search_registries(
         &self,
         company_id: Uuid,
@@ -220,6 +243,7 @@ impl ListTicketsUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{World, member, moment, owner};
+    use crate::application::usecases::ticket::register::RegisterTicketRequest;
     use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
 
     fn usecase(world: &World) -> ListTicketsUseCase {
@@ -533,6 +557,31 @@ mod tests {
                 .data
                 .is_empty()
         );
+    }
+
+    #[tokio::test]
+    async fn the_discount_filter_finds_the_soybean_entries_without_one() {
+        let world = World::new().linked();
+        let request = |external_id: &str, discounts| RegisterTicketRequest {
+            external_id: external_id.to_string(),
+            discounts,
+            ..world.request()
+        };
+        let none = world.import_request(request("7001", Vec::new())).await;
+        let one = world
+            .import_request(request("7002", world.request().discounts))
+            .await;
+        let waiting = |single_discount_waiting| ListTicketsRequest {
+            single_discount_waiting: Some(single_discount_waiting),
+            ..ListTicketsRequest::default()
+        };
+
+        let mut found = ids(&world, waiting(true)).await;
+        found.sort_unstable();
+        let mut both = [none.id(), one.id()];
+        both.sort_unstable();
+        assert_eq!(found, both);
+        assert!(ids(&world, waiting(false)).await.is_empty());
     }
 
     #[tokio::test]

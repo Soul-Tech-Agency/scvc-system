@@ -81,6 +81,7 @@ pub(super) async fn posted_manual_exit(pg: &PgWorld) -> Ticket {
                 own_stock: true,
                 gross_weight_kg: 45_000,
                 tare_weight_kg: 15_000,
+                discounts: Vec::new(),
                 first_weighing_at: None,
                 second_weighing_at: "2026-10-13T09:20:00-03:00".parse().unwrap(),
                 tractor_plate: Some("ABC1D23".to_string()),

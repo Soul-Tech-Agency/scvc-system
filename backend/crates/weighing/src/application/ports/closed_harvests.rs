@@ -21,4 +21,12 @@ pub trait ClosedHarvests: Send + Sync {
         harvest_id: Option<Uuid>,
         on: NaiveDate,
     ) -> Result<Option<HarvestRef>, UseCaseError>;
+
+    /// The harvest with a closing in force that already counted the ticket's load, whatever the
+    /// ticket's date.
+    async fn counting(
+        &self,
+        company_id: Uuid,
+        ticket_id: Uuid,
+    ) -> Result<Option<HarvestRef>, UseCaseError>;
 }

@@ -39,6 +39,7 @@ pub mod deletion_reason;
 pub mod direction;
 pub mod discount_values;
 pub mod do_not_post;
+pub mod manual_discount;
 pub mod manual_ticket;
 pub mod negative_balance;
 pub mod normalized_name;

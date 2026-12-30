@@ -77,17 +77,19 @@ export function WithoutHarvestBar({ selection }: { selection: TicketSelection })
   const saved = useRef(false);
   const [leaving, setLeaving] = useState(true);
   const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState<readonly Ticket[]>([]);
   const [refused, setRefused] = useState<TicketChoice[]>([]);
   if (!selection.active) return null;
 
   const { chosen } = selection;
-  const inStock = chosen.filter((ticket) => IN_STOCK.includes(ticket.stock_status));
-  const changing = chosen.filter(
+  const inStock = asked.filter((ticket) => IN_STOCK.includes(ticket.stock_status));
+  const changing = asked.filter(
     (ticket) => !IN_STOCK.includes(ticket.stock_status) && Boolean(ticket.without_harvest) !== leaving,
   );
   const ask = (next: boolean) => {
     saved.current = false;
     setRefused([]);
+    setAsked(chosen);
     setLeaving(next);
     setOpen(true);
   };
@@ -96,7 +98,13 @@ export function WithoutHarvestBar({ selection }: { selection: TicketSelection })
       ticket_ids: changing.map((ticket) => ticket.id),
       without_harvest: leaving,
     });
-    const failed = choices.filter((choice) => !choice.ok);
+    const failed = choices
+      .filter((choice) => !choice.ok)
+      .map((choice) =>
+        choice.code === "internal"
+          ? { ...choice, scale_code: changing.find((ticket) => ticket.id === choice.ticket_id)?.scale_code ?? null }
+          : choice,
+      );
     const done = choices.length - failed.length;
     saved.current = true;
     setRefused(failed);

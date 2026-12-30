@@ -66,8 +66,8 @@ function singleDiscountNotices(count: number): AppNotice[] {
     {
       id: "tickets-single-discount",
       category: "tickets",
-      title: count === 1 ? "Ticket com um só desconto" : "Tickets com um só desconto",
-      detail: "Confira se não faltou outro",
+      title: count === 1 ? "Ticket com desconto para conferir" : "Tickets com desconto para conferir",
+      detail: "Confira se não faltou algum",
       count,
       href: `${TICKETS_PATH}?desconto=conferir&periodo=todos`,
     },

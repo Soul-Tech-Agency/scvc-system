@@ -599,6 +599,7 @@ pub struct TicketRecord {
     pub removal_reason: Option<String>,
     pub removed_by_user_id: Option<Uuid>,
     pub warns_single_discount: bool,
+    pub warns_no_discount: bool,
     pub single_discount_approval: Option<SingleDiscountApproval>,
     pub warns_heavy_weight: bool,
     pub weight_check: Option<WeightCheck>,
@@ -657,6 +658,7 @@ pub struct Ticket {
     removal_reason: Option<String>,
     removed_by_user_id: Option<Uuid>,
     warns_single_discount: bool,
+    warns_no_discount: bool,
     single_discount_approval: Option<SingleDiscountApproval>,
     warns_heavy_weight: bool,
     weight_check: Option<WeightCheck>,
@@ -816,6 +818,7 @@ impl Ticket {
             removal_reason: None,
             removed_by_user_id: None,
             warns_single_discount: true,
+            warns_no_discount: true,
             single_discount_approval: None,
             warns_heavy_weight: true,
             weight_check: None,
@@ -862,6 +865,7 @@ impl Ticket {
             removal_reason: record.removal_reason,
             removed_by_user_id: record.removed_by_user_id,
             warns_single_discount: record.warns_single_discount,
+            warns_no_discount: record.warns_no_discount,
             single_discount_approval: record.single_discount_approval,
             warns_heavy_weight: record.warns_heavy_weight,
             weight_check: record.weight_check,
@@ -988,20 +992,40 @@ impl Ticket {
     pub fn has_single_discount(&self) -> bool {
         self.warns_single_discount
             && self.direction == Direction::Inbound
-            && self
-                .discounts
-                .iter()
-                .filter(|discount| discount.weight_grams() > 0)
-                .count()
-                == 1
+            && self.discounts_above_zero() == 1
+    }
+
+    fn discounts_above_zero(&self) -> usize {
+        self.discounts
+            .iter()
+            .filter(|discount| discount.weight_grams() > 0)
+            .count()
+    }
+
+    /// `false` on a ticket registered before the warning existed.
+    pub fn warns_no_discount(&self) -> bool {
+        self.warns_no_discount
+    }
+
+    /// An inbound ticket that goes to the stock with no discount above 0 kg.
+    pub fn has_no_discount(&self) -> bool {
+        self.warns_no_discount
+            && self.direction == Direction::Inbound
+            && self.stock.status() != StockStatus::Skipped
+            && self.discounts_above_zero() == 0
+    }
+
+    /// One discount only, or none on a product that usually has them (`expects_discounts`).
+    pub fn has_discount_to_check(&self, expects_discounts: bool) -> bool {
+        self.has_single_discount() || (expects_discounts && self.has_no_discount())
     }
 
     pub fn single_discount_approval(&self) -> Option<&SingleDiscountApproval> {
         self.single_discount_approval.as_ref()
     }
 
-    pub fn single_discount_waits(&self) -> bool {
-        self.has_single_discount() && self.single_discount_approval.is_none()
+    pub fn discount_check_waits(&self, expects_discounts: bool) -> bool {
+        self.has_discount_to_check(expects_discounts) && self.single_discount_approval.is_none()
     }
 
     pub fn approve_single_discount(
@@ -1009,11 +1033,12 @@ impl Ticket {
         user_id: Uuid,
         reason: Reason,
         at: DateTime<Utc>,
+        expects_discounts: bool,
     ) -> Result<(), DomainError> {
-        if !self.single_discount_waits() {
+        if !self.discount_check_waits(expects_discounts) {
             return Err(rule(
                 "single_discount_not_waiting",
-                "Este ticket não tem desconto único para conferir.",
+                "Este ticket não tem desconto para conferir.",
             ));
         }
         self.single_discount_approval = Some(SingleDiscountApproval {

@@ -110,7 +110,7 @@ macro_rules! select_tickets {
                 k.posted_harvest_known, k.not_posted_at, k.not_posted_by_user_id,
                 k.not_posted_reason, k.covered_by, k.covered_by_id,
                 k.covered_quantity_grams, k.posted_anyway_for, k.ever_posted, k.without_harvest,
-                t.warns_single_discount, t.single_discount_approved_at,
+                t.warns_single_discount, t.warns_no_discount, t.single_discount_approved_at,
                 t.single_discount_approved_by_user_id, t.single_discount_reason,
                 t.warns_heavy_weight, t.weight_checked_at, t.weight_checked_by_user_id,
                 t.weight_checked_kg
@@ -219,11 +219,18 @@ macro_rules! filter_tickets {
             AND ($31::boolean IS NULL OR (k.not_posted_at IS NOT NULL) = $31)
             AND ($32::boolean IS NULL OR (k.stock_status = 'rejected'
                   AND k.stock_rejection IS NOT DISTINCT FROM 'period_closed') = $32)
-            AND ($33::boolean IS NULL OR (t.warns_single_discount
-                  AND t.direction = 'inbound'
+            AND ($33::boolean IS NULL OR (t.direction = 'inbound'
                   AND t.single_discount_approved_at IS NULL
-                  AND (SELECT count(*) FROM weighing.ticket_discounts d
-                       WHERE d.ticket_id = t.id AND d.weight_grams > 0) = 1) = $33)
+                  AND (t.warns_single_discount OR t.warns_no_discount)
+                  AND CASE (SELECT count(*) FROM weighing.ticket_discounts d
+                            WHERE d.ticket_id = t.id AND d.weight_grams > 0)
+                        WHEN 1 THEN t.warns_single_discount
+                        WHEN 0 THEN t.warns_no_discount AND k.stock_status <> 'skipped'
+                          AND EXISTS (
+                            SELECT 1 FROM weighing.ticket_products p
+                            JOIN weighing.product_aliases pa ON pa.id = p.alias_id
+                            WHERE p.ticket_id = t.id AND pa.product_id = ANY($36::uuid[]))
+                        ELSE false END) = $33)
             AND ($34::boolean IS NULL OR (t.warns_heavy_weight
                   AND t.gross_weight_kg >= $35
                   AND t.weight_checked_kg IS DISTINCT FROM t.gross_weight_kg
@@ -307,6 +314,7 @@ struct TicketRow {
     ever_posted: Option<bool>,
     without_harvest: bool,
     warns_single_discount: bool,
+    warns_no_discount: bool,
     single_discount_approved_at: Option<DateTime<Utc>>,
     single_discount_approved_by_user_id: Option<Uuid>,
     single_discount_reason: Option<String>,
@@ -796,6 +804,7 @@ impl TicketRow {
             removal_reason: self.removal_reason,
             removed_by_user_id: self.removed_by_user_id,
             warns_single_discount: self.warns_single_discount,
+            warns_no_discount: self.warns_no_discount,
             single_discount_approval: match (
                 self.single_discount_approved_at,
                 self.single_discount_approved_by_user_id,
@@ -1546,9 +1555,9 @@ async fn insert_ticket(
            (id, company_id, scale_id, external_id, scale_code, direction, tare_weight_kg,
             gross_weight_kg, discount_weight_grams, first_weighing_at, second_weighing_at,
             tractor_plate, trailer_plates, third_party, sent_fingerprint, version, created_at,
-            deleted_at, warns_single_discount, warns_heavy_weight)
+            deleted_at, warns_single_discount, warns_heavy_weight, warns_no_discount)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-                 $19, $20)",
+                 $19, $20, $21)",
     )
     .bind(ticket.id())
     .bind(ticket.company_id())
@@ -1570,6 +1579,7 @@ async fn insert_ticket(
     .bind(ticket.deleted_at())
     .bind(ticket.warns_single_discount())
     .bind(ticket.warns_heavy_weight())
+    .bind(ticket.warns_no_discount())
     .execute(&mut *conn)
     .await?;
     let stock = ticket.stock();
@@ -2201,6 +2211,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(filter.single_discount_waiting)
             .bind(filter.weight_check_waiting)
             .bind(MANUAL_GROSS_CONFIRM_FROM_KG)
+            .bind(&filter.discounted_product_ids)
             .fetch_all(&mut *conn)
             .await?;
         let total: i64 = sqlx::query_scalar(count_sql)
@@ -2239,6 +2250,7 @@ impl TicketRepository for PgTicketRepository {
             .bind(filter.single_discount_waiting)
             .bind(filter.weight_check_waiting)
             .bind(MANUAL_GROSS_CONFIRM_FROM_KG)
+            .bind(&filter.discounted_product_ids)
             .fetch_one(&mut *conn)
             .await?;
         let items = hydrate(&mut conn, company_id, rows).await?;

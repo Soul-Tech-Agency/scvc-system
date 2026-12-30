@@ -13,6 +13,7 @@ use shared_kernel::{Actor, CallerKind, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use super::manual_ticket::ManualDiscountsBody;
 use super::{WeighingState, present};
 use crate::application::repositories::traits::ticket_repository::{
     PossibleDuplicate, RedoView, ScaleReviewSummary,
@@ -285,6 +286,7 @@ pub struct UpdateTicketBody {
     product_id: Option<Uuid>,
     partners: Option<ParticipantChoicesBody>,
     own_stock: Option<bool>,
+    manual_discounts: Option<ManualDiscountsBody>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>, example = "000123")]
     source_document: Option<Option<String>>,
@@ -1409,7 +1411,7 @@ pub struct TicketData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     removal: Option<TicketRemovalData>,
-    /// Only on an inbound ticket with one kind of discount above 0 kg: without an `approval` it waits to be checked
+    /// Only on an inbound ticket with one kind of discount above 0 kg, or with none when its product is corn or soybean: without an `approval` it waits to be checked
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     single_discount: Option<TicketSingleDiscountData>,
@@ -1597,7 +1599,7 @@ impl TicketData {
                     .map(str::to_string),
             }),
             single_discount: ticket
-                .has_single_discount()
+                .has_discount_to_check(labels.expects_discounts(ticket))
                 .then(|| TicketSingleDiscountData {
                     approval: ticket.single_discount_approval().map(|approval| {
                         TicketSingleDiscountApprovalData {
@@ -1723,7 +1725,7 @@ pub struct TicketListQuery {
     possible_duplicate: Option<bool>,
     awaiting_month: Option<bool>,
     do_not_post: Option<bool>,
-    /// `true`: only the tickets with a single kind of discount that nobody approved yet
+    /// `true`: only the tickets with one kind of discount, or none, that nobody approved yet
     single_discount_waiting: Option<bool>,
     /// `true`: only the scale tickets of 60.000 kg gross or more that nobody checked yet
     weight_check_waiting: Option<bool>,
@@ -2010,7 +2012,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = UpdateTicketBody,
-        description = "A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), and at most 5 trailer plates. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400"
+        description = "A correction: `reason` (3 to 10,000 characters) and only the fields that change. `product`, each role in `participants`, and each discount take an alias id of the ticket's scale (`null` removes the product or the participant); `discounts` is the whole new list, each `weight_kg` with up to 3 decimal places, as a number or a string. `tractor_plate` `null` clears it; `trailer_plates` is the whole new list. A manual ticket takes registry ids instead: `product_id`, `partners` (each role a partner id or `null`; the producer or `own_stock: true`, never both), `source_document` (`null` clears it), at most 5 trailer plates, and `manual_discounts`: the whole new list by percentage, the kilograms worked out by the system, as they are again when the weights change. On any ticket, `weight_confirmed: true` when the gross weight changes to 60.000 kg or more (above 100.000 kg it is refused); on a manual ticket `scale_code`, `third_party`, `product`, `participants`, and `discounts` are `invalid`, and on a scale ticket the manual fields are `invalid`. Any other field answers 400"
     ),
     responses(
         (status = 200, description = "The corrected ticket, with the new correction. After a change to a field that moves the stock, a ticket marked `third_party` is `skipped`; a `skipped` or `awaiting_links` one goes through the stock check again (it may become `requested`); a `rejected` or `reverted` one keeps its status", body = TicketBody),
@@ -2061,6 +2063,7 @@ pub async fn update(
                 product_id: body.product_id,
                 partners: body.partners.map(ParticipantChoicesBody::roles),
                 own_stock: body.own_stock,
+                manual_discounts: body.manual_discounts.map(ManualDiscountsBody::typed),
                 source_document: body.source_document,
                 weight_confirmed: body.weight_confirmed,
             },
@@ -2449,7 +2452,7 @@ pub struct TicketChoicesBody {
     security(("session" = [])),
     request_body(content = WithoutHarvestBody, description = "Up to 100 tickets. `without_harvest`: `true` leaves them \"Sem safra\", `false` lets the stock pick again"),
     responses(
-        (status = 200, description = "One result per ticket, in the order sent. A ticket with `ok` false was not changed: `ticket_in_stock`, `ticket_removed_at_scale`, `manual_ticket_harvest_closed`, `conflict` or `not_found`", body = TicketChoicesBody),
+        (status = 200, description = "One result per ticket, in the order sent. A ticket with `ok` false was not changed: `ticket_in_stock`, `ticket_removed_at_scale`, `manual_ticket_harvest_closed`, `conflict` or `not_found`; `internal`: not confirmed, an error stopped the batch", body = TicketChoicesBody),
         (status = 400, description = "Malformed request (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:update`, or an integration key (`forbidden`)", body = ErrorBody),

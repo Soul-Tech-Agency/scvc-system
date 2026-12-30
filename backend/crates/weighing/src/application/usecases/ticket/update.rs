@@ -12,7 +12,8 @@ use uuid::Uuid;
 use super::check_weight::weight_check_json;
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, ensure_covers_no_ticket, ensure_harvest_open,
-    ensure_old_one_reviewed, personal_fields, stock_requested, ticket_json,
+    ensure_old_one_reviewed, manual_ticket_discounts, personal_fields, stock_requested,
+    ticket_json,
 };
 use crate::application::repositories::traits::ticket_repository::{
     ManualChoices, TicketAliases, TicketRepository,
@@ -24,6 +25,9 @@ use crate::enterprise::entities::ticket::{
 };
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::discount_values::{DiscountWeight, weight_field};
+use crate::enterprise::value_objects::manual_discount::{
+    ManualDiscount, ManualDiscountKind, manual_discounts,
+};
 use crate::enterprise::value_objects::manual_ticket::{
     MANUAL_OWN_STOCK_CODE, SourceDocument, WEIGHT_CONFIRMATION_MESSAGE,
     WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross, check_not_future, manual_trailer_plates,
@@ -64,6 +68,8 @@ pub struct UpdateTicketRequest {
     pub product_id: Option<Uuid>,
     pub partners: Option<Vec<(PartnerType, Option<Uuid>)>>,
     pub own_stock: Option<bool>,
+    /// The whole new list of a manual ticket, by percentage.
+    pub manual_discounts: Option<Vec<(ManualDiscountKind, Decimal)>>,
     pub source_document: Option<Option<String>>,
     pub weight_confirmed: Option<bool>,
 }
@@ -206,6 +212,7 @@ impl UpdateTicketUseCase {
 
         let company_id = actor.company_id();
         let current = TicketAliasMap::load(&self.sources.aliases, company_id, &[ticket]).await?;
+        let discounts = corrected_discounts(ticket, &current, &request)?;
         let producer = manual_producer(
             current.links(ticket).producer,
             &request.partners,
@@ -250,12 +257,18 @@ impl UpdateTicketUseCase {
                 .filter_map(|(partner_type, id)| id.map(|id| (*partner_type, id)))
                 .collect(),
             own_stock: producer.is_some_and(|link| link.own_stock()),
+            discounts: discounts
+                .iter()
+                .flatten()
+                .map(|discount| discount.kind)
+                .collect(),
         };
-        let aliases = if choices.product_id.is_some() || !roles.is_empty() {
-            self.ticket_repository.manual_aliases(&choices).await?
-        } else {
-            TicketAliases::default()
-        };
+        let aliases =
+            if choices.product_id.is_some() || !roles.is_empty() || !choices.discounts.is_empty() {
+                self.ticket_repository.manual_aliases(&choices).await?
+            } else {
+                TicketAliases::default()
+            };
         let product = match request.product_id {
             None => None,
             Some(product_id) => Some(Some(TicketProduct::new(
@@ -309,7 +322,9 @@ impl UpdateTicketUseCase {
                 trailer_plates,
                 product,
                 participants,
-                discounts: None,
+                discounts: discounts
+                    .map(|discounts| manual_ticket_discounts(&discounts, &aliases))
+                    .transpose()?,
                 third_party: None,
             },
             source_document,
@@ -557,12 +572,51 @@ fn refuse_manual_fields(request: &UpdateTicketRequest) -> Result<(), UseCaseErro
         ("product_id", request.product_id.is_some()),
         ("partners", request.partners.is_some()),
         ("own_stock", request.own_stock.is_some()),
+        ("manual_discounts", request.manual_discounts.is_some()),
         ("source_document", request.source_document.is_some()),
     ];
     match fields.into_iter().find(|(_, sent)| *sent) {
         Some((field, _)) => Err(invalid(field, MANUAL_ONLY)),
         None => Ok(()),
     }
+}
+
+/// The discounts a manual correction leaves: the ones typed, or the ticket's own percentages on
+/// the new weights, and none on an exit. `None` when nothing they depend on is sent.
+fn corrected_discounts(
+    ticket: &Ticket,
+    current: &TicketAliasMap,
+    request: &UpdateTicketRequest,
+) -> Result<Option<Vec<ManualDiscount>>, DomainError> {
+    if request.manual_discounts.is_none()
+        && request.direction.is_none()
+        && request.gross_weight_kg.is_none()
+        && request.tare_weight_kg.is_none()
+    {
+        return Ok(None);
+    }
+    let direction = request
+        .direction
+        .as_deref()
+        .map_or(Ok(ticket.direction()), str::parse::<Direction>)?;
+    let typed = match &request.manual_discounts {
+        Some(typed) => typed.clone(),
+        None if direction == Direction::Outbound => Vec::new(),
+        None => ticket
+            .discounts()
+            .iter()
+            .filter_map(|discount| {
+                let alias = current.discount(discount.alias_id())?;
+                Some((
+                    ManualDiscountKind::from_code(alias.external_id())?,
+                    discount.discount_percentage()?,
+                ))
+            })
+            .collect(),
+    };
+    let gross = request.gross_weight_kg.unwrap_or(ticket.gross_weight_kg());
+    let tare = request.tare_weight_kg.unwrap_or(ticket.tare_weight_kg());
+    manual_discounts(direction, gross.saturating_sub(tare).max(0), &typed).map(Some)
 }
 
 /// The producer a manual correction leaves, when it touches it: a partner
@@ -622,6 +676,7 @@ impl UpdateTicketRequest {
             product_id: None,
             partners: None,
             own_stock: None,
+            manual_discounts: None,
             source_document: None,
             weight_confirmed: None,
         }
@@ -1882,6 +1937,14 @@ mod manual_tests {
         }
 
         async fn manual(&self, gross: i32) -> Ticket {
+            self.manual_with(gross, Vec::new()).await
+        }
+
+        async fn manual_with(
+            &self,
+            gross: i32,
+            discounts: Vec<(ManualDiscountKind, Decimal)>,
+        ) -> Ticket {
             RegisterManualTicketUseCase::new(self.world.store.clone(), self.sources())
                 .handle(
                     &owner(self.world.company_id),
@@ -1893,6 +1956,7 @@ mod manual_tests {
                         own_stock: false,
                         gross_weight_kg: gross,
                         tare_weight_kg: 15_000,
+                        discounts,
                         first_weighing_at: None,
                         second_weighing_at: "2026-10-13T09:20:00-03:00".parse().unwrap(),
                         tractor_plate: Some("ABC1D23".to_string()),
@@ -2008,6 +2072,104 @@ mod manual_tests {
             fields.contains(&"participants.producer".to_string()),
             "{fields:?}"
         );
+    }
+
+    fn percentages(ticket: &Ticket) -> Vec<(Option<&str>, i64)> {
+        ticket
+            .discounts()
+            .iter()
+            .map(|discount| (discount.name(), discount.weight_grams()))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_manual_correction_replaces_the_discounts_and_a_new_weight_works_them_out_again() {
+        let s = setup();
+        let ticket = s
+            .manual_with(
+                45_000,
+                vec![
+                    (ManualDiscountKind::Moisture, Decimal::from(4)),
+                    (ManualDiscountKind::Impurity, Decimal::ONE),
+                ],
+            )
+            .await;
+        s.rejected(&ticket);
+
+        let lighter = s
+            .correct(UpdateTicketRequest {
+                gross_weight_kg: Some(35_000),
+                ..UpdateTicketRequest::new(ticket.id(), "Peso errado")
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            percentages(&lighter),
+            [(Some("Umidade"), 800_000), (Some("Impureza"), 200_000)]
+        );
+        assert_eq!(
+            lighter.corrections()[0].fields(),
+            ["gross_weight_kg", "discounts"]
+        );
+
+        let replaced = s
+            .correct(UpdateTicketRequest {
+                manual_discounts: Some(vec![(ManualDiscountKind::Damaged, Decimal::from(2))]),
+                ..UpdateTicketRequest::new(ticket.id(), "Desconto errado")
+            })
+            .await
+            .unwrap();
+        assert_eq!(percentages(&replaced), [(Some("Avariado"), 400_000)]);
+        assert_eq!(replaced.corrections()[1].fields(), ["discounts"]);
+
+        let plate_only = s
+            .correct(UpdateTicketRequest {
+                tractor_plate: Some(None),
+                ..UpdateTicketRequest::new(ticket.id(), "Placa errada")
+            })
+            .await
+            .unwrap();
+        assert_eq!(percentages(&plate_only), percentages(&replaced));
+
+        let exit = s
+            .correct(UpdateTicketRequest {
+                direction: Some("outbound".to_string()),
+                ..UpdateTicketRequest::new(ticket.id(), "Era uma saída")
+            })
+            .await
+            .unwrap();
+        assert!(exit.discounts().is_empty());
+        assert_eq!(
+            invalid_field(
+                s.correct(UpdateTicketRequest {
+                    manual_discounts: Some(vec![(ManualDiscountKind::Broken, Decimal::ONE)]),
+                    ..UpdateTicketRequest::new(ticket.id(), "Desconto na saída")
+                })
+                .await
+            ),
+            "manual_discounts"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_discounts_of_a_manual_ticket_in_the_stock_do_not_change() {
+        let s = setup();
+        let ticket = s.manual(45_000).await;
+
+        let refused = s
+            .correct(UpdateTicketRequest {
+                manual_discounts: Some(vec![(ManualDiscountKind::Moisture, Decimal::ONE)]),
+                ..UpdateTicketRequest::new(ticket.id(), "Faltou a umidade")
+            })
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "ticket_in_stock",
+                ..
+            }))
+        ));
     }
 
     #[tokio::test]
