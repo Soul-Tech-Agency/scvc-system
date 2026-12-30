@@ -34,7 +34,7 @@ pub const OFFSET_REASON_REQUIRED: &str =
 
 pub const CORRECTION_OF_UNDONE: &str = "A operação desta conta foi desfeita, então a baixa não pode ser corrigida: depois do estorno a conta não aceitaria outra. Nada foi estornado.";
 
-pub const CORRECTION_OF_UNDONE_LOAD: &str = "Uma carga desta conta foi desfeita e só sai da conta quando uma baixa for estornada. Use Estornar, escolha a carga se for perguntado, e depois registre a baixa certa. Nada foi estornado.";
+pub const CORRECTION_OF_UNDONE_LOAD: &str = "Uma carga desta conta foi desfeita e só sai da conta quando uma baixa for estornada. Use Estornar, escolha a carga se for perguntado, e depois registre a baixa certa. Se a carga também estiver em outra conta a receber, estorne nas duas antes de registrar de novo. Nada foi estornado.";
 
 pub const RELOAD_TO_REVERSE: &str = "A operação desta conta foi desfeita. Recarregue a página e estorne a baixa de novo. Nada foi estornado.";
 
@@ -211,10 +211,16 @@ impl RemoveSettlementUseCase {
                 }),
             });
         }
-        if self.to_correct == Some(true) && undone_load_waits(&self.repositories, &title).await? {
+        if self.to_correct == Some(true)
+            && let Some(every_load) = undone_load_waits(&self.repositories, &title).await?
+        {
             return Err(rule(
                 "correction_of_undone_operation",
-                CORRECTION_OF_UNDONE_LOAD,
+                if every_load {
+                    CORRECTION_OF_UNDONE
+                } else {
+                    CORRECTION_OF_UNDONE_LOAD
+                },
             ));
         }
         title.unsettle(stored.installment_number(), stored.amount())?;

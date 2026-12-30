@@ -130,12 +130,15 @@ describe("EmployeeCreatePage", () => {
     renderPage(<EmployeeCreatePage />);
     const user = userEvent.setup();
     await fillPerson(user);
-    const choice = await screen.findByRole("checkbox", { name: "Aparece no ponto do dia mesmo sem marcação" });
-    expect(choice).toBeChecked();
+    const byKind = await screen.findByRole("radio", { name: "Conforme o tipo" });
+    expect(byKind).toBeChecked();
+    expect(byKind).toHaveAccessibleDescription("Registrado aparece mesmo sem marcação.");
+    await user.click(screen.getByRole("radio", { name: "PJ" }));
+    expect(byKind).toHaveAccessibleDescription("PJ aparece só quando bate o ponto.");
     await user.click(screen.getByRole("radio", { name: "Diarista" }));
-    expect(choice).not.toBeChecked();
-    await user.click(choice);
-    expect(choice).toBeChecked();
+    expect(byKind).toHaveAccessibleDescription("Diarista aparece só quando bate o ponto.");
+    expect(byKind).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "Aparece mesmo sem marcação" }));
     await user.type(screen.getByLabelText("Função"), "Colheita");
     await user.click(screen.getByRole("button", { name: "Cadastrar funcionário" }));
     await waitFor(() => expect(calls.employees).toHaveLength(1));
@@ -316,6 +319,32 @@ describe("EmployeeEditPage", () => {
 
     await waitFor(() => expect(bodies).toEqual([{ notes: null, version: 3 }]));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/funcionarios/${employee.id}`));
+  });
+
+  it.each([
+    { saved: true, from: "Aparece mesmo sem marcação", to: "Conforme o tipo", sent: null },
+    { saved: null, from: "Conforme o tipo", to: "Aparece só quando bate o ponto", sent: false },
+  ])("changes who shows in the day's list with the keyboard, from $from to $to", async ({ saved, from, to, sent }) => {
+    const employee = anEmployee({ expected_to_punch: saved });
+    serveEmployee(employee);
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.patch("/employees/{id}", async ({ request, response }) => {
+        bodies.push(await jsonOf(request));
+        return response(200).json({ data: employee });
+      }),
+    );
+    renderPage(<EmployeeEditPage id={employee.id} />);
+    const user = userEvent.setup();
+    const chosen = await screen.findByRole("radio", { name: from });
+    expect(screen.getByRole("group", { name: "Ponto do dia" })).toContainElement(chosen);
+    expect(chosen).toBeChecked();
+    act(() => chosen.focus());
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByRole("radio", { name: to })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+
+    await waitFor(() => expect(bodies).toEqual([{ expected_to_punch: sent, version: 3 }]));
   });
 
   it("clears the sector, and names one that was removed", async () => {

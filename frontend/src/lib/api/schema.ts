@@ -21195,6 +21195,8 @@ export interface components {
             commission: components["schemas"]["DeliveryCommissionData"] | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Charges a grain debt: undone only in the debts' history, never here */
+            grain_debt_charge?: boolean;
             /** Format: uuid */
             harvest_id: string | null;
             /** @example Soja 2025/26 */
@@ -23831,8 +23833,6 @@ export interface components {
              * @description The bill it had paid
              */
             title_id: string;
-            /** @description The proofs of its undone returns, also without `transaction:read` */
-            undone_proof_ids: string[];
         };
         TitleCustomerCreditMoveData: {
             /** Format: int64 */
@@ -25768,7 +25768,7 @@ export interface components {
             charge: components["schemas"]["WithdrawalChargeData"] | null;
             /**
              * Format: int64
-             * @description Grams that pay the withdrawal fee: `quantity − waived_quantity`
+             * @description Grams that pay the withdrawal fee: `quantity − uncovered_quantity − waived_quantity`
              */
             charged_quantity: number;
             /** Format: date-time */
@@ -25807,6 +25807,12 @@ export interface components {
             ticket_id: string | null;
             /** @example 000123 */
             ticket_scale_code: string | null;
+            /**
+             * Format: int64
+             * @description Grams the producer did not have: grain he has to buy, which pays no fee. 0 when it was all
+             *     his or was not recorded
+             */
+            uncovered_quantity: number;
             waived_by_service_contract: components["schemas"]["WithdrawalWaiverData"] | null;
             /**
              * Format: int64
@@ -82897,7 +82903,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (registered employees always, diaristas only when they punched), and the days of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, newest first; not paginated */
+            /** @description The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days to check, newest first: of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, and of any date with a picked role not checked; not paginated */
             200: {
                 headers: {
                     [name: string]: unknown;

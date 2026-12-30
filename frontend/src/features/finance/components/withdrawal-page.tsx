@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Ban, CircleCheck, Clock, FileSignature, Undo2, UserRound } from "lucide-react";
+import { Ban, CircleCheck, Clock, FileSignature, Info, Undo2, UserRound } from "lucide-react";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -24,7 +24,10 @@ import { operationTitle, producerName, REMOVED_PRODUCER_LABEL, sacksText, ticket
 import {
   WITHDRAWAL_WAIVER_TEXTS,
   fullyWaivedSentence,
+  grainToBuy,
+  grainToBuySentence,
   isFullyWaived,
+  isOpen,
   isWaived,
   missingFeeOnCharged,
   partlyWaivedSentence,
@@ -111,10 +114,14 @@ export const WITHDRAWAL_TEXTS = {
 
 export function withdrawalPricedSentence(withdrawal: Withdrawal): string {
   const charge = withdrawal.charge;
-  if (isWaived(withdrawal)) {
-    return `A retirada está registrada: ${formatMoney(charge?.value ?? 0)} a receber de ${producerName(withdrawal)}, com a taxa de ${formatMoney(charge?.fee_per_sack ?? 0)} por saca sobre ${sacksText(withdrawal.charged_quantity)}. ${partlyWaivedSentence(withdrawal)}`;
-  }
-  return `A retirada está registrada: ${formatMoney(charge?.value ?? 0)} a receber de ${producerName(withdrawal)}, com a taxa de ${formatMoney(charge?.fee_per_sack ?? 0)} por saca.`;
+  const charged =
+    withdrawal.charged_quantity < withdrawal.quantity ? ` sobre ${sacksText(withdrawal.charged_quantity)}` : "";
+  const waived = isWaived(withdrawal) ? ` ${partlyWaivedSentence(withdrawal)}` : "";
+  return `A retirada está registrada: ${formatMoney(charge?.value ?? 0)} a receber de ${producerName(withdrawal)}, com a taxa de ${formatMoney(charge?.fee_per_sack ?? 0)} por saca${charged}.${waived}`;
+}
+
+function GrainToBuyNote({ withdrawal }: { withdrawal: Withdrawal }) {
+  return grainToBuy(withdrawal) > 0 ? <p>{grainToBuySentence(withdrawal)}</p> : null;
 }
 
 function WaivedValue({ withdrawal }: { withdrawal: Withdrawal }) {
@@ -157,10 +164,6 @@ function FeeValue({ withdrawal }: { withdrawal: Withdrawal }) {
   );
 }
 
-function isOpen(withdrawal: Withdrawal): boolean {
-  return withdrawal.status === "pending" || withdrawal.status === "priced";
-}
-
 function WithdrawalStatus({
   withdrawal,
   onDefine,
@@ -185,7 +188,8 @@ function WithdrawalStatus({
     return (
       <StatusBlock variant="info" icon={UserRound} title={SHAREHOLDER_TEXTS.feeFreeBadge} headingRef={headingRef}>
         <p>{SHAREHOLDER_TEXTS.feeFreeSentence}</p>
-        {canUpdate ? (
+        <GrainToBuyNote withdrawal={withdrawal} />
+        {canUpdate && withdrawal.charged_quantity > 0 ? (
           <Button type="button" variant="outline" onClick={onDefine} className="text-foreground max-sm:w-full">
             {WITHDRAWAL_TEXTS.define}
           </Button>
@@ -193,11 +197,19 @@ function WithdrawalStatus({
       </StatusBlock>
     );
   }
-  if (isFullyWaived(withdrawal) && (withdrawal.status === "pending" || withdrawal.status === "priced")) {
+  if (grainToBuy(withdrawal) === withdrawal.quantity) {
+    return (
+      <StatusBlock variant="info" icon={Info} title={WITHDRAWAL_WAIVER_TEXTS.toBuy} headingRef={headingRef}>
+        <GrainToBuyNote withdrawal={withdrawal} />
+      </StatusBlock>
+    );
+  }
+  if (isFullyWaived(withdrawal) && isOpen(withdrawal)) {
     const first = sortedAllocations(withdrawal).find((allocation) => allocation.number !== null);
     return (
       <StatusBlock variant="success" icon={FileSignature} title={WITHDRAWAL_WAIVER_TEXTS.waivedTitle} headingRef={headingRef}>
         <p>{fullyWaivedSentence(withdrawal)}</p>
+        <GrainToBuyNote withdrawal={withdrawal} />
         {first ? (
           <StatusLinks
             links={[{ href: serviceContractPath(first.service_contract_id), label: WITHDRAWAL_WAIVER_TEXTS.seeContract }]}
@@ -213,8 +225,13 @@ function WithdrawalStatus({
         <p>{WITHDRAWAL_TEXTS.pendingText}</p>
         <p>{WITHDRAWAL_TEXTS.missing}</p>
         <ul className="list-disc pl-5">
-          <li>{isWaived(withdrawal) ? missingFeeOnCharged(withdrawal) : WITHDRAWAL_TEXTS.missingFee}</li>
+          <li>
+            {withdrawal.charged_quantity < withdrawal.quantity
+              ? missingFeeOnCharged(withdrawal)
+              : WITHDRAWAL_TEXTS.missingFee}
+          </li>
         </ul>
+        <GrainToBuyNote withdrawal={withdrawal} />
         {noDefault ? (
           <p className="flex flex-wrap gap-x-2">
             <span>{WITHDRAWAL_TEXTS.noDefault}</span>
@@ -240,6 +257,7 @@ function WithdrawalStatus({
     return (
       <StatusBlock variant="success" icon={CircleCheck} title={commercialStatusLabel("priced", "withdrawal")} headingRef={headingRef}>
         <p>{zero ? WITHDRAWAL_TEXTS.zeroText : withdrawalPricedSentence(withdrawal)}</p>
+        <GrainToBuyNote withdrawal={withdrawal} />
         {shareholder === "manual" ? <p>{SHAREHOLDER_TEXTS.manualSentence}</p> : null}
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
           <StatusLinks links={zero ? [] : titleLinks} />
@@ -283,6 +301,7 @@ function MoneyAndStock({ withdrawal }: { withdrawal: Withdrawal }) {
   else if (withdrawal.title_id) {
     title = <TitleSummary record={withdrawal} kind="receivable" reverted={withdrawal.status === "reverted"} />;
   } else if (withdrawal.status === "pending") title = WITHDRAWAL_TEXTS.noTitleYet;
+  else if (grainToBuy(withdrawal) === withdrawal.quantity) title = WITHDRAWAL_WAIVER_TEXTS.noTitleToBuy;
   else if (withdrawal.status === "priced" && (withdrawal.charge?.value ?? 0) === 0) title = WITHDRAWAL_TEXTS.noTitleZero;
   return (
     <DetailSection id="no-financeiro" title={WITHDRAWAL_TEXTS.money}>
@@ -329,7 +348,7 @@ function FixSection({
       <TextLink href={titleHref(withdrawal.title_id, "receivable")}>{WITHDRAWAL_TEXTS.seeTitle}</TextLink>
     ) : null;
   const actions =
-    canUpdate && !settled && !isFullyWaived(withdrawal) ? (
+    canUpdate && !settled && withdrawal.charged_quantity > 0 ? (
       <div className="flex flex-wrap gap-3">
         <Button type="button" variant="outline" onClick={onDefine} className="max-sm:w-full">
           {WITHDRAWAL_TEXTS.define}
@@ -361,7 +380,9 @@ function FixSection({
     </div>
   );
   let body: ReactNode;
-  if (shareholderCase(withdrawal) === "fee-free" && withdrawal.status === "priced") {
+  if (isOpen(withdrawal) && withdrawal.charged_quantity === 0) {
+    body = origin;
+  } else if (shareholderCase(withdrawal) === "fee-free" && withdrawal.status === "priced") {
     body = (
       <>
         <p className="max-w-prose text-sm">{SHAREHOLDER_TEXTS.fixFeeFree}</p>
@@ -436,7 +457,7 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
   const linkItems = useLinkMenuItems();
   const title = operationTitle("Retirada", withdrawal.product_name);
   const description = `${withdrawal.producer_name ?? REMOVED_PRODUCER_LABEL} · ${formatCalendarDate(withdrawal.withdrawn_on)}`;
-  const open = isOpen(withdrawal) && !isFullyWaived(withdrawal);
+  const open = isOpen(withdrawal) && withdrawal.charged_quantity > 0;
   const settledHint = withdrawal.title_has_settlements ? WITHDRAWAL_TEXTS.settledHint : null;
 
   const menu: RowAction[] = [
@@ -513,10 +534,13 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
           <LabeledValue label="Safra" value={<HarvestValue id={withdrawal.harvest_id} name={withdrawal.harvest_name} />} />
           <LabeledValue label="Quantidade" value={<SackQuantity value={withdrawal.quantity} abbr />} />
           {isWaived(withdrawal) ? (
-            <>
-              <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.waived} value={<WaivedValue withdrawal={withdrawal} />} />
-              <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.charged} value={<SackQuantity value={withdrawal.charged_quantity} abbr />} />
-            </>
+            <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.waived} value={<WaivedValue withdrawal={withdrawal} />} />
+          ) : null}
+          {grainToBuy(withdrawal) > 0 ? (
+            <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.toBuy} value={<SackQuantity value={withdrawal.uncovered_quantity} abbr />} />
+          ) : null}
+          {isWaived(withdrawal) || grainToBuy(withdrawal) > 0 ? (
+            <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.charged} value={<SackQuantity value={withdrawal.charged_quantity} abbr />} />
           ) : null}
           <LabeledValue label="Data" value={<DateTime value={withdrawal.withdrawn_on} format="date" />} />
           <LabeledValue label="Taxa" value={<FeeValue withdrawal={withdrawal} />} />

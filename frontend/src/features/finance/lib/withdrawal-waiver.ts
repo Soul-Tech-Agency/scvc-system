@@ -9,6 +9,8 @@ export const WITHDRAWAL_WAIVER_TEXTS = {
   byContract: "por contrato de serviço",
   fullBadge: "Isenta pelo contrato",
   partialBadge: "Isenção parcial",
+  toBuy: "Grão a comprar",
+  noTitleToBuy: "Não há: o grão a comprar não paga a taxa.",
 };
 
 type WaiverFields = Pick<Withdrawal, "waived_quantity" | "charged_quantity" | "waiver_allocations">;
@@ -19,6 +21,18 @@ export function isWaived(withdrawal: Pick<Withdrawal, "waived_quantity">): boole
 
 export function isFullyWaived(withdrawal: Pick<Withdrawal, "waived_quantity" | "charged_quantity">): boolean {
   return withdrawal.waived_quantity > 0 && withdrawal.charged_quantity === 0;
+}
+
+export function isOpen(withdrawal: Pick<Withdrawal, "status">): boolean {
+  return withdrawal.status === "pending" || withdrawal.status === "priced";
+}
+
+export function grainToBuy(withdrawal: Pick<Withdrawal, "status" | "uncovered_quantity">): number {
+  return isOpen(withdrawal) ? withdrawal.uncovered_quantity : 0;
+}
+
+export function grainToBuySentence(withdrawal: Pick<Withdrawal, "uncovered_quantity">): string {
+  return `${sacksText(withdrawal.uncovered_quantity)} passaram do saldo do produtor: é grão que ele precisa comprar e não paga a taxa. A dívida fica em Dívidas de grão.`;
 }
 
 export function sortedAllocations(withdrawal: Pick<Withdrawal, "waiver_allocations">) {

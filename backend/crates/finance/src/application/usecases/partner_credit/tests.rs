@@ -665,6 +665,24 @@ async fn using_asks_who_settles_and_undoing_or_returning_who_reverses_always_on_
 }
 
 #[tokio::test]
+async fn a_return_is_offered_only_to_who_will_see_it_to_undo_it() {
+    let kit = Kit::new();
+    let (_, next) = credited(&kit, 5_000).await;
+
+    for (granted, offered) in [
+        (&["settlement:delete", "title:read"][..], false),
+        (&["title:read", "transaction:read"], false),
+        (
+            &["settlement:delete", "title:read", "transaction:read"],
+            true,
+        ),
+    ] {
+        let shown = read(&kit, &kit.member(granted), &next).await;
+        assert_eq!(shown.customer_credits[0].can_return, offered, "{granted:?}");
+    }
+}
+
+#[tokio::test]
 async fn while_the_release_has_it_off_nothing_new_is_made_and_what_was_made_is_undone() {
     let kit = Kit::new();
     let (credit_id, next) = credited(&kit, 5_000).await;

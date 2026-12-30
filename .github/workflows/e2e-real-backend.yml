@@ -216,6 +216,15 @@ jobs:
             --config playwright.qa.config.ts --project desktop --workers 1 --reporter list,github,html \
             "${options[@]}"
 
+      - name: Keep the pictures of the screens
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: real-backend-pictures-${{ matrix.part }}-${{ github.run_id }}
+          path: frontend/e2e-pictures/
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Set the clock back
         if: always() && matrix.clock
         run: |

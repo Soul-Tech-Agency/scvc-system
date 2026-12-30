@@ -1019,6 +1019,7 @@ export function aWithdrawal(overrides: Partial<WithdrawalData> = {}): Withdrawal
     waived_by_service_contract: null,
     waived_quantity: 0,
     charged_quantity: overrides.quantity ?? sacks(300),
+    uncovered_quantity: 0,
     waiver_allocations: [],
     title_has_settlements: false,
     ...overrides,

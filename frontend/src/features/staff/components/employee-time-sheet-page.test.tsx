@@ -67,6 +67,16 @@ describe("EmployeeTimeSheetPage", () => {
     expect(within(table).getByText("3 dias com marcação")).toBeInTheDocument();
   });
 
+  it("says every reason a day is to check", async () => {
+    const long = aPair("2026-10-13T09:00:00Z", "2026-10-13T23:00:00Z", { long: true });
+    serveSheet(aSheet({ days: [aDay("2026-10-13", [{ ...long, entrada: { ...long.entrada, to_check: true } }])] }), NOVEMBER);
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
+
+    expect(
+      await screen.findByText(/13\/10\/2026 \(jornada com mais de 12 horas, escolha do funcionário para conferir\)/),
+    ).toBeInTheDocument();
+  });
+
   it("closes the month with the signature date once the long days are checked and each long night has a reason", async () => {
     serveSheet(aSheet({ ...complete, days: [...complete.days, aDay("2026-10-20", [NIGHT])] }), NOVEMBER);
     const closes: Record<string, unknown>[] = [];
@@ -136,6 +146,11 @@ describe("EmployeeTimeSheetPage", () => {
     renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
     const dialog = await openClosing(userEvent.setup());
     expect(within(dialog).getByText("Falta conferir a Entrada ou Saída escolhida nestes dias. Confira e feche o mês de novo:")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "O mês só fecha depois de conferir as escolhas do funcionário. Toque em “Voltar” e em “Ver o dia”, na lista de dias para conferir.",
+      ),
+    ).toBeInTheDocument();
     expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["16/10/2026"]);
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Fechar mês" })).not.toBeInTheDocument();
@@ -297,6 +312,41 @@ describe("TimeSheetPrintPage", () => {
     expect(screen.queryByText(/REP/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Imprimir" })).toBeEnabled();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it.each([
+    { who: "who checks the picks", membership: undefined, next: "Toque em “Voltar ao ponto” e confira antes de imprimir." },
+    {
+      who: "who only reads the sheets",
+      membership: restrictedTo("time_punch:read"),
+      next: "Peça a quem ajusta o ponto para conferir antes de imprimir.",
+    },
+  ])("tells $who, on the page and on the paper before the signatures, of a picked role to check, and still prints", async ({ membership, next }) => {
+    const [first, ...others] = OCT_16_PAIRS;
+    const picked = { ...first, entrada: { ...first.entrada, to_check: true } };
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [picked, ...others])] }), NOVEMBER);
+    renderPage(<TimeSheetPrintPage id={EMPLOYEE_ID} month="2026-10" />, { membership });
+
+    const paper = await screen.findByRole("article");
+    const warning = "Falta conferir a Entrada ou Saída escolhida pelo funcionário em: 16/10/2026. As horas ainda podem mudar.";
+    const signature = within(paper).getByText("Empregador");
+    expect(within(paper).getByText(warning).compareDocumentPosition(signature)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByText(`${warning} ${next}`)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Imprimir" })).toBeEnabled();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it.each([
+    { sheet: "an open month with nothing to check", to_check: false, closing: null },
+    { sheet: "a closed month, whose hours no longer change", to_check: true, closing: aClosing({ month: "2026-10" }) },
+  ])("has no such warning in $sheet", async ({ to_check, closing }) => {
+    const [first, ...others] = OCT_16_PAIRS;
+    const pair = { ...first, entrada: { ...first.entrada, to_check } };
+    serveSheet(aSheet({ closing, days: [aDay("2026-10-16", [pair, ...others])] }), NOVEMBER);
+    renderPage(<TimeSheetPrintPage id={EMPLOYEE_ID} month="2026-10" />);
+
+    expect(await screen.findByRole("article")).toBeInTheDocument();
+    expect(screen.queryByText(/Falta conferir/)).not.toBeInTheDocument();
   });
 
   it("marks a sheet of a month not ended as partial", async () => {

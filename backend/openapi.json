@@ -77699,7 +77699,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (registered employees always, diaristas only when they punched), and the days of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, newest first; not paginated",
+            "description": "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days to check, newest first: of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, and of any date with a picked role not checked; not paginated",
             "content": {
               "application/json": {
                 "schema": {
@@ -119787,6 +119787,10 @@
                 "type": "string",
                 "format": "date-time"
               },
+              "grain_debt_charge": {
+                "type": "boolean",
+                "description": "Charges a grain debt: undone only in the debts' history, never here"
+              },
               "harvest_id": {
                 "type": [
                   "string",
@@ -127755,8 +127759,7 @@
           "created_at",
           "can_use",
           "can_return",
-          "moves",
-          "undone_proof_ids"
+          "moves"
         ],
         "properties": {
           "amount": {
@@ -127824,14 +127827,6 @@
             "type": "string",
             "format": "uuid",
             "description": "The bill it had paid"
-          },
-          "undone_proof_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "The proofs of its undone returns, also without `transaction:read`"
           }
         }
       },
@@ -133629,6 +133624,7 @@
               "waived_by_service_contract",
               "waived_quantity",
               "charged_quantity",
+              "uncovered_quantity",
               "waiver_allocations",
               "fee_exemption",
               "created_at"
@@ -133647,7 +133643,7 @@
               "charged_quantity": {
                 "type": "integer",
                 "format": "int64",
-                "description": "Grams that pay the withdrawal fee: `quantity − waived_quantity`"
+                "description": "Grams that pay the withdrawal fee: `quantity − uncovered_quantity − waived_quantity`"
               },
               "created_at": {
                 "type": "string",
@@ -133747,6 +133743,11 @@
                   "null"
                 ],
                 "example": "000123"
+              },
+              "uncovered_quantity": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Grams the producer did not have: grain he has to buy, which pays no fee. 0 when it was all\nhis or was not recorded"
               },
               "waived_by_service_contract": {
                 "oneOf": [

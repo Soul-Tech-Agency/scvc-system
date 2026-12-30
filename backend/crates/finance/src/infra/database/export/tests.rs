@@ -1154,6 +1154,12 @@ async fn withdrawals(pool: &PgPool, s: &Ids) {
             .bind(s.charged),
     )
     .await;
+    exec(
+        pool,
+        sqlx::query("UPDATE finance.withdrawals SET covered_quantity = 240000 WHERE id = $1")
+            .bind(s.uncharged),
+    )
+    .await;
 }
 
 async fn partner_contracts(pool: &PgPool, s: &Ids) {
@@ -1851,7 +1857,7 @@ const WITHDRAWALS_HEADER: &str = "Id;Id do movimento;Id do ticket;Id do produtor
                                   Ligada ao contrato de sócio por;\
                                   Isenta pelo contrato de serviço;\
                                   Quantidade isenta (kg);Quantidade cobrada (kg);\
-                                  Isenção da taxa";
+                                  Isenção da taxa;Quantidade coberta pelo saldo (kg)";
 const SERVICE_CONTRACTS_HEADER: &str = "Id;Número;Id do cliente;Id do produto;Id da safra;\
                                         Quantidade estimada (kg);Base de cobrança;Pagamento;\
                                         Dias de prazo;Vencimento;Período de;Período até;\
@@ -2373,7 +2379,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         Vec::new(),
         vec![
             format!(
-                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{};;0;3000;Sócio",
+                "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{};;0;3000;Sócio;",
                 s.charged,
                 s.withdrawal_movement,
                 s.withdrawal_ticket,
@@ -2384,7 +2390,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
                 s.partner_member
             ),
             format!(
-                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;;;0;600;",
+                "{};{};;{};{};600;15/03/2026;;;;Sem taxa;15/03/2026 09:00;;;;;0;240;;240",
                 s.uncharged, s.other_withdrawal_movement, s.producer, s.soy
             ),
         ],

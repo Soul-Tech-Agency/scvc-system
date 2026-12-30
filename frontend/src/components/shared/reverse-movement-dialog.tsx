@@ -11,6 +11,7 @@ import {
 import { RefusedTitleLink, TITLE_HAS_SETTLEMENTS } from "@/components/shared/settled-title-notice";
 import { isApiError } from "@/lib/api/api-error";
 import { notify } from "@/lib/notify";
+import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import {
   movementKeys,
   reverseMovement,
@@ -41,7 +42,7 @@ const FINANCE_SENTENCE: Record<ReversibleRecord, string> = {
   purchase:
     "O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
   sale:
-    "O financeiro cancela a venda, e a conta a receber dela fica no histórico como «Estornado». Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações, e só a parte desta venda é estornada na conta a receber de cada uma. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
+    "O financeiro cancela a venda, e a conta a receber dela fica no histórico como «Estornada». Se a venda foi precificada por fixações de um contrato, a quantidade volta a ficar livre nas fixações, e só a parte desta venda é estornada na conta a receber de cada uma. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
   input_purchase:
     "Todas as entradas desta compra de insumos são estornadas juntas. O financeiro cancela a compra e estorna a conta a pagar dela. Se a conta já tem baixa, o estorno é recusado: estorne antes as baixas da conta.",
 };
@@ -92,6 +93,7 @@ export function ReverseMovementDialog({
       Promise.all([
         queryClient.invalidateQueries({ queryKey: movementKeys.all }),
         queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
+        queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
       ]),
   });
 

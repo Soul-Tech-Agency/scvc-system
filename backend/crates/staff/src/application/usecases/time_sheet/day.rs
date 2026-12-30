@@ -195,6 +195,7 @@ impl GetTimeSheetDayUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{World, at, date, days_ago, member, owner};
+    use crate::enterprise::entities::employee::NewEmployee;
     use crate::enterprise::entities::time_sheet_closing::{
         TimeSheetClosing, TimeSheetClosingRecord,
     };
@@ -282,6 +283,41 @@ mod tests {
             ["Antônio Lima", "José da Silva"],
             "the diarista shows as absent, and who punched always appears"
         );
+    }
+
+    #[tokio::test]
+    async fn a_pj_without_a_punch_appears_only_when_chosen_for_him() {
+        let world = World::new();
+        let carlos = Employee::new(NewEmployee {
+            company_id: world.company_id,
+            partner_id: world.carlos_partner,
+            kind: Some("contractor"),
+            user_id: None,
+            job_title: Some("Operador"),
+            admitted_on: Some(date("2024-03-01")),
+            notes: None,
+        })
+        .unwrap();
+        world.store.add_employee(carlos.clone());
+
+        for (choice, shown) in [(None, false), (Some(true), true), (Some(false), false)] {
+            world.store.update_employee(carlos.id(), |carlos| {
+                carlos.change_expected_to_punch(choice);
+            });
+
+            let view = usecase(&world)
+                .handle(
+                    &owner(world.company_id),
+                    GetTimeSheetDayRequest {
+                        date: Some(days_ago(3)),
+                    },
+                )
+                .await
+                .unwrap()
+                .data;
+
+            assert_eq!(names(&view).contains(&"Carlos Pereira"), shown);
+        }
     }
 
     #[tokio::test]

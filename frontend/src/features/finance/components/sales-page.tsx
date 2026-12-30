@@ -31,7 +31,16 @@ import {
 } from "../lib/commercial";
 import { BY_VALUE_TEXTS } from "../lib/contracts-by-value";
 import { isForbidden } from "../lib/page-errors";
-import { historyPath, movementPath, newMovementPath, salePath, saleSplitPath, ticketPath, titleHref } from "../lib/paths";
+import {
+  GRAIN_DEBT_HISTORY_PATH,
+  historyPath,
+  movementPath,
+  newMovementPath,
+  salePath,
+  saleSplitPath,
+  ticketPath,
+  titleHref,
+} from "../lib/paths";
 import { isSplitSale } from "../lib/sale-split";
 import { CancelSaleDialog } from "./commercial-dialogs";
 import { useChipLabels, useCommercialFilters, useTicketLinks } from "./commercial-filters";
@@ -76,6 +85,7 @@ function useSaleActions() {
   const canOpenTickets = useTicketLinks();
   const canSeeMovements = useCan("movement:read");
   const canReverse = useCan("movement:create");
+  const canSeeDebts = useCan("stock_balance:read");
   const canSeeHistory = useCan("change_record:read");
   const canSplit = useCanSplit();
   return (sale: Sale, handlers: { define: () => void; cancel: () => void; reverse: () => void }): RowAction[] => {
@@ -99,7 +109,10 @@ function useSaleActions() {
         ? [{ kind: "link" as const, label: "Ver ticket", href: ticketPath(sale.ticket_id) }]
         : []),
       ...(canSeeMovements ? [{ kind: "link" as const, label: "Ver movimento", href: movementPath(sale.movement_id) }] : []),
-      ...(canReverse && sale.movement_kind === "transfer" && sale.status === "priced"
+      ...(canSeeDebts && sale.grain_debt_charge
+        ? [{ kind: "link" as const, label: "Ver o histórico das dívidas", href: GRAIN_DEBT_HISTORY_PATH }]
+        : []),
+      ...(canReverse && sale.movement_kind === "transfer" && sale.status === "priced" && !sale.grain_debt_charge
         ? [{ kind: "select" as const, label: "Estornar venda", onSelect: handlers.reverse }]
         : []),
       ...(canSeeHistory ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("sale", sale.id) }] : []),

@@ -308,6 +308,30 @@ describe("SalePage", () => {
     expect(await screen.findByRole("alertdialog", { name: "Estornar a venda de Soja?" })).toBeInTheDocument();
   });
 
+  it("points the sale of a grain-debt charge to the debts' history, with no estorno here", async () => {
+    serveNoInvoices();
+    serveSale(() => ({ ...transfer, grain_debt_charge: true }));
+    const { unmount } = renderPage(<SalePage id={SALE_ID} />);
+    expect(
+      await screen.findByText(
+        "Esta venda veio da cobrança de uma dívida de grão e não é estornada por aqui. Veja a cobrança em Dívidas de grão, na aba Histórico.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver o histórico das dívidas" })).toHaveAttribute(
+      "href",
+      "/estoque/dividas-de-grao?aba=historico",
+    );
+    expect(screen.queryByRole("button", { name: "Estornar venda" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Estornar venda" })).not.toBeInTheDocument();
+    unmount();
+
+    renderPage(<SalePage id={SALE_ID} />, { membership: restrictedTo("sale:read") });
+    expect(await screen.findByText(/^Esta venda veio da cobrança de uma dívida de grão/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver o histórico das dívidas" })).not.toBeInTheDocument();
+  });
+
   it("offers to post the lousa when a sale to a producer had none", async () => {
     serveNoInvoices();
     serveSale(() =>
