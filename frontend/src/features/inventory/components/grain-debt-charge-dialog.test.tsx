@@ -18,6 +18,7 @@ import {
   serveBoardPrice,
   serveCharge,
   serveGrainDebts,
+  serveOwnStock,
   serveSummary,
 } from "../test/grain-debts";
 import { renderPage } from "../test/helpers";
@@ -39,6 +40,7 @@ function setup({ board = 6_200 as number | null, rows = [aGrainDebt()] } = {}) {
   let current = rows;
   serveGrainDebts(() => current);
   serveBoardPrice(board);
+  serveOwnStock(60_000_000);
   return {
     clear: () => {
       current = [];
@@ -64,6 +66,7 @@ function lostPartialCharge() {
   const charges = serveRegister("/grain-debts/charge", { data: partial });
   serveGrainDebts(() => [aGrainDebt({ open_quantity: 18_000_000 - 6_000_000 * charges.saved.size })]);
   serveBoardPrice(6_200);
+  serveOwnStock(60_000_000);
   charges.answers = false;
   return charges;
 }
@@ -182,6 +185,42 @@ describe("GrainDebtChargeDialog", () => {
       },
     ]);
     expect(plain(success.mock.calls[0]?.[0])).toBe("Dívida cobrada. Conta a receber de R$ 18.000,00 criada.");
+  });
+
+  it("says before charging how far below zero the company's stock would go", async () => {
+    setup();
+    const queries = serveOwnStock(4_800_000);
+    const user = userEvent.setup();
+    const confirm = await review(user, await openCharge(user));
+
+    const warning = await within(confirm).findByText(/^O estoque da companhia tem/);
+    expect(plain(warning.textContent)).toBe(
+      "O estoque da companhia tem 80,00 sc de Milho em Milho 2025/26 e ficaria em −220,00 sc com esta cobrança.",
+    );
+    expect(within(confirm).getByText(NO_REVERSAL)).toBeInTheDocument();
+    expect(queries[0]?.get("company_stock")).toBe("true");
+    expect(queries[0]?.get("product_id")).toBe(aGrainDebt().product_id);
+    expect(await seriousAxeViolations(confirm, { modalOpen: true })).toEqual([]);
+  });
+
+  it("counts a harvest without the company's grain as zero", async () => {
+    setup();
+    serveOwnStock(null);
+    const user = userEvent.setup();
+    const confirm = await review(user, await openCharge(user));
+    const warning = await within(confirm).findByText(/^O estoque da companhia tem/);
+    expect(plain(warning.textContent)).toContain("tem 0,00 sc de Milho em Milho 2025/26 e ficaria em −300,00 sc");
+  });
+
+  it("says nothing about the stock when it is just enough", async () => {
+    setup();
+    const queries = serveOwnStock(18_000_000);
+    const user = userEvent.setup();
+    const dialog = await openCharge(user);
+    await waitFor(() => expect(queries).toHaveLength(1));
+    const confirm = await review(user, dialog);
+    expect(within(confirm).getByText(NO_REVERSAL)).toBeInTheDocument();
+    expect(within(confirm).queryByText(/^O estoque da companhia tem/)).toBeNull();
   });
 
   it("says when the charge left the company's own stock below zero", async () => {

@@ -55,8 +55,9 @@ import {
   type GrainDebt,
   type GrainDebtAction,
 } from "../api/grain-debts";
+import { balanceIn, useOwnerBalances } from "../api/stock-balances";
 import { debtLine, harvestName, partnerName, sacks } from "../lib/grain-debts";
-import { balanceQuery } from "../lib/stock-params";
+import { COMPANY_OWNER, balanceQuery } from "../lib/stock-params";
 import {
   chargeFormSchema,
   type ChargeFormInput,
@@ -117,6 +118,12 @@ export function chargePreviewLines(
 
 export function insufficientStockText(debt: GrainDebt, quantity: number): string {
   return `O estoque da companhia não tem ${sacks(quantity)} de ${debt.product_name} em ${harvestName(debt)} para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar.`;
+}
+
+export function ownStockAfterText(debt: GrainDebt, current: number, quantity: number): string | null {
+  const after = current - quantity;
+  if (after >= 0) return null;
+  return `O estoque da companhia tem ${sacks(current)} de ${debt.product_name} em ${harvestName(debt)} e ficaria em ${sacks(after)} com esta cobrança.`;
 }
 
 export function chargedToast(
@@ -437,6 +444,7 @@ function ChargeForm({
 function ChargeReview({
   debt,
   values,
+  ownStock,
   blocking,
   pending,
   onBack,
@@ -447,6 +455,7 @@ function ChargeReview({
 }: {
   debt: GrainDebt;
   values: ChargeFormValues;
+  ownStock: number | null;
   blocking: Blocking | null;
   pending: boolean;
   onBack: () => void;
@@ -460,6 +469,7 @@ function ChargeReview({
   const notice = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const lines = chargePreviewLines(debt, values.quantity, values.price_per_sack, values.due_on);
+  const belowZero = ownStock === null ? null : ownStockAfterText(debt, ownStock, values.quantity);
 
   const blocked = blocking?.kind === "changed" || blocking?.kind === "earlier";
 
@@ -495,7 +505,10 @@ function ChargeReview({
       </div>
       <Alert variant="warning">
         <TriangleAlert aria-hidden="true" />
-        <AlertDescription>{CHARGE_TEXTS.noReversal}</AlertDescription>
+        <AlertDescription>
+          {belowZero ? <p>{belowZero}</p> : null}
+          <p>{CHARGE_TEXTS.noReversal}</p>
+        </AlertDescription>
       </Alert>
       <DialogFooter>
         <Button ref={back} type="button" variant="ghost" disabled={pending} onClick={onBack}>
@@ -533,6 +546,7 @@ function ChargeFlow({
   onStepChange: (step: DialogStep) => void;
 }) {
   const refresh = useRefreshGrainDebts();
+  const own = useOwnerBalances(debt.product_id, COMPANY_OWNER);
   const { renew: renewKey } = useRegisterKey(CHARGE_GRAIN_DEBT_PATH, chargeFormOf(debt));
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
@@ -624,6 +638,7 @@ function ChargeFlow({
       <ChargeReview
         debt={debt}
         values={reviewed}
+        ownStock={own.data ? (balanceIn(own.data.data, debt.harvest_id)?.quantity ?? 0) : null}
         blocking={blocking}
         pending={charge.isPending}
         onBack={() => {

@@ -1,6 +1,7 @@
 import { HttpResponse, http as rawHttp } from "msw";
 
 import type { components } from "@/lib/api/schema";
+import { aStockBalance, pageOf } from "@/test/factories";
 import { API_URL, http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
@@ -182,6 +183,18 @@ export function serveCharge(
     }),
   );
   return bodies;
+}
+
+export function serveOwnStock(quantity: number | null) {
+  const queries: URLSearchParams[] = [];
+  server.use(
+    http.get("/stock-balances", ({ request, response }) => {
+      queries.push(new URL(request.url).searchParams);
+      const own = aStockBalance({ product_id: MILHO_ID, owner_id: null, harvest_id: HARVEST_ID, quantity: quantity ?? 0 });
+      return response(200).json(pageOf(quantity === null ? [] : [own]));
+    }),
+  );
+  return queries;
 }
 
 export function serveOffset() {

@@ -98,12 +98,13 @@ Loss, adjustment and correction need their own permission, apart from the one of
 
 ## Closed harvests
 
-A harvest with a closing in force ("Fechar safra", partial included) refuses what a person types by hand until it is reopened (EST-P6 and doubt 11, user, 2026-12-30): every kind of `POST /movements`, the batch, its preview, the assistant and the integration keys.
+A harvest with a closing in force ("Fechar safra", partial included) refuses one thing on `POST /movements`, the batch and its preview, until it is reopened: a withdrawal typed by hand, the `Exit` of a partner's grain (EST-P6 and questions 16 and 35, user, 2026-12-29: "Recusar compra e retirada à mão e deixar o ticket da balança entrar com aviso"; "Manter só esses dois"). The assistant and the integration keys get the same answer.
 
-- The harvests looked at are the same as in a manual reversal (`Movement::touched_harvests`: the harvest of use, then each line's). In a transfer to another company, the destination's harvest is looked at with that company's closings.
-- What the system posts on its own is accepted as before: scale tickets, purchases from `finance`, input purchases, field applications, the sobra técnica. So are "Cobrar" and "Abater com o saldo" of a grain debt.
+- Every other typed movement is accepted there: entry, the company's own exit, loss, adjustment, correction, sale by transfer, transfer between companies.
+- What the closed harvest already refused stays: undoing a movement typed by hand (`docs/transfers-and-reversals.md`) and a manual ticket dated in it (`weighing`).
+- Scale tickets, purchases from `finance`, input purchases, field applications, the sobra técnica, and the charge, the offset and the waiver of a grain debt are accepted.
 - The closing is read through `HarvestClosingDirectory` just before the write, with no lock, as in ADR 0032 D8: a closing saved in the same instant is not seen.
-- A purchase typed by hand in a closed harvest is still accepted: that half belongs to `finance`.
+- A purchase typed by hand is to be refused too: that half belongs to `finance`, not built yet.
 
 ## Retries of a register
 
@@ -131,7 +132,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 |---|---|---|---|
 | `insufficient_stock` | 422 | Saldo insuficiente. ("Saldo insuficiente no estoque da companhia." when the origin is the company's own stock) | a movement that would make a balance negative where that is not allowed (see Negative balances in `docs/stock-balances.md`); with `field` `lines.<n>.quantity` and `balance` (below) |
 | `application_required` | 422 | Defensivo e fertilizante só saem do estoque por uma aplicação no talhão. Registre a aplicação; em venda ou devolução ao fornecedor, informe o comprador, sem a safra em que foi usado. | in a Farm, a manual `Exit` of the company's own stock (`owner_id` empty) of an `agrochemical` or `fertilizer` product without `counterparty_id`, or with `used_in_harvest_id` (user, 2026-12-29, FAZ-31; no switch): single, batch and preview. A return to the supplier is this exit with the supplier as `counterparty_id` and no harvest. A ticket exit follows the same rule and is rejected with this code (`docs/tickets-and-purchases.md`). A partner's own supplies, losses, adjustments, transfers, reversals, other categories and the Cerealista are unchanged; exits already recorded stay and can be reversed |
-| `harvest_closing_in_force` | 422 | A safra {safra} está fechada. Reabra o fechamento da safra antes de registrar este movimento. | a movement typed by hand with a harvest that has a closing in force (`error.harvest_id`; see Closed harvests) |
+| `harvest_closing_in_force` | 422 | A safra {safra} está fechada. Reabra o fechamento da safra antes de registrar este movimento. | a withdrawal typed by hand from a harvest that has a closing in force (`error.harvest_id`; see Closed harvests) |
 | `negative_balance_unconfirmed` | 422 | O produtor não tem essa quantidade nesta safra. Se lançar assim, o saldo dele fica negativo. (for a product outside `Grain`: "O produtor não tem essa quantidade deste produto no estoque. Se lançar assim, o saldo dele fica negativo."; for the company's own stock, once EST-10 is on: "O estoque da companhia não tem essa quantidade nesse saldo. Se lançar assim, ele fica negativo.") | a manual `Exit`, a `Correction` transfer origin, or a decrease `Adjustment` of a partner's balance (any product) that would leave the balance below zero, without `confirm_negative_balance: true` (decided by the repository inside the transaction); with `field` and `balance` (below) |
 
 On both codes from `POST /movements`, `error.balance` is `{ index, line, product_id, owner_id, harvest_id, unit, current, resulting }` (ADR 0031 D3): `index` 0 on this route, `line` 0 for the origin, `harvest_id` null for "sem safra", quantities in the product's smallest unit, and `current`/`resulting` only for the owner or a member with `stock_balance:read` (`null` otherwise). The audit record of a movement that left a balance below zero by a confirmation carries `after.negative_balance_confirmed: true` (no channel key: the audit actor tells the screen from the assistant). A flag that was not needed is ignored and not marked.

@@ -240,7 +240,7 @@ From `docs/product/features/harvest-close.md`:
 | AC-15 (300 sc sold without a price: warn, keep, mark "Parcial") | the warning above the figures, the dialog's line, and the badge on the closing |
 | AC-16 (a price above 0; a left-out id that is not proposed) | the price field's messages and the 422 rows |
 | AC-17 (403 without `harvest_closing:create`; 404) | `ForbiddenState`, the not-found state; the "Fechar safra" button on the position is absent without the permission |
-| AC-10 to AC-12, AC-18, AC-19 | no interface of their own (the closing is a picture; a closed harvest still takes movements; the audit and the export are the API's) |
+| AC-10 to AC-12, AC-18, AC-19 | no interface of their own (the closing is a picture; a closed harvest still takes movements, except a withdrawal typed by hand; the audit and the export are the API's) |
 
 ## Open points
 

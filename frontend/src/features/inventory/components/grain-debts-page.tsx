@@ -236,6 +236,7 @@ function OpenDebts({
   const rows = debts.data?.data;
   const currentRows = () => queryClient.getQueryData<GrainDebtPage>(grainDebtKeys.list(params))?.data ?? [];
   const isFiltered = activeKeys.length > 0;
+  const waivingNow = waiving && (rows?.find((row) => debtKey(row) === debtKey(waiving)) ?? waiving);
 
   const startCharge = (debt: GrainDebt) => {
     setCharged(false);
@@ -389,7 +390,7 @@ function OpenDebts({
           </div>
         )}
       />
-      {waiving ? <GrainDebtWaiveDialog debt={waiving} onClose={() => setWaiving(null)} /> : null}
+      {waivingNow ? <GrainDebtWaiveDialog debt={waivingNow} onClose={() => setWaiving(null)} /> : null}
       {offsetting ? <GrainDebtOffsetDialog debt={offsetting} onClose={() => setOffsetting(null)} /> : null}
       <GrainDebtChargeDialog
         open={open}

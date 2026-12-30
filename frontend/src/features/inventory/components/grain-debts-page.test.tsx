@@ -17,6 +17,7 @@ import {
   aGrainDebt,
   aHistoryEntry,
   aSummaryRow,
+  anAction,
   apiError,
   serveGrainDebts,
   serveOffset,
@@ -500,6 +501,33 @@ describe("GrainDebtsPage: Não cobrar", () => {
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Doação para a escola");
     await userEvent.click(within(dialog).getByRole("button", { name: "Não cobrar" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("O estoque da companhia não tem 5,00 sc.");
+  });
+
+  it("reads the debt again when it changed, so the next try sends the new open quantity", async () => {
+    serveDefaults();
+    let open = 300_000;
+    serveGrainDebts(() => [aGrainDebt({ open_quantity: open })]);
+    const bodies = serveWaive(() => {
+      if (bodies.length > 1) return anAction({ action: "waived" });
+      open = 240_000;
+      return apiError(409, "grain_debt_changed", "Esta dívida mudou desde que você abriu. Atualize e tente de novo.");
+    });
+    renderPage(<GrainDebtsPage />);
+    const dialog = await openWaive();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Sobra pequena acertada");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Não cobrar" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Esta dívida mudou");
+    await waitFor(() => expect(dialog).toHaveTextContent("No máximo 4,00 sc."));
+    expect(within(dialog).getByRole("button", { name: "Não cobrar" })).toBeDisabled();
+    const quantity = within(dialog).getByRole("textbox", { name: "Quantidade a não cobrar" });
+    await userEvent.clear(quantity);
+    await userEvent.type(quantity, "4");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Não cobrar" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ quantity: 240_000, expected_open_quantity: 240_000 });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   });
 
   it("is not offered to someone who is not the owner", async () => {

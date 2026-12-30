@@ -529,7 +529,7 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn est_p6_a_movement_typed_into_a_closed_harvest_is_refused_alone_and_in_a_batch(
+    async fn est_p6_only_a_withdrawal_typed_in_a_closed_harvest_is_refused_alone_and_in_a_batch(
         pool: PgPool,
     ) {
         let api = api(&pool).await;
@@ -540,7 +540,7 @@ mod tests {
             .created("/harvests", json!({ "name": "Soja 2025/26", "crop": "soybean", "starts_on": "2025-09-01", "ends_on": "2026-04-30" }))
             .await;
         let entry = |harvest_id: Value| json!({ "kind": "entry", "lines": [{ "product_id": soybean["id"], "harvest_id": harvest_id, "quantity": 1_000 }] });
-        let inside = entry(harvest["id"].clone());
+        let inside = json!({ "kind": "exit", "confirm_negative_balance": true, "lines": [{ "product_id": soybean["id"], "owner_id": api.joao, "harvest_id": harvest["id"], "quantity": 1_000 }] });
         let batch = json!({ "movements": [entry(Value::Null), inside] });
         let api = api.closing(&pool, harvest["id"].as_str().unwrap().parse().unwrap());
         let refusal = |index: Option<u64>| {
@@ -567,7 +567,8 @@ mod tests {
         let (_, movements) = api.owner(Method::GET, "/movements", None).await;
         assert_eq!(movements["meta"]["total"], 0);
 
-        api.created("/movements", entry(Value::Null)).await;
+        api.created("/movements", entry(harvest["id"].clone()))
+            .await;
     }
 
     async fn api_with(pool: &PgPool, closed_months: Arc<dyn ClosedMonths>) -> Api {
