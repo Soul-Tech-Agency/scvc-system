@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use shared_kernel::{PageRequest, RepositoryError};
@@ -10,8 +10,10 @@ use crate::application::repositories::traits::commission_repository::{
 };
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::{Commission, CommissionMark, paid_shares};
+use crate::enterprise::entities::commission_reversal::CommissionReversal;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
+use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 fn settled_shares(state: &State, company_id: Uuid) -> HashMap<Uuid, i64> {
@@ -132,6 +134,27 @@ impl CommissionRepository for FakeFinance {
                 commission.company_id() == company_id && origins.contains(&commission.origin())
             })
             .cloned()
+            .collect())
+    }
+
+    async fn not_charged(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .commission_reversals
+            .iter()
+            .filter(|reversal| reversal.reason_code() == ReversalReason::NotCharged)
+            .map(CommissionReversal::commission_id)
+            .filter(|id| {
+                state.commissions.iter().any(|commission| {
+                    commission.id() == *id
+                        && commission.company_id() == company_id
+                        && brokerage_ids.contains(&commission.brokerage_id())
+                })
+            })
             .collect())
     }
 

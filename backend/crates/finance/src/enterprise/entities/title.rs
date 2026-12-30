@@ -955,13 +955,15 @@ impl Title {
                 TitleOriginKind::Sale
                 | TitleOriginKind::SaleAllocation
                 | TitleOriginKind::Withdrawal
-                | TitleOriginKind::ServiceStatement,
+                | TitleOriginKind::ServiceStatement
+                | TitleOriginKind::ContractShortfall,
             )
             | (
                 TitleKind::Payable,
                 TitleOriginKind::Purchase
                 | TitleOriginKind::InputPurchase
-                | TitleOriginKind::Freight,
+                | TitleOriginKind::Freight
+                | TitleOriginKind::ContractShortfall,
             ) => true,
             (TitleKind::Receivable, TitleOriginKind::Fixation) => false,
             _ => {
@@ -2091,6 +2093,17 @@ mod tests {
             (
                 receivable(TitleOrigin::ServiceStatement(Uuid::now_v7()), &[200]),
                 ReversalReason::StatementReversed,
+            ),
+            (
+                receivable(TitleOrigin::ContractShortfall(Uuid::now_v7()), &[200]),
+                ReversalReason::ContractReopened,
+            ),
+            (
+                title(
+                    TitleOrigin::ContractShortfall(Uuid::now_v7()),
+                    vec![installment("2026-04-10", 200)],
+                ),
+                ReversalReason::ContractReopened,
             ),
         ] {
             let planned = bill.reverse(reversal(reason, None)).unwrap();

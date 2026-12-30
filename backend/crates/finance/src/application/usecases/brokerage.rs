@@ -991,7 +991,9 @@ async fn contract_deliveries(
 }
 
 /// The contract's deliveries another brokerage doesn't cover. A delivery still active whose own
-/// commission was reversed had it taken back by a "Não cobrar", for good: it earns no other.
+/// commission was reversed had it taken back by a "Não cobrar", for good: it earns no other. The
+/// commission of a load older than its parts is under the load, so there only a "Não cobrar"
+/// counts: a load split again has the one of the load reversed too, and owes its part's.
 async fn uncovered_deliveries(
     repositories: &Repositories,
     contract: &Contract,
@@ -1025,6 +1027,19 @@ async fn uncovered_deliveries(
         .filter(|commission| commission.status() == CommissionStatus::Reversed)
         .map(Commission::origin)
         .collect();
+    let not_charged: HashSet<CommissionOrigin> = if reversed.is_empty() {
+        HashSet::new()
+    } else {
+        let ids = repositories
+            .commissions
+            .not_charged(company_id, &brokerage_ids)
+            .await?;
+        commissions
+            .iter()
+            .filter(|commission| ids.contains(&commission.id()))
+            .map(Commission::origin)
+            .collect()
+    };
     Ok(contract_deliveries(repositories, contract)
         .await?
         .into_iter()
@@ -1032,9 +1047,9 @@ async fn uncovered_deliveries(
             *status != CommercialStatus::Canceled
                 && !covered.contains(&delivery.origin)
                 && !reversed.contains(&delivery.origin)
-                && delivery
-                    .alternate
-                    .is_none_or(|origin| !covered.contains(&origin))
+                && delivery.alternate.is_none_or(|origin| {
+                    !covered.contains(&origin) && !not_charged.contains(&origin)
+                })
         })
         .map(|(delivery, _)| delivery)
         .collect())

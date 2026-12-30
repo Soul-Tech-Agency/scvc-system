@@ -22,6 +22,7 @@ const BEFORE_N1A: &str = "20261211120100";
 const BEFORE_PAIRS: &str = "20270107130000";
 const BEFORE_REVERSAL: &str = "20270108120100";
 const BEFORE_UNDONE: &str = "20270118100000";
+const BEFORE_REOPENED: &str = "20270207000000";
 const ADD_UP: &str =
     include_str!("../../../migrations/20270108130000_add_offsets_reversal_purpose.up.sql");
 const ADD_DOWN: &str =
@@ -32,6 +33,9 @@ const VALIDATE_DOWN: &str =
     include_str!("../../../migrations/20270108130100_validate_offsets_reversal_purpose.down.sql");
 const UNDONE_DOWN: &str =
     include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql");
+const REOPENED_DOWN: &str = include_str!(
+    "../../../migrations/20270207100000_add_offsets_contract_reopened_reason.down.sql"
+);
 const REFUNDS_UP: &str =
     include_str!("../../../migrations/20261226100600_add_intercompany_refunds.up.sql");
 
@@ -1110,7 +1114,9 @@ async fn a_reversal_of_an_undone_operation_is_stored_and_holds_the_down(pool: Pg
     let undone: Vec<&str> = ReversalReason::ALL
         .iter()
         .map(|reason| reason.as_str())
-        .filter(|code| !BASE_CODES.contains(code) && *code != "not_charged")
+        .filter(|code| {
+            !BASE_CODES.contains(code) && !["not_charged", "contract_reopened"].contains(code)
+        })
         .collect();
     assert_eq!(undone.len(), 7);
     let reverse = |code: &str| {
@@ -1151,4 +1157,35 @@ async fn a_reversal_of_an_undone_operation_is_stored_and_holds_the_down(pool: Pg
     .await
     .unwrap();
     assert!(validated);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_reversal_of_a_reopened_contracts_charge_is_stored_and_holds_the_down(pool: PgPool) {
+    migrate(&pool).await;
+    let latest = guard_md5(&mut pool.acquire().await.unwrap()).await;
+    revert_after(&pool, BEFORE_REOPENED).await;
+    let before = guard_md5(&mut pool.acquire().await.unwrap()).await;
+    assert_ne!(before, latest);
+    let title = title(&pool, &Kit::new()).await;
+    let reverse = format!(
+        "INSERT INTO finance.offsets
+           (id, company_id, amount, settled_on, created_at, purpose, reason, reason_code)
+         SELECT gen_random_uuid(), company_id, 1, '2026-12-16', now(), 'reversal',
+                'Contrato reaberto', 'contract_reopened'
+           FROM finance.titles WHERE id = '{}'",
+        title.id()
+    );
+    let mut tx = pool.begin().await.unwrap();
+    let refused = run(&mut tx, &reverse).await.unwrap_err();
+    assert!(refused.contains("offsets_reason_code_check"), "{refused}");
+    drop(tx);
+
+    reapply_after(&pool, BEFORE_REOPENED).await;
+
+    assert_eq!(guard_md5(&mut pool.acquire().await.unwrap()).await, latest);
+    let mut tx = pool.begin().await.unwrap();
+    run(&mut tx, &reverse).await.unwrap();
+    run(&mut tx, GUARD).await.unwrap();
+    let held = run(&mut tx, REOPENED_DOWN).await.unwrap_err();
+    assert!(held.contains("would lose their reason"), "{held}");
 }

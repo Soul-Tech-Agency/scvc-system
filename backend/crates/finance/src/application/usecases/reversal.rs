@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::Repositories;
 use super::commercial::add_reversals;
+use super::freight::freight_json;
 use super::settlement::settlement_json;
 use super::title::title_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
@@ -92,12 +93,33 @@ fn undone_reason(origin: TitleOrigin) -> Option<ReversalReason> {
         TitleOrigin::Purchase(_) => Some(ReversalReason::PurchaseUndone),
         TitleOrigin::InputPurchase(_) => Some(ReversalReason::InputPurchaseUndone),
         TitleOrigin::Withdrawal(_) => Some(ReversalReason::WithdrawalUndone),
+        TitleOrigin::Freight(_) => Some(ReversalReason::FreightUndone),
         _ => None,
     }
 }
 
+async fn is_undone(
+    repositories: &Repositories,
+    company_id: Uuid,
+    origin: TitleOrigin,
+) -> Result<bool, UseCaseError> {
+    if let TitleOrigin::Freight(id) = origin {
+        return Ok(repositories
+            .input_purchases
+            .has_undone_freight(company_id, id)
+            .await?);
+    }
+    Ok(repositories
+        .titles
+        .origin_statuses(company_id, &[origin])
+        .await?
+        .into_values()
+        .any(|status| status == CommercialStatus::Reverted.as_str()))
+}
+
 /// The bill of an operation undone while paid stays until its last payment is reversed: the act
-/// that reverses that payment retires the bill in the same commit.
+/// that reverses that payment retires the bill in the same commit, and removes the freight an
+/// undone input purchase had kept.
 pub async fn retire_undone(
     repositories: &Repositories,
     actor: &Actor,
@@ -115,13 +137,7 @@ pub async fn retire_undone(
             changes.titles.push(change);
             continue;
         };
-        let undone = repositories
-            .titles
-            .origin_statuses(title.company_id(), &[title.origin()])
-            .await?
-            .into_values()
-            .any(|status| status == CommercialStatus::Reverted.as_str());
-        if !undone {
+        if !is_undone(repositories, title.company_id(), title.origin()).await? {
             changes.titles.push(change);
             continue;
         }
@@ -138,6 +154,24 @@ pub async fn retire_undone(
             .subject_ids(title.partner_id());
         action.company_id = Some(title.company_id());
         changes.actions.push(action);
+        if let TitleOrigin::Freight(id) = title.origin()
+            && let Some(stored) = repositories.freights.find(title.company_id(), id).await?
+        {
+            let mut freight = stored.clone();
+            freight.remove();
+            let mut action =
+                ActionPerformed::new(actor, "finance.freight.remove", "freight", freight.id())
+                    .before(freight_json(&stored))
+                    .after(json!({
+                        "freight": freight_json(&freight),
+                        "title_id": title.id(),
+                        "reversals": reversals_json(&retired),
+                    }))
+                    .subject_ids([freight.carrier_id()]);
+            action.company_id = Some(title.company_id());
+            changes.actions.push(action);
+            changes.freights.push(Stored::Changed(freight));
+        }
         add_reversals(retired, changes);
     }
     Ok(())

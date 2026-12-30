@@ -33608,7 +33608,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The contract, open again: `shortfall` is gone and the unpaid account of the difference is removed. Reopening an open contract changes nothing */
+            /** @description The contract, open again: `shortfall` is gone and the unpaid account of the difference stays as reversed (`contract_reopened`). Reopening an open contract changes nothing */
             200: {
                 headers: {
                     [name: string]: unknown;

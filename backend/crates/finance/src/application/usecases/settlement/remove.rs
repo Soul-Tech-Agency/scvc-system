@@ -185,6 +185,9 @@ mod tests {
     use crate::application::usecases::settlement::register::{
         RegisterSettlementRequest, RegisterSettlementUseCase,
     };
+    use crate::enterprise::entities::input_purchase::{
+        InputPurchase, InputPurchaseDraft, InputPurchaseItem,
+    };
     use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
     use crate::enterprise::value_objects::installment_status::InstallmentStatus;
     use crate::enterprise::value_objects::reversal_reason::ReversalReason;
@@ -316,6 +319,78 @@ mod tests {
             kit.store.action_names().last().map(String::as_str),
             Some("finance.title.reverse")
         );
+    }
+
+    #[tokio::test]
+    async fn the_last_payment_of_a_freight_retires_it_only_when_its_purchase_was_undone() {
+        for undone in [true, false] {
+            let kit = Kit::new();
+            let account = kit.account("Caixa", 0);
+            let freight = kit.freight(true);
+            let mut purchase = InputPurchase::new(InputPurchaseDraft {
+                company_id: kit.company_id,
+                supplier_id: kit.supplier,
+                invoice_number: None,
+                purchased_on: date("2026-03-10"),
+                category_id: kit.expense().id(),
+                items: vec![InputPurchaseItem::new(kit.diesel.id, 1, 600_000).unwrap()],
+            })
+            .unwrap();
+            purchase.add_freight(80_000).unwrap();
+            purchase.link_freight(freight.id());
+            if undone {
+                purchase.undo(false);
+            }
+            kit.store
+                .seed(|state| state.input_purchases.push(purchase.clone()));
+            let payment =
+                RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        RegisterSettlementRequest {
+                            card_id: None,
+                            installments: None,
+                            retry: None,
+                            title_id: kit.store.live_titles()[0].id(),
+                            version: None,
+                            installment_number: 1,
+                            account_id: account.id(),
+                            amount: 80_000,
+                            interest: 0,
+                            discount: 0,
+                            settled_on: date("2026-04-10"),
+                        },
+                    )
+                    .await
+                    .unwrap()
+                    .data;
+
+            RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RemoveSettlementRequest {
+                        id: payment.id(),
+                        reason: "Lançada em duplicidade.".to_string(),
+                    },
+                )
+                .await
+                .unwrap();
+
+            let state = kit.store.state();
+            assert_eq!(state.titles[0].is_reversed(), undone);
+            assert_eq!(state.freights[0].is_removed(), undone);
+            let reasons: Vec<_> = state
+                .offsets
+                .iter()
+                .map(|offset| offset.reason_code())
+                .collect();
+            let expected: &[_] = if undone {
+                &[Some(ReversalReason::FreightUndone)]
+            } else {
+                &[]
+            };
+            assert_eq!(reasons, expected);
+        }
     }
 
     #[tokio::test]

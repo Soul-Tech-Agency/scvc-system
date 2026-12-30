@@ -1094,7 +1094,7 @@ pub async fn tolerance_percent(
     params(("id" = Uuid, Path, description = "The contract's id")),
     request_body = ContractReopenBody,
     responses(
-        (status = 200, description = "The contract, open again: `shortfall` is gone and the unpaid account of the difference is removed. Reopening an open contract changes nothing", body = ContractBody),
+        (status = 200, description = "The contract, open again: `shortfall` is gone and the unpaid account of the difference stays as reversed (`contract_reopened`). Reopening an open contract changes nothing", body = ContractBody),
         (status = 400, description = "Malformed id or body, or an unknown field (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not the owner, an integration key, or the assistant (`forbidden`)", body = ErrorBody),

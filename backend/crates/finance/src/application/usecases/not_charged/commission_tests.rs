@@ -9,9 +9,10 @@ use super::reverse::{ReverseOffsetRequest, ReverseOffsetUseCase};
 use super::token::PreviewKey;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::usecases::brokerage::{
-    BrokerageInput, BrokeragePatch, RateInput, RateValueInput, change_brokerage, write_books,
+    BrokerageInput, BrokeragePatch, RateInput, RateValueInput, change_brokerage, undo, write_books,
 };
 use crate::application::usecases::fixtures::{Kit, sacks};
+use crate::application::usecases::reversal::asked_by;
 use crate::application::usecases::sale::cancel::{CancelSaleRequest, CancelSaleUseCase};
 use crate::application::usecases::sale::reallocation::LineRequest;
 use crate::application::usecases::sale::set_allocations::{
@@ -344,6 +345,73 @@ async fn a_new_commission_rule_never_earns_again_on_a_sale_whose_commission_was_
         .filter(|commission| commission.status().is_active())
         .collect();
     assert!(earned.is_empty(), "{earned:?}");
+}
+
+/// The commission of a load sold before its parts existed: under the load, not under its part.
+fn put_the_commission_under_the_load(sold: &Sold) {
+    sold.kit.store.seed(|state| {
+        let stored = state.commissions[0].clone();
+        state.commissions[0] = Commission::restore(CommissionRecord {
+            id: stored.id(),
+            company_id: stored.company_id(),
+            brokerage_id: stored.brokerage_id(),
+            origin: CommissionOrigin::Sale(sold.sale.id()),
+            earned_on: today(),
+            rate: CommissionRate::PerSack(10),
+            value: Some(5_000),
+            status: CommissionStatus::Earned,
+            created_at: Utc::now(),
+        })
+        .unwrap();
+    });
+}
+
+fn active_values(kit: &Kit) -> Vec<Option<i64>> {
+    kit.commissions()
+        .into_iter()
+        .filter(|commission| commission.status().is_active())
+        .map(|commission| commission.value())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_old_commission_under_the_load_taken_back_by_not_charging_never_comes_back() {
+    let sold = sold().await;
+    put_the_commission_under_the_load(&sold);
+    sold.not_charge(6_000_000, true).await;
+
+    sold.change_rate("fixed", 9_000).await;
+    sold.change_rate("per_sack", 20).await;
+
+    assert!(active_values(&sold.kit).is_empty());
+}
+
+#[tokio::test]
+async fn a_commission_under_the_load_reversed_for_another_reason_is_still_owed_to_its_part() {
+    let sold = sold().await;
+    put_the_commission_under_the_load(&sold);
+    let books = undo(
+        &sold.kit.repositories,
+        sold.kit.company_id,
+        &[CommissionOrigin::Sale(sold.sale.id())],
+        Some(asked_by(&sold.owner, ReversalReason::AllocationEnded)),
+    )
+    .await
+    .unwrap();
+    let mut changes = Changes::audited(sold.kit.store.actions()[0].clone());
+    write_books(&books, &mut changes);
+    sold.kit
+        .repositories
+        .unit_of_work
+        .commit(changes)
+        .await
+        .unwrap();
+    assert!(active_values(&sold.kit).is_empty());
+
+    sold.change_rate("fixed", 9_000).await;
+    sold.change_rate("per_sack", 20).await;
+
+    assert_eq!(active_values(&sold.kit), [Some(10_000)]);
 }
 
 #[tokio::test]

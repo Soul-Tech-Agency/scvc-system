@@ -614,6 +614,15 @@ pub(crate) mod testing {
                 "../../../migrations/20270130100100_validate_commission_reversals_offset.down.sql"
             ),
         ),
+        (
+            "20270207100000",
+            include_str!(
+                "../../../migrations/20270207100000_add_offsets_contract_reopened_reason.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270207100000_add_offsets_contract_reopened_reason.down.sql"
+            ),
+        ),
     ];
 
     async fn run(pool: &PgPool, sql: &'static str) {
