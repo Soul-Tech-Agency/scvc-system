@@ -357,7 +357,8 @@ describe("InvoicePage: duplicatas (11.3)", () => {
                 ...DRAFT.warnings,
                 registered: [
                   { kind: "purchase", id: "c1", label: "Compra de 10/11/2026", date: "2026-11-10", amount: 2196000 },
-                  { kind: "title", id: null, label: null, date: "2026-11-12", amount: 2100000 },
+                  { kind: "title", id: "t1", label: "Adubo", date: "2026-11-12", amount: 2100000 },
+                  { kind: "freight", id: null, label: null, date: "2026-11-13", amount: 2100000 },
                 ],
                 from_producer: true,
                 file_unread: true,
@@ -386,8 +387,9 @@ describe("InvoicePage: duplicatas (11.3)", () => {
       await user.click(await screen.findByRole("button", { name: "Criar conta a pagar a partir das duplicatas" }));
       const dialog = await screen.findByRole("dialog");
       expect(await within(dialog).findByText(/^Compra de 10\/11\/2026: R\$\s21\.960,00$/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/^Adubo: R\$\s21\.000,00, lançada em 12\/11\/2026$/)).toBeInTheDocument();
       expect(
-        within(dialog).getByText(/^Uma conta que você não pode ver: R\$\s21\.000,00, lançada em 12\/11\/2026$/),
+        within(dialog).getByText(/^Um registro que você não pode ver: R\$\s21\.000,00, de 13\/11\/2026$/),
       ).toBeInTheDocument();
       expect(within(dialog).getByText(/sem o desconto do Funrural/)).toBeInTheDocument();
       expect(within(dialog).getByText(/Não foi possível ler o arquivo guardado/)).toBeInTheDocument();

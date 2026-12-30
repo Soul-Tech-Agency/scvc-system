@@ -12810,7 +12810,7 @@ export interface components {
             date: string;
             /**
              * Format: uuid
-             * @description `null` for an account the caller may not see (no `title:read`)
+             * @description `null` without the permission to read its kind
              */
             id: string | null;
             /**
@@ -12819,7 +12819,7 @@ export interface components {
              */
             kind: string;
             /**
-             * @description `null` for an account the caller may not see (no `title:read`)
+             * @description `null` without the permission to read its kind
              * @example Compra de 10/12/2026
              */
             label: string | null;

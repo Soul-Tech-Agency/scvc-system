@@ -96214,7 +96214,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "`null` for an account the caller may not see (no `title:read`)"
+            "description": "`null` without the permission to read its kind"
           },
           "kind": {
             "type": "string",
@@ -96226,7 +96226,7 @@
               "string",
               "null"
             ],
-            "description": "`null` for an account the caller may not see (no `title:read`)",
+            "description": "`null` without the permission to read its kind",
             "example": "Compra de 10/12/2026"
           }
         }
