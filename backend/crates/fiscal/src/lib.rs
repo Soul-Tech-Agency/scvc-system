@@ -28,6 +28,7 @@ pub use application::ports::ticket_directory::{TicketDirectory, TicketInfo, Tick
 pub use application::usecases::import::{
     IMPORT_PERMISSION, PERMISSION as INVOICE_CREATE_PERMISSION,
 };
+pub use enterprise::value_objects::import::is_verified;
 pub use enterprise::value_objects::invoice::{IssueStatus, OperationKind};
 pub use enterprise::value_objects::nfe_environment::NfeEnvironment;
 pub use enterprise::value_objects::technical_supplier::{SupplierField, TechnicalSupplier};

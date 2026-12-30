@@ -9349,7 +9349,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's change records, newest first (`occurred_at`, then `id`). `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A record that needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`) has each of them, in `before` and `after`, as `\"[restricted]\"`",
+            "description": "The company's change records, newest first (`occurred_at`, then `id`). `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`), both included and both optional; the text filters match the whole value. A record that needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`) has each of them, in `before` and `after`, as `\"[restricted]\"`. A movement's line of another company (a transfer between companies) has its product, owner and harvest ids as `\"[restricted]\"` for every reader",
             "content": {
               "application/json": {
                 "schema": {
@@ -9445,7 +9445,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `\"[restricted]\"`",
+            "description": "The change record. When it needs a permission the caller lacks to show its personal values (a partner's payment account without `partner_payment_account:read`), each of them, in `before` and `after`, is `\"[restricted]\"`. A movement's line of another company (a transfer between companies) has its product, owner and harvest ids as `\"[restricted]\"` for every reader",
             "content": {
               "application/json": {
                 "schema": {
@@ -24586,6 +24586,122 @@
         ]
       }
     },
+    "/fiscal-notes/{invoice_id}/title-draft": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_fiscal_note_title_draft",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The fiscal note's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The preview of the title the note's duplicatas would make; nothing is created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleDraftBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner and missing `title:create` or `invoice:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company, or removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The note has no duplicatas (`fiscal_note_without_duplicatas`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The fiscal module did not answer (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/fiscal-profile": {
       "get": {
         "tags": [
@@ -37410,7 +37526,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company",
+            "description": "The movements with a line in the active company (a transfer between companies shows in both), newest registered first (`created_at`, then `id`), with their lines. `product_id`, `owner_id` or `company_stock=true` (the company's own stock), and `harvest_id` or `without_harvest=true` match one same line of the active company. `from` and `to` are ISO 8601 times with an offset (`+` encoded as `%2B`) on `occurred_at`, both included. `origin_id` needs `origin`. Names and units come only for lines of the active company. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name",
             "content": {
               "application/json": {
                 "schema": {
@@ -37955,7 +38071,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid",
+            "description": "The movement with its lines; `reversed_by_id` is the reversal that undid it, and a reversal's `origin_id` is the movement it undid. On the line of another company (a transfer between companies), `product_id`, `owner_id`, `harvest_id` and the names are `null` and `company_name` is that company's name",
             "content": {
               "application/json": {
                 "schema": {
@@ -49017,7 +49133,7 @@
             }
           },
           "403": {
-            "description": "Missing `payroll_summary:read` and `payroll:read` (`forbidden`)",
+            "description": "Missing `payroll:read` (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -70283,6 +70399,14 @@
             }
           },
           {
+            "name": "without_area",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "sector_id",
             "in": "query",
             "required": false,
@@ -70363,7 +70487,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's tasks by `number` descending; `status` repeats; `situation` is computed with today in Brasília time; `former_responsible=true` keeps the tasks with a responsible no longer a member; `from` and `to` are on the created date; `search` is the number or a part of the title",
+            "description": "The company's tasks by `number` descending; `status` repeats; `situation` is computed with today in Brasília time; `former_responsible=true` keeps the tasks with a responsible no longer a member; `without_area=true` keeps the tasks without an area; `from` and `to` are on the created date; `search` is the number or a part of the title",
             "content": {
               "application/json": {
                 "schema": {
@@ -70669,6 +70793,79 @@
         ]
       }
     },
+    "/tasks/mine/notice": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_notice",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many of the calling user's open tasks are new (someone else gave him the task and he hasn't opened it), due today, and overdue, with today in Brasília time; `total` counts each task once",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskNoticeBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "An integration key has no tasks of its own (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/tasks/people": {
       "get": {
         "tags": [
@@ -70783,7 +70980,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The month's summary (the current month in Brasília by default) for the whole company, per responsible (by name), and per area (by name), removed areas and members who left included while they have tasks in the figures; `open`, `overdue`, and `due_today` are as of now; `on_time_percent` is `null` without tasks concluded in the month with a deadline",
+            "description": "The month's summary (the current month in Brasília by default) for the whole company, per responsible (by name), and per area (by name, the tasks without an area last, with `id` and `name` `null`), removed areas and members who left included while they have tasks in the figures; `open`, `overdue`, and `due_today` are as of now; `on_time_percent` is `null` without tasks concluded in the month with a deadline",
             "content": {
               "application/json": {
                 "schema": {
@@ -70972,7 +71169,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change; `null` clears `description`, `notes`, `sector_id`, and `deadline`; any other field answers 400; the status changes only through `POST /tasks/{id}/status`",
+          "description": "Only the fields that change; `null` clears `description`, `notes`, `sector_id`, and `deadline`, and is refused on `area_id`; any other field answers 400; the status changes only through `POST /tasks/{id}/status`",
           "content": {
             "application/json": {
               "schema": {
@@ -71044,7 +71241,7 @@
             }
           },
           "422": {
-            "description": "Invalid data (`invalid`, with `field`): a new requester or responsible who isn't a member, a removed area, or a sector not active in the area",
+            "description": "Invalid data (`invalid`, with `field`): a new requester or responsible who isn't a member, a removed or `null` area, or a sector not active in the area",
             "content": {
               "application/json": {
                 "schema": {
@@ -71990,6 +72187,92 @@
           },
           "502": {
             "description": "The file storage failed (`gateway`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/tasks/{id}/seen": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "operationId": "tasks_task_seen",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The task's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The task is no longer new to the calling user; nothing changes when it wasn't, or when he isn't responsible for it"
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Without `task:read`, a task he isn't responsible for, or one that doesn't exist (`forbidden`); an integration key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "With `task:read`, no such task in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -78225,6 +78508,142 @@
         ]
       }
     },
+    "/titles/from-fiscal-note": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_title_from_fiscal_note",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTitleFromFiscalNoteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The note already had a live title: that title, `created: false`; never a second one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleFromFiscalNoteBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The manual title made from the note's duplicatas (`created: true`), one installment per duplicata, numbered by due date",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TitleFromFiscalNoteBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner and missing `title:create` or `invoice:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such note in the company or removed, or the category or the partner doesn't exist in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The draft changed since the preview (`fiscal_note_draft_changed`), a live title looks the same and `confirm_duplicate` was not sent (`possible_duplicate_title`, with `duplicates`), or the category was removed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The fiscal module did not answer (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/titles/{id}": {
       "get": {
         "tags": [
@@ -82622,6 +83041,98 @@
           }
         ]
       }
+    },
+    "/stock-balances/at-grain-merchants": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "operationId": "inventory_stock_balance_at_grain_merchants",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "harvest_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The farm's own grain at each grain merchant linked to it, one line per link, for a harvest of the farm (the active company). `status` is the first that applies: `forbidden` (the reader lacks `stock_balance:read` there), `partner_removed`, `document_mismatch` (the linked partner no longer has the farm's document), `no_matching_harvest`, or `ok`. `harvests` has the grain merchant's harvests of the same crop whose dates overlap (and of the same season when both have one), each counted whole, only when `ok`. Quantities are in grams and may be below zero; a line's `quantity` is `null` for `forbidden`, `partner_removed`, and `document_mismatch`, and 0 for `no_matching_harvest`; the top `quantity` sums the others",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrainMerchantBalancesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query, `harvest_id` missing included (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `stock_balance:read`, or not a user, such as an integration key (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such harvest in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -83953,11 +84464,18 @@
             "$ref": "#/components/schemas/FiguresData"
           },
           "id": {
-            "type": "string",
-            "format": "uuid"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null`, as the name, on the line of the tasks without an area."
           },
           "name": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "Silos e Armazenagem"
           }
         }
@@ -92103,6 +92621,42 @@
         },
         "additionalProperties": false
       },
+      "CreateTitleFromFiscalNoteBody": {
+        "type": "object",
+        "required": [
+          "invoice_id",
+          "category_id",
+          "draft_sha256"
+        ],
+        "properties": {
+          "category_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An expense category for a payable, an income one for a receivable"
+          },
+          "confirm_duplicate": {
+            "type": "boolean",
+            "description": "`true`: the person saw the titles of `possible_duplicate_title` and saves anyway"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Defaults to \"NF-e {número} – {parceiro}\"",
+            "example": "NF-e 1234 – Posto Estrada"
+          },
+          "draft_sha256": {
+            "type": "string",
+            "description": "The `draft_sha256` of the preview the member confirmed"
+          },
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "CreditData": {
         "type": "object",
         "required": [
@@ -95442,12 +95996,36 @@
           }
         }
       },
+      "DraftInstallmentData": {
+        "type": "object",
+        "required": [
+          "number",
+          "due_on",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 150000
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-10"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1
+          }
+        }
+      },
       "DraftPartnerData": {
         "type": "object",
         "required": [
           "id",
-          "name",
-          "removed"
+          "name"
         ],
         "properties": {
           "id": {
@@ -95455,10 +96033,49 @@
             "format": "uuid"
           },
           "name": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Posto Estrada"
+          }
+        }
+      },
+      "DraftPastDueData": {
+        "type": "object",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "Installments due before today (an old note)",
+            "example": 2,
+            "minimum": 0
+          }
+        }
+      },
+      "DraftWarningsData": {
+        "type": "object",
+        "required": [
+          "total_differs",
+          "past_due"
+        ],
+        "properties": {
+          "past_due": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftPastDueData",
+                "description": "`null` when no installment is past due"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
-          "removed": {
-            "type": "boolean"
+          "total_differs": {
+            "type": "boolean",
+            "description": "The installments' sum differs from the note's total"
           }
         }
       },
@@ -97329,6 +97946,38 @@
           }
         }
       },
+      "ExistingTitleData": {
+        "type": "object",
+        "description": "The title already made from the note: `{ id, kind, description }`, or `{ hidden: true }`\nwithout `title:read` (or a payroll title without `payroll:read`).",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "payable"
+          }
+        }
+      },
       "ExpenseAmountsData": {
         "type": "object",
         "description": "Cents. `offset_paid` is the part of `paid` that came from barter offsets; `paid_by_other`, the\npart paid with someone else's card that the company will not pay back (ADR 0053); `encontro_paid`,\nthe part settled by an encontro de contas.",
@@ -99082,6 +99731,128 @@
           "forbidden",
           "partner_removed"
         ]
+      },
+      "GrainMerchantBalanceData": {
+        "type": "object",
+        "required": [
+          "link_id",
+          "grain_merchant",
+          "status",
+          "harvests",
+          "quantity"
+        ],
+        "properties": {
+          "grain_merchant": {
+            "$ref": "#/components/schemas/GrainMerchantSideData"
+          },
+          "harvests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrainMerchantHarvestData"
+            }
+          },
+          "link_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "example": 900000000
+          },
+          "status": {
+            "$ref": "#/components/schemas/GrainMerchantBalanceStatusData"
+          }
+        }
+      },
+      "GrainMerchantBalanceStatusData": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "forbidden",
+          "partner_removed",
+          "document_mismatch",
+          "no_matching_harvest"
+        ]
+      },
+      "GrainMerchantBalancesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GrainMerchantBalancesData"
+          }
+        }
+      },
+      "GrainMerchantBalancesData": {
+        "type": "object",
+        "required": [
+          "lines",
+          "quantity"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrainMerchantBalanceData"
+            }
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 900000000
+          }
+        }
+      },
+      "GrainMerchantHarvestData": {
+        "type": "object",
+        "required": [
+          "name",
+          "starts_on",
+          "ends_on",
+          "quantity"
+        ],
+        "properties": {
+          "ends_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "name": {
+            "type": "string",
+            "example": "Soja 25/26"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 900000000
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "GrainMerchantSideData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Cerealista Central"
+          }
+        }
       },
       "GrainMerchantTicketData": {
         "type": "object",
@@ -104573,6 +105344,7 @@
         "required": [
           "line",
           "company_id",
+          "company_name",
           "product_id",
           "product_name",
           "category",
@@ -104596,6 +105368,14 @@
           "company_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "company_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The other company's name, on the line of another company; `null` on the active company's\nlines and when that company was removed.",
+            "example": "Cerealista Filial"
           },
           "cost": {
             "type": "integer",
@@ -104635,8 +105415,12 @@
             ]
           },
           "product_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` on the line of another company, like `owner_id` and `harvest_id`."
           },
           "product_name": {
             "type": [
@@ -107933,7 +108717,7 @@
           "partner": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/DraftPartnerData"
+                "$ref": "#/components/schemas/PartnerDraftPartnerData"
               },
               {
                 "type": "null"
@@ -108004,6 +108788,26 @@
             "example": [
               "supplier"
             ]
+          }
+        }
+      },
+      "PartnerDraftPartnerData": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "removed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
           }
         }
       },
@@ -120822,12 +121626,9 @@
         ],
         "properties": {
           "amount": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": "integer",
             "format": "int64",
-            "description": "Cents; `null` when the whole cost is one person's and the caller lacks `payroll:read`.",
+            "description": "Cents.",
             "example": 520000
           },
           "cost_center_id": {
@@ -120861,7 +121662,6 @@
         "required": [
           "competence",
           "total",
-          "hidden",
           "estimated"
         ],
         "properties": {
@@ -120873,15 +121673,10 @@
             "type": "boolean",
             "description": "Some charge of the month still has no guide."
           },
-          "hidden": {
-            "type": "integer",
-            "description": "How many sectors have their amount hidden.",
-            "minimum": 0
-          },
           "total": {
             "type": "integer",
             "format": "int64",
-            "description": "The sum of the amounts shown, never the hidden ones."
+            "description": "The sum of the sectors, in cents."
           }
         }
       },
@@ -124797,6 +125592,7 @@
           "requester",
           "responsibles",
           "caller_is_responsible",
+          "is_new",
           "priority",
           "deadline",
           "status",
@@ -124809,7 +125605,14 @@
         ],
         "properties": {
           "area": {
-            "$ref": "#/components/schemas/RefData"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "caller_is_responsible": {
             "type": "boolean"
@@ -124854,6 +125657,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_new": {
+            "type": "boolean",
+            "description": "Someone else gave the caller this open task and he hasn't opened it (`POST /tasks/{id}/seen`)."
           },
           "notes": {
             "type": [
@@ -125006,6 +125813,45 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "TaskNoticeBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TaskNoticeData"
+          }
+        }
+      },
+      "TaskNoticeData": {
+        "type": "object",
+        "required": [
+          "new",
+          "due_today",
+          "overdue",
+          "total"
+        ],
+        "properties": {
+          "due_today": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "new": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "overdue": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Each task once, even when it is new and late."
           }
         }
       },
@@ -128261,6 +129107,104 @@
           }
         }
       },
+      "TitleDraftBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TitleDraftData"
+          }
+        }
+      },
+      "TitleDraftData": {
+        "type": "object",
+        "required": [
+          "invoice_id",
+          "kind",
+          "partner",
+          "partner_missing",
+          "installments",
+          "total",
+          "note_total",
+          "description",
+          "note_mark",
+          "warnings",
+          "existing_title",
+          "draft_sha256"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "The default description, \"NF-e {número} – {parceiro}\"",
+            "example": "NF-e 1234 – Posto Estrada"
+          },
+          "draft_sha256": {
+            "type": "string",
+            "description": "Sent back by the confirm; a different draft answers 409 `fiscal_note_draft_changed`"
+          },
+          "existing_title": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExistingTitleData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftInstallmentData"
+            },
+            "description": "The duplicatas, by due date, numbered 1..n"
+          },
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`payable` when the company is the note's recipient, `receivable` when its issuer",
+            "example": "payable"
+          },
+          "note_mark": {
+            "type": "string",
+            "description": "The note's mark next to the installments: `verified`, `signature_not_verified`\n(\"Assinatura não verificada\"), or `without_xml` (\"Sem XML\")",
+            "example": "verified"
+          },
+          "note_total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 300000
+          },
+          "partner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftPartnerData",
+                "description": "The note's partner; `null` with `partner_missing`"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "partner_missing": {
+            "type": "boolean",
+            "description": "No partner of the company has the note's document: register it first"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "example": 300000
+          },
+          "warnings": {
+            "$ref": "#/components/schemas/DraftWarningsData"
+          }
+        }
+      },
       "TitleEncontroCounterpartData": {
         "type": "object",
         "required": [
@@ -128374,6 +129318,30 @@
             "type": [
               "string",
               "null"
+            ]
+          }
+        }
+      },
+      "TitleFromFiscalNoteBody": {
+        "type": "object",
+        "required": [
+          "created",
+          "data"
+        ],
+        "properties": {
+          "created": {
+            "type": "boolean",
+            "description": "`false`: the note had a title already, answered instead of a second one"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TitleDetailData",
+                "description": "The title; `null` only when it already existed and the caller may not see it (no\n`title:read`, or a payroll title without `payroll:read`)"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }

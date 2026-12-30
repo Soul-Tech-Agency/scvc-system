@@ -48,6 +48,22 @@ describe("HarvestPositionEntry", () => {
     expect(screen.queryByRole("group", { name: "Resumo da safra" })).not.toBeInTheDocument();
   });
 
+  it("asks for no balance at a cerealista when the company is a grain merchant", async () => {
+    const asked = vi.fn();
+    server.use(
+      http.get("/stock-balances/at-grain-merchants", ({ response }) => {
+        asked();
+        return response(200).json({ data: { lines: [], quantity: 0 } });
+      }),
+    );
+    setLocation(PATH, `safra=${HARVEST_ID}`);
+    renderPage(<HarvestPositionEntry />, { searchParams: `?safra=${HARVEST_ID}` });
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Saldo na cerealista" })).not.toBeInTheDocument();
+    expect(asked).not.toHaveBeenCalled();
+  });
+
   it("takes a grain merchant's member who reads no harvest to Safras, where the closings are", async () => {
     setLocation(PATH, `safra=${HARVEST_ID}`);
     renderPage(<HarvestPositionEntry />, { membership: restrictedTo("finance_report:read") });

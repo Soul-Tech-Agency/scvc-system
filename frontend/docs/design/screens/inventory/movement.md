@@ -67,8 +67,8 @@ Phone (360 px): the pairs stack; each line is a block: the product as a heading,
 
 | Column | Content | Alignment | API field |
 |---|---|---|---|
-| Companhia | the company's name; only when the movement is a transfer between companies. The active company's name comes from `GET /company`; the other one's from `GET /companies` when the person is a member of it, else "Outra companhia" (a line carries `company_id`, never the company's name) | left | the line's `company_id` |
-| Produto | `product_name`; "Produto de outra companhia" in `text-muted-foreground` for a line of another company (it carries ids only) | left | `product_id`, `product_name` |
+| Companhia | the company's name; only when the movement is a transfer between companies. The active company's name comes from `GET /company`; the other one's from its line's `company_name`, or "Outra companhia" when it is `null` (that company was removed) | left | the line's `company_id`, `company_name` |
+| Produto | `product_name`; "Produto de outra companhia" in `text-muted-foreground` for a line of another company (its `product_id`, `owner_id`, `harvest_id` and names are `null`) | left | `product_id`, `product_name` |
 | Dono | `owner_name`; "Estoque da companhia" when `owner_id` is `null`; "Parceiro removido" when `owner_id` is set and `owner_name` is `null`; "—" for a line of another company | left | `owner_id`, `owner_name` |
 | Safra | for grain, `harvest_name` or "Sem safra" (`harvest_id` `null`); otherwise "—" | left | `harvest_id`, `harvest_name` |
 | Quantidade | signed `Quantity`; for grain, the sacas under the kilos. For a line of another company, the quantity is shown in the unit of the active company's line, because a transfer between companies keeps category, sub-item, and unit | right | `quantity`, `unit` |

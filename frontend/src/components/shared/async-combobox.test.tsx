@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Link from "next/link";
 import { useState } from "react";
@@ -144,6 +144,37 @@ describe("AsyncCombobox", () => {
 
     const sheet = screen.getByRole("dialog", { name: "Produto" });
     expect(sheet).toHaveAccessibleDescription("Digite para buscar e escolha uma opção.");
+  });
+
+  it.each([360, 1280])("leaves the focus in the field the person went to while the list closed, at %i px", async (width) => {
+    setViewportWidth(width);
+    render(
+      <>
+        <Picker />
+        <input aria-label="Quantidade" />
+      </>,
+    );
+    await user().click(screen.getByRole("combobox", { name: "Produto" }));
+    fireEvent.click(screen.getByRole("option", { name: /Soja/ }));
+    act(() => screen.getByLabelText("Quantidade").focus());
+    await act(() => vi.advanceTimersByTimeAsync(50));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Quantidade")).toHaveFocus();
+    expect(screen.getByRole("combobox", { name: "Produto" })).toHaveTextContent("Soja");
+  });
+
+  it("returns the focus to the trigger on a phone after Esc and after choosing", async () => {
+    setViewportWidth(360);
+    render(<Picker />);
+    const trigger = screen.getByRole("combobox", { name: "Produto" });
+    await user().click(trigger);
+    await user().keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+
+    await user().click(trigger);
+    await user().click(screen.getByRole("option", { name: /Soja/ }));
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 });
 

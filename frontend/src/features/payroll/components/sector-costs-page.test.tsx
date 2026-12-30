@@ -29,22 +29,20 @@ const ADMIN: CostCenter = {
 };
 const SILO: CostCenter = { ...ADMIN, id: "c-silo", kind: "silo", name: "Silo 3", system: false };
 
-function costs(hidden: boolean): SectorCosts {
-  return {
-    data: [
-      { cost_center_id: ADMIN.id, name: ADMIN.name, kind: ADMIN.kind, removed: false, amount: 900_000, single_person: false, pending: true },
-      { cost_center_id: SILO.id, name: SILO.name, kind: SILO.kind, removed: false, amount: hidden ? null : 300_000, single_person: true, pending: false },
-    ],
-    meta: { competence: "2026-10-01", total: hidden ? 900_000 : 1_200_000, hidden: hidden ? 1 : 0, estimated: false },
-  };
-}
+const COSTS: SectorCosts = {
+  data: [
+    { cost_center_id: ADMIN.id, name: ADMIN.name, kind: ADMIN.kind, removed: false, amount: 900_000, single_person: false, pending: true },
+    { cost_center_id: SILO.id, name: SILO.name, kind: SILO.kind, removed: false, amount: 300_000, single_person: true, pending: false },
+  ],
+  meta: { competence: "2026-10-01", total: 1_200_000, estimated: false },
+};
 
-function serveCosts(body: SectorCosts) {
+function serveCosts() {
   const months: (string | null)[] = [];
   server.use(
     payrollHttp.get("/payroll/reports/cost-centers", ({ request, response }) => {
       months.push(new URL(request.url).searchParams.get("competence"));
-      return response(200).json(body);
+      return response(200).json(COSTS);
     }),
   );
   return months;
@@ -57,32 +55,26 @@ describe("SectorCostsPage", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("says a sector of one person has no value for who sees only the totals", async () => {
-    const months = serveCosts(costs(true));
-    const { container } = renderPayrollPage(<SectorCostsPage />, { membership: restrictedTo("payroll_summary:read") });
-
-    const row = (await screen.findByText("Silo 3")).closest("tr") as HTMLElement;
-    expect(within(row).getByText(SECTOR_COSTS_TEXTS.hiddenAmount)).toBeInTheDocument();
-    expect(screen.getByText(SECTOR_COSTS_TEXTS.hidden(1))).toBeInTheDocument();
-    expect(screen.getByRole("rowheader", { name: SECTOR_COSTS_TEXTS.shownTotal })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: SECTOR_COSTS_TEXTS.sectors })).not.toBeInTheDocument();
-    expect(months).toEqual(["2026-10-01"]);
-    expect(await seriousAxeViolations(container)).toEqual([]);
-  });
-
   it("shows every value to who reads the payroll, and marks the one of one person", async () => {
-    serveCosts(costs(false));
-    renderPayrollPage(<SectorCostsPage />, { membership: restrictedTo("payroll:read") });
+    const months = serveCosts();
+    const { container } = renderPayrollPage(<SectorCostsPage />, { membership: restrictedTo("payroll:read") });
 
     const row = (await screen.findByText("Silo 3")).closest("tr") as HTMLElement;
     expect(row).toHaveTextContent("3.000,00");
     expect(row).toHaveTextContent(SECTOR_COSTS_TEXTS.onePerson);
     expect(screen.getByRole("rowheader", { name: SECTOR_COSTS_TEXTS.total })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: SECTOR_COSTS_TEXTS.sectors })).toBeInTheDocument();
+    expect(months).toEqual(["2026-10-01"]);
+    expect(await seriousAxeViolations(container)).toEqual([]);
   });
 
-  it("is refused without either permission", async () => {
-    renderPayrollPage(<SectorCostsPage />, { membership: restrictedTo("employee:read") });
+  it("is refused to who sees only the totals, and never calls the API", async () => {
+    const months = serveCosts();
+    renderPayrollPage(<SectorCostsPage />, { membership: restrictedTo("payroll_summary:read") });
+
+    expect(await screen.findByText("Sem permissão para ver esta página")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: SECTOR_COSTS_TEXTS.title })).not.toBeInTheDocument();
+    expect(months).toEqual([]);
   });
 });
 

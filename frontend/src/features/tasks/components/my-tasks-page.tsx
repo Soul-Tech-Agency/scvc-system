@@ -4,6 +4,7 @@ import { ListChecks } from "lucide-react";
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
 
+import { AttentionStrip } from "@/components/shared/attention-strip";
 import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -15,11 +16,12 @@ import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatCount } from "@/lib/formatters";
 import { usePaginationParams } from "@/lib/list-params";
 import { focusPageHeading } from "@/lib/focus-page-heading";
+import { taskNoticeLines, useTaskNoticeQuery } from "@/lib/records/task-notice";
 import { cn } from "@/lib/utils";
 
 import { MY_TASKS_PAGE_SIZE, useMyTasks, type Task } from "../api/tasks";
-import { NEW_TASK_PATH, taskHref } from "../lib/labels";
-import { PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
+import { NEW_TASK_PATH, NO_AREA_LABEL, taskHref } from "../lib/labels";
+import { NewTaskBadge, PriorityBadge, TaskSituationBadge, TaskStatusBadge } from "./task-badges";
 import { TaskStatusDialogs, type RenderPurchaseNotice, type StatusAction } from "./task-status-dialogs";
 import { WorkItemCard } from "./work-item-card";
 
@@ -29,6 +31,7 @@ export const MY_TASKS_TEXTS = {
   emptyTitle: "Você não tem tarefas abertas",
   emptyText: "Quando alguém der uma tarefa para você, ela aparece aqui.",
   noDeadline: "Sem prazo",
+  notice: "Tarefas que precisam de você",
 };
 
 type GroupId = "overdue" | "due_today" | "on_schedule" | "no_deadline";
@@ -59,7 +62,7 @@ export function groupTasks(tasks: readonly Task[]): { id: GroupId; title: string
 }
 
 function contextLine(task: Task): string {
-  return [`nº ${task.number}`, task.area.name, task.sector?.name].filter(Boolean).join(" · ");
+  return [`nº ${task.number}`, task.area?.name ?? NO_AREA_LABEL, task.sector?.name].filter(Boolean).join(" · ");
 }
 
 function nextStep(task: Task): "start" | "conclude" | null {
@@ -83,6 +86,7 @@ export function MyTasksPage({ renderPurchaseNotice }: { renderPurchaseNotice?: R
   const canCreate = useCan("task:create");
   const pagination = usePaginationParams();
   const tasks = useMyTasks(pagination.page);
+  const notice = useTaskNoticeQuery();
   const headingId = useId();
   const [target, setTarget] = useState<Task | null>(null);
   const [dialog, setDialog] = useState<StatusAction | null>(null);
@@ -128,6 +132,11 @@ export function MyTasksPage({ renderPurchaseNotice }: { renderPurchaseNotice?: R
       <p role="status" aria-live="polite" className="sr-only">
         {status}
       </p>
+      <AttentionStrip
+        title={MY_TASKS_TEXTS.notice}
+        lines={taskNoticeLines(notice.data).map((line) => ({ ...line, actions: null }))}
+        className="mb-4"
+      />
       {tasks.isPending ? (
         <CardsSkeleton />
       ) : tasks.isError && !tasks.data ? (
@@ -162,6 +171,7 @@ export function MyTasksPage({ renderPurchaseNotice }: { renderPurchaseNotice?: R
                       context={contextLine(task)}
                       badges={
                         <>
+                          {task.is_new ? <NewTaskBadge /> : null}
                           <TaskSituationBadge situation={task.situation} daysLate={task.days_late} />
                           {task.priority === "high" ? <PriorityBadge priority="high" /> : null}
                           {task.status === "in_progress" ? <TaskStatusBadge status="in_progress" /> : null}

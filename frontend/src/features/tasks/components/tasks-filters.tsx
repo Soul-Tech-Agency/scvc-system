@@ -22,7 +22,7 @@ import { PICKER_PAGE_SIZE } from "@/components/shared/record-combobox";
 
 import type { TaskListParams } from "../api/keys";
 import type { Priority, TaskSituation, TaskStatus } from "../api/tasks";
-import { PRIORITY_LABELS, TASK_SITUATION_LABELS } from "../lib/labels";
+import { NO_AREA_FILTER, NO_AREA_LABEL, PRIORITY_LABELS, TASK_SITUATION_LABELS } from "../lib/labels";
 import { areaListQueryOptions, sectorListQueryOptions, AREAS_PAGE_SIZE, SECTORS_PAGE_SIZE } from "../api/areas";
 import { AreaSelect, SectorSelect } from "./area-select";
 import { ResponsibleFilter, FORMER_FILTER_VALUE, responsibleParamsOf, useResponsibleFilterName } from "./responsible-filter";
@@ -85,7 +85,7 @@ export function taskListParams(
   return {
     ...(status.length > 0 ? { status } : {}),
     ...(filters.situacao ? { situation: filters.situacao } : {}),
-    ...(filters.area ? { area_id: filters.area } : {}),
+    ...(filters.area === NO_AREA_FILTER ? { without_area: true } : filters.area ? { area_id: filters.area } : {}),
     ...(filters.setor ? { sector_id: filters.setor } : {}),
     ...responsibleParamsOf(filters.responsavel),
     ...(filters.pediu ? { requester_id: filters.pediu } : {}),
@@ -156,7 +156,10 @@ function useTaskChips(
     chips.push(chip("responsavel", "Responsável", responsibleName ?? UNKNOWN_MEMBER_NAME, { responsavel: null }, "phone"));
   }
   if (values.area) {
-    const name = areas.data?.data.find((area) => area.id === values.area)?.name ?? values.area;
+    const name =
+      values.area === NO_AREA_FILTER
+        ? NO_AREA_LABEL
+        : (areas.data?.data.find((area) => area.id === values.area)?.name ?? values.area);
     chips.push(chip("area", "Área", name, { area: null, setor: null }));
   }
   if (values.setor) {
@@ -253,6 +256,7 @@ export function TasksFilters({
           <FilterField kind="select">
             <AreaSelect
               variant="filter"
+              offersNoArea
               value={draft.area}
               onChange={(area) => change({ area, setor: null })}
             />
@@ -260,7 +264,8 @@ export function TasksFilters({
           <FilterField kind="select">
             <SectorSelect
               variant="filter"
-              areaId={draft.area}
+              areaId={draft.area === NO_AREA_FILTER ? null : draft.area}
+              disabled={draft.area === NO_AREA_FILTER}
               value={draft.setor}
               onChange={(setor) => change({ setor })}
             />

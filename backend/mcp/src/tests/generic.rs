@@ -121,6 +121,10 @@ async fn full() -> (super::Server, Shared) {
                         { "id": STEP, "text": "Medir", "position": 1, "done": false, "done_by": null },
                         { "id": OTHER_CONNECTION, "text": "Cotar", "position": 2, "done": true,
                           "done_by": by_an_employee() },
+                        { "id": ACCOUNT, "text": "Conferir", "position": 3, "done": true,
+                          "done_by": { "kind": "member", "id": ACCOUNT, "user_id": ACCOUNT,
+                                       "name": "Beto da Conta", "member": false, "access": false,
+                                       "status": "removed" } },
                     ] }))
                 }),
             )
@@ -1584,6 +1588,16 @@ async fn the_steps_never_name_the_employee_who_did_them() {
     assert!(answer.contains("Cotar"), "{answer}");
     assert!(!answer.contains("Funcionário"), "{answer}");
     assert!(!answer.contains(EMPLOYEE), "{answer}");
+}
+
+#[tokio::test]
+async fn the_steps_never_name_a_former_member() {
+    let (server, _) = full().await;
+    let steps = json!({ "operation_id": "tasks_task_step_list", "path": { "id": TASK } });
+    let (error, answer) = server.call_as(FULL, "read", steps).await;
+    assert!(!error, "{answer}");
+    assert!(answer.contains("Conferir"), "{answer}");
+    assert!(!answer.contains("Beto"), "{answer}");
 }
 
 #[tokio::test]

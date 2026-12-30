@@ -143,7 +143,7 @@ Entries defined by the tasks specs (backlog #35); the group serves both company 
 | Group | Label | Route | Icon | Visible when |
 |---|---|---|---|---|
 | Tarefas | Hoje | `/tarefas/hoje` | `Sun` | every member |
-| Tarefas | Minhas tarefas | `/tarefas/minhas` | `ListChecks` | every member |
+| Tarefas | Minhas tarefas (an outline `Badge` with the count of the person's tasks that are new, due today or late, while above 0; hidden text ", {n} precisam de você") | `/tarefas/minhas` | `ListChecks` | every member |
 | Tarefas | Vistoria | `/tarefas/vistoria` | `Footprints` | `observation:create` |
 | Tarefas | Tarefas | `/tarefas` | `ListTodo` | `task:read` |
 | Tarefas | Observações | `/tarefas/observacoes` | `MessageSquareText` | `observation:read` |
@@ -183,7 +183,7 @@ Entries defined by the payroll specs (#74; in the menu by the user's decision of
 | Folha | Encargos | `/folha/encargos` | `Receipt` | `payroll:read` or `payroll_guide:manage` |
 | Folha | Provisões | `/folha/provisoes` | `PiggyBank` | `payroll:read` |
 | Folha | Rateio | `/folha/rateio` | `Split` | `payroll:read` |
-| Folha | Custo por setor | `/folha/relatorios/centros-de-custo` | `ChartColumn` | `payroll:read` or `payroll_summary:read` |
+| Folha | Custo por setor | `/folha/relatorios/centros-de-custo` | `ChartColumn` | `payroll:read` |
 | Folha | Configurações | `/folha/configuracoes` (also current on its rubrics and sectors) | `SlidersHorizontal` | `payroll:read` |
 
 Entries defined by the cameras specs (backlog #85, slice 1; placement decided 2026-11-30, Q161; texts provisional until the user approves); the group serves both company kinds and sits after Folha and before Cadastros. The icon of the group is `Cctv`:

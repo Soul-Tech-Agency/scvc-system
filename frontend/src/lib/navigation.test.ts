@@ -176,7 +176,7 @@ describe("visibleNavigation", () => {
       ["/folha/provisoes", "payroll:read"],
       ["/folha/conciliacao", "payroll:read"],
       ["/folha/rateio", "payroll:read"],
-      ["/folha/relatorios/centros-de-custo", ["payroll:read", "payroll_summary:read"]],
+      ["/folha/relatorios/centros-de-custo", "payroll:read"],
       ["/folha/configuracoes", "payroll:read"],
       ["/parceiros", "partner:read"],
       ["/companhia", null],
@@ -420,13 +420,10 @@ describe("the group Folha", () => {
 
   it.each(["farm", "grain_merchant"] as const)("shows whole to whoever reads the payroll of a %s, and to nobody else", (kind) => {
     expect(payroll(kind, "payroll:read")).toEqual(["Folhas", "Encargos", "Provisões", "Conciliação", "Rateio", "Custo por setor", "Configurações"]);
-    expect(payroll(kind, "finance_report:read", "title:read", "employee:read", "employee_payment:read")).toBeUndefined();
+    expect(
+      payroll(kind, "payroll_summary:read", "finance_report:read", "title:read", "employee:read", "employee_payment:read"),
+    ).toBeUndefined();
     expect(homeHref(kind, restricted("payroll:read"))).toBe("/folha");
-  });
-
-  it("shows only Custo por setor to who sees the payroll's totals", () => {
-    expect(payroll("farm", "payroll_summary:read")).toEqual(["Custo por setor"]);
-    expect(homeHref("farm", restricted("payroll_summary:read"))).toBe("/folha/relatorios/centros-de-custo");
   });
 
   it("shows only Encargos to the accountant who records the guides", () => {

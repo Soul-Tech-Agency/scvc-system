@@ -28,9 +28,9 @@ pub struct SectorCostData {
     kind: String,
     /// The sector was removed after it had a cost.
     removed: bool,
-    /// Cents; `null` when the whole cost is one person's and the caller lacks `payroll:read`.
-    #[schema(required = true, example = 520_000)]
-    amount: Option<i64>,
+    /// Cents.
+    #[schema(example = 520_000)]
+    amount: i64,
     /// The whole cost is one person's.
     single_person: bool,
     /// Someone here has no sector nor division, or a default with a removed sector.
@@ -54,10 +54,8 @@ impl SectorCostData {
 #[derive(Serialize, ToSchema)]
 pub struct SectorCostMeta {
     competence: NaiveDate,
-    /// The sum of the amounts shown, never the hidden ones.
+    /// The sum of the sectors, in cents.
     total: i64,
-    /// How many sectors have their amount hidden.
-    hidden: usize,
     /// Some charge of the month still has no guide.
     estimated: bool,
 }
@@ -77,7 +75,7 @@ pub struct SectorCostBody {
     params(SectorCostQuery),
     responses(
         (status = 200, description = "The month's employer cost (earnings, charges and provisions) of each sector with one, by name; no employee is named", body = SectorCostBody),
-        (status = 403, description = "Missing `payroll_summary:read` and `payroll:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Not the first day of a month (`invalid`)", body = ErrorBody),
     )
 )]
@@ -100,7 +98,6 @@ pub async fn cost_centers(
         meta: SectorCostMeta {
             competence: costs.competence.first_day(),
             total: costs.total,
-            hidden: costs.hidden,
             estimated: costs.estimated,
         },
     }))

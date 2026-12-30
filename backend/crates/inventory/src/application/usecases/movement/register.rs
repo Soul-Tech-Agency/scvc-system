@@ -472,6 +472,7 @@ impl RegisterMovementUseCase {
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
             self.partner_directory.as_ref(),
+            Some(self.company_directory.as_ref()),
             actor.company_id(),
             std::slice::from_ref(&movement),
         )
@@ -528,6 +529,7 @@ impl RegisterMovementUseCase {
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
             self.partner_directory.as_ref(),
+            Some(self.company_directory.as_ref()),
             company_id,
             &saved,
         )

@@ -19,6 +19,8 @@ export const observationHref = (id: string) => `${OBSERVATIONS_PATH}/${id}`;
 export const editObservationHref = (id: string) => `${OBSERVATIONS_PATH}/${id}/editar`;
 export const auditHref = (entity: string, id: string) => `/auditoria/alteracoes?entidade=${entity}&registro=${id}`;
 
+export const NO_AREA_FILTER = "sem";
+export const NO_AREA_LABEL = "Sem área";
 export const FORMER_MEMBER_SUFFIX = "(não é mais membro)";
 export const UNKNOWN_PERSON = "Pessoa sem nome disponível";
 export const NETWORK_TEXT = "Sem conexão com o servidor. Confira a internet e tente de novo.";

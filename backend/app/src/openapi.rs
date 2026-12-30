@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use shared_kernel::PageMeta;
@@ -106,6 +107,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         finance::ApiDoc::openapi(),
         finance::DocumentsApiDoc::openapi(),
         finance::StatementsApiDoc::openapi(),
+        finance::FiscalNoteTitlesApiDoc::openapi(),
         fiscal::ApiDoc::openapi(),
         tasks::ApiDoc::openapi(),
         staff::ApiDoc::openapi(),
@@ -124,6 +126,10 @@ pub fn spec() -> utoipa::openapi::OpenApi {
     let mut spec = ApiDoc::openapi();
     for doc in module_docs() {
         spec.merge(doc);
+    }
+    if let Some(tags) = &mut spec.tags {
+        let mut names = BTreeSet::new();
+        tags.retain(|tag| names.insert(tag.name.clone()));
     }
     document_the_timeout(&mut spec);
     spec

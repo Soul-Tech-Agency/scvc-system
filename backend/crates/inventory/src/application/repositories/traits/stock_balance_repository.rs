@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use super::scope::{HarvestScope, OwnerScope};
 use crate::enterprise::entities::stock_balance::StockBalance;
+use crate::enterprise::value_objects::crop::Crop;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StockBalanceFilter {
@@ -61,4 +62,12 @@ pub trait StockBalanceRepository: Send + Sync {
         seen: &[SeenBalance],
         action: ActionPerformed,
     ) -> Result<i64, RepositoryError>;
+    /// The partner's grain of the crop, summed per harvest; a harvest without a balance is absent.
+    async fn partner_grain_by_harvest(
+        &self,
+        company_id: Uuid,
+        owner_id: Uuid,
+        crop: Crop,
+        harvest_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i64>, RepositoryError>;
 }

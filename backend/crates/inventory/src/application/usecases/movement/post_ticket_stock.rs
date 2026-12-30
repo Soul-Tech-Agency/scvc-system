@@ -1331,6 +1331,15 @@ mod tests {
         ) -> Result<i64, RepositoryError> {
             self.fresh
                 .dismiss_negative(company_id, user_id, without_harvests, seen, action)
+        async fn partner_grain_by_harvest(
+            &self,
+            company_id: Uuid,
+            owner_id: Uuid,
+            crop: Crop,
+            harvest_ids: &[Uuid],
+        ) -> Result<std::collections::HashMap<Uuid, i64>, RepositoryError> {
+            self.fresh
+                .partner_grain_by_harvest(company_id, owner_id, crop, harvest_ids)
                 .await
         }
     }

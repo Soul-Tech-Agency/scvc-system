@@ -166,7 +166,7 @@ describe("EmployeeTimeSheetPage", () => {
     expect(within(dialog).getByText("Falta marcação nestes dias. Corrija o ponto e feche o mês de novo:")).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        "O mês só fecha com todas as entradas e saídas marcadas. Toque em “Voltar” e, nas ações do dia (três pontos), em “Incluir marcação”.",
+        "O mês só fecha com todas as entradas e saídas marcadas. Toque em “Voltar” e, nas ações do dia (três pontos), em “Ver as marcações”.",
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["09/10/2026"]);
@@ -392,7 +392,7 @@ describe("TimeSheetPrintPage", () => {
     renderPage(<TimeSheetPrintPage id={EMPLOYEE_ID} month="2026-10" />);
 
     expect(await screen.findByRole("article")).toBeInTheDocument();
-    expect(screen.queryByText(/Falta (marcação|conferir)/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Falta (marcação|conferir)|As horas ainda podem mudar/)).not.toBeInTheDocument();
   });
 
   it("marks a sheet of a month not ended as partial", async () => {
