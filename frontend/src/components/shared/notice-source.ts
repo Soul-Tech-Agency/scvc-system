@@ -23,6 +23,7 @@ export type NoticeSignal = {
   tone: NoticeTone;
   readAt: number;
   toastFor?: string;
+  toastTitle?: string;
 };
 
 export type NoticeSource = {
