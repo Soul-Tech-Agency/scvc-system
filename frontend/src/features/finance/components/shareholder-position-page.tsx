@@ -39,6 +39,7 @@ import { ReferencePriceDialog, UnmarkBillDialog, type UnmarkTarget } from "./sha
 import { netFigureText } from "./shareholder-net";
 import {
   CompanyOwesTable,
+  FarmsSection,
   GrainDebtList,
   HEADING_FOCUS,
   NotChargedList,
@@ -323,6 +324,7 @@ function PositionView({
             </PositionSection>
           </div>
         </PositionSection>
+        <FarmsSection debts={position.farm_debts ?? []} notLinked={position.farms_not_linked ?? []} />
         {position.not_charged.length > 0 ? (
           <>
             <Separator />

@@ -79,6 +79,33 @@ describe("Posição do sócio (detail)", () => {
     expect(screen.queryByRole("link", { name: "Parceiros" })).not.toBeInTheDocument();
   });
 
+  it("shows what his farm owes on its own, outside the total, and the farm that is nobody's by CPF", async () => {
+    serve(() =>
+      aPosition({
+        farm_debts: [{ farm_name: "Fazenda Exemplo", open_amount: 1250000 }],
+        farms_not_linked: ["Sítio Exemplo"],
+      }),
+    );
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
+
+    const farms = await screen.findByRole("region", { name: "Fazendas do sócio (fora do total)" });
+    expect(within(farms).getAllByRole("listitem").map(plain)).toEqual([
+      "Fazenda Exemplo deve à Cerealista: R$ 12.500,00. Fora do total.",
+      "Não ligada a nenhum sócio pelo CPF: Sítio Exemplo.",
+    ]);
+    expect(plain(screen.getByRole("region", { name: "Saldo após o encontro" }))).toContain(
+      "A favor da Cerealista: R$ 60.779,80",
+    );
+  });
+
+  it("has no farms block when none is to show", async () => {
+    serve(() => aPosition({ farm_debts: [], farms_not_linked: [] }));
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
+
+    await screen.findByRole("region", { name: "Saldo após o encontro" });
+    expect(screen.queryByRole("region", { name: /Fazendas do sócio/ })).not.toBeInTheDocument();
+  });
+
   it("shows the net in words with its equation, the notice, and both sides line by line (AC-26, AC-27, AC-28, AC-29)", async () => {
     serve(() => aPosition());
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });

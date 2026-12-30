@@ -82,6 +82,11 @@ export const SHAREHOLDER_TEXTS = {
   truncatedCsv: "Lista cortada em 500 linhas; os totais contam todas.",
   seeAllPayables: "Ver todas em Contas a pagar",
   seeAllReceivables: "Ver todas em Contas a receber",
+  farmsHeading: "Fazendas do sócio (fora do total)",
+  farmDebtNote: "Fora do total",
+  farmNotLinked: "Não ligada a nenhum sócio pelo CPF",
+  farmsFootnote:
+    "A fazenda é ligada ao sócio quando o CPF dela é o mesmo do cadastro dele. Só contas entram aqui: nada muda no saldo.",
   kindTitle: "Conta",
   kindGrain: "Grão",
   unmark: "Desmarcar",
@@ -91,6 +96,10 @@ export const SHAREHOLDER_TEXTS = {
 
 export function partnerNameOf(name: string | null | undefined): string {
   return name ?? SHAREHOLDER_TEXTS.noName;
+}
+
+export function farmDebtText(farmName: string, amount: string): string {
+  return `${farmName} deve à Cerealista: ${amount}. ${SHAREHOLDER_TEXTS.farmDebtNote}.`;
 }
 
 export function favorOf(amount: number, partnerName: string | null | undefined): string {

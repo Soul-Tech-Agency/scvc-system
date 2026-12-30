@@ -96374,6 +96374,24 @@
           }
         }
       },
+      "FarmDebtLine": {
+        "type": "object",
+        "required": [
+          "farm_name",
+          "open_amount"
+        ],
+        "properties": {
+          "farm_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "open_amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1250000
+          }
+        }
+      },
       "FeeExemptionData": {
         "type": "string",
         "description": "Why a withdrawal was created without the fee: `shareholder`, a sócio's (ADR 0039)",
@@ -120869,6 +120887,20 @@
           },
           "company_owes": {
             "$ref": "#/components/schemas/CompanyOwesData"
+          },
+          "farm_debts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FarmDebtLine"
+            },
+            "description": "What each farm with the sócio's CPF owes this company in bills; in no total"
+          },
+          "farms_not_linked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Farms that owe this company and are no sócio's by CPF"
           },
           "net": {
             "$ref": "#/components/schemas/PositionNetData"

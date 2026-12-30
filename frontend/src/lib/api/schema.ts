@@ -13182,6 +13182,15 @@ export interface components {
             others: components["schemas"]["OtherSuppliersData"] | null;
             top: components["schemas"]["TopSupplierData"][];
         };
+        FarmDebtLine: {
+            /** @example Fazenda Exemplo */
+            farm_name: string;
+            /**
+             * Format: int64
+             * @example 1250000
+             */
+            open_amount: number;
+        };
         /**
          * @description Why a withdrawal was created without the fee: `shareholder`, a sócio's (ADR 0039)
          * @enum {string}
@@ -21729,6 +21738,10 @@ export interface components {
             /** Format: date */
             as_of: string;
             company_owes: components["schemas"]["CompanyOwesData"];
+            /** @description What each farm with the sócio's CPF owes this company in bills; in no total */
+            farm_debts?: components["schemas"]["FarmDebtLine"][];
+            /** @description Farms that owe this company and are no sócio's by CPF */
+            farms_not_linked?: string[];
             net: components["schemas"]["PositionNetData"];
             /** @description Empty until the waiver slices ship */
             not_charged: components["schemas"]["NotChargedLine"][];

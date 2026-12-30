@@ -4,6 +4,16 @@ use async_trait::async_trait;
 use shared_kernel::UseCaseError;
 use uuid::Uuid;
 
+/// A farm among the companies asked about. Its document never leaves the port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FarmByCpf {
+    pub company_id: Uuid,
+    pub name: String,
+    /// The only partner asked about with the farm's CPF; `None` when the farm has a CNPJ, or none
+    /// or more than one of them has it.
+    pub partner_id: Option<Uuid>,
+}
+
 /// Ownership read live from `party` (ADR 0025 Decision 1 and Delta 1 M-1).
 #[async_trait]
 pub trait OwnerDirectory: Send + Sync {
@@ -26,4 +36,13 @@ pub trait OwnerDirectory: Send + Sync {
     /// The names of the companies that exist and are not removed. A removed company's links are
     /// left out of the other company's lists (ADR 0025 Decision 6).
     async fn company_names(&self, ids: &[Uuid]) -> Result<HashMap<Uuid, String>, UseCaseError>;
+
+    /// Which of `farm_ids` are farms not removed, each with the one of `partner_ids`, partners of
+    /// `company_id`, that has the same CPF.
+    async fn farms_by_cpf(
+        &self,
+        company_id: Uuid,
+        partner_ids: &[Uuid],
+        farm_ids: &[Uuid],
+    ) -> Result<Vec<FarmByCpf>, UseCaseError>;
 }
