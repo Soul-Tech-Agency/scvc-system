@@ -1757,7 +1757,7 @@ async fn qa_pa1_the_full_assistant_never_writes_payroll_and_gets_the_employee_da
 ) {
     let Connected { api, access, .. } = connect_assistant_with(pool, "full").await;
     let classes = assistant_classes();
-    assert_eq!(classes.len(), 45);
+    assert_eq!(classes.len(), 46);
     let ids: BTreeSet<String> = classes.keys().cloned().collect();
     assert_eq!(ids, payroll_operation_ids());
     let mut mismatches = Vec::new();
