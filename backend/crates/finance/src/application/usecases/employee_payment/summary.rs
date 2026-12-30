@@ -211,6 +211,7 @@ mod tests {
             created_at: payment.created_at(),
             gross_amount: None,
             deduction: None,
+            lines: Vec::new(),
         })
         .unwrap()
     }
