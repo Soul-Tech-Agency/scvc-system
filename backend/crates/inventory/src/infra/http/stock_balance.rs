@@ -97,9 +97,9 @@ pub struct StockBalanceListQuery {
     subcategory: Option<String>,
     include_zero: Option<bool>,
     negative: Option<bool>,
-    /// `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts. `false`, as without it, answers every harvest.
+    /// `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts.
     exclude_closed_harvests: Option<bool>,
-    /// `true` leaves out the negative balances the person asking has dismissed ("Estou ciente", `POST /stock-balances/dismiss-negative`), until they are at least twice as negative as then, or are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. An integration key has dismissed none.
+    /// `true` leaves out the negative balances the person asking has dismissed ("Estou ciente", `POST /stock-balances/dismiss-negative`), until they are at least twice as negative as then, or are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts.
     exclude_dismissed: Option<bool>,
 }
 

@@ -255,7 +255,7 @@ pub struct IntercompanyPaymentListQuery {
     path = "/intercompany-payments",
     operation_id = "finance_intercompany_payment_register",
     tag = "finance",
-    description = "Pays a payable of the active company (B) with an account another company (A) offered to it (ADR 0025). One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. Checks in this order: 403, 404 title, 422 kind/origin, 404/422 account, 422 shared owner, 422 credit card not offered, 422 opening date, 409 version, 422 amounts. No refusal shows the other company's data.",
+    description = "Pays a payable of the active company (B) with an account another company (A) offered to it. One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. No refusal shows the other company's data.",
     security(("session" = []), ("integration_key" = [])),
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer the payment the first request saved, and save nothing")),
     request_body = RegisterIntercompanyPaymentBody,
@@ -416,7 +416,7 @@ pub async fn remove(
     path = "/intercompany-payments/{id}/refunds",
     operation_id = "finance_intercompany_refund_register",
     tag = "finance",
-    description = "A refund printed on the other company's card bill (ADR 0053 D10), recorded by either side in one commit: a credit on the card's bill of its date, no income in either company; the expense's company's expense lowered on that date; the debt between the two lowered on both sides by the smaller open amount; and, for what is left, an account the card's company owes to the expense's, due on the refund date.",
+    description = "A refund printed on the other company's card bill, recorded by either side in one commit: a credit on the card's bill of its date, no income in either company; the expense's company's expense lowered on that date; the debt between the two lowered on both sides by the smaller open amount; and, for what is left, an account the card's company owes to the expense's, due on the refund date.",
     security(("session" = [])),
     params(
         ("id" = Uuid, Path, description = "The payment's id"),
