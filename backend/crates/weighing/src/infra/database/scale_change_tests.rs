@@ -314,7 +314,7 @@ async fn a_change_in_review_is_listed_and_counted(pool: PgPool) {
     let summary = bench
         .pg
         .tickets()
-        .scale_review_summary(bench.pg.company_id())
+        .scale_review_summary(bench.pg.company_id(), &[])
         .await
         .unwrap();
     assert_eq!(summary.changes, 1);
@@ -364,7 +364,13 @@ async fn the_routes_list_and_count_a_change_in_review_alike(pool: PgPool) {
         summary["data"],
         json!({ "removals": 0, "changes": 1, "reasons_pending": 0, "months_closed": 0,
                 "awaiting_links": 0, "rejected": 0,
-                "possible_duplicates": 0, "can_decide": true })
+                "possible_duplicates": 0, "single_discounts": 1, "can_decide": true,
+                "ticket_ids": {
+                    "removals": [], "changes": [ticket.id()], "reasons_pending": [],
+                    "months_closed": [], "awaiting_links": [], "rejected": [],
+                    "possible_duplicates": [], "awaiting_approval": [],
+                    "single_discounts": [ticket.id()]
+                } })
     );
 }
 
@@ -726,7 +732,7 @@ async fn the_decision_reason_is_additive_and_a_change_waiting_before_it_still_op
 
 async fn changes_shown(bench: &Bench, company_id: Uuid) -> (i64, i64) {
     let tickets = bench.pg.tickets();
-    let counted = tickets.scale_review_summary(company_id).await.unwrap();
+    let counted = tickets.scale_review_summary(company_id, &[]).await.unwrap();
     let listed = tickets
         .list(
             company_id,

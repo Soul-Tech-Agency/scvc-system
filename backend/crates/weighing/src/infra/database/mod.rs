@@ -627,8 +627,11 @@ pub(crate) mod testing {
         async fn scale_review_summary(
             &self,
             company_id: Uuid,
+            discounted_product_ids: &[Uuid],
         ) -> Result<ScaleReviewSummary, RepositoryError> {
-            self.inner.scale_review_summary(company_id).await
+            self.inner
+                .scale_review_summary(company_id, discounted_product_ids)
+                .await
         }
 
         async fn answer(

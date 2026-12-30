@@ -157,6 +157,21 @@ pub struct TicketSources {
     pub closed_harvests: Arc<dyn ClosedHarvests>,
 }
 
+impl TicketSources {
+    /// The products of the company's codes that usually come with discounts.
+    pub async fn discounted_products(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
+        let linked = self.aliases.products.linked_product_ids(company_id).await?;
+        Ok(self
+            .products
+            .find(company_id, &linked)
+            .await?
+            .into_iter()
+            .filter(CatalogProduct::expects_discounts)
+            .map(|product| product.id)
+            .collect())
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TicketAliasMap {
     products: HashMap<Uuid, ProductAlias>,

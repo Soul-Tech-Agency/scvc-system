@@ -176,7 +176,7 @@ pub struct AutoReversalDigest {
 
 pub type Decide<'a> = dyn Fn(&Ticket) -> Result<PresenceVerdict, UseCaseError> + Send + Sync + 'a;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ScaleReviewSummary {
     pub removals: i64,
     pub changes: i64,
@@ -186,6 +186,25 @@ pub struct ScaleReviewSummary {
     pub rejected: i64,
     pub possible_duplicates: i64,
     pub awaiting_approval: i64,
+    pub single_discounts: i64,
+    pub ticket_ids: ScaleReviewTicketIds,
+}
+
+/// How many tickets each list of `ScaleReviewTicketIds` names at most.
+pub const REVIEW_TICKET_IDS: usize = 200;
+
+/// The tickets behind each count, the last to enter first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScaleReviewTicketIds {
+    pub removals: Vec<Uuid>,
+    pub changes: Vec<Uuid>,
+    pub reasons_pending: Vec<Uuid>,
+    pub months_closed: Vec<Uuid>,
+    pub awaiting_links: Vec<Uuid>,
+    pub rejected: Vec<Uuid>,
+    pub possible_duplicates: Vec<Uuid>,
+    pub awaiting_approval: Vec<Uuid>,
+    pub single_discounts: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -714,9 +733,11 @@ pub trait TicketRepository: Send + Sync {
         event: &EventEnvelope,
     ) -> Result<bool, RepositoryError>;
 
+    /// `discounted_product_ids`: the products that usually have discounts.
     async fn scale_review_summary(
         &self,
         company_id: Uuid,
+        discounted_product_ids: &[Uuid],
     ) -> Result<ScaleReviewSummary, RepositoryError>;
 
     async fn answer(

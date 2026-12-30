@@ -497,7 +497,7 @@ async fn a_manual_ticket_of_a_truck_already_weighed_waits_and_is_counted(pool: P
     );
     let summary = pg
         .tickets()
-        .scale_review_summary(pg.company_id())
+        .scale_review_summary(pg.company_id(), &[])
         .await
         .unwrap();
     assert_eq!((summary.possible_duplicates, summary.rejected), (1, 0));

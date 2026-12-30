@@ -2034,7 +2034,7 @@ async fn a_waiting_ticket_is_stored_counted_listed_and_only_the_approval_asks_fo
 
     let summary = pg
         .tickets()
-        .scale_review_summary(pg.company_id())
+        .scale_review_summary(pg.company_id(), &[])
         .await
         .unwrap();
     assert_eq!((summary.awaiting_approval, summary.rejected), (1, 0));

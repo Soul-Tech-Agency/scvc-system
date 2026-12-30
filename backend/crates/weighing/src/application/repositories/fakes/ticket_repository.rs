@@ -17,8 +17,8 @@ use crate::application::repositories::traits::ticket_repository::{
     AutoReversalDigest, AwaitingScale, CapNotice, CoveredTicket, CoveringExit, Decide, DecideMark,
     DueAlert, DueRemoval, DueScale, DuplicateMatch, Duplicates, ExitChoice, HeldTicket,
     ManualChoices, ManualSlot, NearestExits, OriginFilter, PossibleDuplicate, PresenceVerdict,
-    Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer,
-    TicketAliases, TicketFilter, TicketKey, TicketRepository,
+    REVIEW_TICKET_IDS, Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary,
+    ScaleReviewTicketIds, StockAnswer, TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
 use crate::application::usecases::ticket::month_of;
 use crate::enterprise::entities::discount_alias::DiscountAlias;
@@ -1348,65 +1348,88 @@ impl TicketRepository for FakeStore {
     async fn scale_review_summary(
         &self,
         company_id: Uuid,
+        discounted_product_ids: &[Uuid],
     ) -> Result<ScaleReviewSummary, RepositoryError> {
-        let pending: Vec<ScaleRemoval> = self
+        let tickets: Vec<Ticket> = self
             .tickets()
-            .iter()
+            .into_iter()
             .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
-            .filter_map(|ticket| ticket.pending_scale_removal().cloned())
             .collect();
-        let changes = self
-            .tickets()
-            .iter()
-            .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
-            .filter(|ticket| {
-                ticket
-                    .pending_scale_change()
-                    .is_some_and(|change| change.shows_in_review(Utc::now()))
-            })
-            .count() as i64;
-        let in_stock_situation = |status: StockStatus| {
-            self.tickets()
+        let entered = |entered_at: &dyn Fn(&Ticket) -> Option<DateTime<Utc>>| {
+            let mut found: Vec<(DateTime<Utc>, Uuid)> = tickets
                 .iter()
-                .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
-                .filter(|ticket| {
-                    ticket.stock().status() == status
-                        && !ticket.waits_as_possible_duplicate()
-                        && !ticket.awaits_open_month()
-                        && !ticket.waits_for_approval()
-                        && !ticket.is_refused_in_approval()
-                })
-                .count() as i64
+                .filter_map(|ticket| Some((entered_at(ticket)?, ticket.id())))
+                .collect();
+            found.sort_unstable();
+            let newest: Vec<Uuid> = found
+                .iter()
+                .rev()
+                .take(REVIEW_TICKET_IDS)
+                .map(|(_, id)| *id)
+                .collect();
+            (found.len() as i64, newest)
         };
+        let removed = |waits: &dyn Fn(&ScaleRemoval) -> bool| {
+            entered(&|ticket| {
+                ticket
+                    .pending_scale_removal()
+                    .filter(|removal| waits(removal))
+                    .map(ScaleRemoval::detected_at)
+            })
+        };
+        let arrived = |waits: &dyn Fn(&Ticket) -> bool| {
+            entered(&|ticket| waits(ticket).then(|| ticket.created_at()))
+        };
+        let in_stock_situation = |status: StockStatus| {
+            arrived(&|ticket| {
+                ticket.stock().status() == status
+                    && !ticket.waits_as_possible_duplicate()
+                    && !ticket.awaits_open_month()
+                    && !ticket.waits_for_approval()
+                    && !ticket.is_refused_in_approval()
+            })
+        };
+        let unchecked = TicketFilter {
+            single_discount_waiting: Some(true),
+            discounted_product_ids: discounted_product_ids.to_vec(),
+            ..TicketFilter::default()
+        };
+        let removals = removed(&|removal| removal.status() == ScaleRemovalStatus::InReview);
+        let reasons_pending = removed(&|removal| removal.reason().is_none());
+        let changes = entered(&|ticket| {
+            ticket
+                .pending_scale_change()
+                .filter(|change| change.shows_in_review(Utc::now()))
+                .map(|change| change.detected_at())
+        });
+        let months_closed =
+            arrived(&|ticket| ticket.awaits_open_month() && !ticket.held_by_scale_removal());
+        let awaiting_links = in_stock_situation(StockStatus::AwaitingLinks);
+        let rejected = in_stock_situation(StockStatus::Rejected);
+        let possible_duplicates = arrived(&Ticket::waits_as_possible_duplicate);
+        let awaiting_approval = arrived(&Ticket::waits_for_approval);
+        let single_discounts = arrived(&|ticket| self.matches(ticket, &unchecked));
         Ok(ScaleReviewSummary {
-            removals: pending
-                .iter()
-                .filter(|removal| removal.status() == ScaleRemovalStatus::InReview)
-                .count() as i64,
-            changes,
-            reasons_pending: pending
-                .iter()
-                .filter(|removal| removal.reason().is_none())
-                .count() as i64,
-            months_closed: self
-                .awaiting_open_month()
-                .iter()
-                .filter(|key| key.company_id == company_id)
-                .count() as i64,
-            awaiting_links: in_stock_situation(StockStatus::AwaitingLinks),
-            rejected: in_stock_situation(StockStatus::Rejected),
-            possible_duplicates: self
-                .tickets()
-                .iter()
-                .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
-                .filter(|ticket| ticket.waits_as_possible_duplicate())
-                .count() as i64,
-            awaiting_approval: self
-                .tickets()
-                .iter()
-                .filter(|ticket| ticket.company_id() == company_id && !ticket.is_removed())
-                .filter(|ticket| ticket.waits_for_approval())
-                .count() as i64,
+            removals: removals.0,
+            changes: changes.0,
+            reasons_pending: reasons_pending.0,
+            months_closed: months_closed.0,
+            awaiting_links: awaiting_links.0,
+            rejected: rejected.0,
+            possible_duplicates: possible_duplicates.0,
+            awaiting_approval: awaiting_approval.0,
+            single_discounts: single_discounts.0,
+            ticket_ids: ScaleReviewTicketIds {
+                removals: removals.1,
+                changes: changes.1,
+                reasons_pending: reasons_pending.1,
+                months_closed: months_closed.1,
+                awaiting_links: awaiting_links.1,
+                rejected: rejected.1,
+                possible_duplicates: possible_duplicates.1,
+                awaiting_approval: awaiting_approval.1,
+                single_discounts: single_discounts.1,
+            },
         })
     }
 

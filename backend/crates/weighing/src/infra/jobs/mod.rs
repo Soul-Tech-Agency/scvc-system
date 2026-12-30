@@ -331,7 +331,7 @@ mod tests {
         );
         let summary = pg
             .tickets()
-            .scale_review_summary(pg.company_id())
+            .scale_review_summary(pg.company_id(), &[])
             .await
             .unwrap();
         assert_eq!(summary.months_closed, 3);
