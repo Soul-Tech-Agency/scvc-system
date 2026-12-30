@@ -6,6 +6,7 @@ import { OPERATION_PATHS } from "../lib/paths";
 
 const LINKS = [
   { href: OPERATION_PATHS.employeePayments, label: "Pagamentos" },
+  { href: OPERATION_PATHS.monthSalaries, label: "Salários do mês" },
   { href: OPERATION_PATHS.employeePaymentsSummary, label: "Resumo" },
 ] as const;
 

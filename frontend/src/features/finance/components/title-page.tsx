@@ -97,6 +97,7 @@ import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
 import { counterpartCompanyOf } from "../shared-accounts/intercompany";
 import { BrokerageContractLink, TitleOrigin, useFixationContractHref, useOriginHref, useServiceOriginHref } from "./title-origin";
+import { TitleSalaryLines } from "./salary-advances";
 import { useTitleNotCharged } from "./title-not-charged";
 import {
   installmentMoney,
@@ -1071,6 +1072,7 @@ function TitleView({
           ) : null}
           {shareholderMark.row}
           {title.author ? <LabeledValue label="Criada por" value={authorText(title.author)} /> : null}
+          <TitleSalaryLines title={title} />
           <LabeledValue label="Total" value={<Money value={title.amount} />} />
           <LabeledValue label={texts.settledAmount} value={<Money value={title.settled_amount} />} />
           {notCharged.row}

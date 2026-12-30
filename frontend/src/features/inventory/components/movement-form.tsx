@@ -93,8 +93,6 @@ import {
   DIRECTIONS,
   MANUAL_KINDS,
   asksSalePrice,
-  brasiliaInstant,
-  isTime,
   movementBody,
   movementFormSchema,
   needsReason,
@@ -227,13 +225,13 @@ const APPLICATION_ONLY_TEXT =
   "Defensivo e fertilizante só saem do estoque pela aplicação no talhão. Em venda ou devolução ao fornecedor, informe o comprador em “Mais detalhes”.";
 
 function salePriceSentence(markup: number): string {
-  return `O financeiro cobra a lousa em vigor mais ${formatMoney(markup)} por saca. Se não houver lousa em vigor, a venda espera até a lousa ser lançada.`;
+  return `O financeiro cobra a última lousa lançada mais ${formatMoney(markup)} por saca. Se não houver nenhuma lousa, a venda espera até a lousa ser lançada.`;
 }
 
 const NO_BOARD_PRICE = "Não há lousa lançada para este produto. Informe o preço.";
 
 function referencePriceSentence(reference: number, markup: number): string {
-  return `Lousa em vigor mais ${formatMoney(markup)}: ${formatMoney(reference)} por saca.`;
+  return `Última lousa mais ${formatMoney(markup)}: ${formatMoney(reference)} por saca.`;
 }
 
 function otherPriceSentence(price: number, reference: number): string {
@@ -654,12 +652,7 @@ function MovementForm() {
     productCategory: product?.category ?? null,
     pricesSale: canPriceSale,
   });
-  const time = values.time ?? "";
-  const soldAt =
-    values.whenChanged && values.date && isCalendarDate(values.date) && (time === "" || isTime(time))
-      ? brasiliaInstant(values.date, time)
-      : openedAt;
-  const board = useBoardPriceAt(productId ?? "", soldAt, {
+  const board = useBoardPriceAt(productId ?? "", openedAt, {
     enabled: pricing && canReadBoard && productId !== null,
   });
   const loadingReference = pricing && (markup.isPending || (canReadBoard && board.isPending));

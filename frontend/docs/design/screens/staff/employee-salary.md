@@ -40,7 +40,7 @@ Fields:
 
 | Label | Control | Required | Default | Helper | Messages | API |
 |---|---|---|---|---|---|---|
-| Salário mensal | `MoneyInput` (7.1) | yes | empty; autofocus | "O valor fixo de cada mês." | "Informe o salário." · "Informe um valor maior que zero." | `salary` (cents) |
+| Salário mensal bruto | `MoneyInput` (7.1) | yes | empty; autofocus | "O valor fixo de cada mês." | "Informe o salário." · "Informe um valor maior que zero." | `salary` (cents) |
 | Dia do pagamento | PJ: `Select` of 1 to 28, label "Dia" + suffix "de cada mês" · Registrado: not a field, a `LabeledValue` "Vencimento: 5º dia útil de cada mês" with the line "Conta de segunda a sábado, sem domingos e feriados nacionais." | PJ: yes | PJ: empty ("Escolha o dia") | PJ: "Dias 1 a 28, para valer em todos os meses." **[Q-E6 default]** · "Se cair em domingo ou feriado, a conta vence nesse dia mesmo." **[Q-E1 default]** | "Escolha o dia do pagamento." | `pay_day` (PJ only; never sent for Registrado) |
 | Categoria do salário | `CategorySelect` (expense categories, 6.12) | yes | the last one used for the company, else empty **[Q-E4 default]** | "Em que categoria entram os salários lançados." | "Escolha a categoria." · from the API: `category_kind_mismatch` ("Escolha uma categoria de despesa.") | `salary_category_id` |
 
@@ -81,7 +81,7 @@ The business-day rule and the holiday list are the backend's; the form only desc
 | **Employee registered before this change (no salary)** [AC-26, Q-E7 default] | an `Alert` (info) at the top of the section: "Este funcionário ainda não tem salário. Informe o salário para que os meses passem a ser lançados em Contas a pagar. Nada é lançado antes disso." The three fields are empty, **optional as a group**: all empty saves as today; if any is filled, all that apply are required (messages above). Saving with the group complete launches the current and the next month, and the page says so in the toast: "Alterações salvas. Salário de 10/2026 e 11/2026 lançado." |
 | Changing `pay_day` of a PJ | the same line as the salary: "Mudar o dia vale só para os meses ainda não lançados." |
 | Terminated employee | the section is read-only (`LabeledValue`s) with the line "Funcionário desligado: nenhum mês novo é lançado." |
-| Clearing a salary already set | not offered: "Salário mensal" must stay above zero (422 on empty). To stop launching, terminate the employee. (Q-D4: does the PO want an explicit "Parar de lançar"?) |
+| Clearing a salary already set | not offered: "Salário mensal" must stay above zero (422 on empty). To stop launching, use "Parar de lançar" on the employee page (section 2) |
 
 The body sends only the changed fields; `kind` is never sent. 409 `conflict` and the "Descartar as alterações?" guard are as in `employee-form.md`.
 
@@ -120,6 +120,12 @@ A new section **"Salário lançado"** on `/funcionarios/{id}`, after "Trabalho" 
 **Content.** A small `Table` (no `DataTable` machinery: at most 12 rows, no sorting) fed by the employee's launched payments. The two **open** months come first (the ones the system keeps ahead), then older months in descending order, the first 12 in all; "Ver pagamentos" (link to `/financeiro/pagamentos-a-funcionarios?funcionario={id}`, with `employee_payment:read`) shows the rest. Columns: Mês (`MM/yyyy`), Vencimento (`dd/MM/yyyy`), Valor (money, right-aligned, tabular), Situação (badge), and "Ver a conta" (link to `/financeiro/contas-a-pagar/{title_id}`, shown with `title:read`; otherwise the cell is empty). A line "Lançado automaticamente" in `text-muted-foreground` marks the origin under each month (AC-15) so a manual "Salário" of the same month is told apart.
 
 **Header lines.** "Salário mensal R$ 2.500,00" and the rule in words: Registrado "vence no 5º dia útil de cada mês", PJ "vence no dia 10 de cada mês". The summary line under the section title, when there is an overdue month: `Alert` (`destructive`, `role="status"` once, not repeated) "Salário 11/2026 vencido há 3 dias." (several: "2 meses de salário vencidos.", the oldest first in the table).
+
+**Stop and resume (user, 2026-12-29).** With `employee_payment:create`, on an employee with a salary and not terminated, next to "Ver pagamentos":
+
+- "Parar de lançar" (not shown while stopped with no end) opens the dialog "Parar de lançar o salário": "Mês do salário" (current month), "Até quando" (`RadioGroup`: "Deste mês em diante", the default, or "Só este mês"), "Motivo" (required, with "Não escreva sobre doença ou saúde."), and the list of the unpaid months that leave Contas a pagar, updated as the month changes, with "Mês com algum pagamento fica como está."
+- "Voltar a lançar" (shown while a month from the previous one on is stopped) opens the dialog with "Primeiro mês do salário" and says that the stopped months before it are not launched.
+- Each stop is a line under the header: "Salário parado a partir de 11/2026. Motivo: …", "Salário de 11/2026 parado. Motivo: …" or "Salário parado de 11/2026 a 12/2026. Motivo: …". A month canceled by it says "Cancelada: salário parado".
 
 **Situação badges (6.9, finance):**
 

@@ -1523,7 +1523,7 @@ fn every_operation_has_a_unique_staff_id_and_the_company_header() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 23);
+    assert_eq!(ids.len(), 25);
 }
 
 #[test]
@@ -1697,6 +1697,45 @@ async fn the_manager_registers_a_salaried_employee_and_sees_his_launched_months(
     assert_eq!(reader["data"]["salary_category_id"], Value::Null);
     assert_eq!(forbidden, StatusCode::FORBIDDEN);
     assert_eq!(elsewhere, StatusCode::NOT_FOUND);
+
+    let stop = format!("/employees/{id}/salary-launches/stop");
+    let body = json!({ "month": "2020-01", "reason": "Afastado" });
+    let (refused, _) = api
+        .call(
+            As::Member(&["employee:read", "employee_payment:read"]),
+            Method::POST,
+            &stop,
+            Some(body.clone()),
+        )
+        .await;
+    let (stopped, answer) = api.owner(Method::POST, &stop, Some(body)).await;
+    let (_, launches) = api
+        .owner(
+            Method::GET,
+            &format!("/employees/{id}/salary-launches"),
+            None,
+        )
+        .await;
+    let (resumed, back) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{id}/salary-launches/resume"),
+            Some(json!({ "month": "2020-01" })),
+        )
+        .await;
+
+    assert_eq!(refused, StatusCode::FORBIDDEN);
+    assert_eq!(stopped, StatusCode::OK);
+    assert_eq!(
+        answer["data"]["canceled_months"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(
+        launches["stops"],
+        json!([{ "first_month": "2020-01", "last_month": null, "reason": "Afastado" }])
+    );
+    assert_eq!(resumed, StatusCode::OK);
+    assert_eq!(back["data"]["stops"], json!([]));
 }
 
 #[sqlx::test(migrations = false)]
@@ -2164,7 +2203,7 @@ mod qa {
         assert_eq!(null_owner, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(
             stop["error"]["message"],
-            "Para parar de lançar, desligue o funcionário."
+            "Para não lançar mais, use Parar de lançar na página do funcionário."
         );
         // A non-salary change by someone without the finance permission keeps the terms.
         assert_eq!(patch_reader, StatusCode::OK, "{patched}");

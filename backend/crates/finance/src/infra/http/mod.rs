@@ -366,6 +366,14 @@ pub fn router(
             "/employee-payments/{id}/cancel",
             post(employee_payment::cancel),
         )
+        .route(
+            "/employee-payments/{id}/deduct-advances",
+            post(employee_payment::deduct_advances),
+        )
+        .route(
+            "/employee-payments/{id}/salary-lines",
+            put(employee_payment::set_salary_lines),
+        )
         .route("/freights", post(freight::register).get(freight::list))
         .route(
             "/freights/{id}",
@@ -1044,6 +1052,8 @@ pub struct StatementsApiDoc;
         employee_payment::summary,
         employee_payment::get,
         employee_payment::cancel,
+        employee_payment::deduct_advances,
+        employee_payment::set_salary_lines,
         freight::register,
         freight::list,
         freight::get,
@@ -1408,6 +1418,9 @@ pub struct StatementsApiDoc;
         employee_payment::RegisterEmployeePaymentBody,
         employee_payment::EmployeePaymentData,
         employee_payment::EmployeePaymentBody,
+        employee_payment::SalaryLineData,
+        employee_payment::SalaryLineBody,
+        employee_payment::SetSalaryLinesBody,
         employee_payment::RegisteredEmployeePaymentBody,
         employee_payment::SalaryDuplicateData,
         employee_payment::SalaryDuplicateOutcomeData,

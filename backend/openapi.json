@@ -19271,6 +19271,245 @@
         ]
       }
     },
+    "/employee-payments/{id}/deduct-advances": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_deduct_advances",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The automatic salary's payment id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The automatic salary with the month's advances still not deducted taken off it, and its payable with what is left to pay, at least one cent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeePaymentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), or the month has no advance to deduct (`no_advance_to_deduct`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employee-payments/{id}/salary-lines": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_employee_payment_set_salary_lines",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The automatic salary's payment id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSalaryLinesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The automatic salary with its lines, and its payable with what is left to pay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeePaymentBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee_payment:create` or `employee_payment:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the deductions leave less than one cent to pay (`salary_deductions_exceed`), or invalid data (`invalid`, with `field`: `name`, `kind`, `amount`, `notes`, `lines`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/employees": {
       "get": {
         "tags": [
@@ -20504,6 +20743,258 @@
           },
           "422": {
             "description": "Invalid page (`invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/salary-launches/resume": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_salary_launches_resume",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeSalaryLaunchesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The months still stopped, all before the one resumed, and the months launched now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalaryStopsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The employee changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No month from this one on is stopped (`salary_not_stopped`), or invalid data (`invalid`, with `field`: `month`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
+    "/employees/{id}/salary-launches/stop": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "operationId": "staff_employee_salary_launches_stop",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The employee's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopSalaryLaunchesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The stopped months; the ones already launched with no payment are being canceled in finance, the ones with a payment stay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalaryStopsBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such employee in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The employee changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The employee has no salary (`salary_not_set`), the month is already stopped (`salary_already_stopped`), or invalid data (`invalid`, with `field`: `month`, `reason`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -43498,7 +43989,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without `title:read`, only the ones of a payee with a CNPJ",
+            "description": "The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without both `title:read` and `payroll:read`, only the ones of a payee with a CNPJ",
             "content": {
               "application/json": {
                 "schema": {
@@ -89871,7 +90362,11 @@
               "status",
               "origin",
               "open_amount",
-              "created_at"
+              "created_at",
+              "gross_amount",
+              "deducted_amount",
+              "undeducted_advances",
+              "salary_lines"
             ],
             "properties": {
               "amount": {
@@ -89901,6 +90396,15 @@
                 "format": "double",
                 "example": 4.5
               },
+              "deducted_amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "What this advance took off the month's salary, less than its `amount` when it passes the\nsalary; `null` when it took nothing off",
+                "example": 50000
+              },
               "due_on": {
                 "type": "string",
                 "format": "date"
@@ -89915,6 +90419,15 @@
                   "null"
                 ],
                 "example": "José Pereira"
+              },
+              "gross_amount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The automatic salary before its `salary_lines` and the advances taken off it; `null` when\nit has none",
+                "example": 300000
               },
               "id": {
                 "type": "string",
@@ -89945,9 +90458,22 @@
                 "type": "string",
                 "example": "2026-09"
               },
+              "salary_lines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SalaryLineData"
+                },
+                "description": "What was added to and taken off this automatic salary, as typed. The advances taken off\nare `gross_amount` with these lines, minus `amount`"
+              },
               "status": {
                 "type": "string",
                 "example": "registered"
+              },
+              "undeducted_advances": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The sum of the month's advances not taken off this automatic salary; 0 when there is none",
+                "example": 0
               }
             }
           }
@@ -106996,6 +107522,15 @@
             "format": "int64",
             "example": 21600000
           },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed",
+            "example": 11800
+          },
           "spot_price": {
             "oneOf": [
               {
@@ -109471,6 +110006,20 @@
         },
         "additionalProperties": false
       },
+      "ResumeSalaryLaunchesBody": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first reference month launched again, `yyyy-mm`.",
+            "example": "2027-01"
+          }
+        },
+        "additionalProperties": false
+      },
       "RetryInvoiceBody": {
         "type": "object",
         "properties": {
@@ -110463,7 +111012,7 @@
               "string",
               "null"
             ],
-            "description": "`terminated` or `removed` once a withdrawal was asked; `replaced_by_manual` when\nfinance canceled the launch because a manual Salário of that month was registered.",
+            "description": "`terminated`, `removed` or `stopped` once a withdrawal was asked; `replaced_by_manual` when\nfinance canceled the launch because a manual Salário of that month was registered.",
             "example": "terminated"
           },
           "category_id": {
@@ -110587,6 +111136,7 @@
         "type": "object",
         "required": [
           "data",
+          "stops",
           "meta"
         ],
         "properties": {
@@ -110598,6 +111148,13 @@
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalaryStopData"
+            },
+            "description": "The months a member stopped launching, oldest first."
           }
         }
       },
@@ -110612,6 +111169,69 @@
           "canceled",
           "kept"
         ]
+      },
+      "SalaryLineBody": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, always typed: the system suggests no rate",
+            "example": 25000
+          },
+          "kind": {
+            "type": "string",
+            "description": "`add` or `deduct`",
+            "example": "deduct"
+          },
+          "name": {
+            "type": "string",
+            "example": "INSS"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SalaryLineData": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "amount",
+          "notes"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 25000
+          },
+          "kind": {
+            "type": "string",
+            "description": "`add` or `deduct`",
+            "example": "deduct"
+          },
+          "name": {
+            "type": "string",
+            "example": "INSS"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "SalaryPreviewBody": {
         "type": "object",
@@ -110661,6 +111281,74 @@
           "today": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "SalaryStopData": {
+        "type": "object",
+        "required": [
+          "first_month",
+          "last_month",
+          "reason"
+        ],
+        "properties": {
+          "first_month": {
+            "type": "string",
+            "description": "The first reference month not launched.",
+            "example": "2026-11"
+          },
+          "last_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last one; `null` until the launches are resumed.",
+            "example": "2026-12"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Afastado"
+          }
+        }
+      },
+      "SalaryStopsBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SalaryStopsData"
+          }
+        }
+      },
+      "SalaryStopsData": {
+        "type": "object",
+        "required": [
+          "stops",
+          "canceled_months",
+          "launched_months"
+        ],
+        "properties": {
+          "canceled_months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The reference months a stop takes off Contas a pagar."
+          },
+          "launched_months": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The reference months a resume launches now."
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalaryStopData"
+            }
           }
         }
       },
@@ -112752,6 +113440,22 @@
             "example": "vacation_due"
           }
         }
+      },
+      "SetSalaryLinesBody": {
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalaryLineBody"
+            },
+            "description": "Every line of the month: they take the place of the stored ones"
+          }
+        },
+        "additionalProperties": false
       },
       "SettingsBody": {
         "type": "object",
@@ -115096,6 +115800,32 @@
           "reversal_requested",
           "reverted"
         ]
+      },
+      "StopSalaryLaunchesBody": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The reference month, `yyyy-mm`.",
+            "example": "2026-11"
+          },
+          "only_this_month": {
+            "type": "boolean",
+            "description": "`true` stops only `month`; absent or `false`, from it on until resumed."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "At least 3 characters.",
+            "example": "Afastado"
+          }
+        },
+        "additionalProperties": false
       },
       "SystemRowData": {
         "type": "object",
@@ -120161,7 +120891,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Cents; `null` answers 422 (only a termination stops the launches)."
+            "description": "Cents; `null` answers 422 (`salary-launches/stop` stops the launches)."
           },
           "salary_category_id": {
             "type": [
@@ -121182,6 +121912,15 @@
                 "type": "null"
               }
             ]
+          },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed",
+            "example": 11800
           },
           "spot_price": {
             "oneOf": [

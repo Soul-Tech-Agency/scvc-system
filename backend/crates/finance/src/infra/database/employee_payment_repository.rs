@@ -1,19 +1,26 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{PageRequest, RepositoryError};
 use sqlx::PgPool;
+use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::corrupt;
+use super::salary_lines::{self, SalaryLineRow};
 use crate::application::repositories::traits::employee_payment_repository::{
     EmployeePaymentFilter, EmployeePaymentPage, EmployeePaymentRepository,
 };
-use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentRecord};
+use crate::enterprise::entities::employee_payment::{
+    Deduction, EmployeePayment, EmployeePaymentRecord,
+};
 
 macro_rules! select_employee_payments {
     () => {
         "SELECT p.id, p.company_id, p.employee_id, p.kind, p.reference_month, p.amount,
-                p.half_days, p.due_on, p.category_id, p.notes, p.origin, p.origin_id, p.status, p.version, p.created_at
+                p.half_days, p.due_on, p.category_id, p.notes, p.origin, p.origin_id, p.status, p.version, p.created_at,
+                p.gross_amount, p.deducted_from, p.deducted_amount, p.salary_lines
          FROM finance.employee_payments p"
     };
 }
@@ -47,6 +54,10 @@ struct EmployeePaymentRow {
     status: String,
     version: i64,
     created_at: DateTime<Utc>,
+    gross_amount: Option<i64>,
+    deducted_from: Option<Uuid>,
+    deducted_amount: Option<i64>,
+    salary_lines: Json<Vec<SalaryLineRow>>,
 }
 
 fn restore(row: EmployeePaymentRow) -> Result<EmployeePayment, RepositoryError> {
@@ -66,6 +77,12 @@ fn restore(row: EmployeePaymentRow) -> Result<EmployeePayment, RepositoryError> 
         status: row.status.parse().map_err(corrupt)?,
         version: row.version,
         created_at: row.created_at,
+        gross_amount: row.gross_amount,
+        deduction: row
+            .deducted_from
+            .zip(row.deducted_amount)
+            .map(|(salary_id, amount)| Deduction { salary_id, amount }),
+        lines: salary_lines::restore(row.salary_lines.0)?,
     })
     .map_err(corrupt)
 }
@@ -164,7 +181,7 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
         .collect()
     }
 
-    async fn registered_salaries(
+    async fn registered_salary_month(
         &self,
         company_id: Uuid,
         employee_id: Uuid,
@@ -173,7 +190,7 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
         sqlx::query_as::<_, EmployeePaymentRow>(concat!(
             select_employee_payments!(),
             " WHERE p.company_id = $1 AND p.employee_id = $2 AND p.reference_month = $3
-                AND p.kind = 'salary' AND p.status = 'registered'
+                AND p.kind IN ('salary', 'advance') AND p.status = 'registered'
               ORDER BY p.id"
         ))
         .bind(company_id)
@@ -184,6 +201,33 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
         .into_iter()
         .map(restore)
         .collect()
+    }
+
+    async fn undeducted_advances(
+        &self,
+        company_id: Uuid,
+        salary_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, i64>, RepositoryError> {
+        let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT s.id, SUM(a.amount)::bigint
+             FROM finance.employee_payments s
+             JOIN finance.employee_payments a
+               ON a.company_id = s.company_id AND a.employee_id = s.employee_id
+              AND a.reference_month = s.reference_month
+              AND a.kind = 'advance' AND a.status = 'registered'
+             WHERE s.company_id = $1 AND s.id = ANY($2)
+               AND s.origin = 'scheduled_salary' AND s.status = 'registered'
+               AND NOT EXISTS (
+                     SELECT 1 FROM finance.employee_payments d
+                     WHERE d.company_id = a.company_id AND d.id = a.deducted_from
+                       AND d.status = 'registered')
+             GROUP BY s.id",
+        )
+        .bind(company_id)
+        .bind(salary_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().collect())
     }
 
     async fn registered_between(

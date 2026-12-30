@@ -43,6 +43,7 @@ pub mod purchase_withholding_repository;
 mod qa_payroll_queries_tests;
 pub mod quality_standard_repository;
 pub mod queries;
+mod salary_lines;
 pub mod sale_repository;
 pub mod service_contract_attachment_repository;
 pub mod service_contract_repository;
@@ -307,7 +308,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 37] = [
+    const LATEST: [(&str, &str, &str); 38] = [
         (
             "20261202100000",
             include_str!(

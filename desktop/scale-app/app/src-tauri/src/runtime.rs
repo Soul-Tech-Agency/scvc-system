@@ -190,7 +190,11 @@ fn build_engine(state: &AppState) -> Result<Option<Engine>, String> {
         .map_err(|e| e.to_string())?;
     let api = HttpTicketApi::new(&settings.api_url, key).map_err(|e| e.to_string())?;
     let exact_weight_since =
-        settings::exact_weight_since(&store, Utc::now()).map_err(|e| e.to_string())?;
+        settings::exact_weight_since(&store, &state.paths.settings, &settings, Utc::now())
+            .map_err(|e| {
+                tracing::error!(error = %e, "start of the exact weight not saved");
+                settings::save_failed_text(&e)
+            })?;
     let source = scale_shell::sources::source_for(&settings, password, exact_weight_since)?;
     let data_dir = state.paths.data_dir.clone();
     Ok(Some(

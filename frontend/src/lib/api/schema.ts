@@ -1984,6 +1984,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/employee-payments/{id}/deduct-advances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_employee_payment_deduct_advances"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employee-payments/{id}/salary-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["finance_employee_payment_set_salary_lines"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employees": {
         parameters: {
             query?: never;
@@ -2106,6 +2138,38 @@ export interface paths {
         get: operations["staff_employee_salary_launches"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employees/{id}/salary-launches/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["staff_employee_salary_launches_resume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/employees/{id}/salary-launches/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["staff_employee_salary_launches_stop"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11931,12 +11995,26 @@ export interface components {
              * @example 4.5
              */
             days: number | null;
+            /**
+             * Format: int64
+             * @description What this advance took off the month's salary, less than its `amount` when it passes the
+             *     salary; `null` when it took nothing off
+             * @example 50000
+             */
+            deducted_amount: number | null;
             /** Format: date */
             due_on: string;
             /** Format: uuid */
             employee_id: string;
             /** @example José Pereira */
             employee_name: string | null;
+            /**
+             * Format: int64
+             * @description The automatic salary before its `salary_lines` and the advances taken off it; `null` when
+             *     it has none
+             * @example 300000
+             */
+            gross_amount: number | null;
             /** Format: uuid */
             id: string;
             /** @example salary */
@@ -11948,8 +12026,19 @@ export interface components {
             origin: string;
             /** @example 2026-09 */
             reference_month: string;
+            /**
+             * @description What was added to and taken off this automatic salary, as typed. The advances taken off
+             *     are `gross_amount` with these lines, minus `amount`
+             */
+            salary_lines: components["schemas"]["SalaryLineData"][];
             /** @example registered */
             status: string;
+            /**
+             * Format: int64
+             * @description The sum of the month's advances not taken off this automatic salary; 0 when there is none
+             * @example 0
+             */
+            undeducted_advances: number;
         };
         EmployeePaymentListBody: {
             data: components["schemas"]["EmployeePaymentData"][];
@@ -17837,6 +17926,12 @@ export interface components {
              * @example 21600000
              */
             quantity: number;
+            /**
+             * Format: int64
+             * @description The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed
+             * @example 11800
+             */
+            price_per_sack?: number | null;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
             withholding_tax_ids?: string[] | null;
         };
@@ -18694,6 +18789,13 @@ export interface components {
              */
             version: number;
         };
+        ResumeSalaryLaunchesBody: {
+            /**
+             * @description The first reference month launched again, `yyyy-mm`.
+             * @example 2027-01
+             */
+            month?: string | null;
+        };
         RetryInvoiceBody: {
             additional_info?: string | null;
             /** @example 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 */
@@ -19024,7 +19126,7 @@ export interface components {
             /** Format: int32 */
             attempts: number;
             /**
-             * @description `terminated` or `removed` once a withdrawal was asked; `replaced_by_manual` when
+             * @description `terminated`, `removed` or `stopped` once a withdrawal was asked; `replaced_by_manual` when
              *     finance canceled the launch because a manual Salário of that month was registered.
              * @example terminated
              */
@@ -19083,6 +19185,8 @@ export interface components {
         SalaryLaunchListBody: {
             data: components["schemas"]["SalaryLaunchData"][];
             meta: components["schemas"]["PageMeta"];
+            /** @description The months a member stopped launching, oldest first. */
+            stops: components["schemas"]["SalaryStopData"][];
         };
         /**
          * @description `pending` = requested (also while a withdrawal waits for finance's answer),
@@ -19091,6 +19195,37 @@ export interface components {
          * @enum {string}
          */
         SalaryLaunchStatusData: "pending" | "launched" | "failed" | "canceling" | "canceled" | "kept";
+        SalaryLineBody: {
+            /**
+             * Format: int64
+             * @description Cents, always typed: the system suggests no rate
+             * @example 25000
+             */
+            amount: number;
+            /**
+             * @description `add` or `deduct`
+             * @example deduct
+             */
+            kind: string;
+            /** @example INSS */
+            name: string;
+            notes?: string | null;
+        };
+        SalaryLineData: {
+            /**
+             * Format: int64
+             * @example 25000
+             */
+            amount: number;
+            /**
+             * @description `add` or `deduct`
+             * @example deduct
+             */
+            kind: string;
+            /** @example INSS */
+            name: string;
+            notes: string | null;
+        };
         SalaryPreviewBody: {
             data: components["schemas"]["SalaryPreviewData"];
         };
@@ -19106,6 +19241,30 @@ export interface components {
             previous_month: components["schemas"]["PreviousMonthData"] | null;
             /** Format: date */
             today: string;
+        };
+        SalaryStopData: {
+            /**
+             * @description The first reference month not launched.
+             * @example 2026-11
+             */
+            first_month: string;
+            /**
+             * @description The last one; `null` until the launches are resumed.
+             * @example 2026-12
+             */
+            last_month: string | null;
+            /** @example Afastado */
+            reason: string;
+        };
+        SalaryStopsBody: {
+            data: components["schemas"]["SalaryStopsData"];
+        };
+        SalaryStopsData: {
+            /** @description The reference months a stop takes off Contas a pagar. */
+            canceled_months: string[];
+            /** @description The reference months a resume launches now. */
+            launched_months: string[];
+            stops: components["schemas"]["SalaryStopData"][];
         };
         SaleAllocationData: components["schemas"]["TitleSummaryData"] & {
             commission: components["schemas"]["DeliveryCommissionData"] | null;
@@ -19743,6 +19902,10 @@ export interface components {
             employee_id: string;
             /** @example vacation_due */
             kind: string;
+        };
+        SetSalaryLinesBody: {
+            /** @description Every line of the month: they take the place of the stored ones */
+            lines: components["schemas"]["SalaryLineBody"][];
         };
         SettingsBody: {
             data: components["schemas"]["SettingsData"];
@@ -20565,6 +20728,20 @@ export interface components {
         };
         /** @enum {string} */
         StockStatusData: "skipped" | "awaiting_links" | "requested" | "posted" | "rejected" | "reversal_requested" | "reverted";
+        StopSalaryLaunchesBody: {
+            /**
+             * @description The reference month, `yyyy-mm`.
+             * @example 2026-11
+             */
+            month?: string | null;
+            /** @description `true` stops only `month`; absent or `false`, from it on until resumed. */
+            only_this_month?: boolean;
+            /**
+             * @description At least 3 characters.
+             * @example Afastado
+             */
+            reason?: string | null;
+        };
         SystemRowData: {
             /**
              * Format: int64
@@ -22154,7 +22331,7 @@ export interface components {
             previous_month_paid?: boolean | null;
             /**
              * Format: int64
-             * @description Cents; `null` answers 422 (only a termination stops the launches).
+             * @description Cents; `null` answers 422 (`salary-launches/stop` stops the launches).
              */
             salary?: number | null;
             /** Format: uuid */
@@ -22434,6 +22611,12 @@ export interface components {
             contract?: components["schemas"]["ContractPriceBody"] | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
             producer_note?: components["schemas"]["ProducerNoteData"] | null;
+            /**
+             * Format: int64
+             * @description The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed
+             * @example 11800
+             */
+            price_per_sack?: number | null;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
             withholding_tax_ids?: string[] | null;
         };
@@ -37631,6 +37814,190 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    finance_employee_payment_deduct_advances: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The automatic salary's payment id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The automatic salary with the month's advances still not deducted taken off it, and its payable with what is left to pay, at least one cent */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeePaymentBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:create` or `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such payment in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), or the month has no advance to deduct (`no_advance_to_deduct`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_employee_payment_set_salary_lines: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The automatic salary's payment id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSalaryLinesBody"];
+            };
+        };
+        responses: {
+            /** @description The automatic salary with its lines, and its payable with what is left to pay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeePaymentBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:create` or `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such payment in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description It changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not an automatic salary, or canceled (`not_scheduled_salary`), its payable has a settlement (`title_has_settlements`), the deductions leave less than one cent to pay (`salary_deductions_exceed`), or invalid data (`invalid`, with `field`: `name`, `kind`, `amount`, `notes`, `lines`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     staff_employee_list: {
         parameters: {
             query?: {
@@ -38517,6 +38884,194 @@ export interface operations {
                 };
             };
             /** @description Invalid page (`invalid`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_employee_salary_launches_resume: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeSalaryLaunchesBody"];
+            };
+        };
+        responses: {
+            /** @description The months still stopped, all before the one resumed, and the months launched now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryStopsBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The employee changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No month from this one on is stopped (`salary_not_stopped`), or invalid data (`invalid`, with `field`: `month`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    staff_employee_salary_launches_stop: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopSalaryLaunchesBody"];
+            };
+        };
+        responses: {
+            /** @description The stopped months; the ones already launched with no payment are being canceled in finance, the ones with a payment stay */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryStopsBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such employee in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The employee changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The employee has no salary (`salary_not_set`), the month is already stopped (`salary_already_stopped`), or invalid data (`invalid`, with `field`: `month`, `reason`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -55199,7 +55754,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without `title:read`, only the ones of a payee with a CNPJ */
+            /** @description The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without both `title:read` and `payroll:read`, only the ones of a payee with a CNPJ */
             200: {
                 headers: {
                     [name: string]: unknown;

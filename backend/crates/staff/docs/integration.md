@@ -40,7 +40,7 @@ Second slice only (`docs/face-check.md`): the shared `FileStorage` (`crates/shar
 | Event | When | Payload | Consumed by |
 |---|---|---|---|
 | `EmployeeSalaryLaunchRequested` | a month is launched or asked again (register, update, terminate undone, the job) | `company_id`, `launch_id`, `partner_id`, `reference_month`, `amount`, `due_on`, `category_id` | `finance` |
-| `EmployeeSalaryLaunchWithdrawn` | a launched month is withdrawn (terminate, remove, or a registration that arrives after the withdrawal was asked) | `company_id`, `launch_id`, `reason` (`terminated`/`removed`) | `finance` |
+| `EmployeeSalaryLaunchWithdrawn` | a launched month is withdrawn (terminate, remove, a stop, or a registration that arrives after the withdrawal was asked) | `company_id`, `launch_id`, `reason` (`terminated`/`removed`/`stopped`) | `finance` |
 | `EmployeeTerminated` | when a termination takes effect (see Terminating in `docs/employees.md`): in the transaction of the write that sets a `terminated_on` already in effect, otherwise by the daily job | `company_id`, `employee_id`, `user_id: Option<Uuid>` (`None` without an account), `terminated_on` | `party` (removes the membership, never an owner's) |
 
 **Consumes**

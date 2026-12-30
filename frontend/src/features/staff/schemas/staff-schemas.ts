@@ -4,6 +4,7 @@ import {
   dateSchema,
   documentSchema,
   moneySchema,
+  monthSchema,
   nameSchema,
   optionalPhoneSchema,
   phoneSchema,
@@ -193,6 +194,18 @@ export const launchAmountSchema = z.object({
 });
 export type LaunchAmountInput = z.input<typeof launchAmountSchema>;
 export type LaunchAmountValues = z.output<typeof launchAmountSchema>;
+
+export const stopSalarySchema = z.object({
+  month: monthSchema(),
+  scope: z.enum(["onwards", "only"]),
+  reason: reasonSchema("Informe o motivo da parada."),
+});
+export type StopSalaryInput = z.input<typeof stopSalarySchema>;
+export type StopSalaryValues = z.output<typeof stopSalarySchema>;
+
+export const resumeSalarySchema = z.object({ month: monthSchema() });
+export type ResumeSalaryInput = z.input<typeof resumeSalarySchema>;
+export type ResumeSalaryValues = z.output<typeof resumeSalarySchema>;
 
 export const reopenSchema = z.object({ reason: reasonSchema("Informe o motivo da reabertura.") });
 

@@ -10,7 +10,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
-use crate::enterprise::entities::purchase::{Purchase, SpotPrice};
+use crate::enterprise::entities::purchase::{LousaReference, Purchase, SpotPrice};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
@@ -589,13 +589,7 @@ pub async fn choose_board_price(
     let day_start = start_of(purchase.purchased_on());
     let day_end = end_of(purchase.purchased_on());
     match requested {
-        None => repositories
-            .board_prices
-            .in_effect_at(
-                company_id,
-                product_id,
-                purchase.purchased_at().unwrap_or(day_end),
-            )
+        None => latest_board_price(repositories, purchase)
             .await?
             .ok_or_else(|| board_price_missing(product_name)),
         Some(id) => {
@@ -604,6 +598,10 @@ pub async fn choose_board_price(
                 .find(company_id, id)
                 .await?
                 .ok_or(UseCaseError::NotFound("board_price"))?;
+            let last = latest_board_price(repositories, purchase).await?;
+            if last.is_some_and(|last| last.id() == entry.id()) {
+                return Ok(entry);
+            }
             if let Some(moment) = purchase.purchased_at() {
                 return repositories
                     .board_prices
@@ -634,6 +632,55 @@ pub async fn choose_board_price(
             Ok(entry)
         }
     }
+}
+
+/// CVR-05: the default is the last lousa, also for a purchase of an earlier date.
+async fn latest_board_price(
+    repositories: &Repositories,
+    purchase: &Purchase,
+) -> Result<Option<BoardPrice>, UseCaseError> {
+    Ok(repositories
+        .board_prices
+        .in_effect_at(
+            purchase.company_id(),
+            purchase.product_id(),
+            shared_kernel::now(),
+        )
+        .await?)
+}
+
+/// The lousa a typed price is compared with; none is not a refusal.
+async fn reference_of(
+    repositories: &Repositories,
+    purchase: &Purchase,
+    product_name: Option<&str>,
+    requested: Option<Uuid>,
+) -> Result<Option<LousaReference>, UseCaseError> {
+    let entry = match requested {
+        None => latest_board_price(repositories, purchase).await?,
+        Some(_) => Some(choose_board_price(repositories, purchase, product_name, requested).await?),
+    };
+    Ok(entry.map(|entry| LousaReference {
+        board_price_id: entry.id(),
+        board_price: entry.price_per_sack(),
+    }))
+}
+
+/// Off until the user answers CVR-04 (who starts with "Negociar preço").
+pub(crate) const NEGOTIATION_ENFORCED: bool = false;
+
+pub fn check_negotiation(
+    actor: &Actor,
+    purchase: &Purchase,
+    typed: Option<i64>,
+) -> Result<(), UseCaseError> {
+    let differs = purchase
+        .spot_price()
+        .map_or(typed.is_some(), |spot| spot.premium() != 0);
+    if NEGOTIATION_ENFORCED && differs {
+        actor.require("price:negotiate")?;
+    }
+    Ok(())
 }
 
 pub fn board_price_missing(product_name: Option<&str>) -> UseCaseError {
@@ -731,14 +778,33 @@ pub async fn price_purchase(
     product_name: Option<&str>,
     spot: Option<SpotRequest>,
     contract: Option<ContractRequest>,
+    typed: Option<i64>,
 ) -> Result<Option<Contract>, UseCaseError> {
     let company_id = purchase.company_id();
+    if typed.is_some() && spot.is_none() && contract.is_none() {
+        return Err(super::invalid(
+            "price_per_sack",
+            "Informe o preço junto com a lousa ou o contrato a fixar.",
+        ));
+    }
     match (spot, contract) {
         (Some(_), Some(_)) => Err(super::invalid(
             "contract",
             "Escolha o preço da lousa ou um contrato, não os dois.",
         )),
         (None, None) => Ok(None),
+        (Some(spot), None) if typed.is_some() => {
+            if spot.premium.is_some() {
+                return Err(super::invalid(
+                    "price_per_sack",
+                    "Informe o preço ou o adicional, não os dois.",
+                ));
+            }
+            let lousa =
+                reference_of(repositories, purchase, product_name, spot.board_price_id).await?;
+            purchase.price_typed(typed.unwrap_or_default(), lousa)?;
+            Ok(None)
+        }
         (Some(spot), None) => {
             let entry =
                 choose_board_price(repositories, purchase, product_name, spot.board_price_id)
@@ -774,7 +840,23 @@ pub async fn price_purchase(
                             "Um contrato de preço fixo não usa a lousa.",
                         ));
                     }
+                    if typed.is_some() {
+                        return Err(super::invalid(
+                            "price_per_sack",
+                            "Um contrato de preço fixo não aceita outro preço.",
+                        ));
+                    }
                     purchase.price_by_contract(contract.id(), price, None)?;
+                }
+                Pricing::ToBeFixed | Pricing::BoardPrice if typed.is_some() => {
+                    let lousa =
+                        reference_of(repositories, purchase, product_name, request.board_price_id)
+                            .await?;
+                    purchase.price_typed_by_contract(
+                        contract.id(),
+                        typed.unwrap_or_default(),
+                        lousa,
+                    )?;
                 }
                 Pricing::ToBeFixed | Pricing::BoardPrice => {
                     let entry = choose_board_price(

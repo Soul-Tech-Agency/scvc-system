@@ -40,6 +40,10 @@ export function anEmployeePayment(overrides: Partial<EmployeePaymentData> = {}):
     title_installments_count: 1,
     title_next_due_on: "2026-10-05",
     title_overdue: false,
+    gross_amount: null,
+    deducted_amount: null,
+    undeducted_advances: 0,
+    salary_lines: [],
     ...overrides,
   };
 }

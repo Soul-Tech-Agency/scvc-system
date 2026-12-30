@@ -11,7 +11,7 @@ use crate::application::repositories::traits::purchase_repository::{
     PurchaseFilter, PurchaseRepository,
 };
 use crate::enterprise::entities::purchase::{
-    Purchase, PurchaseItem, PurchaseRecord, PurchaseWithholding, SpotPrice,
+    LousaReference, Purchase, PurchaseItem, PurchaseRecord, PurchaseWithholding, SpotPrice,
 };
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::producer_note::ProducerNote;
@@ -30,11 +30,13 @@ macro_rules! select_purchases {
                 p.competence_pending, p.competence_pending_reason, p.competence_warnings,
                 sp.board_price_id AS spot_board_price_id, sp.board_price AS spot_board_price,
                 sp.premium AS spot_premium,
+                lr.board_price_id AS lousa_board_price_id, lr.board_price AS lousa_board_price,
                 i.quantity AS item_quantity, i.price_per_sack AS item_price_per_sack,
                 i.board_price_id AS item_board_price_id, i.value AS item_value
          FROM finance.purchases p
          JOIN finance.purchase_items i ON i.purchase_id = p.id AND i.line = 1
-         LEFT JOIN finance.purchase_spot_prices sp ON sp.purchase_id = p.id"
+         LEFT JOIN finance.purchase_spot_prices sp ON sp.purchase_id = p.id
+         LEFT JOIN finance.purchase_lousa_references lr ON lr.purchase_id = p.id"
     };
 }
 
@@ -76,6 +78,8 @@ struct PurchaseRow {
     spot_board_price_id: Option<Uuid>,
     spot_board_price: Option<i64>,
     spot_premium: Option<i64>,
+    lousa_board_price_id: Option<Uuid>,
+    lousa_board_price: Option<i64>,
     item_quantity: i64,
     item_price_per_sack: Option<i64>,
     item_board_price_id: Option<Uuid>,
@@ -141,6 +145,12 @@ impl PurchaseRow {
             }
             _ => None,
         };
+        let lousa_reference = self.lousa_board_price_id.zip(self.lousa_board_price).map(
+            |(board_price_id, board_price)| LousaReference {
+                board_price_id,
+                board_price,
+            },
+        );
         Purchase::restore(PurchaseRecord {
             id: self.id,
             company_id: self.company_id,
@@ -178,6 +188,7 @@ impl PurchaseRow {
             version: self.version,
             created_at: self.created_at,
         })
+        .map(|purchase| purchase.with_lousa_reference(lousa_reference))
         .map_err(corrupt)
     }
 }

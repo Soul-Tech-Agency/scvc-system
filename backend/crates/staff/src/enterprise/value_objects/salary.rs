@@ -19,7 +19,8 @@ pub const DAY_LABORER_MESSAGE: &str = "Diarista é pago por dia trabalhado.";
 pub const PAY_DAY_MESSAGE: &str = "Escolha o dia do pagamento, de 1 a 28.";
 pub const REGISTERED_PAY_DAY_MESSAGE: &str = "O Registrado recebe no 5º dia útil do mês.";
 pub const CATEGORY_REQUIRED: &str = "Escolha a categoria.";
-pub const STOP_MESSAGE: &str = "Para parar de lançar, desligue o funcionário.";
+pub const STOP_MESSAGE: &str =
+    "Para não lançar mais, use Parar de lançar na página do funcionário.";
 pub const TERMINATED_MESSAGE: &str = "Funcionário desligado: nenhum mês novo é lançado.";
 const OUT_OF_CALENDAR: &str = "Data fora do calendário.";
 /// The salary's business day: Monday to Saturday, without national holidays (Q4).

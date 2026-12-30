@@ -168,7 +168,7 @@ fn lines(body: Vec<GuideLineBody>) -> Vec<LineRequest> {
     security(("session" = [])),
     params(GuidePayablesQuery),
     responses(
-        (status = 200, description = "The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without `title:read`, only the ones of a payee with a CNPJ", body = GuidePayableListBody),
+        (status = 200, description = "The bills a guide of the competência can be linked to, by due date: of a payroll category, due up to 4 months after its first day, not linked to another guide, never an employee's pay. Without both `title:read` and `payroll:read`, only the ones of a payee with a CNPJ", body = GuidePayableListBody),
         (status = 403, description = "Missing `payroll_guide:manage`, or `payroll:read` and `title:read` (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Invalid competência (`invalid`)", body = ErrorBody),
     )
