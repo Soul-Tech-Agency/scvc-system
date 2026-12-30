@@ -374,7 +374,7 @@ impl TitleDraftFromFiscalNoteUseCase {
             .await?;
         refuse_entry(&note, direction)?;
         let registered = registered(&self.deps, actor, &note, &draft).await?;
-        let from_producer = self.from_producer(actor.company_id(), &draft).await?;
+        let from_producer = self.is_from_producer(actor.company_id(), &draft).await?;
         let partner_name = partner_name(&self.deps, actor.company_id(), draft.partner_id).await?;
         let existing_title = match self
             .deps
