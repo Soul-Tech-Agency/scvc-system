@@ -132,6 +132,8 @@ impl StockBalanceRepository for FakeMovementRepository {
             .unwrap()
             .push(action.after(json!({ "balances": found })));
         Ok(found)
+    }
+
     async fn partner_grain_by_harvest(
         &self,
         company_id: Uuid,

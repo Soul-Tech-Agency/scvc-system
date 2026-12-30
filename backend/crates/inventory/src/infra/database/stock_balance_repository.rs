@@ -223,6 +223,8 @@ impl StockBalanceRepository for PgStockBalanceRepository {
         .await?;
         tx.commit().await?;
         Ok(found)
+    }
+
     async fn partner_grain_by_harvest(
         &self,
         company_id: Uuid,

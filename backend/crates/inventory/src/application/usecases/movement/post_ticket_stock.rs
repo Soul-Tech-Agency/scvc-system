@@ -1331,6 +1331,9 @@ mod tests {
         ) -> Result<i64, RepositoryError> {
             self.fresh
                 .dismiss_negative(company_id, user_id, without_harvests, seen, action)
+                .await
+        }
+
         async fn partner_grain_by_harvest(
             &self,
             company_id: Uuid,
