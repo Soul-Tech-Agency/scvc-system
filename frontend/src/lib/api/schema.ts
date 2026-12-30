@@ -13034,6 +13034,8 @@ export interface components {
             product_name: string | null;
             /** @description Already linked to a colheita of the farm */
             used: boolean;
+            /** @description Those colheitas, oldest first; empty for who has no `field_harvest:read` */
+            uses: components["schemas"]["GrainMerchantTicketUseData"][];
             /**
              * Format: date
              * @example 2026-03-10
@@ -13042,6 +13044,30 @@ export interface components {
         };
         GrainMerchantTicketListBody: {
             data: components["schemas"]["GrainMerchantTicketsData"][];
+        };
+        /** @description What a colheita of the farm took of the ticket */
+        GrainMerchantTicketUseData: {
+            /** @example Talhão A */
+            field_name: string | null;
+            /**
+             * Format: int64
+             * @example 14250000
+             */
+            final_grams: number;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+            /** Format: uuid */
+            harvest_record_id: string;
+            /**
+             * Format: date
+             * @example 2026-03-10
+             */
+            harvested_on: string;
+            /**
+             * Format: int64
+             * @example 15000000
+             */
+            net_grams: number;
         };
         GrainMerchantTicketsData: {
             access: components["schemas"]["GrainMerchantAccessData"];

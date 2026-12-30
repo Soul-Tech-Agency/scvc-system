@@ -494,6 +494,35 @@ impl From<MerchantAccess> for GrainMerchantAccessData {
     }
 }
 
+/// What a colheita of the farm took of the ticket
+#[derive(Debug, Serialize, ToSchema)]
+pub struct GrainMerchantTicketUseData {
+    harvest_record_id: Uuid,
+    #[schema(example = "2026-03-10")]
+    harvested_on: NaiveDate,
+    #[schema(required = true, example = "Talhão A")]
+    field_name: Option<String>,
+    #[schema(required = true, example = "Soja 2025/26")]
+    harvest_name: Option<String>,
+    #[schema(example = 15_000_000)]
+    net_grams: i64,
+    #[schema(example = 14_250_000)]
+    final_grams: i64,
+}
+
+impl From<HarvestRecordDetails> for GrainMerchantTicketUseData {
+    fn from(details: HarvestRecordDetails) -> Self {
+        Self {
+            harvest_record_id: details.record.id(),
+            harvested_on: details.record.harvested_on(),
+            field_name: details.field_name,
+            harvest_name: details.harvest_name,
+            net_grams: details.record.net_grams(),
+            final_grams: details.record.final_grams(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct GrainMerchantTicketData {
     id: Uuid,
@@ -509,6 +538,8 @@ pub struct GrainMerchantTicketData {
     final_grams: i64,
     /// Already linked to a colheita of the farm
     used: bool,
+    /// Those colheitas, oldest first; empty for who has no `field_harvest:read`
+    uses: Vec<GrainMerchantTicketUseData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -539,6 +570,7 @@ impl From<MerchantTickets> for GrainMerchantTicketsData {
                     net_grams: offered.ticket.net_grams,
                     final_grams: offered.ticket.final_grams,
                     used: offered.used,
+                    uses: offered.uses.into_iter().map(Into::into).collect(),
                 })
                 .collect(),
             more: found.more,

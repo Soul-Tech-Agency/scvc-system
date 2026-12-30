@@ -93782,7 +93782,8 @@
           "weighed_on",
           "net_grams",
           "final_grams",
-          "used"
+          "used",
+          "uses"
         ],
         "properties": {
           "code": {
@@ -93814,6 +93815,13 @@
             "type": "boolean",
             "description": "Already linked to a colheita of the farm"
           },
+          "uses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrainMerchantTicketUseData"
+            },
+            "description": "Those colheitas, oldest first; empty for who has no `field_harvest:read`"
+          },
           "weighed_on": {
             "type": "string",
             "format": "date",
@@ -93832,6 +93840,53 @@
             "items": {
               "$ref": "#/components/schemas/GrainMerchantTicketsData"
             }
+          }
+        }
+      },
+      "GrainMerchantTicketUseData": {
+        "type": "object",
+        "description": "What a colheita of the farm took of the ticket",
+        "required": [
+          "harvest_record_id",
+          "harvested_on",
+          "field_name",
+          "harvest_name",
+          "net_grams",
+          "final_grams"
+        ],
+        "properties": {
+          "field_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Talhão A"
+          },
+          "final_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 14250000
+          },
+          "harvest_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja 2025/26"
+          },
+          "harvest_record_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "harvested_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-03-10"
+          },
+          "net_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 15000000
           }
         }
       },
