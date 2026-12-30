@@ -1993,7 +1993,7 @@ mod tests {
                 )
                 .unwrap();
                 tokio::spawn(async move {
-                    PgGrainDebtRepository::new(pool)
+                    PgGrainDebtRepository::with_open_months(pool)
                         .offset(&action, &movement, 100 * SACK, &charge_records)
                         .await
                         .unwrap()
@@ -2015,7 +2015,7 @@ mod tests {
         let reversal = Movement::reversal(&done[0], shared_kernel::now())
             .unwrap()
             .reversing_as(Some(user));
-        let outcome = PgMovementRepository::new(pool.clone())
+        let outcome = PgMovementRepository::with_open_months(pool.clone())
             .register_reversal(
                 std::slice::from_ref(&reversal),
                 None,

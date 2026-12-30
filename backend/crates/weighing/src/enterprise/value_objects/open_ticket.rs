@@ -115,6 +115,16 @@ mod tests {
     }
 
     #[test]
+    fn every_situation_reads_back_as_itself() {
+        for situation in OpenTicketSituation::ALL {
+            assert_eq!(
+                situation.as_str().parse::<OpenTicketSituation>().unwrap(),
+                *situation
+            );
+        }
+    }
+
+    #[test]
     fn needs_only_its_id_and_its_situation() {
         let ticket = OpenTicket::new(draft()).unwrap();
 

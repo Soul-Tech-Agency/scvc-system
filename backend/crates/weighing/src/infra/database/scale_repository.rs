@@ -369,7 +369,7 @@ impl ScaleRepository for PgScaleRepository {
         if updated.rows_affected() != 1 {
             return Err(conflict());
         }
-        if scale.is_removed() {
+        if scale.deleted_at().is_some() {
             sqlx::query("DELETE FROM weighing.open_tickets WHERE scale_id = $1")
                 .bind(scale.id())
                 .execute(&mut *tx)

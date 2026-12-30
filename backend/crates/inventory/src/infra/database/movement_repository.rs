@@ -1396,7 +1396,7 @@ mod tests {
         migrate(&pool).await;
         let soy = soybean(Uuid::now_v7());
         stored(&pool, &[&soy]).await;
-        let repository = PgMovementRepository::new(pool.clone());
+        let repository = PgMovementRepository::with_open_months(pool.clone());
         let ana = Uuid::now_v7();
         let entry_of = |quantity| {
             movement(
@@ -1414,7 +1414,7 @@ mod tests {
             .unwrap();
         let member = entry_of(100).keeping_partner_debt(true);
         let waiting = {
-            let repository = PgMovementRepository::new(pool.clone());
+            let repository = PgMovementRepository::with_open_months(pool.clone());
             tokio::spawn(async move {
                 repository
                     .register(std::slice::from_ref(&member), None, &records)
