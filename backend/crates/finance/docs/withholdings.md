@@ -243,6 +243,8 @@ The answer has the last 7 days, newest first, at most 100. A notice never change
 
 ## Usecases
 
+Only an owner grants `withholding_tax:create`, `withholding_tax:update`, and `withholding_tax:delete` to a member, and no integration key receives them; `withholding_tax:read` follows the common rule (`docs/routes-and-permissions.md`).
+
 | Usecase | Who can | Rules |
 |---|---|---|
 | withholding tax register | owner or `withholding_tax:create` | see WithholdingTax |
