@@ -13,7 +13,9 @@ use super::document_tests::{Docs, fields, form, pdf};
 use crate::application::repositories::traits::competence_mover::{
     ApplyRequest, CompetenceMover, PlanRequest, RecomputeScope, Recomputed,
 };
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::repositories::traits::unit_of_work::{
+    Changes, MonthlyWithholdingChange, Stored,
+};
 use crate::application::usecases::document::fields::{
     UpdateDocumentRequest, UpdateDocumentUseCase,
 };
@@ -30,6 +32,7 @@ use crate::application::usecases::purchase::reject::{
 use crate::application::usecases::withholding_competence::refresh::RefreshCompetenceUseCase;
 use crate::enterprise::entities::board_price::{BoardPrice, BoardPriceRecord};
 use crate::enterprise::entities::document::LinkTarget;
+use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
@@ -1244,6 +1247,65 @@ async fn a_purchase_write_read_before_a_move_fails_its_version_check(pool: PgPoo
         case.stored(&purchase).await.competence().month(),
         month("2026-10-01")
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tax_taken_off_a_guide_paid_after_it_was_read_answers_conflict_and_writes_nothing(
+    pool: PgPool,
+) {
+    let case = Case::new(&pool).await;
+    for (day, guide, paid) in [
+        ("2026-08-10", "2026-08-01", 0),
+        ("2026-09-10", "2026-09-01", 1_000),
+    ] {
+        case.purchase(day).await;
+        let purchase = case.purchase(day).await;
+        let read = case.stored(&purchase).await;
+        let payable_id = case.payable_of(&purchase).await;
+        let titles = &case.docs.repositories.titles;
+        let company_id = case.docs.company_id();
+        let payable = titles.find(company_id, payable_id).await.unwrap().unwrap();
+        assert_eq!(case.month(guide).await.unwrap().settled(), 0);
+        let mut without = read.clone();
+        without.withhold(&[]).unwrap();
+        let mut gross = payable.clone();
+        gross.adjust(FUNRURAL).unwrap();
+        let mut changes = Changes::audited(shared_kernel::events::ActionPerformed::new(
+            &shared_kernel::Caller::system(None),
+            "finance.test",
+            "purchase",
+            purchase.id(),
+        ));
+        changes.purchases.push(Stored::Changed(without));
+        changes.titles.push(Stored::Changed(gross));
+        changes.monthly_withholdings.push(MonthlyWithholdingChange {
+            month: MonthlyWithholding::new(&case.funrural, month(guide)),
+            delta: -FUNRURAL,
+            payable: None,
+        });
+        if paid > 0 {
+            case.settle_month(guide, paid).await;
+        }
+
+        let saved = case.docs.repositories.unit_of_work.commit(changes).await;
+
+        if paid == 0 {
+            assert!(saved.unwrap());
+            assert_eq!(case.amount(guide).await, FUNRURAL);
+            continue;
+        }
+        assert!(matches!(
+            saved,
+            Err(shared_kernel::RepositoryError::Conflict(_))
+        ));
+        assert_eq!(case.stored(&purchase).await, read);
+        assert_eq!(
+            titles.find(company_id, payable_id).await.unwrap().unwrap(),
+            payable
+        );
+        let kept = case.month(guide).await.unwrap();
+        assert_eq!((kept.amount(), kept.settled()), (2 * FUNRURAL, paid));
+    }
 }
 
 #[sqlx::test(migrations = false)]
