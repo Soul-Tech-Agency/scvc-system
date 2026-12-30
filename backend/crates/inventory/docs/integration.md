@@ -87,8 +87,7 @@ The seven `dashboard` queries take `&mut PgConnection`, and `find_products`, `fi
 | `FieldApplicationReversalRequested` | `farming` | reverses the application's exits (see Field applications in `docs/tickets-and-purchases.md`); payload: `application_id`, `company_id` |
 | `HarvestClosed` | `finance` | records the closing's sobra técnica (see A harvest's sobra técnica in `docs/tickets-and-purchases.md`); payload: `closing_id`, `company_id`, `harvest_id`, `occurred_at`, and `surplus` (`product_id`, `quantity`, `ticket_ids`) |
 | `CompanyPurged` | `party` | purges the company's products, harvests, balances, and movements (already in its data export), and its registers' idempotency keys; a transfer to or from another company stays unchanged while that company exists, and is deleted with all its lines by the purge of the last of its companies (see Transfer between companies in `docs/transfers-and-reversals.md`) |
-
-`PartnerPurged` is not consumed: movements and balances keep the partner id as history.
+| `PartnerPurged` | `party` | replaces the reasons of that partner's grain-debt waivers, and of their undoing, with "Removido a pedido do titular" (ADR 0046 R11.4; see Grain debts in `docs/stock-balances.md`), with one `inventory.partner_purged` record holding only the count, and none when nothing changed; payload: `partner_id`, `company_id`. Movements and balances keep the partner id as history |
 
 ### Errors in the answers
 

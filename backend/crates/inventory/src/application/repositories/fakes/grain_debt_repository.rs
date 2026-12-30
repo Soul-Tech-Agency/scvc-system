@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
+use shared_kernel::events::InboxEntry;
 use shared_kernel::idempotency::{Attempt, Stored};
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
@@ -9,7 +10,7 @@ use uuid::Uuid;
 use super::paginate;
 use crate::application::repositories::traits::grain_debt_repository::{
     ChargeOutcome, GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter,
-    PartnerBalance, ProductDebtTotals,
+    PartnerBalance, ProductDebtTotals, RecordForgotten,
 };
 use crate::application::repositories::traits::movement_repository::{
     MovementRecords, NegativeBalance, RecordMovements, Shortfall,
@@ -18,6 +19,7 @@ use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::stock_policy::{NegativePolicy, negative_policy};
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
+use crate::enterprise::value_objects::grain_debt_reason::FORGOTTEN_REASON;
 
 type Balance = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, i64);
 
@@ -306,6 +308,35 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
     }
 
     /// The keys are tested with Postgres (`grain_debt_retry_tests`).
+    async fn forget_waiver_reasons(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        _: &InboxEntry,
+        record: RecordForgotten<'_>,
+    ) -> Result<Option<u64>, RepositoryError> {
+        let typed = |action: &GrainDebtAction| {
+            action
+                .reason()
+                .is_some_and(|reason| reason != FORGOTTEN_REASON)
+        };
+        let changed: u64 = self
+            .actions
+            .iter()
+            .filter(|(company, action)| {
+                *company == company_id && action.owner_id() == partner_id && typed(action)
+            })
+            .map(|_| 1)
+            .sum();
+        if changed > 0 {
+            self.records.lock().unwrap().push(MovementRecords {
+                actions: vec![record(changed)],
+                events: Vec::new(),
+            });
+        }
+        Ok(Some(changed))
+    }
+
     async fn find_attempt(&self, _attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
         Ok(None)
     }

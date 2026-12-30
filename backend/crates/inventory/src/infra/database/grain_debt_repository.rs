@@ -3,21 +3,22 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::events::InboxEntry;
 use shared_kernel::idempotency::{self, Attempt, Stored};
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{Page, PageRequest, RepositoryError, inbox, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use super::corrupt;
 use super::movement_repository::{closed_month, lock_references, stage};
 use super::queries::find_negative_partner_balances;
 use super::write_idempotency::{self, WRITE_IDEMPOTENCY};
+use super::{INBOX, corrupt};
 use crate::application::ports::closed_months::ClosedMonths;
 #[cfg(test)]
 use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::repositories::traits::grain_debt_repository::{
     ChargeOutcome, GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter,
-    PartnerBalance, ProductDebtTotals,
+    PartnerBalance, ProductDebtTotals, RecordForgotten,
 };
 use crate::application::repositories::traits::movement_repository::{
     Confirmation, RecordMovements, Registration, Shortfall,
@@ -27,6 +28,7 @@ use crate::enterprise::entities::grain_debt_action::{
 };
 use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
+use crate::enterprise::value_objects::grain_debt_reason::FORGOTTEN_REASON;
 
 macro_rules! select_actions {
     () => {
@@ -432,6 +434,53 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         Ok(ChargeOutcome::Charged(movement, None))
     }
 
+    async fn forget_waiver_reasons(
+        &self,
+        company_id: Uuid,
+        partner_id: Uuid,
+        entry: &InboxEntry,
+        record: RecordForgotten<'_>,
+    ) -> Result<Option<u64>, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        if !inbox::record(&mut tx, INBOX, entry).await? {
+            return Ok(None);
+        }
+        sqlx::query("SELECT inventory.authorize_partner_anonymization($1, $2)")
+            .bind(company_id)
+            .bind(partner_id)
+            .execute(&mut *tx)
+            .await?;
+        let waivers: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM inventory.grain_debt_actions
+             WHERE company_id = $1 AND owner_id = $2 AND kind = 'waive'
+             ORDER BY id
+             FOR UPDATE",
+        )
+        .bind(company_id)
+        .bind(partner_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let changed = sqlx::query(
+            "UPDATE inventory.grain_debt_actions
+             SET reason = $4,
+                 reversal_reason = CASE WHEN reversal_reason IS NOT NULL THEN $4 END
+             WHERE company_id = $1 AND owner_id = $2 AND kind = 'waive' AND id = ANY($3)
+               AND (reason <> $4 OR reversal_reason <> $4)",
+        )
+        .bind(company_id)
+        .bind(partner_id)
+        .bind(&waivers)
+        .bind(FORGOTTEN_REASON)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if changed > 0 {
+            outbox::enqueue(&mut tx, &record(changed), &[]).await?;
+        }
+        tx.commit().await?;
+        Ok(Some(changed))
+    }
+
     async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
         write_idempotency::find(&self.pool, attempt).await
     }
@@ -568,6 +617,8 @@ impl GrainDebtRepository for PgGrainDebtRepository {
 
 #[cfg(test)]
 mod tests {
+    mod guard;
+
     use chrono::Duration;
     use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 
@@ -1302,11 +1353,11 @@ mod tests {
 
         assert_eq!(
             without_author.as_database_error().unwrap().constraint(),
-            Some("gda_reversal_shape")
+            Some("grain_debt_actions_guard")
         );
         assert_eq!(
             with_reason.as_database_error().unwrap().constraint(),
-            Some("gda_reversal_reason")
+            Some("grain_debt_actions_guard")
         );
     }
 

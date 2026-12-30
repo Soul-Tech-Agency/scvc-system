@@ -3,6 +3,7 @@ mod field_application_reversal_requested;
 mod field_application_stock_requested;
 mod harvest_closed;
 mod input_purchase_registered;
+mod partner_purged;
 mod purchase_registered;
 mod ticket_stock_requested;
 mod ticket_stock_reversal_requested;
@@ -16,6 +17,7 @@ use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::company_directory::CompanyDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::usecases::company_stock::purge::PurgeCompanyStockUseCase;
+use crate::application::usecases::grain_debt::forget_reasons::ForgetWaiverReasonsUseCase;
 use crate::application::usecases::movement::Outcome;
 use crate::application::usecases::movement::post_field_application_stock::PostFieldApplicationStockUseCase;
 use crate::application::usecases::movement::post_ticket_stock::PostTicketStockUseCase;
@@ -26,6 +28,7 @@ use crate::application::usecases::movement::reverse_field_application_stock::Rev
 use crate::application::usecases::movement::reverse_ticket_stock::ReverseTicketStockUseCase;
 use crate::enterprise::outbound_harvest::OutboundHarvest;
 use crate::infra::database::company_stock_repository::PgCompanyStockRepository;
+use crate::infra::database::grain_debt_repository::PgGrainDebtRepository;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::movement_repository::PgMovementRepository;
 use crate::infra::database::product_repository::PgProductRepository;
@@ -36,6 +39,7 @@ use field_application_reversal_requested::FieldApplicationReversalRequestedSubsc
 use field_application_stock_requested::FieldApplicationStockRequestedSubscriber;
 use harvest_closed::HarvestClosedSubscriber;
 use input_purchase_registered::InputPurchaseRegisteredSubscriber;
+use partner_purged::PartnerPurgedSubscriber;
 use purchase_registered::PurchaseRegisteredSubscriber;
 use ticket_stock_requested::TicketStockRequestedSubscriber;
 use ticket_stock_reversal_requested::TicketStockReversalRequestedSubscriber;
@@ -75,6 +79,10 @@ pub fn subscribers_with(
     closed_months: Arc<dyn ClosedMonths>,
     outbound_harvest: OutboundHarvest,
 ) -> Vec<Arc<dyn EventSubscriber>> {
+    let grain_debts = Arc::new(PgGrainDebtRepository::new(
+        pool.clone(),
+        closed_months.clone(),
+    ));
     let movements = Arc::new(
         PgMovementRepository::new(pool.clone(), closed_months).with_undo_guard(undo_guard.clone()),
     );
@@ -126,6 +134,9 @@ pub fn subscribers_with(
         Arc::new(CompanyPurgedSubscriber::new(PurgeCompanyStockUseCase::new(
             company_stock,
         ))),
+        Arc::new(PartnerPurgedSubscriber::new(
+            ForgetWaiverReasonsUseCase::new(grain_debts),
+        )),
     ]
 }
 
@@ -178,6 +189,7 @@ mod tests {
                 ),
                 ("inventory.HarvestClosed", "HarvestClosed"),
                 ("inventory.CompanyPurged", "CompanyPurged"),
+                ("inventory.PartnerPurged", "PartnerPurged"),
             ]
         );
     }
