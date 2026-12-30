@@ -238,7 +238,8 @@ struct UndoneShares {
 
 /// The parts of undone split sales whose bills were just retired leave their contracts. A load given
 /// whole to a contract had already left it. The commissions of both are undone: what was paid of one
-/// becomes a proposal of the broker's debit, never a charge.
+/// becomes a proposal of the broker's debit, never a charge. A grain-debt charge has only the bill
+/// just retired, and ends `Canceled` (ADR 0046 R5.3).
 async fn release_parts(
     repositories: &Repositories,
     actor: &Actor,
@@ -262,6 +263,12 @@ async fn release_parts(
         let Some(stored) = repositories.sales.find(company_id, sale_id).await? else {
             continue;
         };
+        if stored.grain_debt_action_id().is_some() {
+            let mut sale = stored.clone();
+            sale.undo(false);
+            released.push((stored, sale));
+            continue;
+        }
         if let Some(whole) = stored.whole_allocation() {
             origins.extend(allocation_commission_origins(&stored, whole.id()));
             let mut sale = stored.clone();

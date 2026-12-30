@@ -132,7 +132,7 @@ function StatusOfTitle({
       />
     );
   }
-  if (status === "reversed") return <StatusBadge variant="secondary" icon={Undo2} label="Estornado" />;
+  if (status === "reversed") return <StatusBadge variant="secondary" icon={Undo2} label="Estornada" />;
   if (status === "open") return <StatusBadge variant="outline" icon={CircleDashed} label="Em aberto" />;
   return <StatusBadge variant="outline" icon={CircleHelp} label={status} />;
 }

@@ -594,7 +594,7 @@ A charge is undone by reversing its transfer (`POST /movements/{id}/reverse`, D3
 ### R4.2 The rule now
 
 1. **The receivable is never removed.** In the transaction that applies the reversal event, `finance` cancels the charge's sale and retires its receivable with a **full `reversal`** (ADR 0042 D2.R, through `Title::reverse`): one `finance.offsets` row `purpose = 'reversal'`, its settlements over every open installment, the title's `reversed_by_offset_id` set; the title stays, shown **"Estornado"**, and can never reopen (D2.R 4). No account, no transaction, no cash.
-   - `reason_code` **`grain_debt_charge_reversed`**, `reason` "Cobrança da dívida de grão estornada" (proposed); a widening **by content** of `offsets_reason_code_check` (R2's D9.R), through the shared guard function (#140 A11.1). `created_by` = the member who reversed (carried as the reversal's actor in the event; `NULL` if absent).
+   - (as built: `sale_canceled`, R5.9) `reason_code` **`grain_debt_charge_reversed`**, `reason` "Cobrança da dívida de grão estornada" (proposed); a widening **by content** of `offsets_reason_code_check` (R2's D9.R), through the shared guard function (#140 A11.1). `created_by` = the member who reversed (carried as the reversal's actor in the event; `NULL` if absent).
    - `settled_on` = the business date of the reversal movement's `occurred_at` (D2.R 2, event rule), moved to the first open month when #129 has closed that month (D2.R 2).
    - The audit of the `finance` side carries the offset, the title, `reason_code` and `settled_on` (D2.R 6); the export lists it as "Estorno" (D2.R 7).
 2. **With a settlement, the charge cannot be reversed.** "Settlement" = any live settlement except `reversal`: a payment, a "Não cobrar" (#140 `not_charged`), an encontro, a barter (#140 A11.2's predicate `has_live_settlement_except_reversal`). The user reverses them first (estorno da baixa; "Estornar o Não cobrar"). So `inventory` checks **before** writing the reversal:
@@ -670,6 +670,8 @@ Chosen: `MovementRegistered` gains `actor_user_id: Option<Uuid>` (additive), set
 
 ### R5.6 Text for ADR 0042's owner (D2.R, D9.R) (CR 5, DBA 3)
 
+**Withdrawn as built (R5.9):** no code of its own, no change to ADR 0042 nor to the CHECK.
+
 To be folded into ADR 0042 by its owner (this ADR changes nothing there by itself):
 - **D2.R 1, full reversal, titles allowed:** add "a `sale` receivable of a grain-debt charge (`sales.grain_debt_action_id` set) whose charge transfer was reversed (#127, ADR 0046 R4/R5)".
 - **D2.R 3 table:** add `grain_debt_charge_reversed` | "Cobrança da dívida de grão estornada". Add: "`created_by` = the event's `actor_user_id` for `grain_debt_charge_reversed`; `NULL` for the other event codes."
@@ -699,6 +701,16 @@ To be folded into ADR 0042 by its owner (this ADR changes nothing there by itsel
 | CR 5, DBA 3 | R5.6 text for ADR 0042 and the migration |
 | DBA 1 | R5.2 decision under the title lock; concurrency test |
 | DBA 2 | R5.5 `sales.grain_debt_action_id`, fail-closed branch, GD-14 on the database, manual routes |
+
+### R5.9 As built in `finance` (2026-12-30, SOC-08)
+
+Where it differs from the text above, this is the rule:
+- **Reason:** `sale_canceled` ("Venda cancelada"), which the database already accepts. There is no `grain_debt_charge_reversed` and `offsets_reason_code_check` is not widened.
+- **Author:** `created_by` = the event's `actor_user_id`, only for a sale with `grain_debt_action_id` stored. Any other sale undone by an event keeps `ticket_reversed` and no author.
+- **The race (R5.2)** is decided by the title's `version`, with no new lock: who commits second is refused, and the event, delivered again, reads the payment and ends the sale `Reverted` with the bill as it was.
+- **R5.3** is in `retire_undone` (`usecases/reversal.rs`), which every undo of a payment already calls: the last one retires the bill and ends the sale of a charge `Canceled`. Any other sale in that case stays `Reverted`.
+- **R5.5's refusal is gone with the branch it closed:** a sale's bill is always reversed, never removed. `finance` refuses the event for good in no case; it only tries again while the charge itself was not applied.
+- The bill's label is "Estornada" (SOC-P4), as in the filter and in the history of the debts.
 
 ## R6. Revision 6: R2-Q1 and R2-Q8 decided (user, 2026-12-15)
 
