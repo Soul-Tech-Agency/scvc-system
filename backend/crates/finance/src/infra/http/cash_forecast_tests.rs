@@ -272,7 +272,8 @@ async fn what_has_no_price_or_delivery_is_counted_and_never_summed(pool: PgPool)
     assert_eq!(
         owner["pending"],
         json!({
-            "purchases": 0, "sales": 1, "contracts_to_deliver": 1, "contracts_to_receive": 0
+            "purchases": 0, "sales": 1, "contracts_to_deliver": 1, "contracts_to_receive": 0,
+            "customer_credits": 0
         })
     );
     assert_eq!(owner["lines"], json!([]));
@@ -280,7 +281,7 @@ async fn what_has_no_price_or_delivery_is_counted_and_never_summed(pool: PgPool)
         clerk["pending"],
         json!({
             "purchases": null, "sales": null, "contracts_to_deliver": null,
-            "contracts_to_receive": null
+            "contracts_to_receive": null, "customer_credits": 0
         })
     );
 }

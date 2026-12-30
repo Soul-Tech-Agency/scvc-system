@@ -76,7 +76,7 @@ function countText(count: number, one: string, many: string): string {
   return `${formatCount(count)} ${count === 1 ? one : many}`;
 }
 
-export type PendingItem = { text: string; href: string };
+export type PendingItem = { text: string; href: string | null };
 
 export function pendingItems(pending: CashForecast["pending"]): PendingItem[] {
   const items = [
@@ -103,6 +103,12 @@ export function pendingItems(pending: CashForecast["pending"]): PendingItem[] {
       one: "contrato de compra a receber",
       many: "contratos de compra a receber",
       href: `${COMMERCIAL_PATHS.contracts}?tipo=purchase&situacao=open`,
+    },
+    {
+      count: pending.customer_credits,
+      one: "crédito de cliente a usar ou devolver",
+      many: "créditos de clientes a usar ou devolver",
+      href: null,
     },
   ];
   return items.flatMap(({ count, one, many, href }) =>

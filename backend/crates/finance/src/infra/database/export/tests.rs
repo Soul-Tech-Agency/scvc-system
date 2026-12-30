@@ -3010,6 +3010,16 @@ fn a_settlement_is_typed_by_its_offset_purpose() {
             "Conta corrente de sócios",
             "Conta corrente de sócios",
         ),
+        (
+            "credit_use",
+            "Crédito do cliente usado",
+            "Crédito do cliente usado",
+        ),
+        (
+            "contract_advance",
+            "Adiantamento de contrato",
+            "Adiantamento de contrato",
+        ),
     ] {
         assert_eq!(typed("offset", Some(purpose), "receivable"), receivable);
         assert_eq!(typed("offset", Some(purpose), "payable"), payable);

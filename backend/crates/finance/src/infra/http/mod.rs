@@ -31,6 +31,7 @@ mod not_charged;
 mod paid_by_other;
 mod partner_contract;
 mod partner_contract_attachment;
+mod partner_credit;
 mod payable;
 mod period_close;
 mod period_month;
@@ -68,6 +69,7 @@ use utoipa::{Modify, OpenApi};
 use crate::application::ports::fiscal_note_directory::FiscalNoteDirectory;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::member_directory::MemberDirectory;
+use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::planting_directory::PlantingDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
@@ -229,6 +231,18 @@ pub fn router(
         .route(
             "/titles/{id}/encontro-candidates",
             get(encontro::candidates),
+        )
+        .route(
+            "/partner-credits/{id}/use",
+            post(partner_credit::use_on_bill),
+        )
+        .route(
+            "/partner-credits/{id}/return",
+            post(partner_credit::give_back),
+        )
+        .route(
+            "/partner-credits/{id}/moves/{move_id}",
+            delete(partner_credit::undo),
         )
         .route(
             "/settlements",
@@ -642,6 +656,7 @@ pub fn shareholder_router(
     plantings: Arc<dyn PlantingDirectory>,
     purchase_requests: Arc<dyn PurchaseRequestDirectory>,
     file_storage: Arc<dyn FileStorage>,
+    owners: Arc<dyn OwnerDirectory>,
 ) -> Router {
     let finance = Finance {
         repositories: repositories(&pool),
@@ -660,7 +675,7 @@ pub fn shareholder_router(
             pool.clone(),
         )),
     };
-    Router::new()
+    let routes = Router::new()
         .route("/shareholder-positions", get(shareholder::list))
         .route("/shareholder-positions/{partner_id}", get(shareholder::get))
         .route(
@@ -675,7 +690,8 @@ pub fn shareholder_router(
             "/shareholder-bill-marks/{id}/unmark",
             post(shareholder::unmark_bill_mark),
         )
-        .with_state(Arc::new(finance))
+        .with_state(Arc::new(finance));
+    with_owner_directory(routes, owners)
 }
 
 /// The checks before the body of each route that takes a file sent in parts, one per purpose:
@@ -1008,6 +1024,9 @@ pub struct StatementsApiDoc;
         encontro_list::list,
         encontro_list::export,
         encontro_list::authors,
+        partner_credit::use_on_bill,
+        partner_credit::give_back,
+        partner_credit::undo,
         settlement::register,
         settlement::list,
         settlement::get,
@@ -1169,6 +1188,7 @@ pub struct StatementsApiDoc;
         shareholder::GrainDebtsData,
         shareholder::ShareholderOwesData,
         shareholder::PositionNetData,
+        shareholder::FarmDebtLineData,
         shareholder::PositionData,
         shareholder::ShareholderPositionBody,
         shareholder::ReferencePriceBody,

@@ -12,7 +12,7 @@ Replaces every mention below of the menu entry, the list screen and the old rout
 
 - One sócio's position is `/parceiros/{partner_id}/posicao`, a page of the partner's record: the tab "Posição do sócio" in "Páginas do parceiro", for a current sócio, in a `grain_merchant`, for the owner or `shareholder_account:read`. The page's permission does not ask for `partner:read`. Breadcrumb "Parceiros" and the name; not found offers "Voltar para o cadastro". Without `partner:read` the breadcrumb is "Posição dos sócios" (the list), not found offers "Voltar para a posição dos sócios", and the "Páginas do parceiro" tabs are not shown. The tab of this page does not wait for the list of sócios.
 - The list stays at `/financeiro/posicao-de-socios` (section 1) until the user decides about it, linked as "Posição dos sócios" in the header of Parceiros for who can see it. The menu entry exists only for who has `shareholder_account:read` and no `partner:read`. `/financeiro/posicao-de-socios/{partner_id}` leads to the new page.
-- **Not built, waiting for the server:** what the sócio's Fazenda owes, on a separate line outside the total (SOC-P7), and a broker's debt in the total (SOC-30).
+- What the sócio's Fazenda owes is on a separate line outside the total ("Fazendas do sócio", below; SOC-P7). A broker's debt is in the total, a line of "Contas a receber do sócio em aberto" (SOC-30).
 
 ## Purpose
 
@@ -224,6 +224,19 @@ One job: choose the sócio and see, at a glance, who owes whom. At most 50 rows 
 - **The price is per product, not per safra** (the API stores it per sócio and product): two lines of the same product share one price, and each line shows it. The dialog says so.
 - **Empty** (`grain_debts.items` empty): "O sócio não deve grão." and the subtotal "R$ 0,00".
 - A negative balance in a **non-grain** product never appears (the API only returns grain).
+
+### Section "Fazendas do sócio" (SOC-P7; user, 2026-12-30; only when `farm_debts` or `farms_not_linked` has items)
+
+`h2` "Fazendas do sócio (fora do total)", without an amount beside it, then a `ul`:
+
+| Line | Text | API field |
+|---|---|---|
+| A farm with the sócio's CPF | "{fazenda} deve à Cerealista: R$ {valor}. Fora do total." | `farm_debts[].farm_name`, `open_amount` |
+| A farm that owes and is no sócio's by CPF (`text-muted-foreground`), on every sócio's page | "Não ligada a nenhum sócio pelo CPF: {fazenda}." No amount | `farms_not_linked[]` |
+
+- Footnote (`text-muted-foreground`): "A fazenda é ligada ao sócio quando o CPF dela é o mesmo do cadastro dele. Só contas entram aqui: nada muda no saldo."
+- The API answers only the farms whose contas the user can also read there, so the section is absent for anyone else: nothing says that something was hidden. No link: the bills are in Contas a receber. No CPF on the screen, in the CSV or in print.
+- Printed. In the CSV, one row per farm before the totals: "Fazendas do sócio (fora do total);{fazenda};Fora do total;;;{valor}", and "...;{fazenda};Não ligada a nenhum sócio pelo CPF;;;".
 
 ### Section "Não cobrado" (AC-26, AC-30; only when `not_charged` has items)
 

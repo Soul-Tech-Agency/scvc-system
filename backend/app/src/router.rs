@@ -655,6 +655,7 @@ fn api_routes(
             Arc::new(FarmingPlantingDirectory::new(pool.clone())),
             Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
             gateways.file_storage.clone(),
+            Arc::new(PartyOwnerDirectory::new(pool.clone())),
         ),
         finance::SHAREHOLDER_COMPANY_KINDS,
     ));

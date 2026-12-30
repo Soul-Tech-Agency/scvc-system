@@ -4292,6 +4292,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/partner-credits/{id}/moves/{move_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["finance_partner_credit_undo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/partner-credits/{id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_partner_credit_return"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/partner-credits/{id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["finance_partner_credit_use"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/partner-tax-profiles": {
         parameters: {
             query?: never;
@@ -11354,6 +11402,20 @@ export interface components {
              */
             owed: number;
         };
+        CustomerCreditMoveBody: {
+            data: components["schemas"]["CustomerCreditMoveData"];
+        };
+        /** @description What was used or returned; the title answers the credit's balance */
+        CustomerCreditMoveData: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: uuid */
+            credit_id: string;
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            moved_on: string;
+        };
         DailyReportBody: {
             data: components["schemas"]["DailyReportData"];
         };
@@ -13120,6 +13182,15 @@ export interface components {
             others: components["schemas"]["OtherSuppliersData"] | null;
             top: components["schemas"]["TopSupplierData"][];
         };
+        FarmDebtLine: {
+            /** @example Fazenda Exemplo */
+            farm_name: string;
+            /**
+             * Format: int64
+             * @example 1250000
+             */
+            open_amount: number;
+        };
         /**
          * @description Why a withdrawal was created without the fee: `shareholder`, a sócio's (ADR 0039)
          * @enum {string}
@@ -13297,6 +13368,12 @@ export interface components {
              * @example 0
              */
             contracts_to_receive: number | null;
+            /**
+             * Format: int64
+             * @description Customers' credits with a balance: no one knows when each will be used or returned
+             * @example 0
+             */
+            customer_credits: number;
             /**
              * Format: int64
              * @example 2
@@ -20133,6 +20210,27 @@ export interface components {
         RetryPreviewBody: {
             additional_info?: string | null;
         };
+        ReturnCustomerCreditBody: {
+            /**
+             * Format: uuid
+             * @description The company's account the money leaves
+             */
+            account_id: string;
+            /**
+             * Format: int64
+             * @description Cents, above 0, at most the credit's balance
+             * @example 100000
+             */
+            amount: number;
+            /** @description The proof's amount is not this one and the person saw it */
+            confirm_refund_amount?: boolean;
+            /**
+             * Format: date
+             * @description Today (Brasília) or earlier, not before the money came in
+             * @example 2026-12-14
+             */
+            returned_on: string;
+        };
         RevenueCodeBody: {
             data: components["schemas"]["RevenueCodeData"];
         };
@@ -21539,7 +21637,7 @@ export interface components {
             offset_id: string | null;
             /**
              * @description Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
-             *     `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`), `null` otherwise
+             *     `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`, `credit_use`), `null` otherwise
              * @example not_charged
              */
             offset_purpose: string | null;
@@ -21651,6 +21749,10 @@ export interface components {
             /** Format: date */
             as_of: string;
             company_owes: components["schemas"]["CompanyOwesData"];
+            /** @description What each farm with the sócio's CPF owes this company in bills; in no total */
+            farm_debts?: components["schemas"]["FarmDebtLine"][];
+            /** @description Farms that owe this company and are no sócio's by CPF */
+            farms_not_linked?: string[];
             net: components["schemas"]["PositionNetData"];
             /** @description Empty until the waiver slices ship */
             not_charged: components["schemas"]["NotChargedLine"][];
@@ -22336,7 +22438,7 @@ export interface components {
             /** Format: date */
             occurred_on: string;
             /**
-             * @description `manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill) or `card_refund` (a refund on a credit card)
+             * @description `manual`, `settlement`, `transfer`, `intercompany`, `card_bill` (the payment of a credit card's bill), `card_refund` (a refund on a credit card) or `credit_return` (a customer's credit given back)
              * @example settlement
              */
             origin: string;
@@ -23203,11 +23305,22 @@ export interface components {
         TitleCustomerCreditData: {
             /** Format: int64 */
             amount: number;
+            /**
+             * Format: int64
+             * @description What is left of it, after what was used and returned
+             */
+            balance: number;
+            /** @description Whether the caller may give it back now; the server still checks */
+            can_return: boolean;
+            /** @description Whether the caller may use it on this bill now; the server still checks */
+            can_use: boolean;
             /** Format: date-time */
             created_at: string;
             created_by_name: string | null;
             /** Format: uuid */
             id: string;
+            /** @description What was used and returned of it, oldest first, undone ones included */
+            moves: components["schemas"]["TitleCustomerCreditMoveData"][];
             /** @description `null` without `change_record:read`, as `created_by_name` */
             reason: string | null;
             /**
@@ -23215,12 +23328,44 @@ export interface components {
              * @description The day the money came in
              */
             settled_on: string;
+            /**
+             * Format: uuid
+             * @description The reversed payment it came from: the proof of a return is attached to it
+             */
+            settlement_id: string | null;
             title_description: string;
             /**
              * Format: uuid
              * @description The bill it had paid
              */
             title_id: string;
+        };
+        TitleCustomerCreditMoveData: {
+            /** Format: int64 */
+            amount: number;
+            created_by_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `use`, on a bill, or `return`, of the money
+             * @example use
+             */
+            kind: string;
+            /** Format: date */
+            moved_on: string;
+            title_description: string | null;
+            /**
+             * Format: uuid
+             * @description The bill it paid; `null` of a return
+             */
+            title_id: string | null;
+            undone: components["schemas"]["TitleCustomerCreditUndoneData"] | null;
+        };
+        TitleCustomerCreditUndoneData: {
+            /** Format: date-time */
+            at: string;
+            by_name: string | null;
+            reason: string | null;
         };
         TitleData: (components["schemas"]["TitleDocumentsData"] | null) & {
             /** Format: int64 */
@@ -23756,7 +23901,7 @@ export interface components {
             /** Format: date */
             occurred_on: string;
             /**
-             * @description `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025, or with `direction` `in` its refund, ADR 0053), `card_bill` (the payment of a credit card's bill, ADR 0053) or `card_refund` (a refund on a credit card)
+             * @description `manual`, `settlement`, `transfer`, `intercompany` (another company's payment from this account, ADR 0025, or with `direction` `in` its refund, ADR 0053), `card_bill` (the payment of a credit card's bill, ADR 0053), `card_refund` (a refund on a credit card) or `credit_return` (a customer's credit given back)
              * @example manual
              */
             origin: string;
@@ -23850,6 +23995,13 @@ export interface components {
         TransferPurpose: "purchase" | "sale" | "correction" | "debt_waived";
         TransferResultBody: {
             data: components["schemas"]["TransferData"];
+        };
+        UndoCustomerCreditMoveBody: {
+            /**
+             * @description Trimmed; 10 to 200 characters
+             * @example Usado na conta errada
+             */
+            reason: string;
         };
         UndoDoNotPostBody: {
             /** @example A venda digitada era de outra carga */
@@ -24804,6 +24956,25 @@ export interface components {
              * @example open
              */
             state: string;
+        };
+        UseCustomerCreditBody: {
+            /**
+             * Format: int64
+             * @description Cents, above 0, at most the credit's balance and the title's open amount
+             * @example 100000
+             */
+            amount: number;
+            /**
+             * Format: uuid
+             * @description A receivable of the same customer, with an open amount
+             */
+            title_id: string;
+            /**
+             * Format: int64
+             * @description The title's version the screen read
+             * @example 3
+             */
+            version: number;
         };
         UserBody: {
             data: components["schemas"]["UserData"];
@@ -42684,7 +42855,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase), except those whose missing part was accepted by `Tolerar diferença`; each is `null` without `purchase:read`, `sale:read` or `contract:read`. Money in cents */
+            /** @description What is expected to come into and go out of the company's cash, computed now (FIN-S4): a forecast, never stored, which changes no balance. `balance` is today's sum of the accounts not removed, without the credit cards. `lines` has each day, week (Monday to Sunday) or month with something due between `from` and `to`, cut to them: the open part of the installments of titles not removed (`receivable`, `payable`; the credit cards' bills by their due date are in `payable`), and `balance`, what is expected at the end of the line without the overdue. `before` is what falls due from today until the day before `from`, already in every `balance`. `lowest_balance` is the lowest end of day from today to `to` (today's balance included), on `lowest_on`, whatever the `group`. Apart, and in no balance: `overdue`, due before today in Brasília; and `undone`, the open part of titles whose operation was canceled or reversed, of any date. What was settled, reversed or not charged is never open. `payroll_hidden` is true when payroll amounts due until `to` were left out of every figure, for who has no `payroll:read`. `pending` counts, never values, what has no price or date yet: purchases and sales without a price, and open contracts still to deliver (sale) and to receive (purchase), except those whose missing part was accepted by `Tolerar diferença`; each is `null` without `purchase:read`, `sale:read` or `contract:read`; and `customer_credits`, the customers' credits not used nor returned whole. Money in cents */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -42998,7 +43169,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders, without the contracts by value, whose remainder is in `to_deliver_by_value` and `to_receive_by_value`: how many open ones still lack something (`contracts`) and how much, in cents (`value`); `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's balance may be negative: grain that left beyond what he had, until a transfer covers it), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `house_total` and `third_party_total` sum only the positive balances of their group, `owing_total` sums the negative ones (zero or less), and `silo_total` is net: `house_total + third_party_total + owing_total`; `owners`, the totals, and `owing_total` (also in `totals` with `silo_total`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live */
+            /** @description The harvest's trading position, computed now: one block per grain product with a purchase, a sale, an open contract, or a balance of the harvest, ordered by name. Purchases and sales not canceled or reverted count; `bought_unpriced` and `sold_unpriced` are the quantities without a price; the averages are per saca of the priced items, gross (before withheld taxes, without freight, drying, or commissions), `null` without priced items; `gain_per_sack` and `gross_result` (the smaller priced quantity times the gain, from the exact averages) are `null` when either average is; `to_deliver` and `to_receive` are the open contracts' remainders, without the contracts by value, whose remainder is in `to_deliver_by_value` and `to_receive_by_value`: how many open ones still lack something (`contracts`) and how much, in cents (`value`); `uncovered` = `to_deliver − (company_stock + to_receive)`: positive is short, negative is grain without destination. Quantities in grams, prices and money in cents. `owners` lists every balance of the product in the harvest other than 0 (a producer's balance may be negative: grain that left beyond what he had, until a transfer covers it), `owner_id` `null` for the company, `group` `house` (the company and the sócios of the settings) or `third_party`, the house first (the company first), then by `owner_name`; `house_total` and `third_party_total` sum the positive balances (house: also the company's negative), `owing_total` partners' negatives, and `silo_total` is net: `house_total + third_party_total + owing_total`; `owners`, the totals, and `owing_total` (also in `totals` with `silo_total`) come only for the owner or a member who also has `stock_balance:read`, `null` otherwise. `closing` is the harvest's closing in force (`id`, `closed_at`, `partial`), `null` when there is none or it was reopened: the figures here stay live */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -47557,7 +47728,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back, or `refund_proof_is_payment_proof` */
+            /** @description `invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back, or `refund_proof_is_payment_proof` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -54581,7 +54752,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason` (10 to 200 characters, no control or invisible character) or on `title_id` (missing for an encontro, or not one of the offset's titles); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed) */
+            /** @description `invalid` on `reason` (10 to 200 characters, no control or invisible character) or on `title_id` (missing for an encontro, or not one of the offset's titles); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56318,6 +56489,290 @@ export interface operations {
             };
             /** @description The contract changed since `version`, or at the same time (`conflict`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_partner_credit_undo: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The credit's id */
+                id: string;
+                /** @description The use's or the return's id */
+                move_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoCustomerCreditMoveBody"];
+            };
+        };
+        responses: {
+            /** @description What was undone: the bill owes the amount again, or the transaction is removed; the credit has the amount back */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerCreditMoveBody"];
+                };
+            };
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:delete`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such credit, or use or return of it, in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title changed, or it was undone, at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `reason`, or on `account_id` (the account was removed: restore it before undoing); `customer_credit_move_undone`; in a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_partner_credit_return: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The credit's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReturnCustomerCreditBody"];
+            };
+        };
+        responses: {
+            /** @description What was returned: one transaction (`credit_return`) out of the account, with the proofs attached to the credit's payment that no other return used */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerCreditMoveBody"];
+                };
+            };
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:delete`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such credit or account in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The credit was used or returned, or its proof changed, at the same time (`conflict`), or the proof's amount is another and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `customer_credit_unavailable`; `invalid` on `amount` or `returned_on`; `customer_credit_exceeded` (above the balance); `refund_proof_required`: no proof that the money was given back (`POST /documents`, `refund=true`, on the credit's `settlement_id`), or `refund_proof_is_payment_proof`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_partner_credit_use: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The credit's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseCustomerCreditBody"];
+            };
+        };
+        responses: {
+            /** @description What was used: one offset (`credit_use`) dated today that settles the title, earliest due first; no account and no transaction */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerCreditMoveBody"];
+                };
+            };
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `settlement:create`, or not a person on screen (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such credit or title in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The title changed since its `version`, or the credit was used or returned at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `customer_credit_unavailable`; `invalid` on `amount`; `customer_credit_other_partner` (not a receivable of the same customer), `customer_credit_bill_undone`, `customer_credit_exceeded` (above the balance), `settlement_exceeds_installment` (above what is open); in a closed month (`period_closed`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -74073,7 +74528,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -82653,7 +83108,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); a customer's credit given back, undone in the credit (`transaction_of_customer_credit`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -82747,7 +83202,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch` */
+            /** @description A settlement's transaction (`transaction_from_settlement`); another company's payment from this account (`transaction_from_intercompany_payment`); a customer's credit given back (`transaction_of_customer_credit`); another account, amount, date or direction (`transaction_edit_ended`); `invalid` on a field of the other shape, on `description` or `planting_id`; `category_kind_mismatch` */
             422: {
                 headers: {
                     [name: string]: unknown;

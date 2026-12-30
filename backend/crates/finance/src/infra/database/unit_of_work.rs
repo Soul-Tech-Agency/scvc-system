@@ -3327,6 +3327,7 @@ impl PgUnitOfWork {
         for change in &changes.transactions {
             write_transaction(&mut tx, change).await?;
         }
+        super::partner_credits::write_moves(&mut tx, &changes.partner_credit_moves).await?;
         for mark in &changes.card_marks {
             write_mark(&mut tx, mark).await?;
         }

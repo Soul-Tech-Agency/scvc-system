@@ -820,6 +820,8 @@ struct TargetRow {
     visible_links: i64,
     #[sqlx(default)]
     has_refund: bool,
+    #[sqlx(default)]
+    credited: bool,
 }
 
 /// Whether the inter-company payment `pay` follows the payroll rule (ADR 0053 D10): by its mark,
@@ -923,6 +925,7 @@ async fn target_rows(
                 settlement_offset: row.offset,
                 visible_links: row.visible_links,
                 has_refund: row.has_refund,
+                credited: row.credited,
             });
         }
     }
@@ -938,7 +941,9 @@ async fn target_rows(
                     EXISTS (SELECT 1 FROM finance.document_links l
                      JOIN finance.documents d
                        ON d.id = l.document_id AND d.purged_at IS NULL AND d.refund
-                     WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL) AS has_refund
+                     WHERE l.settlement_id = s.id AND l.unlinked_at IS NULL) AS has_refund,
+                    EXISTS (SELECT 1 FROM finance.partner_credits c
+                     WHERE c.settlement_id = s.id AND c.company_id = s.company_id) AS credited
              FROM finance.settlements s
              JOIN finance.titles t ON t.id = s.title_id AND t.company_id = s.company_id
              WHERE s.company_id = $1 AND s.id = ANY($2) AND t.deleted_at IS NULL",
@@ -957,6 +962,7 @@ async fn target_rows(
                 settlement_offset: row.offset,
                 visible_links: row.visible_links,
                 has_refund: row.has_refund,
+                credited: row.credited,
             });
         }
     }
@@ -991,6 +997,7 @@ async fn target_rows(
                 settlement_offset: row.offset,
                 visible_links: row.visible_links,
                 has_refund: row.has_refund,
+                credited: row.credited,
             });
         }
     }
@@ -1034,7 +1041,7 @@ async fn recheck_targets(
         let Some(info) = infos.iter().find(|info| info.target == *target) else {
             return Ok(Some(Saved::TargetGone(*target)));
         };
-        if info.settlement_reversed {
+        if info.settlement_reversed && !(refund && info.credited) {
             return Ok(Some(Saved::SettlementReversed(*target)));
         }
         if info.is_full(refund) {

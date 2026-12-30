@@ -60,6 +60,21 @@ describe("Fechar safra (QA)", () => {
     expect(text(screen.getByText("Valor da sobra").parentElement)).toBe("Valor da sobraR$ 29.598,00");
   });
 
+  it.each([
+    ["Sobra técnica", null],
+    ["Falta entrada", 20_799_000],
+  ])("keeps the company's own negative stock out of %s, as the closing does", async (label, missing) => {
+    servePreview(() =>
+      aPreview({ products: [aPreviewProduct({ company_stock: -6_000_000, missing_quantity: missing })] }),
+    );
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByText("Cargas incluídas", { selector: "dt" })).toBeInTheDocument();
+    expect(sumLine("Menos o estoque da companhia na safra")).toBe("Menos o estoque da companhia na safra0,00 sc (0 kg)");
+    expect(sumLine(label)).toBe(`${label}346,65 sc (20.799 kg)`);
+  });
+
   it("closes without a price when the company's stock covers the loads", async () => {
     const user = userEvent.setup();
     servePreview(() => aPreview({ products: [aPreviewProduct({ company_stock: 30_000_000 })] }));

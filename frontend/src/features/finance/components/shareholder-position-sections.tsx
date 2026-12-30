@@ -14,6 +14,7 @@ import { formatQuantity } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import type {
+  ShareholderFarmDebtLine,
   ShareholderGrainDebtLine,
   ShareholderNotChargedLine,
   ShareholderPaidBillLine,
@@ -21,7 +22,7 @@ import type {
   ShareholderTitleLine,
 } from "../api/shareholder-positions";
 import { byEncontro } from "../lib/encontro-texts";
-import { SHAREHOLDER_TEXTS, grainLineName } from "../lib/shareholder-texts";
+import { SHAREHOLDER_TEXTS, farmDebtText, grainLineName } from "../lib/shareholder-texts";
 import { NoPriceBadge } from "./shareholder-net";
 
 const t = SHAREHOLDER_TEXTS;
@@ -507,6 +508,36 @@ export function GrainDebtList({
         );
       })}
     </ul>
+  );
+}
+
+export function FarmsSection({
+  debts,
+  notLinked,
+}: {
+  debts: readonly ShareholderFarmDebtLine[];
+  notLinked: readonly string[];
+}) {
+  if (debts.length === 0 && notLinked.length === 0) return null;
+  return (
+    <section aria-labelledby="fazendas-do-socio" className="flex flex-col gap-3 break-inside-avoid-page">
+      <h2 id="fazendas-do-socio" className="text-lg font-semibold">
+        {t.farmsHeading}
+      </h2>
+      <ul className="flex flex-col divide-y surface">
+        {debts.map((farm, index) => (
+          <li key={index} className="p-4 wrap-anywhere tabular-nums">
+            {farmDebtText(farm.farm_name, formatMoney(farm.open_amount))}
+          </li>
+        ))}
+        {notLinked.map((farmName, index) => (
+          <li key={`not-linked-${index}`} className="p-4 wrap-anywhere text-muted-foreground">
+            {`${t.farmNotLinked}: ${farmName}.`}
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm text-muted-foreground">{t.farmsFootnote}</p>
+    </section>
   );
 }
 

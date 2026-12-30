@@ -29,8 +29,12 @@ export function hasTechnicalSurplus(product: Pick<PreviewProduct, "missing_quant
   return typeof product.missing_quantity !== "number";
 }
 
+export function stockToDiscount(product: Pick<PreviewProduct, "company_stock">): number {
+  return Math.max(0, product.company_stock);
+}
+
 function beyondStock(product: ProposedLoads, included: readonly string[]): number {
-  return Math.max(0, includedQuantity(product, included) - product.company_stock);
+  return Math.max(0, includedQuantity(product, included) - stockToDiscount(product));
 }
 
 export function surplusOf(product: ProposedLoads, included: readonly string[]): number {

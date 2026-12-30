@@ -685,6 +685,29 @@ pub(crate) mod testing {
                 "../../../migrations/20270218110000_create_harvest_closing_refused_tickets.down.sql"
             ),
         ),
+        (
+            "20270219100000",
+            include_str!(
+                "../../../migrations/20270219100000_widen_offsets_purpose_and_transactions_origin.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270219100000_widen_offsets_purpose_and_transactions_origin.down.sql"
+            ),
+        ),
+        (
+            "20270219100100",
+            include_str!(
+                "../../../migrations/20270219100100_validate_offsets_purpose_and_transactions_origin.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270219100100_validate_offsets_purpose_and_transactions_origin.down.sql"
+            ),
+        ),
+        (
+            "20270219110000",
+            include_str!("../../../migrations/20270219110000_create_partner_credit_moves.up.sql"),
+            include_str!("../../../migrations/20270219110000_create_partner_credit_moves.down.sql"),
+        ),
     ];
 
     async fn run(pool: &PgPool, sql: &'static str) {

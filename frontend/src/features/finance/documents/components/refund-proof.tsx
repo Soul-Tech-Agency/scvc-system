@@ -39,7 +39,11 @@ export type RefundProof = {
   reset: () => void;
 };
 
-export function useRefundProof(settlementId: string | null, companyId: string | undefined): RefundProof {
+export function useRefundProof(
+  settlementId: string | null,
+  companyId: string | undefined,
+  texts: Record<keyof typeof REFUND_PROOF_TEXTS, string> = REFUND_PROOF_TEXTS,
+): RefundProof {
   const queryClient = useQueryClient();
   const upload = useFileUpload("finance_document", companyId);
   const draft = useReceiptDraft(upload.companyId);
@@ -61,7 +65,7 @@ export function useRefundProof(settlementId: string | null, companyId: string | 
 
   const refuse = (message: string): never => {
     setFailure({ message });
-    throw new ApiError({ status: 422, code: REFUND_PROOF_NOT_SENT, message: REFUND_PROOF_TEXTS.notReversed });
+    throw new ApiError({ status: 422, code: REFUND_PROOF_NOT_SENT, message: texts.notReversed });
   };
 
   const send = async () => {
@@ -92,7 +96,7 @@ export function useRefundProof(settlementId: string | null, companyId: string | 
       if (problem.kind === "key_reused") draft.ring.reset();
       if (problem.kind !== "duplicate") return refuse(problem.message);
       setHits(problem.hits);
-      return refuse(REFUND_PROOF_TEXTS.duplicate);
+      return refuse(texts.duplicate);
     } finally {
       upload.reset();
       setBusy(false);
