@@ -31,9 +31,9 @@ use super::{INBOX, corrupt, foreign_key_conflict, like_pattern, ticket_alerts};
 use crate::application::repositories::traits::ticket_repository::{
     Admission, Admit, AdmitManual, AlertBatch, ApprovalFilter, AutoReversalDigest, AwaitingScale,
     CapNotice, CoveringExit, Decide, DecideMark, DueRemoval, Duplicates, ExitChoice, HeldTicket,
-    ManualChoices, ManualSlot, NearestExits, PossibleDuplicate, PresenceVerdict, Recorded,
-    RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer, TicketAliases,
-    TicketFilter, TicketKey, TicketRepository,
+    ManualChoices, ManualSlot, NearestExits, PossibleDuplicate, PresenceVerdict, REVIEW_TICKET_IDS,
+    Recorded, RedoView, RedoWrite, ReversalCap, ScaleEvent, ScaleReviewSummary, StockAnswer,
+    TicketAliases, TicketFilter, TicketKey, TicketRepository,
 };
 use crate::enterprise::entities::scale_change::{ScaleChange, ScaleChangeRecord};
 use crate::enterprise::entities::scale_redo::{ScaleRedo, ScaleRedoRecord};
@@ -120,6 +120,29 @@ macro_rules! select_tickets {
                 t.weight_checked_kg
          FROM weighing.tickets t
          JOIN weighing.ticket_stock k ON k.ticket_id = t.id"
+    };
+}
+
+/// `Ticket::discount_check_waits`, in SQL: the summary and the list count the same tickets.
+/// `$products` are the ones that usually have discounts.
+macro_rules! discount_check_waits {
+    ($products:literal) => {
+        concat!(
+            "(t.direction = 'inbound'
+                  AND t.single_discount_approved_at IS NULL
+                  AND (t.warns_single_discount OR t.warns_no_discount)
+                  AND CASE (SELECT count(*) FROM weighing.ticket_discounts d
+                            WHERE d.ticket_id = t.id AND d.weight_grams > 0)
+                        WHEN 1 THEN t.warns_single_discount
+                        WHEN 0 THEN t.warns_no_discount AND k.stock_status <> 'skipped'
+                          AND EXISTS (
+                            SELECT 1 FROM weighing.ticket_products p
+                            JOIN weighing.product_aliases pa ON pa.id = p.alias_id
+                            WHERE p.ticket_id = t.id AND pa.product_id = ANY(",
+            $products,
+            "::uuid[]))
+                        ELSE false END)"
+        )
     };
 }
 
@@ -223,18 +246,9 @@ macro_rules! filter_tickets {
             AND ($31::boolean IS NULL OR (k.not_posted_at IS NOT NULL) = $31)
             AND ($32::boolean IS NULL OR (k.stock_status = 'rejected'
                   AND k.stock_rejection IS NOT DISTINCT FROM 'period_closed') = $32)
-            AND ($33::boolean IS NULL OR (t.direction = 'inbound'
-                  AND t.single_discount_approved_at IS NULL
-                  AND (t.warns_single_discount OR t.warns_no_discount)
-                  AND CASE (SELECT count(*) FROM weighing.ticket_discounts d
-                            WHERE d.ticket_id = t.id AND d.weight_grams > 0)
-                        WHEN 1 THEN t.warns_single_discount
-                        WHEN 0 THEN t.warns_no_discount AND k.stock_status <> 'skipped'
-                          AND EXISTS (
-                            SELECT 1 FROM weighing.ticket_products p
-                            JOIN weighing.product_aliases pa ON pa.id = p.alias_id
-                            WHERE p.ticket_id = t.id AND pa.product_id = ANY($36::uuid[]))
-                        ELSE false END) = $33)
+            AND ($33::boolean IS NULL OR ",
+            discount_check_waits!("$36"),
+            " = $33)
             AND ($34::boolean IS NULL OR (t.warns_heavy_weight
                   AND t.gross_weight_kg >= $35
                   AND t.weight_checked_kg IS DISTINCT FROM t.gross_weight_kg
@@ -2795,68 +2809,80 @@ impl TicketRepository for PgTicketRepository {
     async fn scale_review_summary(
         &self,
         company_id: Uuid,
+        discounted_product_ids: &[Uuid],
     ) -> Result<ScaleReviewSummary, RepositoryError> {
-        let (removals, reasons_pending): (i64, i64) = sqlx::query_as(
-            "SELECT count(*) FILTER (WHERE r.status = 'in_review'),
-                    count(*) FILTER (WHERE r.reason IS NULL)
-             FROM weighing.ticket_scale_removals r
-             JOIN weighing.tickets t ON t.id = r.ticket_id
-             WHERE t.company_id = $1 AND t.deleted_at IS NULL AND r.returned_at IS NULL",
-        )
-        .bind(company_id)
-        .fetch_one(&self.pool)
-        .await?;
-        let changes: i64 = sqlx::query_scalar(concat!(
-            "SELECT count(*) FROM weighing.ticket_scale_changes g
-             JOIN weighing.tickets t ON t.id = g.ticket_id
-             WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
-            change_shown_in_review!()
-        ))
-        .bind(company_id)
-        .fetch_one(&self.pool)
-        .await?;
-        let months_closed: i64 = sqlx::query_scalar(concat!(
-            "SELECT count(*)",
+        let situations: Vec<(String, i64, Vec<Uuid>)> = sqlx::query_as(concat!(
+            "SELECT situation, count(*),
+                    (array_agg(id ORDER BY entered_at DESC, id DESC))[1:$3]
+             FROM (
+               SELECT 'removals' AS situation, t.id, r.detected_at AS entered_at
+               FROM weighing.ticket_scale_removals r
+               JOIN weighing.tickets t ON t.id = r.ticket_id
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL
+                 AND r.returned_at IS NULL AND r.status = 'in_review'
+               UNION ALL
+               SELECT 'reasons_pending', t.id, r.detected_at
+               FROM weighing.ticket_scale_removals r
+               JOIN weighing.tickets t ON t.id = r.ticket_id
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL
+                 AND r.returned_at IS NULL AND r.reason IS NULL
+               UNION ALL
+               SELECT 'changes', t.id, g.detected_at
+               FROM weighing.ticket_scale_changes g
+               JOIN weighing.tickets t ON t.id = g.ticket_id
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
+            change_shown_in_review!(),
+            " UNION ALL
+               SELECT 'months_closed', t.id, t.created_at",
             awaiting_month!(),
-            " AND t.company_id = $1"
+            " AND t.company_id = $1
+               UNION ALL
+               SELECT CASE WHEN k.stock_status = 'awaiting_links' THEN 'awaiting_links'
+                           WHEN k.stock_rejection = 'possible_duplicate' THEN 'possible_duplicates'
+                           WHEN k.stock_rejection = 'awaiting_approval' THEN 'awaiting_approval'
+                           ELSE 'rejected' END,
+                      t.id, t.created_at
+               FROM weighing.ticket_stock k
+               JOIN weighing.tickets t ON t.id = k.ticket_id
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL
+                 AND k.stock_status IN ('awaiting_links', 'rejected')
+                 AND k.stock_rejection IS DISTINCT FROM 'period_closed'
+                 AND k.stock_rejection IS DISTINCT FROM 'approval_refused'
+               UNION ALL
+               SELECT 'single_discounts', t.id, t.created_at
+               FROM weighing.tickets t
+               JOIN weighing.ticket_stock k ON k.ticket_id = t.id
+               WHERE t.company_id = $1 AND t.deleted_at IS NULL AND ",
+            discount_check_waits!("$2"),
+            ") waiting
+             GROUP BY situation"
         ))
         .bind(company_id)
-        .fetch_one(&self.pool)
+        .bind(discounted_product_ids)
+        .bind(REVIEW_TICKET_IDS as i32)
+        .fetch_all(&self.pool)
         .await?;
-        let (awaiting_links, rejected, possible_duplicates, awaiting_approval): (
-            i64,
-            i64,
-            i64,
-            i64,
-        ) = sqlx::query_as(
-            "SELECT count(*) FILTER (WHERE k.stock_status = 'awaiting_links'),
-                    count(*) FILTER (WHERE k.stock_status = 'rejected'
-                      AND k.stock_rejection IS DISTINCT FROM 'possible_duplicate'
-                      AND k.stock_rejection IS DISTINCT FROM 'period_closed'
-                      AND k.stock_rejection IS DISTINCT FROM 'awaiting_approval'
-                      AND k.stock_rejection IS DISTINCT FROM 'approval_refused'),
-                    count(*) FILTER (WHERE k.stock_status = 'rejected'
-                      AND k.stock_rejection = 'possible_duplicate'),
-                    count(*) FILTER (WHERE k.stock_status = 'rejected'
-                      AND k.stock_rejection = 'awaiting_approval')
-             FROM weighing.ticket_stock k
-             JOIN weighing.tickets t ON t.id = k.ticket_id
-             WHERE t.company_id = $1 AND t.deleted_at IS NULL
-               AND k.stock_status IN ('awaiting_links', 'rejected')",
-        )
-        .bind(company_id)
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(ScaleReviewSummary {
-            removals,
-            changes,
-            reasons_pending,
-            months_closed,
-            awaiting_links,
-            rejected,
-            possible_duplicates,
-            awaiting_approval,
-        })
+        let mut summary = ScaleReviewSummary::default();
+        let ids = &mut summary.ticket_ids;
+        for (situation, total, newest) in situations {
+            let (count, named) = match situation.as_str() {
+                "removals" => (&mut summary.removals, &mut ids.removals),
+                "changes" => (&mut summary.changes, &mut ids.changes),
+                "reasons_pending" => (&mut summary.reasons_pending, &mut ids.reasons_pending),
+                "months_closed" => (&mut summary.months_closed, &mut ids.months_closed),
+                "awaiting_links" => (&mut summary.awaiting_links, &mut ids.awaiting_links),
+                "possible_duplicates" => (
+                    &mut summary.possible_duplicates,
+                    &mut ids.possible_duplicates,
+                ),
+                "awaiting_approval" => (&mut summary.awaiting_approval, &mut ids.awaiting_approval),
+                "single_discounts" => (&mut summary.single_discounts, &mut ids.single_discounts),
+                _ => (&mut summary.rejected, &mut ids.rejected),
+            };
+            *count = total;
+            *named = newest;
+        }
+        Ok(summary)
     }
 
     async fn answer(
@@ -3537,7 +3563,7 @@ mod tests {
 
         let summary = pg
             .tickets()
-            .scale_review_summary(pg.company_id())
+            .scale_review_summary(pg.company_id(), &[])
             .await
             .unwrap();
 
@@ -3598,7 +3624,7 @@ mod tests {
         }
         let elsewhere = pg
             .tickets()
-            .scale_review_summary(Uuid::now_v7())
+            .scale_review_summary(Uuid::now_v7(), &[])
             .await
             .unwrap();
         assert_eq!(elsewhere, ScaleReviewSummary::default());

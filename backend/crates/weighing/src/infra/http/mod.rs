@@ -219,8 +219,11 @@ pub fn router(
             ScaleChangeDecision::Decline,
         ),
         reject_scale_redo: RejectScaleRedoUseCase::new(tickets.clone(), sources.clone()),
-        set_scale_removal_reason: SetScaleRemovalReasonUseCase::new(tickets.clone(), sources),
-        scale_review_summary: ScaleReviewSummaryUseCase::new(tickets),
+        set_scale_removal_reason: SetScaleRemovalReasonUseCase::new(
+            tickets.clone(),
+            sources.clone(),
+        ),
+        scale_review_summary: ScaleReviewSummaryUseCase::new(tickets, sources),
         list_participant_aliases: ListParticipantAliasesUseCase::new(
             participant_aliases.clone(),
             scales.clone(),
@@ -526,6 +529,7 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         ticket::PresenceBody,
         ticket::ScaleRemovalReasonBody,
         ticket::ScaleReviewSummaryData,
+        ticket::ScaleReviewTicketIdsData,
         ticket::ScaleReviewSummaryBody,
         ticket::TicketNegativeBalanceData,
         ticket::TicketResidueData,
@@ -1423,6 +1427,12 @@ mod tests {
             before["data"][0]["single_discount"],
             json!({ "approval": null })
         );
+        let (_, counted) = api.owner(Method::GET, "/scale-reviews/summary", None).await;
+        assert_eq!(counted["data"]["single_discounts"], 1);
+        assert_eq!(
+            counted["data"]["ticket_ids"]["single_discounts"],
+            json!([id])
+        );
 
         let (status, approved) = api
             .owner(
@@ -1438,6 +1448,9 @@ mod tests {
         );
         let (_, after) = api.owner(Method::GET, waiting, None).await;
         assert_eq!(after["meta"]["total"], 0);
+        let (_, counted) = api.owner(Method::GET, "/scale-reviews/summary", None).await;
+        assert_eq!(counted["data"]["single_discounts"], 0);
+        assert_eq!(counted["data"]["ticket_ids"]["single_discounts"], json!([]));
         let (_, others) = api
             .owner(Method::GET, "/tickets?single_discount_waiting=false", None)
             .await;
@@ -4382,7 +4395,13 @@ mod tests {
             json!({
                 "removals": 1, "changes": 0, "reasons_pending": 1,
                 "months_closed": 0, "awaiting_links": 2, "rejected": 0,
-                "possible_duplicates": 0, "can_decide": false
+                "possible_duplicates": 0, "single_discounts": 2, "can_decide": false,
+                "ticket_ids": {
+                    "removals": [id], "changes": [], "reasons_pending": [id],
+                    "months_closed": [], "awaiting_links": [other, id], "rejected": [],
+                    "possible_duplicates": [], "awaiting_approval": [],
+                    "single_discounts": [other, id]
+                }
             })
         );
 
@@ -4474,7 +4493,13 @@ mod tests {
             json!({
                 "removals": 0, "changes": 0, "reasons_pending": 0,
                 "months_closed": 0, "awaiting_links": 2, "rejected": 0,
-                "possible_duplicates": 0, "can_decide": true
+                "possible_duplicates": 0, "single_discounts": 2, "can_decide": true,
+                "ticket_ids": {
+                    "removals": [], "changes": [], "reasons_pending": [],
+                    "months_closed": [], "awaiting_links": [other, id], "rejected": [],
+                    "possible_duplicates": [], "awaiting_approval": [],
+                    "single_discounts": [other, id]
+                }
             })
         );
         let (status, again) = api

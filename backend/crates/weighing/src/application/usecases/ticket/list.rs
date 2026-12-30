@@ -6,7 +6,6 @@ use shared_kernel::{Actor, DomainError, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
 use super::{TicketLabels, TicketSources};
-use crate::application::ports::product_catalog::CatalogProduct;
 use crate::application::repositories::traits::ticket_repository::{
     ApprovalFilter, HeldTicket, OriginFilter, PartnerFilter, PossibleDuplicate, RedoView,
     TicketFilter, TicketRepository, TicketSearch,
@@ -177,7 +176,8 @@ impl ListTicketsUseCase {
         self.search_registries(actor.company_id(), &mut filter)
             .await?;
         if filter.single_discount_waiting.is_some() {
-            filter.discounted_product_ids = self.discounted_products(actor.company_id()).await?;
+            filter.discounted_product_ids =
+                self.sources.discounted_products(actor.company_id()).await?;
         }
 
         let tickets = self
@@ -219,24 +219,6 @@ impl ListTicketsUseCase {
             possible_duplicates,
             held,
         })
-    }
-
-    async fn discounted_products(&self, company_id: Uuid) -> Result<Vec<Uuid>, UseCaseError> {
-        let linked = self
-            .sources
-            .aliases
-            .products
-            .linked_product_ids(company_id)
-            .await?;
-        Ok(self
-            .sources
-            .products
-            .find(company_id, &linked)
-            .await?
-            .into_iter()
-            .filter(CatalogProduct::expects_discounts)
-            .map(|product| product.id)
-            .collect())
     }
 
     async fn search_registries(

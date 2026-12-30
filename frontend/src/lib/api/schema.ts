@@ -21918,6 +21918,24 @@ export interface components {
              * @example 3
              */
             removals: number;
+            /**
+             * Format: int64
+             * @example 2
+             */
+            single_discounts?: number;
+            ticket_ids?: components["schemas"]["ScaleReviewTicketIdsData"];
+        };
+        /** @description The tickets behind each count: the last 200 to enter, the newest first */
+        ScaleReviewTicketIdsData: {
+            awaiting_approval: string[];
+            awaiting_links: string[];
+            changes: string[];
+            months_closed: string[];
+            possible_duplicates: string[];
+            reasons_pending: string[];
+            rejected: string[];
+            removals: string[];
+            single_discounts: string[];
         };
         SectorBody: {
             data: components["schemas"]["SectorData"];
@@ -73437,7 +73455,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without closed months, possible duplicates and manual tickets not approved (`stock_status=rejected&possible_duplicate=false&awaiting_month=false&manual_approval=none`); `possible_duplicates` (`possible_duplicate=true`) and `awaiting_approval` (`manual_approval=waiting`) count those, whatever `can_decide` says; `can_decide`: the caller is a user who can decide them (owner or `ticket:update`) */
+            /** @description What waits for a person, each count with its filter in `GET /tickets`: `removals`, deleted at the scale, to review (`scale_review=removal`); `changes`, changed at the scale, to review (`scale_review=change`); `reasons_pending`, deleted without a reason (`scale_review=reason_pending`); `months_closed`, waiting for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links`, waiting for a link (`stock_status=awaiting_links`); `rejected`, refused by the stock, without the closed months, possible duplicates and manual tickets not approved (`stock_status=rejected&possible_duplicate=false&awaiting_month=false&manual_approval=none`); `possible_duplicates` (`possible_duplicate=true`); `awaiting_approval` (`manual_approval=waiting`); `single_discounts`, entries with one discount or none to check (`single_discount_waiting=true`). `ticket_ids`: the last 200 of each count. `can_decide`: the caller is a user who can decide them (owner or `ticket:update`) */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -1416,7 +1416,7 @@ async fn the_summary_counts_the_changes_in_review() {
     bench.weight_change_held().await;
     bench.resolve().await;
 
-    let summary = ScaleReviewSummaryUseCase::new(bench.world.store.clone())
+    let summary = ScaleReviewSummaryUseCase::new(bench.world.store.clone(), bench.sources())
         .handle(&owner(bench.world.company_id), ScaleReviewSummaryRequest)
         .await
         .unwrap()

@@ -26,6 +26,7 @@ import { isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
+import { GRAMS_PER_SACA } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { withdrawalKeys } from "../api/keys";
@@ -87,7 +88,8 @@ function feeLines(withdrawal: Withdrawal, fee: number): string[] {
       ? charge.value
       : null;
   const value = saved ?? computed;
-  const amount = `${ticket_id !== null && saved === null && value > 0 ? "cerca de " : ""}${formatMoney(value)}`;
+  const rounded = (BigInt(charged_quantity) * BigInt(fee)) % BigInt(GRAMS_PER_SACA) !== BigInt(0);
+  const amount = `${ticket_id !== null && saved === null && rounded ? "cerca de " : ""}${formatMoney(value)}`;
   const line = valueLine(withdrawal, fee, amount);
   if (title_id === null || title_amount === null || title_amount === value) return [line];
   return [

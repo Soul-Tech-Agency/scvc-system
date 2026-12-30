@@ -79,6 +79,19 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
   return calls;
 }
 
+const emptyList: Handler = () => ({
+  status: 200,
+  body: { data: [], meta: { page: 1, per_page: 1, total: 0, totals: { open_amount: 0, overdue_amount: 0 } } },
+});
+
+export const nothingOpen: Handlers = {
+  "GET /stock-balances": emptyList,
+  "GET /titles": emptyList,
+  "GET /contracts": emptyList,
+  "GET /service-contracts": emptyList,
+  "GET /partner-contracts": emptyList,
+};
+
 export const owner = aCompany({ id: "c1" });
 export const farm = aCompany({
   id: "c2",

@@ -628,7 +628,7 @@ async fn the_redo_of_a_ticket_in_review_waits_for_the_persons_decision(pool: PgP
     let summary = bench
         .pg
         .tickets()
-        .scale_review_summary(bench.pg.company_id())
+        .scale_review_summary(bench.pg.company_id(), &[])
         .await
         .unwrap();
     assert_eq!((summary.removals, summary.months_closed), (1, 1));
@@ -907,7 +907,7 @@ async fn a_deletion_in_a_closed_month_stays_in_review_even_after_the_version_goe
         bench
             .pg
             .tickets()
-            .scale_review_summary(bench.pg.company_id())
+            .scale_review_summary(bench.pg.company_id(), &[])
             .await
             .unwrap()
             .removals

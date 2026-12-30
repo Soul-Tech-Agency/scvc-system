@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::manual_ticket::ManualDiscountsBody;
 use super::{WeighingState, present};
 use crate::application::repositories::traits::ticket_repository::{
-    HeldTicket, PossibleDuplicate, RedoView, ScaleReviewSummary,
+    HeldTicket, PossibleDuplicate, RedoView, ScaleReviewSummary, ScaleReviewTicketIds,
 };
 use crate::application::usecases::ticket::approve_single_discount::ApproveSingleDiscountRequest;
 use crate::application::usecases::ticket::check_weight::CheckWeightRequest;
@@ -3173,7 +3173,41 @@ pub struct ScaleReviewSummaryData {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, example = 1)]
     awaiting_approval: Option<i64>,
+    #[schema(required = false, example = 2)]
+    single_discounts: i64,
+    #[schema(required = false)]
+    ticket_ids: ScaleReviewTicketIdsData,
     can_decide: bool,
+}
+
+/// The tickets behind each count: the last 200 to enter, the newest first
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ScaleReviewTicketIdsData {
+    removals: Vec<Uuid>,
+    changes: Vec<Uuid>,
+    reasons_pending: Vec<Uuid>,
+    months_closed: Vec<Uuid>,
+    awaiting_links: Vec<Uuid>,
+    rejected: Vec<Uuid>,
+    possible_duplicates: Vec<Uuid>,
+    awaiting_approval: Vec<Uuid>,
+    single_discounts: Vec<Uuid>,
+}
+
+impl From<ScaleReviewTicketIds> for ScaleReviewTicketIdsData {
+    fn from(ids: ScaleReviewTicketIds) -> Self {
+        Self {
+            removals: ids.removals,
+            changes: ids.changes,
+            reasons_pending: ids.reasons_pending,
+            months_closed: ids.months_closed,
+            awaiting_links: ids.awaiting_links,
+            rejected: ids.rejected,
+            possible_duplicates: ids.possible_duplicates,
+            awaiting_approval: ids.awaiting_approval,
+            single_discounts: ids.single_discounts,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -3193,6 +3227,8 @@ impl ScaleReviewSummaryBody {
                 rejected: summary.rejected,
                 possible_duplicates: summary.possible_duplicates,
                 awaiting_approval: Some(summary.awaiting_approval).filter(|count| *count > 0),
+                single_discounts: summary.single_discounts,
+                ticket_ids: summary.ticket_ids.into(),
                 can_decide,
             },
         }
@@ -3206,7 +3242,7 @@ impl ScaleReviewSummaryBody {
     tag = "weighing",
     security(("session" = []), ("integration_key" = [])),
     responses(
-        (status = 200, description = "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without closed months, possible duplicates and manual tickets not approved (`stock_status=rejected&possible_duplicate=false&awaiting_month=false&manual_approval=none`); `possible_duplicates` (`possible_duplicate=true`) and `awaiting_approval` (`manual_approval=waiting`) count those, whatever `can_decide` says; `can_decide`: the caller is a user who can decide them (owner or `ticket:update`)", body = ScaleReviewSummaryBody),
+        (status = 200, description = "What waits for a person, each count with its filter in `GET /tickets`: `removals`, deleted at the scale, to review (`scale_review=removal`); `changes`, changed at the scale, to review (`scale_review=change`); `reasons_pending`, deleted without a reason (`scale_review=reason_pending`); `months_closed`, waiting for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links`, waiting for a link (`stock_status=awaiting_links`); `rejected`, refused by the stock, without the closed months, possible duplicates and manual tickets not approved (`stock_status=rejected&possible_duplicate=false&awaiting_month=false&manual_approval=none`); `possible_duplicates` (`possible_duplicate=true`); `awaiting_approval` (`manual_approval=waiting`); `single_discounts`, entries with one discount or none to check (`single_discount_waiting=true`). `ticket_ids`: the last 200 of each count. `can_decide`: the caller is a user who can decide them (owner or `ticket:update`)", body = ScaleReviewSummaryBody),
         (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),

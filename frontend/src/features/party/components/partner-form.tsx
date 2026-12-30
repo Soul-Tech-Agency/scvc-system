@@ -10,7 +10,6 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 import { Controller, useForm, useFormContext, useFormState, useWatch } from "react-hook-form";
 
 import { ADDRESS_LABELS, AddressFields } from "@/components/shared/address-fields";
-import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DocumentInput } from "@/components/shared/document-input";
 import { DocumentTitle } from "@/components/shared/document-title";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
@@ -64,7 +63,6 @@ import {
   findSameNamePartners,
   usePartner,
   useRegisterPartner,
-  useRemovePartner,
   useUpdatePartner,
   type PartnerPhoneInput,
   type RegisterPartnerBody,
@@ -88,6 +86,7 @@ import { PARTNERS_PATH, PARTNER_INCOMPLETE_TEXTS, newPaymentAccountPath } from "
 import { PHONE_LABEL_ENABLED, PartnerPhonesField } from "./partner-phones-field";
 import { PartnerSectionNav } from "./partner-section-nav";
 import { NEW_PAYMENT_ACCOUNT_LABEL } from "./payment-account-labels";
+import { RemovePartnerDialog } from "./remove-partner-dialog";
 
 export const NEW_PARTNER_TITLE = "Novo parceiro";
 export const SAVE_ANOTHER_LABEL = "Salvar e cadastrar outro";
@@ -903,7 +902,6 @@ export function PartnerNewPage() {
 
 function RemovePartnerButton({ partner }: { partner: Partner }) {
   const router = useRouter();
-  const remove = useRemovePartner();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -915,18 +913,11 @@ function RemovePartnerButton({ partner }: { partner: Partner }) {
       >
         Remover parceiro
       </Button>
-      <ConfirmDialog
+      <RemovePartnerDialog
+        partner={partner}
         open={open}
         onOpenChange={setOpen}
-        title={`Remover o parceiro ${partner.name}?`}
-        description="Ele sai da lista de parceiros. Esta ação não pode ser desfeita."
-        confirmLabel="Remover"
-        pendingLabel="Removendo…"
-        onConfirm={async () => {
-          await remove.mutateAsync(partner.id);
-          notify.success("Parceiro removido.");
-          router.push(PARTNERS_PATH);
-        }}
+        onRemoved={() => router.push(PARTNERS_PATH)}
       />
     </>
   );

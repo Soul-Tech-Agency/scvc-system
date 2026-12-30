@@ -500,7 +500,7 @@ function SalePriceForm({
               name={field.name}
               value={field.value}
               onChange={(next) => {
-                if (next !== field.value) holdsSuggestion.current = false;
+                holdsSuggestion.current = false;
                 field.onChange(next);
               }}
               onBlur={field.onBlur}
