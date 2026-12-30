@@ -31,6 +31,7 @@ use crate::enterprise::value_objects::participant_link::ParticipantLink;
 use crate::enterprise::value_objects::plate::Plate;
 use crate::enterprise::value_objects::presence::SettledReport;
 use crate::enterprise::value_objects::reason::Reason;
+use crate::enterprise::value_objects::residue::{ResidueAnswer, TicketResidue};
 use crate::enterprise::value_objects::scale_review::{
     EventActor, NOTICE_WINDOW, ReviewGates, ReviewReason, ScaleChangeStatus, ScaleRemovalStatus,
 };
@@ -338,6 +339,7 @@ pub struct TicketStock {
     posted_anyway_for: Option<String>,
     ever_posted: Option<bool>,
     without_harvest: bool,
+    residue: Option<ResidueAnswer>,
 }
 
 impl TicketStock {
@@ -357,6 +359,7 @@ impl TicketStock {
             posted_anyway_for: None,
             ever_posted: Some(false),
             without_harvest: false,
+            residue: None,
         }
     }
 
@@ -404,6 +407,33 @@ impl TicketStock {
     pub fn with_without_harvest(mut self, without_harvest: bool) -> Self {
         self.without_harvest = without_harvest;
         self
+    }
+
+    pub fn with_residue(mut self, residue: Option<ResidueAnswer>) -> Self {
+        self.residue = residue;
+        self
+    }
+
+    /// The answer of the last posting: an entry of residue goes out with the ticket's movement,
+    /// and the reason there was none stays until the ticket is sent again.
+    pub fn residue_answer(&self) -> Option<ResidueAnswer> {
+        self.residue.filter(|answer| match answer {
+            ResidueAnswer::Recorded(_) => self.status.holds_movement(),
+            ResidueAnswer::Skipped(_) => {
+                self.status.holds_movement() || self.status == StockStatus::Reverted
+            }
+        })
+    }
+
+    pub fn residue(&self) -> Option<TicketResidue> {
+        match self.residue_answer() {
+            Some(ResidueAnswer::Recorded(residue)) => Some(residue),
+            _ => None,
+        }
+    }
+
+    pub fn residue_movement_id(&self) -> Option<Uuid> {
+        self.residue().map(|residue| residue.movement_id())
     }
 
     /// A person said the ticket belongs to no harvest; a harvest chosen later wins.
@@ -467,6 +497,7 @@ impl TicketStock {
             posted_anyway_for: None,
             ever_posted: None,
             without_harvest: false,
+            residue: None,
         })
     }
 
@@ -547,6 +578,7 @@ pub struct TicketLinks {
     pub producer: ParticipantLink,
     pub customer_id: Option<Uuid>,
     pub no_stock: bool,
+    pub impurity_grams: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -557,6 +589,7 @@ pub struct StockRequest {
     pub counterparty_id: Option<Uuid>,
     pub harvest_id: Option<Uuid>,
     pub quantity_grams: i64,
+    pub impurity_grams: Option<i64>,
     pub occurred_at: DateTime<Utc>,
 }
 
@@ -1892,6 +1925,7 @@ impl Ticket {
             },
             harvest_id: self.stock.harvest_id,
             quantity_grams,
+            impurity_grams: links.impurity_grams,
             occurred_at: self.second_weighing_at,
         })
     }
@@ -2260,8 +2294,13 @@ impl Ticket {
         self.stock.movement_id = Some(movement_id);
         self.stock.negative_balance = negative_balance;
         self.stock.posted_harvest = harvest;
+        self.stock.residue = None;
         self.stock.ever_posted = Some(true);
         true
+    }
+
+    pub fn record_residue(&mut self, answer: Option<ResidueAnswer>) {
+        self.stock.residue = answer;
     }
 
     pub fn record_rejected(&mut self, code: &str) -> bool {
@@ -2733,6 +2772,8 @@ impl Ticket {
 mod tests {
     use std::str::FromStr;
 
+    use shared_kernel::events::ResidueSkipped;
+
     use super::*;
 
     #[test]
@@ -2993,6 +3034,7 @@ mod tests {
             producer: ParticipantLink::Partner(Uuid::now_v7()),
             customer_id: Some(Uuid::now_v7()),
             no_stock: false,
+            impurity_grams: None,
         }
     }
 
@@ -3305,6 +3347,55 @@ mod tests {
         let mut refused = ticket_in(StockStatus::Requested);
         assert!(refused.record_rejected("invalid"));
         assert_eq!(refused.stock().rejection(), Some("invalid"));
+    }
+
+    #[test]
+    fn the_residue_goes_with_the_load_and_leaves_with_its_reversal() {
+        let residue = TicketResidue::new(Uuid::now_v7(), Uuid::now_v7(), 600_000).unwrap();
+        let mut ticket = ticket_in(StockStatus::Requested);
+        ticket.record_posted(Uuid::now_v7(), None);
+        ticket.record_residue(Some(ResidueAnswer::Recorded(residue)));
+        assert_eq!(ticket.stock().residue(), Some(residue));
+
+        ticket.revert().unwrap();
+        assert_eq!(
+            ticket.stock().residue_movement_id(),
+            Some(residue.movement_id())
+        );
+        let mut refused = ticket.clone();
+        refused.record_reversal_rejected("invalid", None);
+        assert_eq!(refused.stock().residue(), Some(residue));
+
+        ticket.record_reversed();
+        assert_eq!(ticket.stock().residue_answer(), None);
+        let request = ticket
+            .repost(
+                None,
+                &TicketLinks {
+                    impurity_grams: Some(500_000),
+                    ..linked()
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(request.impurity_grams, Some(500_000));
+        ticket.record_posted(Uuid::now_v7(), None);
+        assert_eq!(ticket.stock().residue_answer(), None);
+    }
+
+    #[test]
+    fn why_there_was_no_residue_stays_until_the_ticket_is_sent_again() {
+        let skipped = ResidueAnswer::Skipped(ResidueSkipped::NoResidueProduct);
+        let mut ticket = ticket_in(StockStatus::Requested);
+        ticket.record_posted(Uuid::now_v7(), None);
+        ticket.record_residue(Some(skipped));
+        ticket.revert().unwrap();
+        ticket.record_reversed();
+        assert_eq!(ticket.stock().residue_answer(), Some(skipped));
+        assert_eq!(ticket.stock().residue_movement_id(), None);
+
+        ticket.repost(None, &linked()).unwrap();
+        assert_eq!(ticket.stock().residue_answer(), None);
     }
 
     #[test]

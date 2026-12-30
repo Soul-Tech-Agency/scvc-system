@@ -523,6 +523,8 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         ticket::ScaleReviewSummaryData,
         ticket::ScaleReviewSummaryBody,
         ticket::TicketNegativeBalanceData,
+        ticket::TicketResidueData,
+        ticket::ResidueSkippedData,
         ticket::TicketData,
         ticket::TicketBody,
         ticket::TicketListBody,
@@ -1821,10 +1823,15 @@ mod tests {
                 .clone();
             async move { subscriber.handle(&event).await.unwrap() }
         };
+        let residue_movement = Uuid::now_v7();
         deliver(EventEnvelope::new(
             &Caller::system(None),
             &TicketStockPosted {
-                residue: None,
+                residue: Some(shared_kernel::events::TicketStockResidue {
+                    movement_id: residue_movement,
+                    product_id: api.world.soybean,
+                    quantity_grams: 600_500,
+                }),
                 residue_skipped: None,
                 ticket_id: id,
                 company_id: api.world.company_id,
@@ -1869,11 +1876,18 @@ mod tests {
         assert_eq!(reverted, StatusCode::OK);
         assert_eq!(reverting["data"]["stock_status"], "reversal_requested");
         assert_eq!(
-            published::<shared_kernel::events::TicketStockReversalRequested>(&pool)
-                .await
-                .len(),
-            1
+            reverting["data"]["residue"],
+            json!({
+                "weight_kg": "600.5",
+                "product_id": api.world.soybean,
+                "product_name": "Soja",
+                "movement_id": residue_movement,
+            })
         );
+        assert!(reverting["data"].get("residue_skipped").is_none());
+        let asked = published::<shared_kernel::events::TicketStockReversalRequested>(&pool).await;
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].residue_movement_id, Some(residue_movement));
     }
 
     #[sqlx::test(migrations = false)]

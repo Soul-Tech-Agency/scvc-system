@@ -20497,6 +20497,8 @@ export interface components {
         ResidueSettingListBody: {
             data: components["schemas"]["ResidueSettingData"][];
         };
+        /** @enum {string} */
+        ResidueSkippedData: "no_residue_product" | "residue_product_unavailable";
         ResponsibleData: {
             access: boolean;
             /** Format: uuid */
@@ -23291,6 +23293,10 @@ export interface components {
             product: components["schemas"]["TicketProductData"] | null;
             /** @description Why and by whom the ticket was removed; absent on a ticket that was not removed */
             removal?: components["schemas"]["TicketRemovalData"];
+            /** @description The impurity of the load, in the company's own stock of the residue product while the ticket is in the stock; absent without one */
+            residue?: components["schemas"]["TicketResidueData"];
+            /** @description Why the impurity of the load made no residue; absent otherwise */
+            residue_skipped?: components["schemas"]["ResidueSkippedData"];
             scale_change: components["schemas"]["ScaleChangeData"] | null;
             scale_changes?: components["schemas"]["ScaleChangeData"][];
             /** @example 48213 */
@@ -23532,6 +23538,16 @@ export interface components {
             user_id: string | null;
             /** @example Ana Souza */
             user_name: string | null;
+        };
+        TicketResidueData: {
+            /** Format: uuid */
+            movement_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Resíduo de Milho */
+            product_name: string | null;
+            /** @example 600 */
+            weight_kg: string;
         };
         TicketSingleDiscountApprovalData: {
             /** Format: date-time */

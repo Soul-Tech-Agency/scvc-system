@@ -317,6 +317,7 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
       ) : (
         <p>{`Peso lançado: ${kilos(stockWeightOf(ticket))} (peso final)`}</p>
       )}
+      <ResidueText ticket={ticket} productText={productText} />
       <p>{harvest}</p>
       <HeldChangeNotice ticket={ticket} />
       {canSeeMovements ? (
@@ -358,6 +359,22 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
       ) : null}
     </>
   );
+}
+
+function ResidueText({ ticket, productText }: { ticket: Ticket; productText: string }) {
+  if (ticket.residue) {
+    const { weight_kg, product_name } = ticket.residue;
+    return <p>{`Resíduo gerado: ${kilos(weight_kg)} de ${product_name ?? "um produto removido"}`}</p>;
+  }
+  if (ticket.residue_skipped === "no_residue_product") {
+    return <p>{`Resíduo não lançado: defina o produto do resíduo de ${productText}.`}</p>;
+  }
+  if (ticket.residue_skipped === "residue_product_unavailable") {
+    return (
+      <p>{`Resíduo não lançado: o produto do resíduo de ${productText} foi removido ou não é medido em quilos. Escolha outro.`}</p>
+    );
+  }
+  return null;
 }
 
 function RefusedBill({ id }: { id: string | null }) {

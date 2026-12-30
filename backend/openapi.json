@@ -117838,6 +117838,13 @@
           }
         }
       },
+      "ResidueSkippedData": {
+        "type": "string",
+        "enum": [
+          "no_residue_product",
+          "residue_product_unavailable"
+        ]
+      },
       "ResponsibleData": {
         "type": "object",
         "required": [
@@ -126055,6 +126062,14 @@
             "$ref": "#/components/schemas/TicketRemovalData",
             "description": "Why and by whom the ticket was removed; absent on a ticket that was not removed"
           },
+          "residue": {
+            "$ref": "#/components/schemas/TicketResidueData",
+            "description": "The impurity of the load, in the company's own stock of the residue product while the ticket is in the stock; absent without one"
+          },
+          "residue_skipped": {
+            "$ref": "#/components/schemas/ResidueSkippedData",
+            "description": "Why the impurity of the load made no residue; absent otherwise"
+          },
           "scale_change": {
             "oneOf": [
               {
@@ -126855,6 +126870,36 @@
               "null"
             ],
             "example": "Ana Souza"
+          }
+        }
+      },
+      "TicketResidueData": {
+        "type": "object",
+        "required": [
+          "weight_kg",
+          "product_id",
+          "product_name",
+          "movement_id"
+        ],
+        "properties": {
+          "movement_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Resíduo de Milho"
+          },
+          "weight_kg": {
+            "type": "string",
+            "example": "600"
           }
         }
       },

@@ -292,6 +292,33 @@ describe("TicketPage status block by situation", () => {
     expect(await findStatus("No estoque")).toHaveTextContent("para o estoque da companhia.");
   });
 
+  it("says how much residue the load made, or why it made none", async () => {
+    const residue = {
+      weight_kg: "600.5",
+      product_id: "01960000-0000-7000-8000-0000000000d9",
+      product_name: "Resíduo de Milho",
+      movement_id: "01960000-0000-7000-8000-0000000000f9",
+    };
+    const recorded = show(aTicket({ residue }));
+    expect(await findStatus("No estoque")).toHaveTextContent("Resíduo gerado: 600,5 kg de Resíduo de Milho");
+    recorded.unmount();
+
+    const unset = show(aTicket({ residue_skipped: "no_residue_product" }));
+    expect(await findStatus("No estoque")).toHaveTextContent(
+      "Resíduo não lançado: defina o produto do resíduo de Milho.",
+    );
+    unset.unmount();
+
+    const unavailable = show(aTicket({ residue_skipped: "residue_product_unavailable" }));
+    expect(await findStatus("No estoque")).toHaveTextContent(
+      "Resíduo não lançado: o produto do resíduo de Milho foi removido ou não é medido em quilos. Escolha outro.",
+    );
+    unavailable.unmount();
+
+    show(aTicket());
+    expect(await findStatus("No estoque")).not.toHaveTextContent("Resíduo");
+  });
+
   it("falls back to the names on the ticket when the linked product or partner was removed", async () => {
     show(
       aTicket({

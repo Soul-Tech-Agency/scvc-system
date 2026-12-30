@@ -207,7 +207,7 @@ impl ResolveScaleRemovalsUseCase {
                     events: vec![EventEnvelope::new(
                         &actor,
                         &TicketStockReversalRequested {
-                            residue_movement_id: None,
+                            residue_movement_id: ticket.stock().residue_movement_id(),
                             ticket_id: ticket.id(),
                             company_id: ticket.company_id(),
                             movement_id,
