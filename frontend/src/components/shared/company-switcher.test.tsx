@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
 import { aCompany } from "@/test/factories";
+import { http } from "@/test/msw/http";
+import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 import { renderWithProviders } from "@/test/render";
 
@@ -78,6 +80,67 @@ describe("CompanySwitcher", () => {
     await userEvent.click(screen.getByRole("button", { name: "Criar companhia" }));
 
     expect(router.push).toHaveBeenCalledWith("/companhias/nova");
+  });
+
+  describe("with payment accounts changed in another company", () => {
+    const counts = [
+      { company_id: active.id, total: 7 },
+      { company_id: farm.id, total: 2 },
+    ];
+    const serveCounts = () => {
+      let calls = 0;
+      server.use(
+        http.get("/payment-account-changes/companies", ({ response }) => {
+          calls += 1;
+          return response(200).json({ data: counts });
+        }),
+      );
+      return () => calls;
+    };
+
+    it("says it on the button and in the company, reached by the keyboard, and not for the active one", async () => {
+      serveCounts();
+      const onChoose = vi.fn();
+      renderWithProviders(<CompanySwitcher companies={[active, farm]} active={active} onChoose={onChoose} />);
+      const trigger = await screen.findByRole("button", {
+        name: "Cerealista Boa Safra Cerealista 2 mudanças em contas de pagamento em outra companhia",
+      });
+
+      trigger.focus();
+      await userEvent.keyboard("{Enter}");
+
+      const current = screen.getByRole("button", { name: /^Cerealista Boa Safra Cerealista ·/ });
+      expect(current).not.toHaveAccessibleName(/contas de pagamento/);
+      const other = screen.getByRole("button", { name: /^Fazenda Santa Luzia.*2 mudanças em contas de pagamento$/ });
+      expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
+      await userEvent.tab();
+      expect(other).toHaveFocus();
+      await userEvent.keyboard("{Enter}");
+      expect(onChoose).toHaveBeenCalledWith(farm);
+    });
+
+    it("says it in the list with a search too", async () => {
+      serveCounts();
+      const companies = [active, ...many(5), farm];
+      renderWithProviders(<CompanySwitcher companies={companies} active={active} onChoose={vi.fn()} />);
+
+      await userEvent.click(await screen.findByRole("button", { name: /em outra companhia$/ }));
+
+      expect(screen.getByRole("option", { name: /^Fazenda Santa Luzia.*2 mudanças em contas de pagamento$/ })).toBeInTheDocument();
+    });
+
+    it("asks for nothing to who owns no other company", async () => {
+      const calls = serveCounts();
+      const membership = { member_id: "m2", role: "restricted" as const, permissions: [], effective_permissions: [] };
+      renderWithProviders(
+        <CompanySwitcher companies={[active, { ...farm, membership }]} active={active} onChoose={vi.fn()} />,
+      );
+
+      await userEvent.click(screen.getByRole("button", { name: "Cerealista Boa Safra Cerealista" }));
+
+      expect(screen.getByRole("button", { name: /^Fazenda Santa Luzia/ })).toBeInTheDocument();
+      expect(calls()).toBe(0);
+    });
   });
 
   it("searches by name or document with more than five companies", async () => {

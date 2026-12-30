@@ -13,7 +13,7 @@ use crate::application::repositories::traits::partner_repository::{
     PartnerName, PartnerRepository,
 };
 
-const SHOWN_DAYS: i64 = 7;
+pub(super) const SHOWN_DAYS: i64 = 30;
 const MAX_SHOWN: usize = 20;
 
 pub struct NamedPaymentAccountChange {
@@ -139,7 +139,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tells_the_owner_the_changes_of_the_last_week_with_the_names_and_which_are_his() {
+    async fn tells_the_owner_the_changes_of_the_last_30_days_with_the_names_and_which_are_his() {
         let owner = Uuid::now_v7();
         let company = company_owned_by(owner);
         let joao = partner(company.id(), "João", "52998224725");
@@ -148,14 +148,14 @@ mod tests {
         let changes = FakePaymentAccountChangeDirectory::default()
             .with(
                 company.id(),
-                change(Uuid::now_v7(), CallerKind::User(Uuid::now_v7()), 4),
+                change(Uuid::now_v7(), CallerKind::User(Uuid::now_v7()), 29),
             )
             .with(
                 company.id(),
                 change(maria.id(), CallerKind::Integration(Uuid::now_v7()), 2),
             )
             .with(company.id(), change(joao.id(), CallerKind::User(owner), 1))
-            .with(company.id(), change(joao.id(), CallerKind::User(owner), 8))
+            .with(company.id(), change(joao.id(), CallerKind::User(owner), 31))
             .with(
                 Uuid::now_v7(),
                 change(joao.id(), CallerKind::User(owner), 1),

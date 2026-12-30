@@ -2112,6 +2112,34 @@ mod tests {
         assert_eq!(told["data"][0]["added"], true);
         assert_eq!(told["data"][0]["by_you"], true);
         assert!(!told.to_string().contains("52998224725"));
+        let (status, _, farm) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Luzia",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{farm}");
+        let (status, _, counts) = api
+            .call(
+                "GET",
+                "/payment-account-changes/companies",
+                Some(&token),
+                farm["data"]["id"].as_str(),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{counts}");
+        assert_eq!(
+            counts,
+            json!({ "data": [{ "company_id": company, "total": 1 }] })
+        );
         let pending: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM outbox.events WHERE event_type = 'PartnerPaymentAccountChanged'",
         )
@@ -11875,6 +11903,7 @@ mod tests {
             "/companies",
             "/auth/sessions",
             "/me/contact-changes",
+            "/payment-account-changes/companies",
             "/company-exports",
             "/assistant-connections?view=own",
             "/members",

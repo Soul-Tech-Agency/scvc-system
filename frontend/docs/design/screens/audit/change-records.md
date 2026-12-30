@@ -76,6 +76,7 @@ The kinds of record and the actions are shown in words. A registry in `features/
 | `entity` | Label |
 |---|---|
 | `partner` | Parceiro |
+| `partner_payment_account` | Conta para pagamento do parceiro |
 | `member` | Membro |
 | `company` | Companhia |
 | `integration_key` | Chave de integração |

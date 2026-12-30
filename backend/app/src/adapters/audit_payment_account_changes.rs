@@ -7,10 +7,10 @@ use shared_kernel::{Page, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-const MAX_READ: i64 = 100;
+const ENTITY: &str = "partner_payment_account";
 
-/// `party::PaymentAccountChangeDirectory` over `audit::changes_by_others`: who changed an account
-/// is only in the audit. The key, the account and the holder are never read out of the record.
+/// `party::PaymentAccountChangeDirectory` over `audit::latest_changes_by_author`: who changed
+/// an account is only in the audit. The key, the account and the holder are never read out of the record.
 pub struct AuditPaymentAccountChanges {
     pool: PgPool,
 }
@@ -23,10 +23,8 @@ impl AuditPaymentAccountChanges {
 
 #[derive(Deserialize)]
 struct Account {
-    id: Uuid,
     partner_id: Uuid,
     method: String,
-    primary: bool,
 }
 
 fn unreadable(error: impl std::error::Error + Send + Sync + 'static) -> UseCaseError {
@@ -34,10 +32,6 @@ fn unreadable(error: impl std::error::Error + Send + Sync + 'static) -> UseCaseE
         service: "audit",
         source: Box::new(error),
     }
-}
-
-fn account(json: serde_json::Value) -> Result<Account, UseCaseError> {
-    serde_json::from_value(json).map_err(unreadable)
 }
 
 #[async_trait]
@@ -48,40 +42,39 @@ impl party::PaymentAccountChangeDirectory for AuditPaymentAccountChanges {
         since: DateTime<Utc>,
         limit: usize,
     ) -> Result<Page<PaymentAccountChange>, UseCaseError> {
-        let records = audit::changes_by_others(
+        let latest = audit::latest_changes_by_author(
             &self.pool,
             company_id,
+            ENTITY,
             &[
                 PAYMENT_ACCOUNT_REGISTER_ACTION,
                 PAYMENT_ACCOUNT_UPDATE_ACTION,
             ],
-            &[json!({})],
+            (&json!({ "primary": true }), &json!({ "primary": false })),
             since,
-            Uuid::nil(),
-            MAX_READ,
+            limit as i64,
         )
         .await
         .map_err(unreadable)?;
-        let read = records.items.len();
-        let mut items = Vec::with_capacity(read);
-        for record in records.items {
-            let before = record.before.map(account).transpose()?;
-            let after = account(record.after.unwrap_or_default())?;
-            if before.is_some_and(|before| before.primary && !after.primary) {
-                continue;
-            }
-            items.push(PaymentAccountChange {
-                account_id: after.id,
-                partner_id: after.partner_id,
-                method: after.method.parse().map_err(unreadable)?,
-                added: record.action == PAYMENT_ACCOUNT_REGISTER_ACTION,
-                changed_by: record.actor,
-                changed_at: record.at,
-            });
-        }
-        let total = records.total - (read - items.len()) as i64;
-        items.truncate(limit);
-        Ok(Page { items, total })
+        let items = latest
+            .items
+            .into_iter()
+            .map(|change| {
+                let after: Account = serde_json::from_value(change.after).map_err(unreadable)?;
+                Ok(PaymentAccountChange {
+                    account_id: change.entity_id,
+                    partner_id: after.partner_id,
+                    method: after.method.parse().map_err(unreadable)?,
+                    added: change.registered,
+                    changed_by: change.actor,
+                    changed_at: change.at,
+                })
+            })
+            .collect::<Result<_, UseCaseError>>()?;
+        Ok(Page {
+            items,
+            total: latest.total,
+        })
     }
 }
 
@@ -113,7 +106,7 @@ mod tests {
         .bind(company_id)
         .bind(user_id)
         .bind(action)
-        .bind(Uuid::now_v7())
+        .bind(after["id"].as_str().unwrap().parse::<Uuid>().unwrap())
         .bind(before)
         .bind(after)
         .bind(Utc::now() - TimeDelta::seconds(seconds_ago))
@@ -130,10 +123,10 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn tells_each_account_added_or_changed_once_and_never_its_key(pool: PgPool) {
+    async fn tells_each_account_once_for_each_author_and_never_its_key(pool: PgPool) {
         audit::migrate(&pool).await.unwrap();
         audit::ensure_partitions(pool.clone(), None).await.unwrap();
-        let (company_id, ana) = (Uuid::now_v7(), Uuid::now_v7());
+        let (company_id, ana, bia) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let (old, new) = (Uuid::now_v7(), Uuid::now_v7());
         let register = PAYMENT_ACCOUNT_REGISTER_ACTION;
         let update = PAYMENT_ACCOUNT_UPDATE_ACTION;
@@ -163,6 +156,8 @@ mod tests {
         ] {
             record(&pool, company, ana, action, seconds_ago, change).await;
         }
+        let by_bia = (Some(stored(new, "a", true)), stored(new, "c", true));
+        record(&pool, company_id, bia, update, 10, by_bia).await;
         let changes = AuditPaymentAccountChanges::new(pool);
         let since = Utc::now() - TimeDelta::hours(1);
 
@@ -175,10 +170,46 @@ mod tests {
             .iter()
             .map(|change| (change.account_id, change.added, change.changed_by))
             .collect();
-        let by_ana = CallerKind::User(ana);
-        assert_eq!(rows, [(new, false, by_ana), (new, true, by_ana)]);
+        assert_eq!(
+            rows,
+            [
+                (new, false, CallerKind::User(bia)),
+                (new, true, CallerKind::User(ana)),
+            ]
+        );
         assert!(!format!("{:?}", told.items).contains("chave-secreta"));
         assert_eq!(newest.items, told.items[..1]);
+    }
+
+    #[sqlx::test]
+    async fn no_flood_of_changes_hides_one(pool: PgPool) {
+        audit::migrate(&pool).await.unwrap();
+        audit::ensure_partitions(pool.clone(), None).await.unwrap();
+        let (company_id, ana) = (Uuid::now_v7(), Uuid::now_v7());
+        let (fraud, noisy) = (Uuid::now_v7(), Uuid::now_v7());
+        let edit = |id, key| (Some(stored(id, "a", true)), stored(id, key, true));
+        let update = PAYMENT_ACCOUNT_UPDATE_ACTION;
+        record(&pool, company_id, ana, update, 900, edit(fraud, "x")).await;
+        for second in 0..150 {
+            record(&pool, company_id, ana, update, second, edit(noisy, "b")).await;
+        }
+        let changes = AuditPaymentAccountChanges::new(pool.clone());
+        let since = Utc::now() - TimeDelta::hours(1);
+
+        let same_account = changes.changed_since(company_id, since, 20).await.unwrap();
+        for second in 0..25 {
+            let other = edit(Uuid::now_v7(), "b");
+            record(&pool, company_id, ana, update, second, other).await;
+        }
+        let many_accounts = changes.changed_since(company_id, since, 20).await.unwrap();
+
+        let ids: Vec<_> = same_account
+            .items
+            .iter()
+            .map(|change| change.account_id)
+            .collect();
+        assert_eq!((ids, same_account.total), (vec![noisy, fraud], 2));
+        assert_eq!((many_accounts.items.len(), many_accounts.total), (20, 27));
     }
 
     #[sqlx::test]
