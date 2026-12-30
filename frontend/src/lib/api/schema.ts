@@ -16098,7 +16098,7 @@ export interface components {
             account_id: string;
             /**
              * Format: uuid
-             * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+             * @description Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
              */
             card_id?: string | null;
             /**
@@ -19284,7 +19284,7 @@ export interface components {
         RegisterSettlementBody: {
             /** Format: uuid */
             account_id: string;
-            /** @description Why there is interest or a discount; up to 10,000 characters, only with one of them */
+            /** @description Why there is interest or a discount; only with one of them */
             adjustment_reason?: string | null;
             /**
              * Format: int64
@@ -19293,7 +19293,7 @@ export interface components {
             amount: number;
             /**
              * Format: uuid
-             * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+             * @description Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
              */
             card_id?: string | null;
             /** @description On a broker's payable only: the commissions this payment settles. `amount` is their sum */
@@ -19502,7 +19502,7 @@ export interface components {
             amount: number;
             /**
              * Format: uuid
-             * @description Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+             * @description Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
              */
             card_id?: string | null;
             /** Format: uuid */
@@ -20113,8 +20113,8 @@ export interface components {
          */
         ReverseMovementBody: {
             /**
-             * @description Only meaningful on a manual reversal: lets its partner lines leave a balance below zero
-             *     (ADR 0031 D1 `OnConfirmation`). Ignored for the company's own stock (never below zero) and
+             * @description Only meaningful on a manual reversal: lets its partner lines leave a balance below zero.
+             *     Ignored for the company's own stock (never below zero) and
              *     for the other reversals. Not honoured for an integration key or an assistant.
              */
             confirm_negative_balance?: boolean;

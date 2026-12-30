@@ -38,7 +38,7 @@ pub struct InputPurchaseItemBody {
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 pub struct PaidFromBody {
     pub account_id: Uuid,
-    /// Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+    /// Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account
     pub card_id: Option<Uuid>,
     /// On a credit card only: in how many bills it falls, one when absent
     #[schema(minimum = 1, maximum = 99, example = 3)]

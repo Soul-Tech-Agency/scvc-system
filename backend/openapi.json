@@ -104472,7 +104472,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account"
+            "description": "Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account"
           },
           "installments": {
             "type": [
@@ -113519,7 +113519,7 @@
               "string",
               "null"
             ],
-            "description": "Why there is interest or a discount; up to 10,000 characters, only with one of them"
+            "description": "Why there is interest or a discount; only with one of them"
           },
           "amount": {
             "type": "integer",
@@ -113532,7 +113532,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account"
+            "description": "Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account"
           },
           "commissions": {
             "type": "array",
@@ -114068,7 +114068,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account"
+            "description": "Paid with this card: `account_id` must be the bank account a debit card debits now, or a credit card's own account"
           },
           "category_id": {
             "type": "string",
@@ -115806,7 +115806,7 @@
         "properties": {
           "confirm_negative_balance": {
             "type": "boolean",
-            "description": "Only meaningful on a manual reversal: lets its partner lines leave a balance below zero\n(ADR 0031 D1 `OnConfirmation`). Ignored for the company's own stock (never below zero) and\nfor the other reversals. Not honoured for an integration key or an assistant."
+            "description": "Only meaningful on a manual reversal: lets its partner lines leave a balance below zero.\nIgnored for the company's own stock (never below zero) and\nfor the other reversals. Not honoured for an integration key or an assistant."
           },
           "reason": {
             "type": [
