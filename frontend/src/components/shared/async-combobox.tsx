@@ -35,6 +35,7 @@ import { SEARCH_DEBOUNCE_MS } from "@/components/shared/search-input";
 import { useDebouncedCallback } from "@/lib/use-debounced-callback";
 import { normalizeSearch } from "@/lib/normalize-search";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { useSpendPressesOutside } from "@/lib/use-spend-presses-outside";
 import { cn } from "@/lib/utils";
 
 export const COMBOBOX_LOAD_ERROR = "Não foi possível carregar. Tentar de novo.";
@@ -197,6 +198,8 @@ export function AsyncCombobox({
       onBlur?.();
     }
   };
+
+  const { field, panel: list } = useSpendPressesOutside(open && isDesktop, () => changeOpen(false));
 
   const choose = (option: ComboboxOption) => {
     onChange(option);
@@ -398,7 +401,12 @@ export function AsyncCombobox({
       <div className={cn("relative min-w-0", fit ? "w-full md:w-auto" : "w-full", className)}>
         <Sheet open={open} onOpenChange={changeOpen}>
           <SheetTrigger asChild>{triggerButton}</SheetTrigger>
-          <SheetContent side="bottom" className="max-h-svh">
+          <SheetContent
+            side="bottom"
+            closesAtOnce
+            onCloseAutoFocus={keepFocusElsewhere}
+            className="max-h-svh"
+          >
             <SheetHeader>
               <SheetTitle>{title}</SheetTitle>
               <SheetDescription className="sr-only">{COMBOBOX_SHEET_DESCRIPTION}</SheetDescription>
@@ -419,12 +427,14 @@ export function AsyncCombobox({
   }
 
   return (
-    <div className={cn("relative min-w-0", fit ? "w-full md:w-auto" : "w-full", className)}>
+    <div ref={field} className={cn("relative min-w-0", fit ? "w-full md:w-auto" : "w-full", className)}>
       <Popover open={open} onOpenChange={changeOpen}>
         <PopoverTrigger asChild>{triggerButton}</PopoverTrigger>
         <PopoverContent
+          ref={list}
           aria-label={title}
           align="start"
+          closesAtOnce
           onCloseAutoFocus={keepFocusElsewhere}
           className="w-(--radix-popover-trigger-width) min-w-72 p-1"
         >
