@@ -19,6 +19,15 @@ pub struct OpenDebt {
     pub open_quantity: i64,
 }
 
+/// A partner's balance above zero, which may pay a debt of the same product in another harvest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartnerBalance {
+    pub product_id: Uuid,
+    pub owner_id: Uuid,
+    pub harvest_id: Option<Uuid>,
+    pub quantity: i64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct OpenDebtFilter {
     pub product_id: Option<Uuid>,
@@ -82,6 +91,23 @@ pub trait GrainDebtRepository: Send + Sync {
         movement: &Movement,
         expected_open_quantity: i64,
         attempt: Option<&Attempt>,
+        records: RecordMovements<'_>,
+    ) -> Result<ChargeOutcome, RepositoryError>;
+
+    /// The balances above zero of these partners.
+    async fn positive_balances(
+        &self,
+        company_id: Uuid,
+        owner_ids: &[Uuid],
+    ) -> Result<Vec<PartnerBalance>, RepositoryError>;
+
+    /// Moves the partner's own grain from the action's source harvest to the
+    /// debt. `Charged` means written; `InsufficientStock` is the source balance.
+    async fn offset(
+        &self,
+        action: &GrainDebtAction,
+        movement: &Movement,
+        expected_open_quantity: i64,
         records: RecordMovements<'_>,
     ) -> Result<ChargeOutcome, RepositoryError>;
 

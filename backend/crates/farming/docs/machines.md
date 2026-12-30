@@ -1,6 +1,6 @@
 # Machines
 
-The farm's machines (user, 2026-12-29, FAZ-32: "Quero que haja sim o cadastro de máquinas"). Only the register is built: no application, expense, or cost center points to a machine yet, and no figure changes because of one.
+The farm's machines (user, 2026-12-29, FAZ-32: "Quero que haja sim o cadastro de máquinas"). An application may name the machine that did it, chosen when it is registered (`docs/applications.md`). No expense or cost center points to a machine yet, and no figure changes because of one.
 
 ## Entity
 
@@ -17,7 +17,7 @@ The farm's machines (user, 2026-12-29, FAZ-32: "Quero que haja sim o cadastro de
 | version | `i64` | concurrency control |
 | created_at | `DateTime<Utc>` | set in `new` |
 
-A machine is never removed: one that is sold or stopped is deactivated, keeps its name, and can be activated again.
+A machine is never removed: one that is sold or stopped is deactivated, keeps its name and its applications, and can be activated again.
 
 ## Usecases
 

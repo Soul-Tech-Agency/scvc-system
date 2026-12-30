@@ -17,6 +17,7 @@ use super::not_charged::{NOT_INTERCOMPANY, PaidSide, check_months, commit, sides
 use crate::application::ports::owner_directory::OwnerDirectory;
 use crate::application::repositories::traits::sharing_repository::DifferingBalance;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::bank_statement::ACCOUNT_READ;
 use crate::application::usecases::period_lock::{first_closed, intercompany_closed};
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::sharing::both_companies;
@@ -111,6 +112,20 @@ pub(super) async fn require_there(
         permission,
         message: message.to_string(),
     })
+}
+
+async fn may_settle_there(
+    owners: &dyn OwnerDirectory,
+    other_company_id: Uuid,
+    user_id: Uuid,
+) -> Result<(), UseCaseError> {
+    for (permission, message) in [
+        ("settlement:create", NOT_ALLOWED_THERE),
+        (ACCOUNT_READ, ACCOUNTS_THERE),
+    ] {
+        require_there(owners, other_company_id, user_id, permission, message).await?;
+    }
+    Ok(())
 }
 
 fn oldest_open(title: &Title) -> Option<&Installment> {
@@ -220,6 +235,7 @@ impl SettleBothSidesUseCase {
     ) -> Result<SettleBothSidesResponse, UseCaseError> {
         let user_id = actor.caller().require_user()?;
         actor.require("settlement:create")?;
+        actor.require(ACCOUNT_READ)?;
         let attempt = attempt_of(actor, request.retry.as_ref())?;
         let outcome = once(
             attempt.as_ref(),
@@ -263,14 +279,7 @@ impl SettleBothSidesUseCase {
             own,
             other,
         } = balance_of(&self.repositories, actor.company_id(), request.title_id).await?;
-        require_there(
-            self.owners.as_ref(),
-            other.company_id,
-            user_id,
-            "settlement:create",
-            NOT_ALLOWED_THERE,
-        )
-        .await?;
+        may_settle_there(self.owners.as_ref(), other.company_id, user_id).await?;
         check_version(&title, Some(request.version))?;
         let mirror = title_of(&self.repositories, other.company_id, other.title_id).await?;
         if title.open_amount() != mirror.open_amount() {
@@ -446,19 +455,7 @@ impl GetBothSidesTermsUseCase {
         actor.require(ACCOUNT_READ)?;
         let Balance { title, other, .. } =
             balance_of(&self.repositories, actor.company_id(), title_id).await?;
-        for (permission, message) in [
-            ("settlement:create", NOT_ALLOWED_THERE),
-            (ACCOUNT_READ, ACCOUNTS_THERE),
-        ] {
-            require_there(
-                self.owners.as_ref(),
-                other.company_id,
-                user_id,
-                permission,
-                message,
-            )
-            .await?;
-        }
+        may_settle_there(self.owners.as_ref(), other.company_id, user_id).await?;
         let mirror = title_of(&self.repositories, other.company_id, other.title_id).await?;
         Ok(BothSidesTerms {
             version: title.version(),

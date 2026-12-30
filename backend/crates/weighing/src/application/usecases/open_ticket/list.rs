@@ -1,0 +1,137 @@
+use std::sync::Arc;
+
+use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
+use uuid::Uuid;
+
+use crate::application::repositories::traits::open_ticket_repository::{
+    OpenTicketEntry, OpenTicketRepository,
+};
+
+pub struct ListOpenTicketsRequest {
+    pub scale_id: Option<Uuid>,
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+}
+
+pub struct ListOpenTicketsResponse {
+    pub data: Vec<OpenTicketEntry>,
+    pub meta: PageMeta,
+}
+
+pub struct ListOpenTicketsUseCase {
+    open_ticket_repository: Arc<dyn OpenTicketRepository>,
+}
+
+impl ListOpenTicketsUseCase {
+    pub fn new(open_ticket_repository: Arc<dyn OpenTicketRepository>) -> Self {
+        Self {
+            open_ticket_repository,
+        }
+    }
+
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        request: ListOpenTicketsRequest,
+    ) -> Result<ListOpenTicketsResponse, UseCaseError> {
+        actor.require("ticket:read")?;
+        let page = PageRequest::new(request.page, request.per_page)?;
+
+        let entries = self
+            .open_ticket_repository
+            .list(actor.company_id(), request.scale_id, &page)
+            .await?;
+        Ok(ListOpenTicketsResponse {
+            data: entries.items,
+            meta: PageMeta::new(&page, entries.total),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::application::usecases::fixtures::{World, member, moment, owner};
+    use crate::enterprise::value_objects::open_ticket::{OpenTicket, OpenTicketDraft};
+
+    fn all() -> ListOpenTicketsRequest {
+        ListOpenTicketsRequest {
+            scale_id: None,
+            page: None,
+            per_page: None,
+        }
+    }
+
+    fn open(external_id: &str, first_weighing_at: Option<&str>) -> OpenTicket {
+        OpenTicket::new(OpenTicketDraft {
+            external_id: external_id.to_string(),
+            situation: "weighing".to_string(),
+            first_weighing_at: first_weighing_at.map(moment),
+            ..OpenTicketDraft::default()
+        })
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn lists_the_oldest_first_without_the_ones_already_registered() {
+        let world = World::new();
+        world.import(&owner(world.company_id)).await;
+        let registered = world.request().external_id;
+        world
+            .store
+            .replace(
+                world.company_id,
+                world.scale.id(),
+                &[
+                    open("no-time", None),
+                    open("late", Some("2026-10-13T15:00:00-03:00")),
+                    open(&registered, Some("2026-10-13T13:00:00-03:00")),
+                    open("early", Some("2026-10-13T14:00:00-03:00")),
+                ],
+                Utc::now(),
+            )
+            .await
+            .unwrap();
+
+        let listed = ListOpenTicketsUseCase::new(world.store.clone())
+            .handle(&member(world.company_id, &["ticket:read"]), all())
+            .await
+            .unwrap();
+
+        let ids: Vec<&str> = listed
+            .data
+            .iter()
+            .map(|entry| entry.ticket.external_id.as_str())
+            .collect();
+        assert_eq!(ids, ["early", "late", "no-time"]);
+        assert_eq!(listed.meta.total, 3);
+    }
+
+    #[tokio::test]
+    async fn requires_ticket_read_and_shows_only_the_company() {
+        let world = World::new();
+        world
+            .store
+            .replace(
+                world.company_id,
+                world.scale.id(),
+                &[open("1", None)],
+                Utc::now(),
+            )
+            .await
+            .unwrap();
+        let usecase = ListOpenTicketsUseCase::new(world.store.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(&member(world.company_id, &["scale:read"]), all())
+                .await,
+            Err(UseCaseError::Forbidden("ticket:read"))
+        ));
+        let other = usecase.handle(&owner(Uuid::now_v7()), all()).await.unwrap();
+        assert!(other.data.is_empty());
+        assert_eq!(other.meta.total, 0);
+    }
+}

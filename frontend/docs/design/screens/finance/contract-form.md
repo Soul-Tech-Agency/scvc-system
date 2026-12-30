@@ -174,9 +174,9 @@ One function builds the sentence of the form's last alert, the line on the contr
 | Compra | Fixo | A prazo, dias | "Cada compra é paga {N} dias depois dela." |
 | Compra | Fixo | A prazo, data | "Cada compra é paga em {data}." |
 | Compra | Fixo | Sobre rodas | "Cada compra é paga no dia dela." |
-| Compra | A fixar | Por fixação | "Cada fixação é uma compra, ao preço da lousa do momento mais {adicional} por saca, paga {N} dias depois dela." |
-| Compra | A fixar | Sobre rodas | "Cada compra é feita ao preço da lousa do momento mais {adicional} por saca e paga no dia dela." |
-| Compra | A fixar | A prazo | "Cada compra é feita ao preço da lousa do momento mais {adicional} por saca e paga {N} dias depois dela" (data: "paga em {data}") |
+| Compra | A fixar | Por fixação | "Cada fixação é uma compra, ao preço da última lousa lançada mais {adicional} por saca, paga {N} dias depois dela." |
+| Compra | A fixar | Sobre rodas | "Cada compra é feita ao preço da última lousa lançada mais {adicional} por saca e paga no dia dela." |
+| Compra | A fixar | A prazo | "Cada compra é feita ao preço da última lousa lançada mais {adicional} por saca e paga {N} dias depois dela" (data: "paga em {data}") |
 | Venda | Fixo | A prazo, dias | "Cada venda é cobrada {N} dias depois dela." |
 | Venda | Fixo | A prazo, data | "Cada venda é cobrada em {data}." |
 | Venda | Fixo | Sobre rodas | "Cada venda é cobrada no dia dela." |

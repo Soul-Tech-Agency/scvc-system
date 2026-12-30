@@ -1524,8 +1524,8 @@ impl Assistant {
         ))
     }
 
-    /// Without a time, the end of the day's lousa is promised only when it gives the price: not
-    /// with an entry named, nor with a contract that is fixed or can't be read.
+    /// Without a time, the last lousa is promised only when it gives the price: not with an entry
+    /// named or a price typed, nor with a contract that is fixed or can't be read.
     async fn purchase_moment_line(
         &self,
         identity: &Identity,
@@ -1541,9 +1541,10 @@ impl Assistant {
                     .to_string(),
             );
         }
-        if ["spot_price", "contract"]
-            .iter()
-            .any(|price| !body[price]["board_price_id"].is_null())
+        if !body["price_per_sack"].is_null()
+            || ["spot_price", "contract"]
+                .iter()
+                .any(|price| !body[price]["board_price_id"].is_null())
         {
             return None;
         }
@@ -1557,7 +1558,7 @@ impl Assistant {
                 return None;
             }
         }
-        Some("Sem hora: vale a lousa do fim do dia.".to_owned())
+        Some("Sem hora: vale a última lousa lançada.".to_owned())
     }
 
     /// AC-3b's fallback line, naming the producer when the partner's name

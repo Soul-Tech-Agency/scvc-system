@@ -18,7 +18,7 @@
 - **`lowest_balance`** and **`lowest_on`**: the lowest end of day from today to `to`, today's balance included, whatever the `group`.
 - **`overdue`**: due before today, in no balance. The screen adds it with two switches: what is to pay starts on, what is to receive starts off (FIN-Q2's recommendation, the user still has to confirm).
 - **`undone`** ("Conta de operação desfeita"): the open part, of any due date, of titles whose origin is canceled or reversed (purchase, sale or its allocation, withdrawal, input purchase and its carrier's freight, service statement, waiver shortfall charge). In no other figure. It leaves when FIN-S1 and FIN-S2 correct those titles.
-- **`pending`** ("Ainda sem valor ou data"): how many, never a value: purchases and sales without a price, and open contracts still with a quantity or a value to deliver (sale) or to receive (purchase). Each is `null` without `purchase:read`, `sale:read` or `contract:read`.
+- **`pending`** ("Ainda sem valor ou data"): how many, never a value: purchases and sales without a price, and open contracts still with a quantity or a value to deliver (sale) or to receive (purchase). A contract whose missing part was accepted by "Tolerar diferença" is out of the count while no more than that is missing; its tolerated percentage alone doesn't take it out, and its open bills count as any other (user, 2026-12-29). Each is `null` without `purchase:read`, `sale:read` or `contract:read`.
 - Reversed ("Estornada") and "Não cobrado" amounts are settled, so they are never open. A scheduled salary counts when it has its title.
 
 ## Payroll

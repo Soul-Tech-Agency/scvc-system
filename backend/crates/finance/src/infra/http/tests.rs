@@ -1198,14 +1198,13 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
             })),
         )
         .await;
-    let (missing, missing_code) = api
-        .error(
-            Method::POST,
+    let earlier = api
+        .created(
             "/purchases",
-            Some(json!({
+            json!({
                 "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
                 "quantity": SACK, "purchased_on": "2026-03-01", "spot_price": {}
-            })),
+            }),
         )
         .await;
 
@@ -1236,10 +1235,7 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
             "negative_balance_unconfirmed"
         )
     );
-    assert_eq!(
-        (missing, missing_code.as_str()),
-        (StatusCode::UNPROCESSABLE_ENTITY, "board_price_missing")
-    );
+    assert_eq!(earlier["items"][0]["price_per_sack"], 13_000);
     assert!(
         outbox_types(&pool)
             .await
@@ -1272,10 +1268,10 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
         800 * SACK,
     );
     let lousa = |effective_at: &str, price: i64| json!({ "product_id": api.soybean, "effective_at": effective_at, "price_per_sack": price });
-    let morning = api
-        .created("/board-prices", lousa("2026-03-10T08:00:00-03:00", 12_000))
+    api.created("/board-prices", lousa("2026-03-10T08:00:00-03:00", 12_000))
         .await;
-    api.created("/board-prices", lousa("2026-03-10T14:00:00-03:00", 12_150))
+    let last = api
+        .created("/board-prices", lousa("2026-03-10T14:00:00-03:00", 12_150))
         .await;
     let body = |purchased_at: Value| {
         json!({
@@ -1296,7 +1292,7 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
     unpriced.as_object_mut().unwrap().remove("spot_price");
     let waiting = api.created("/purchases", unpriced).await;
 
-    assert_eq!(eleven["items"][0]["price_per_sack"], 12_100);
+    assert_eq!(eleven["items"][0]["price_per_sack"], 12_250);
     assert_eq!(eleven["purchased_on"], "2026-03-10");
     assert_eq!(eleven["purchased_at"], "2026-03-10T14:00:00Z");
     assert_eq!(two["items"][0]["price_per_sack"], 12_250);
@@ -1342,8 +1338,7 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
         );
     }
 
-    let ten = api
-        .created("/board-prices", lousa("2026-03-10T10:00:00-03:00", 12_500))
+    api.created("/board-prices", lousa("2026-03-10T10:00:00-03:00", 12_500))
         .await;
     let priced = api
         .ok(
@@ -1352,13 +1347,13 @@ async fn a_purchase_takes_its_moment_and_its_price_never_follows_a_later_entry(p
             Some(json!({ "spot_price": { "premium": 100 } })),
         )
         .await;
-    assert_eq!(priced["data"]["items"][0]["board_price_id"], ten["id"]);
+    assert_eq!(priced["data"]["items"][0]["board_price_id"], last["id"]);
     assert_eq!(priced["data"]["purchased_at"], "2026-03-10T14:00:00Z");
     let kept = api
         .ok(Method::GET, &format!("/purchases/{}", id(&eleven)), None)
         .await;
-    assert_eq!(kept["data"]["items"][0]["price_per_sack"], 12_100);
-    assert_eq!(kept["data"]["items"][0]["board_price_id"], morning["id"]);
+    assert_eq!(kept["data"]["items"][0]["price_per_sack"], 12_250);
+    assert_eq!(kept["data"]["items"][0]["board_price_id"], last["id"]);
     let listed = api.ok(Method::GET, "/purchases", None).await;
     assert_eq!(listed["meta"]["total"], count);
     let moments: Vec<bool> = listed["data"]

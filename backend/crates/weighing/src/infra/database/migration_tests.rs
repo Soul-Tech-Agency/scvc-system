@@ -2008,3 +2008,33 @@ async fn a_ticket_registered_before_the_single_discount_warning_is_never_warned_
     assert!(!stored.warns_single_discount());
     assert!(!stored.single_discount_waits());
 }
+
+const OPEN_TICKETS_VERSION: i64 = 20270131100000;
+
+#[sqlx::test(migrations = false)]
+async fn the_open_tickets_table_is_additive_and_leaves_with_its_migration(pool: PgPool) {
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    pg.import(pg.request()).await;
+    let tickets = "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id";
+    let scales = "SELECT to_jsonb(s)::text FROM weighing.scales s ORDER BY id";
+    let before = (rows(&pool, tickets).await, rows(&pool, scales).await);
+    let table = "SELECT coalesce(to_regclass('weighing.open_tickets')::text, 'none')";
+    assert_eq!(rows(&pool, table).await, ["weighing.open_tickets"]);
+
+    sqlx::migrate!()
+        .undo(&pool, OPEN_TICKETS_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(rows(&pool, table).await, ["none"]);
+    crate::migrate(&pool).await.unwrap();
+
+    let after = (rows(&pool, tickets).await, rows(&pool, scales).await);
+    assert_eq!(after, before);
+    let open: i64 = sqlx::query_scalar("SELECT count(*) FROM weighing.open_tickets")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(open, 0);
+}

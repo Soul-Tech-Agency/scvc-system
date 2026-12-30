@@ -16,6 +16,7 @@ import {
   DISPERSE_ID,
   LOAD_ERROR,
   PLANTING_ID,
+  aMachine,
   aPlanting,
   anApplication,
   disperseBalance,
@@ -25,6 +26,7 @@ import {
   renderPage,
   serveBalances,
   serveHarvests,
+  serveMachines,
   servePlantings,
   serveProducts,
   somePlantingCosts,
@@ -66,6 +68,7 @@ beforeEach(() => {
   servePlantings();
   serveProducts();
   serveBalances([disperseBalance]);
+  serveMachines([]);
 });
 
 describe("ApplicationFormPage", () => {
@@ -152,6 +155,32 @@ describe("ApplicationFormPage", () => {
     await choose("Produto do item 1", "Disperse");
     await userEvent.type(screen.getByRole("textbox", { name: "Dose do item 1" }), "100");
     expect(await screen.findByText("Dose por bomba: 1 L")).toBeInTheDocument();
+  });
+
+  it("sends the machine chosen among the active ones", async () => {
+    const machine = aMachine();
+    const served = serveMachines([machine]);
+    const bodies = serveRegister();
+    renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}&etapa=1` });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Talhão" })).toHaveTextContent("Talhão A"));
+    await userEvent.click(screen.getByRole("button", { name: /Mais detalhes/ }));
+    await screen.findByRole("combobox", { name: /^Máquina/ });
+    await choose("Máquina (opcional)", "Trator azul");
+    expect(served.queries[0]?.get("active")).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await choose("Produto do item 1", "Disperse");
+    await userEvent.type(screen.getByRole("textbox", { name: "Dose do item 1" }), "100");
+    await userEvent.click(screen.getByRole("button", { name: "Registrar aplicação" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ machine_id: machine.id });
+  });
+
+  it("asks no machine of a farm without one", async () => {
+    renderPage(<ApplicationFormPage />, { searchParams: `?plantio=${PLANTING_ID}&etapa=1` });
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Talhão" })).toHaveTextContent("Talhão A"));
+    await userEvent.click(screen.getByRole("button", { name: /Mais detalhes/ }));
+    expect(screen.getByRole("combobox", { name: "Operação (opcional)" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /^Máquina/ })).not.toBeInTheDocument();
   });
 
   it("puts the stock refusal under the product's quantity and writes nothing (AC-13)", async () => {

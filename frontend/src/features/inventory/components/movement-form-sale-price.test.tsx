@@ -26,7 +26,7 @@ vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
 const PRICE_LINE =
-  "O financeiro cobra a última lousa lançada mais R$ 15,00 por saca. Se não houver nenhuma lousa, a venda espera até a lousa ser lançada.";
+  "O financeiro cobra a última lousa lançada mais R$ 15,00 por saca. Se não houver nenhuma lousa, a venda fica sem preço: abra a venda e informe o preço.";
 
 const SETTINGS_LINK = "Ver as configurações (abre em outra aba)";
 

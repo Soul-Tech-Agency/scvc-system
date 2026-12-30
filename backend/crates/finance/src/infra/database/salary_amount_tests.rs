@@ -591,11 +591,20 @@ async fn an_advance_comes_off_the_salary_and_staff_still_reads_the_gross(pool: P
         SalaryLine::new("INSS", SalaryLineKind::Deduct, 25_000, Some("guia")).unwrap(),
         SalaryLine::new("Hora extra", SalaryLineKind::Add, 10_000, None).unwrap(),
     ];
+    let version = pg
+        .repositories
+        .employee_payments
+        .find(pg.company_id, salary_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .version();
     SetSalaryLinesUseCase::new(pg.repositories.clone(), pg.ports.clone())
         .handle(
             &pg.clerk,
             SetSalaryLinesRequest {
                 id: salary_id,
+                version,
                 lines: lines
                     .iter()
                     .map(|line| SalaryLineRequest {

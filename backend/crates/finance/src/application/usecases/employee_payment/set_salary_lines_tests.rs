@@ -1,13 +1,16 @@
 //! FOL F3 with the fakes: what adds to and what is taken off a month's automatic salary.
 
-use shared_kernel::{DomainError, UseCaseError};
+use shared_kernel::{DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::salary_advances_tests::{launch, pay_part, raise, salary, taken};
+use super::salary_advances_tests::{cancel, deduct, launch, pay_part, raise, salary, taken};
 use super::scheduled_salary::ChangeScheduledSalaryAmountOutcome;
 use super::set_salary_lines::{SalaryLineRequest, SetSalaryLinesRequest, SetSalaryLinesUseCase};
 use super::tests::recorded;
 use crate::application::usecases::fixtures::Kit;
+use crate::application::usecases::settlement::remove::{
+    RemoveSettlementRequest, RemoveSettlementUseCase,
+};
 use crate::enterprise::entities::employee_payment::EmployeePayment;
 
 const WRITER: [&str; 2] = ["employee_payment:create", "employee_payment:read"];
@@ -27,8 +30,32 @@ async fn set(
     id: Uuid,
     lines: Vec<SalaryLineRequest>,
 ) -> Result<EmployeePayment, UseCaseError> {
+    let version = version(kit, id);
+    set_over(kit, granted, id, version, lines).await
+}
+
+fn version(kit: &Kit, id: Uuid) -> i64 {
+    kit.store
+        .state()
+        .employee_payments
+        .iter()
+        .find(|payment| payment.id() == id)
+        .map(EmployeePayment::version)
+        .unwrap_or_default()
+}
+
+async fn set_over(
+    kit: &Kit,
+    granted: &[&str],
+    id: Uuid,
+    version: i64,
+    lines: Vec<SalaryLineRequest>,
+) -> Result<EmployeePayment, UseCaseError> {
     SetSalaryLinesUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(&kit.member(granted), SetSalaryLinesRequest { id, lines })
+        .handle(
+            &kit.member(granted),
+            SetSalaryLinesRequest { id, version, lines },
+        )
         .await
         .map(|response| response.data)
 }
@@ -130,6 +157,73 @@ async fn a_salary_with_a_settlement_never_changes() {
     let refused = set(&kit, &WRITER, id, vec![line("INSS", "deduct", 25_000)]).await;
 
     assert!(matches!(refused, Err(UseCaseError::Domain(_))));
+    assert_eq!(salary(&kit, id), (300_000, 300_000, 300_000));
+}
+
+#[tokio::test]
+async fn lines_typed_over_an_older_version_are_refused() {
+    let kit = Kit::new();
+    let (_, id) = launch(&kit, kit.employee("José")).await;
+    let seen = version(&kit, id);
+    set_over(
+        &kit,
+        &WRITER,
+        id,
+        seen,
+        vec![line("INSS", "deduct", 25_000)],
+    )
+    .await
+    .unwrap();
+
+    let refused = set_over(&kit, &WRITER, id, seen, vec![line("Bônus", "add", 10_000)]).await;
+
+    assert!(matches!(
+        refused,
+        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+    ));
+    assert_eq!(salary(&kit, id), (275_000, 300_000, 275_000));
+}
+
+/// The advance was canceled while the salary had a payment, and the payment was reversed.
+async fn with_an_old_deduction(kit: &Kit) -> Uuid {
+    let jose = kit.employee("José");
+    let (_, id) = launch(kit, jose).await;
+    let advance = recorded(kit, jose, "advance", "2026-11", 50_000).await;
+    pay_part(kit, id).await;
+    cancel(kit, advance.id()).await;
+    assert!(set(kit, &WRITER, id, Vec::new()).await.is_err());
+    assert_eq!(salary(kit, id), (250_000, 300_000, 250_000));
+    let settlement = kit.store.state().settlements[0].id();
+    RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+        .handle(
+            &kit.owner(),
+            RemoveSettlementRequest {
+                id: settlement,
+                reason: "Baixa errada".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+    id
+}
+
+#[tokio::test]
+async fn saving_the_same_lines_takes_an_old_deduction_back() {
+    let kit = Kit::new();
+    let id = with_an_old_deduction(&kit).await;
+
+    set(&kit, &WRITER, id, Vec::new()).await.unwrap();
+
+    assert_eq!(salary(&kit, id), (300_000, 300_000, 300_000));
+}
+
+#[tokio::test]
+async fn deducting_the_advances_takes_an_old_deduction_back() {
+    let kit = Kit::new();
+    let id = with_an_old_deduction(&kit).await;
+
+    deduct(&kit, &WRITER, id).await.unwrap();
+
     assert_eq!(salary(&kit, id), (300_000, 300_000, 300_000));
 }
 

@@ -14,7 +14,7 @@ What the company pays each employee, recorded as it is paid. Decided by the user
   - The salary keeps its gross in `gross_amount` (`NULL` while nothing is deducted) and its `amount`, and its payable's, is what is left to pay; the advance keeps the salary it came off and how much (`deducted_from`, `deducted_amount`). So the month's total expense is the same: R$ 500,00 of advance and R$ 2.500,00 of salary are the R$ 3.000,00.
   - Recording the advance deducts it in the same transaction; one recorded before the launch is deducted at the launch. A raise, a retry or a redelivered event brings the gross from `staff` and the deductions are computed again from it, never twice.
   - Canceling the advance gives it back while the salary's payable has no settlement.
-  - **A salary with any settlement never changes**: the advance is only recorded, and the screens show the amount to settle by hand. An advance canceled after the salary was paid doesn't change it either.
+  - **A salary with any settlement never changes**: the advance is only recorded, and the screens show the amount to settle by hand. An advance canceled after the salary was paid doesn't change it either; if that payment is reversed, saving the salary's lines or `deduct-advances` takes the old deduction back.
   - At least one cent is left on the salary. What an advance passes of it isn't deducted and never goes to another month: the payment shows the excess, to be decided with the employee.
   - A manual Salário is paid as it was typed; its month's advances aren't deducted from it.
   - A salary launched before this rule isn't rewritten: it shows `undeducted_advances`, and `deduct-advances` takes them off, one salary at a time.
@@ -75,13 +75,13 @@ What the company pays each employee, recorded as it is paid. Decided by the user
 | get / list | owner or `employee_payment:read` | filters: `employee_id`, `kind`, `status`, `origin`, and a range of months (`from_month`, `to_month`, as `yyyy-mm`); ordered by `reference_month DESC, created_at DESC, id DESC`; `meta.totals.amount` is the sum of the filtered payments `Registered` |
 | summary | owner or `employee_payment:read` | `EmployeePaymentSummaryUseCase`: for a range of months (both required), each employee and month as `{ employee_id, employee_name, month, total, by_kind: { <kind>: amount }, days }`, of the payments `Registered`; `days` is the sum of its `DailyWage` payments' days (a decimal, `0` when none), ordered by month, then name |
 | deduct_advances | owner or `employee_payment:create` with `employee_payment:read` | `DeductAdvancesUseCase`: takes the month's advances still not deducted off a registered automatic salary with no settlement (`title_has_settlements`) |
-| set_salary_lines | owner or `employee_payment:create` with `employee_payment:read` | `SetSalaryLinesUseCase`: replaces every line of a registered automatic salary with no settlement; the last one to save wins, and the audit has the lines before and after |
+| set_salary_lines | owner or `employee_payment:create` with `employee_payment:read` | `SetSalaryLinesUseCase`: replaces every line of a registered automatic salary with no settlement; it takes the `version` the lines were typed over and answers 409 `conflict` when the payment changed since, saving nothing; the audit has the lines before and after |
 | cancel | owner or `employee_payment:delete` | `CancelEmployeePaymentUseCase`: only while its payable has no settlement (`title_has_settlements`); the payment becomes `Canceled` and its payable is removed, in one transaction |
 | update / remove / purge | — | not exposed: see Employee payments |
 
 ## Routes
 
-The standard routes `/employee-payments` (register, get, list), plus `POST /employee-payments/{id}/cancel`, `POST /employee-payments/{id}/deduct-advances`, `PUT /employee-payments/{id}/salary-lines` (`{ lines: [{ name, kind, amount, notes }] }`) and `GET /employee-payments/summary?from_month=&to_month=`.
+The standard routes `/employee-payments` (register, get, list), plus `POST /employee-payments/{id}/cancel`, `POST /employee-payments/{id}/deduct-advances`, `PUT /employee-payments/{id}/salary-lines` (`{ version, lines: [{ name, kind, amount, notes }] }`) and `GET /employee-payments/summary?from_month=&to_month=`.
 
 - `POST /employee-payments` takes `employee_id`, `kind`, `reference_month` (`yyyy-mm`), `amount`, `days` (only for `daily_wage`, as a decimal: `4.5`), `category_id`, `notes`, and either `due_on` or `paid_from: { account_id, settled_on }`. Both, or neither, answers 422 `invalid` on `due_on`.
 - `POST /employee-payments` takes an optional `Idempotency-Key`, as `POST /titles` does (`docs/titles-and-settlements.md`, Routes): 200 for the same key and body again, with no other payable, settlement, action or cancelation of an automatic Salário. A caller with `employee_payment:read` gets the payable's fields as they are now, and `salary_duplicate` with `outcome: warning` while an automatic launch of that month still stands (`null` otherwise; the launches the first request canceled show in the list). Without it, `salary_duplicate` and the payable's fields are `null`. A payment canceled since answers `idempotency_record_removed`.
@@ -94,7 +94,7 @@ The standard routes `/employee-payments` (register, get, list), plus `POST /empl
 | `partner_not_employee` | 422 | Esta pessoa não está cadastrada como funcionário. | `register` with a partner without the type `Employee` |
 | `not_scheduled_salary` | 422 | Só o salário lançado automaticamente tem o vale descontado. / Só o salário lançado automaticamente tem acréscimos e descontos. | `deduct-advances` / `salary-lines` on another payment, or on a canceled one |
 | `salary_deductions_exceed` | 422 | Os descontos passam em R$ 100,00 do que há para pagar. Pelo menos R$ 0,01 precisa sobrar. | `salary-lines` that leave less than one cent |
-| `no_advance_to_deduct` | 422 | Não há vale deste mês para descontar. | `deduct-advances` with nothing left to deduct |
+| `no_advance_to_deduct` | 422 | Não há vale deste mês para descontar. | `deduct-advances` with nothing left to deduct and the amount already right |
 
 An amount of 0 or less, a missing kind or month, or a month that isn't `yyyy-mm`, answers 422 `invalid` on that field; a `Diária` without `days`, with days not a multiple of 0.5 or outside 0.5 to 31, or `days` on another type, 422 `invalid` on `days` ("Informe os dias pagos, em dias ou meios dias, só para Diária."); an `Income` category, `category_kind_mismatch`; a canceled payment canceled again, `invalid` on `status` ("Este pagamento já foi cancelado.").
 

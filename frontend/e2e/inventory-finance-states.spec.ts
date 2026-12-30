@@ -388,7 +388,7 @@ const dieselForm = {
 };
 
 const SALE_ROUTE = "/estoque/movimentos/novo?tipo=transfer";
-const PRICE = "O financeiro cobra a lousa em vigor mais R$ 15,00 por saca.";
+const PRICE = "O financeiro cobra a última lousa lançada mais R$ 15,00 por saca.";
 
 test.describe("Venda no registro de movimento, estados", () => {
   test("shows a skeleton while the settings load and the line after, accessible at every width", { tag: "@visual" }, async ({
@@ -572,7 +572,7 @@ test.describe("Venda no registro de movimento, só com o teclado", () => {
     await expect(link).toBeVisible();
     await tabTo(page, buyer);
     await expect(buyer).toHaveAccessibleDescription(
-      /^O financeiro cobra a lousa em vigor mais R\$\s15,00 por saca\. .* Ver as configurações \(abre em outra aba\)$/,
+      /^O financeiro cobra a última lousa lançada mais R\$\s15,00 por saca\. .* Ver as configurações \(abre em outra aba\)$/,
     );
     await page.keyboard.press("Tab");
     await expect(link).toBeFocused();

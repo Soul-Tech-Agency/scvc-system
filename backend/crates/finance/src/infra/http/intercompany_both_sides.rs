@@ -179,7 +179,7 @@ pub struct DifferingBalanceListBody {
         (status = 201, description = "Both companies in one commit: the money leaves an account of who owes and enters an account of who receives, and each title is settled by the same amount", body = SettledBothSidesBody),
         (status = 400, description = "Malformed request or `Idempotency-Key`, or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Without `settlement:create` in either company, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Without `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such title in the company, its payment was reversed, or no such account in its company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Either title changed since `version` or at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "`invalid` on `amount`, `settled_on`, `account_id` or `other_account_id` (a credit card); `intercompany_settlement_titles` (not a balance between two companies); `intercompany_payment_side_purged` (the other company's data was erased); `intercompany_sides_differ` (what is open differs between the companies: nothing is adjusted); `settlement_exceeds_installment`; `period_closed` (closed in either company, named); `idempotency_key_reused` or `idempotency_record_removed`", body = ErrorBody),

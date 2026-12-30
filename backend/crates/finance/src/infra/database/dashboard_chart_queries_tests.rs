@@ -1981,7 +1981,8 @@ async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_i
         payable(energy, 1).await,
     );
     let half_paid = [("2026-01-10", 700, 500), ("2026-05-10", 900, 900)];
-    let undone_freight = title(&pool, company_id, "payable", energy, &half_paid).await;
+    let forgiven = [("2026-01-10", 700, 700), ("2026-05-10", 900, 900)];
+    let undone_freight = title(&pool, company_id, "payable", energy, &forgiven).await;
     let undone_inputs = title(&pool, company_id, "payable", energy, &half_paid).await;
     run(
         &pool,
@@ -2021,6 +2022,42 @@ async fn the_general_expenses_are_the_periods_own_without_a_plantio_payroll_or_i
         ),
     )
     .await;
+    run(
+        &pool,
+        "DO $$ DECLARE name text; BEGIN
+           FOR name IN SELECT conname FROM pg_constraint
+             WHERE conrelid = 'finance.offsets'::regclass AND contype = 'c'
+           LOOP EXECUTE format('ALTER TABLE finance.offsets DROP CONSTRAINT %I', name);
+           END LOOP; END $$",
+    )
+    .await;
+    for (purpose, amount, undone_at) in [
+        ("creditor_forgave", 110, "NULL"),
+        ("not_charged", 50, "NULL"),
+        ("intercompany_not_charged", 30, "NULL"),
+        ("reversal", 10, "NULL"),
+        ("creditor_forgave", 300, "now()"),
+    ] {
+        run(
+            &pool,
+            &format!(
+                "SET session_replication_role = replica;
+                 WITH offset_row AS (
+                   INSERT INTO finance.offsets
+                     (id, company_id, amount, settled_on, created_at, deleted_at, purpose)
+                   VALUES (gen_random_uuid(), '{company_id}', {amount}, '2026-01-20', now(),
+                           {undone_at}, '{purpose}')
+                   RETURNING id)
+                 INSERT INTO finance.settlements
+                   (id, company_id, title_id, installment_number, amount, interest, discount,
+                    settled_on, created_at, deleted_at, kind, offset_id)
+                 SELECT gen_random_uuid(), '{company_id}', '{undone_freight}', 1, {amount}, 0, 0,
+                        '2026-01-20', now(), {undone_at}, 'offset', id FROM offset_row;
+                 SET session_replication_role = origin;"
+            ),
+        )
+        .await;
+    }
     let (from, to) = (date("2025-09-01"), date("2026-04-30"));
 
     let found = find_general_expenses(&pool, company_id, from, to)

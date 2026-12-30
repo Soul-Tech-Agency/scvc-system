@@ -198,7 +198,7 @@ const priceShape = {
   boardPriceSince: z.string().nullable(),
   boardPriceUnread: z.boolean().optional(),
   premium: z.custom<NumberFieldValue>(),
-  price: z.custom<NumberFieldValue | undefined>(),
+  price: z.custom<NumberFieldValue>().optional(),
   contract: z.string().nullable(),
   contractPricing: z.custom<Pricing | null>(),
   contractPrice: z.number().nullable(),

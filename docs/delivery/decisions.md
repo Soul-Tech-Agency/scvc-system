@@ -1750,5 +1750,19 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 
 - **A register** in "Lavoura", with the name, the type, an optional plate or serial number, and active or not. A machine is deactivated, never deleted.
 - It uses the talhões' permissions (`field:*`), as the propriedades do.
-- The machine on an application, the expenses per machine, and the tie with the payroll's cost center are not built.
+- An application may name the machine that did it, chosen when it is registered. The talhão's cost does not change, and the earlier applications stay without one.
+- The expenses per machine and the tie with the payroll's cost center are not built.
 - Canonical doc: `backend/crates/farming/docs/machines.md`.
+
+## 2026-12-29: the colheita from the cerealista's ticket (FAZ-20, user)
+
+- In "Registrar colheita", a farm linked to a cerealista can pick one of its own tickets there: it fills the date, the code, and the weights, and nothing is saved before the person confirms.
+- The person needs access to both companies (`ticket:read` in the cerealista). Integration keys and the assistant are refused. Only the farm's own tickets are read, without other producers, prices, or drivers.
+- A ticket already in another colheita asks for a confirmation, and its weight may be split between talhões. A ticket corrected later only marks the colheita.
+- Canonical doc: `backend/crates/farming/docs/harvest-records.md`.
+
+## 2026-12-29: "Abater com o saldo" is the owner's decision (SOC-P5, user)
+
+- The owner is asked, per debt: only the owner, in person, offsets a grain debt with another harvest's balance, and only the owner reverses it. Other people see the debt and that the owner decides.
+- Replaces Q-31 (estoque) (a) of 2026-12-15 and the last sentence of AC-14a (`movement:create` was enough).
+- Canonical doc: `backend/crates/inventory/docs/stock-balances.md`.

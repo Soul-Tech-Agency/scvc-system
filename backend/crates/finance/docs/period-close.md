@@ -258,7 +258,7 @@ An intercompany payment, or its reversal, is refused when the offering company's
 | Rule | |
 |---|---|
 | Who | the owner only |
-| Reason (Q-18) | required, trimmed, 10 to 200 characters, no control characters |
+| Reason (Q-18) | required, trimmed, 10 to 200 characters, no control characters; the database already takes up to 5,000 (`20270209100000`), for the release after it |
 | Account | marks the close reopened (who, when, reason; never deleted), reopens every later closed month of that account (Q-7), and, if M or a later month that required the account was a closed month, reopens it in the same commit |
 | Month alone (Q-9b, Q-28 (fech.)) | "Reabrir mês" reopens only M's month lock (what it covers today: What the closed month locks today); its accounts and every later month stay closed. While M is open, its stock and Funrural may change, and with them the cumulative positions shown for later closed months (stock balance on a date, Funrural to date); later months' own records stay locked. The dialog says so: "Os meses seguintes continuam fechados, mas o saldo de estoque e o Funrural acumulado que eles mostram podem mudar enquanto este mês estiver reaberto." (farm: "Os meses seguintes continuam fechados, mas o saldo de estoque que eles mostram pode mudar enquanto este mês estiver reaberto."; approved by the Maestro under the user's delegation of 2026-12-19) |
 | Told (user, 2026-12-29, replaces Q-14 and AC-36) | the other owners see every reopen, of an account or of the month alone, in the system's bell with sound, with who and the reason. No e-mail and no WhatsApp |

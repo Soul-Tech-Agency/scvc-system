@@ -8,7 +8,9 @@ use uuid::Uuid;
 
 use super::document_repository::is_payroll_payment;
 use super::expense_refunds::{expense_refunds, is_payroll_refund, refunded_by_category};
-use super::figure_rules::{is_outside, is_own_category, is_payroll_title, reversed_shares};
+use super::figure_rules::{
+    is_charged, is_outside, is_own_category, is_payroll_title, reversed_shares,
+};
 use super::sale_repository::{SaleRow, assemble};
 use crate::application::queries::board_price::BoardPriceInEffect;
 use crate::application::queries::category::{CategoryExpense, CategorySummary};
@@ -459,7 +461,14 @@ pub async fn find_general_expenses(
          FROM (
            SELECT t.category_id,
                   CASE WHEN EXISTS (SELECT 1 FROM input_titles n WHERE n.id = t.id)
-                       THEN i.settled ELSE i.amount END AS amount
+                       THEN i.settled - COALESCE((
+                         SELECT SUM(s.amount) FROM finance.settlements s
+                         JOIN finance.offsets o ON o.id = s.offset_id
+                         WHERE s.title_id = i.title_id AND s.installment_number = i.number
+                           AND s.deleted_at IS NULL AND NOT (",
+        is_charged!(),
+        ")), 0)
+                       ELSE i.amount END AS amount
            FROM finance.titles t
            JOIN finance.installments i ON i.title_id = t.id
            WHERE t.company_id = $1 AND t.kind = 'payable' AND t.planting_id IS NULL
@@ -753,10 +762,10 @@ pub async fn find_settlement_title_id(
 }
 
 /// The company's payroll titles (`finance.payroll_titles`: an employee's pay or a payroll
-/// category), the input purchases that generated them, their settlements, the entries of a credit
-/// card that paid them, both sides of what another company paid or was refunded of one, and the
-/// links of the restricted documents to the bills' payments, removed
-/// ones included, for the assistant (#111, AC-8c; ADR 0053).
+/// category), the input purchases that generated them, their settlements, the manual lançamentos
+/// of a payroll category, the entries of a credit card that paid them, both sides of what another
+/// company paid or was refunded of one, and the links of the restricted documents to the bills'
+/// payments, removed ones included, for the assistant (#111, AC-8c; ADR 0053).
 pub async fn find_payroll_record_ids(
     pool: &PgPool,
     company_id: Uuid,
@@ -793,7 +802,11 @@ pub async fn find_payroll_record_ids(
          JOIN finance.card_entries e ON e.transaction_id = x.id
          WHERE r.employee_payment OR c.is_payroll
          UNION ALL
-         SELECT unnest(ARRAY[x.id, e.id]) FROM finance.card_entries e
+         SELECT x.id FROM finance.transactions x
+         JOIN finance.categories c ON c.id = x.category_id
+         WHERE x.company_id = $1 AND x.origin = 'manual' AND c.is_payroll
+         UNION ALL
+         SELECT e.id FROM finance.card_entries e
          JOIN finance.transactions x ON x.id = e.transaction_id AND x.origin = 'manual'
          JOIN finance.categories c ON c.id = x.category_id
          WHERE e.company_id = $1 AND c.is_payroll
@@ -1830,6 +1843,29 @@ mod tests {
         settle(&pool, company_id, energy_title, account_id).await;
         let payroll_settlement = settle(&pool, company_id, payroll_title, account_id).await;
 
+        let (payroll_entry, removed_entry) = (Uuid::now_v7(), Uuid::now_v7());
+        for (id, category_id, removed) in [
+            (payroll_entry, salaries, false),
+            (removed_entry, salaries, true),
+            (Uuid::now_v7(), energy, false),
+        ] {
+            sqlx::query(
+                "INSERT INTO finance.transactions
+                   (id, company_id, account_id, direction, amount, occurred_on, description,
+                    origin, category_id, created_at, deleted_at)
+                 VALUES ($1, $2, $3, 'out', 100, '2026-11-05', 'Lançamento', 'manual', $4, now(),
+                         CASE WHEN $5 THEN now() END)",
+            )
+            .bind(id)
+            .bind(company_id)
+            .bind(account_id)
+            .bind(category_id)
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
         let payroll_purchase = Uuid::now_v7();
         let energy_purchase = Uuid::now_v7();
         for (title_id, purchase) in [
@@ -1848,7 +1884,13 @@ mod tests {
 
         let mut found = find_payroll_record_ids(&pool, company_id).await.unwrap();
         found.sort();
-        let mut expected = vec![payroll_title, payroll_purchase, payroll_settlement];
+        let mut expected = vec![
+            payroll_title,
+            payroll_purchase,
+            payroll_settlement,
+            payroll_entry,
+            removed_entry,
+        ];
         expected.sort();
         assert_eq!(found, expected);
         assert_eq!(
