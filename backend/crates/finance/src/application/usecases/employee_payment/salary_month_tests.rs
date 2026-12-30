@@ -18,6 +18,8 @@ use crate::application::usecases::settlement::register::{
 };
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 
+mod two_launches;
+
 struct Launched {
     launch_id: Uuid,
     payment_id: Uuid,
@@ -279,7 +281,12 @@ async fn canceled_wins_when_the_month_has_a_settled_and_an_unsettled_launch() {
     let kit = Kit::new();
     let jose = kit.employee("José");
     let settled = launched(&kit, jose, "2026-10-01").await;
+    let from_before_the_refusal = kit.store.state().employee_payments.pop().unwrap();
     let open = launched(&kit, jose, "2026-10-01").await;
+    kit.store
+        .state()
+        .employee_payments
+        .push(from_before_the_refusal);
     settle(&kit, settled.title_id, 250_000).await;
 
     let response = manual(&kit, jose, "salary", "2026-10").await.unwrap();

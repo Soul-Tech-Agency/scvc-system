@@ -315,12 +315,20 @@ async fn qa_s1b_a_partially_or_fully_settled_launch_only_warns(pool: PgPool) {
     }
 }
 
-/// One settled and one unsettled launch in the month: `canceled` wins and lists only the unsettled.
+/// One settled and one unsettled launch in the month, from before finance refused the second:
+/// `canceled` wins and lists only the unsettled.
 #[sqlx::test(migrations = false)]
 async fn qa_s1b_canceled_wins_over_warning_and_lists_only_the_unsettled(pool: PgPool) {
     let s = scene(&pool).await;
-    let settled = s.launch("2026-10").await;
+    let settled = s.launch("2026-09").await;
     let open = s.launch("2026-10").await;
+    sqlx::query(
+        "UPDATE finance.employee_payments SET reference_month = '2026-10-01' WHERE id = $1",
+    )
+    .bind(settled.payment)
+    .execute(&s.api.pool)
+    .await
+    .unwrap();
     assert_eq!(s.settle(settled.title, 50_000).await.0, StatusCode::CREATED);
 
     let body = s.manual(CREATE_READ, "salary", "2026-10").await;

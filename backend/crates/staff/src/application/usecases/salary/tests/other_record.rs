@@ -306,3 +306,69 @@ async fn the_rehires_month_is_asked_when_the_old_salary_is_replaced_or_withdrawn
     .await;
     assert_eq!(november(&kit, &rehired).status(), Requested);
 }
+
+async fn registered(kit: &Kit, employee: &Employee) {
+    kit.answer(LedgerCommand::Registered {
+        launch_id: november(kit, employee).id(),
+        employee_payment_id: Uuid::now_v7(),
+        title_id: Uuid::now_v7(),
+    })
+    .await;
+}
+
+async fn refused(kit: &Kit, employee: &Employee, code: &str) {
+    kit.answer(LedgerCommand::Rejected {
+        launch_id: november(kit, employee).id(),
+        code: code.to_string(),
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn two_records_refused_by_a_closed_month_end_with_one_salary_after_the_reopen() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    refused(&kit, &carlos, "period_closed").await;
+    kit.terminate("2026-11-10", &carlos, "2026-11-10").await;
+    let rehired = kit
+        .register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+        .await;
+    refused(&kit, &rehired, "period_closed").await;
+
+    kit.job("2026-11-22").await;
+    assert_eq!(november(&kit, &carlos).status(), Requested);
+    assert_eq!(november(&kit, &rehired).status(), Requested);
+    refused(&kit, &rehired, OTHER_RECORD).await;
+    registered(&kit, &carlos).await;
+    kit.job_with("2026-11-23", november_in_finance(&kit)).await;
+
+    assert_eq!(november(&kit, &carlos).status(), Launched);
+    assert_eq!(situation(&kit, &rehired), held(OTHER_RECORD));
+    assert_eq!(asked(&kit, &rehired), 2, "the hire and the reopen");
+}
+
+#[tokio::test]
+async fn a_rehire_before_finance_answers_is_asked_once_more_when_the_old_salary_is_canceled() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.terminate("2026-11-10", &carlos, "2026-11-10").await;
+    let rehired = kit
+        .register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+        .await;
+    registered(&kit, &carlos).await;
+    refused(&kit, &rehired, OTHER_RECORD).await;
+    assert_eq!(november(&kit, &carlos).status(), Launched);
+    assert_eq!(situation(&kit, &rehired), held(OTHER_RECORD));
+    assert_eq!(asked(&kit, &rehired), 1);
+
+    kit.terminate("2026-11-21", &carlos, "2026-10-31").await;
+    for _ in 0..2 {
+        kit.answer(LedgerCommand::Canceled {
+            launch_id: november(&kit, &carlos).id(),
+        })
+        .await;
+    }
+
+    assert_eq!(november(&kit, &rehired).status(), Requested);
+    assert_eq!(asked(&kit, &rehired), 2);
+}
