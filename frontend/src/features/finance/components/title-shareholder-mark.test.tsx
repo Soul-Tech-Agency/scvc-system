@@ -39,7 +39,9 @@ async function openMenu() {
 describe("Pago em nome do sócio on the conta (AC-26a)", () => {
   it("offers no new mark on a paid conta", async () => {
     serveTitle(() => paidTitle());
-    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, { membership: MARKER });
+    renderPage(<TitlePage id={TITLE_ID} kind="payable" />, {
+      membership: restrictedTo("shareholder_account:read", "shareholder_account:post", "title:read", "change_record:read"),
+    });
     await openMenu();
     await screen.findByRole("menuitem", { name: "Ver histórico" });
     expect(screen.queryByRole("menuitem", { name: /Pago em nome do sócio/ })).not.toBeInTheDocument();

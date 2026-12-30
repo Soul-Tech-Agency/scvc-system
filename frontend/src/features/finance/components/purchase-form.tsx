@@ -813,6 +813,7 @@ function PurchaseForm({
       contractPrice: locked ? current.contractPrice : null,
       contractPremium: locked ? current.contractPremium : null,
       premium: 0,
+      price: undefined,
       installments: [{ due_on: valid.purchased_on, amount: null }],
       withholdings: locked ? current.withholdings : null,
     });

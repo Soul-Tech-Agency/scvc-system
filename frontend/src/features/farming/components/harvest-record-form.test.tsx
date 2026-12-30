@@ -597,7 +597,6 @@ describe("the ticket of the cerealista", () => {
   });
 
   it("sends the same ticket again when it is chosen with the corrected weights", async () => {
-    serveTickets(TAKEN);
     const old = { ...CHOSEN, net_grams: 31_000_000, state: "changed" as const };
     const patches = serveRecord(
       aHarvestRecord({
@@ -608,6 +607,7 @@ describe("the ticket of the cerealista", () => {
         final_grams: 29_000_000,
       }),
     );
+    serveTickets(TAKEN);
     renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
     await userEvent.click(await screen.findByRole("button", OPEN));
     await userEvent.click(await screen.findByRole("button", { name: /^Ticket 4521/ }));
