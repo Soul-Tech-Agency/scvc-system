@@ -9662,7 +9662,7 @@ async fn the_position_shows_the_farms_debt_by_name_only_to_who_reads_both_compan
         "INSERT INTO finance.settings_shareholders (company_id, partner_id) VALUES ($1, $2)",
     )
     .bind(his)
-    .bind(Uuid::now_v7())
+    .bind(api.producer)
     .execute(&api.pool)
     .await
     .unwrap();

@@ -876,7 +876,10 @@ async fn two_people_reversing_the_payments_of_two_fixations_of_one_load_take_it_
         pg.find_sale(load.id()).await.status(),
         CommercialStatus::Canceled
     );
-    assert_eq!(bills(&pg, &[&first, &second]).await, [(true, 0), (true, 0)]);
+    assert_eq!(
+        bills(&pg, &[&first, &second]).await,
+        [(false, 0), (false, 0)]
+    );
 }
 
 #[sqlx::test(migrations = false)]

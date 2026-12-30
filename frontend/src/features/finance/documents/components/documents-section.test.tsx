@@ -148,7 +148,7 @@ describe("DocumentsSection", () => {
     );
     renderPage(<DocumentsSection title={title} />);
     await userEvent.click(await screen.findByRole("button", { name: /^Ações do documento/ }));
-    await screen.findByRole("menuitem", { name: /^Ver/ });
+    await screen.findByRole("menuitem", { name: "Ver" });
     expect(screen.queryAllByRole("menuitem", { name: "Substituir arquivo" })).toHaveLength(changes ? 1 : 0);
   });
 

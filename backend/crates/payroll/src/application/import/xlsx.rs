@@ -22,7 +22,8 @@ type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Format {
     General,
-    /// `zeros` is how many digits the whole part always shows: 4 in `0000`.
+    /// `zeros` is how many digits the whole part always shows: 4 in `0000`. Zeros written as text
+    /// in the format (`"00"0`, `\00`, `*00`) are never in the number: `usize::MAX`.
     Number {
         decimals: i32,
         zeros: usize,
@@ -103,11 +104,13 @@ fn rich_text(node: Node<'_, '_>) -> String {
         .collect()
 }
 
-/// A time, a date or a percentage in any section of the code decides; the decimals are of the first.
+/// A time, a date or a percentage in any section of the code decides; the decimals and the zeros
+/// are of the first.
 fn format_of(code: &str) -> Format {
     let mut plain = String::new();
     let mut first = None;
     let mut elapsed = false;
+    let mut literal_zero = false;
     let mut characters = code.chars();
     while let Some(character) = characters.next() {
         match character {
@@ -115,7 +118,11 @@ fn format_of(code: &str) -> Format {
                 first.get_or_insert_with(|| plain.clone());
             }
             '"' => {
-                characters.by_ref().find(|next| *next == '"');
+                let shown: String = characters
+                    .by_ref()
+                    .take_while(|next| *next != '"')
+                    .collect();
+                literal_zero |= first.is_none() && shown.contains('0');
             }
             '[' => {
                 let inside: String = characters
@@ -127,7 +134,11 @@ fn format_of(code: &str) -> Format {
                         .chars()
                         .all(|letter| matches!(letter.to_ascii_lowercase(), 'h' | 'm' | 's'));
             }
-            '\\' | '_' | '*' => {
+            '\\' | '*' => {
+                let shown = characters.next();
+                literal_zero |= first.is_none() && shown == Some('0');
+            }
+            '_' => {
                 characters.next();
             }
             other => plain.push(other.to_ascii_lowercase()),
@@ -144,7 +155,7 @@ fn format_of(code: &str) -> Format {
         Format::Time
     } else if plain.contains('m') {
         Format::Date
-    } else if number.contains("e+") || !number.contains(['0', '#']) {
+    } else if number.contains("e+") || !(literal_zero || number.contains(['0', '#'])) {
         Format::General
     } else {
         let (whole, after) = number.split_once('.').unwrap_or((number, ""));
@@ -154,7 +165,11 @@ fn format_of(code: &str) -> Format {
                 .take_while(|digit| matches!(digit, '0' | '#' | '?'))
                 .take(9)
                 .count() as i32,
-            zeros: whole.matches('0').count(),
+            zeros: if literal_zero {
+                usize::MAX
+            } else {
+                whole.matches('0').count()
+            },
         }
     }
 }
@@ -349,7 +364,7 @@ impl Workbook {
         if self.stale && child(cell, "f").is_some() {
             return Err(cell_problem(
                 "formula_outdated",
-                "o resultado salvo da fórmula pode ser antigo. No Excel, deixe o cálculo no automático, salve e envie de novo, ou digite o valor.",
+                "o resultado salvo da fórmula pode ser antigo. Deixe o cálculo no automático e confira os valores. Depois, salve no Excel do computador e envie de novo, ou envie a folha em CSV.",
             ));
         }
         let raw = child(cell, "v").map(|value| value.text().unwrap_or_default());
@@ -367,7 +382,7 @@ impl Workbook {
             return if child(cell, "f").is_some() {
                 Err(cell_problem(
                     "formula_without_value",
-                    "a fórmula não tem resultado salvo. Abra o arquivo no Excel, salve e envie de novo.",
+                    "a fórmula não tem resultado salvo. Abra o arquivo no Excel do computador, salve e envie de novo, ou envie a folha em CSV.",
                 ))
             } else {
                 Ok(String::new())

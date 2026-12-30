@@ -3970,7 +3970,10 @@ mod tests {
                 let titles = kit.store.titles();
 
                 match correct(payment).await {
-                    Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+                    Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                        code,
+                        message,
+                    })) => {
                         assert_eq!(code, "correction_of_undone_operation");
                         assert!(message.starts_with("Uma carga desta conta foi desfeita"));
                     }
@@ -4004,7 +4007,7 @@ mod tests {
             reverse(&kit, &kit.owner(), payment, None).await.unwrap();
 
             assert_eq!(status(&kit, loads.sales[0]), CommercialStatus::Canceled);
-            assert!(bill_of(&kit, TitleOrigin::Fixation(loads.fixation_id)).is_reversed());
+            assert_eq!(open(&kit, &loads), 0);
         }
 
         #[tokio::test]

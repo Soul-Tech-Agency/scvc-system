@@ -2483,7 +2483,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 44);
+        assert_eq!(ids.len(), 46);
     }
 
     #[test]

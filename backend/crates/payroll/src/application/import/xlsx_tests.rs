@@ -24,6 +24,7 @@ const CPF: usize = 6;
 const HOURS: usize = 7;
 pub(crate) const CODE: usize = 8;
 const THOUSANDTHS: usize = 9;
+pub(crate) const LITERAL_CODE: usize = 10;
 
 pub(crate) struct Book {
     pub(crate) workbook: String,
@@ -52,17 +53,18 @@ impl Book {
                 relation("rId3", "sharedStrings", "sharedStrings.xml"),
             ),
             styles: format!(
-                "<styleSheet xmlns=\"{MAIN}\"><numFmts count=\"6\">\
+                "<styleSheet xmlns=\"{MAIN}\"><numFmts count=\"7\">\
                  <numFmt numFmtId=\"164\" formatCode=\"[$-416]mmm/yy;@\"/>\
                  <numFmt numFmtId=\"165\" formatCode=\"_-&quot;R$ dy&quot;\\ * #,##0.00_-;-0\"/>\
                  <numFmt numFmtId=\"166\" formatCode=\"000\\.000\\.000\\-00\"/>\
                  <numFmt numFmtId=\"167\" formatCode=\"[h]:mm\"/>\
                  <numFmt numFmtId=\"168\" formatCode=\"0000\"/>\
-                 <numFmt numFmtId=\"169\" formatCode=\"0.000\"/></numFmts>\
+                 <numFmt numFmtId=\"169\" formatCode=\"0.000\"/>\
+                 <numFmt numFmtId=\"170\" formatCode=\"&quot;00&quot;0\"/></numFmts>\
                  <cellStyleXfs><xf numFmtId=\"14\"/></cellStyleXfs><cellXfs>\
                  <xf numFmtId=\"0\"/><xf numFmtId=\"164\"/><xf numFmtId=\"4\"/><xf numFmtId=\"9\"/>\
                  <xf numFmtId=\"1\"/><xf numFmtId=\"165\"/><xf numFmtId=\"166\"/>\
-                 <xf numFmtId=\"167\"/><xf numFmtId=\"168\"/><xf numFmtId=\"169\"/></cellXfs></styleSheet>"
+                 <xf numFmtId=\"167\"/><xf numFmtId=\"168\"/><xf numFmtId=\"169\"/><xf numFmtId=\"170\"/></cellXfs></styleSheet>"
             ),
             strings: format!(
                 "<sst xmlns=\"{MAIN}\"><si><t>cpf</t></si>\
@@ -155,6 +157,13 @@ fn value(cell: &str) -> String {
     first_row(cell).unwrap().remove(0)
 }
 
+fn says_to_save_in_excel_or_send_a_csv(problem: &Problem) -> bool {
+    problem.message.contains("no Excel do computador")
+        && problem
+            .message
+            .ends_with("envie de novo, ou envie a folha em CSV.")
+}
+
 #[test]
 fn numbers_come_with_a_decimal_comma_and_without_binary_noise() {
     for (raw, style, expected) in [
@@ -225,6 +234,12 @@ fn a_formula_without_result_and_an_excel_error_point_to_their_cell() {
             "{}",
             problem.message
         );
+        assert_eq!(
+            says_to_save_in_excel_or_send_a_csv(&problem),
+            code == "formula_without_value",
+            "{}",
+            problem.message
+        );
     }
 }
 
@@ -253,6 +268,11 @@ fn a_formula_whose_saved_result_may_be_old_is_refused() {
             "{calculation}"
         );
         assert!(problem.message.starts_with("Célula A2: "));
+        assert!(
+            says_to_save_in_excel_or_send_a_csv(&problem),
+            "{}",
+            problem.message
+        );
         assert!(read(calculation, "<c><v>7</v></c>").is_ok());
     }
     for calculation in ["", " calcMode=\"auto\" fullCalcOnLoad=\"0\""] {
@@ -304,17 +324,43 @@ fn a_time_cell_is_refused_and_never_read_as_days() {
 #[test]
 fn a_number_that_the_cell_shows_with_leading_zeros_is_marked() {
     let rows = format!(
-        "<row>{}</row><row>{}{}{}{}</row>",
+        "<row>{}</row><row>{}{}{}{}{}</row>",
         text("a"),
         number("12", CODE),
         number("1234", CODE),
         number("12", WHOLE),
-        text("0012")
+        text("0012"),
+        number("1234", LITERAL_CODE)
     );
     let table = parse(&Book::new(&rows).file()).unwrap();
 
-    assert_eq!(table.rows[0].1, ["12", "1234", "12", "0012"]);
-    assert_eq!(table.lost_zeros, HashSet::from([(2, 0)]));
+    assert_eq!(table.rows[0].1, ["12", "1234", "12", "0012", "1234"]);
+    assert_eq!(table.lost_zeros, HashSet::from([(2, 0), (2, 4)]));
+
+    let zeros = |code: &str| match format_of(code) {
+        Format::Number { zeros, .. } => zeros,
+        _ => 0,
+    };
+    for code in [
+        "\"00\"0",
+        "\\00",
+        "\\0\\0#",
+        "*00",
+        "\"00\"General",
+        "[$-416]\"0\"0;-0",
+    ] {
+        assert_eq!(zeros(code), usize::MAX, "{code}");
+    }
+    for code in ["0\" un.\"", "\\-0", "_00", "0;\"0\""] {
+        assert_eq!(zeros(code), 1, "{code}");
+    }
+    assert_eq!(
+        format_of("\"0\"0.00"),
+        Format::Number {
+            decimals: 2,
+            zeros: usize::MAX
+        }
+    );
 }
 
 #[test]
@@ -381,6 +427,33 @@ fn the_limits_of_the_text_file_hold() {
         first_row("<c r=\"BM4\"><v>1</v></c>").unwrap_err().code,
         "too_many_columns"
     );
+}
+
+/// As Excel writes them: each data bar declares a namespace in its rule and another at the end.
+#[test]
+fn a_sheet_with_many_data_bars_is_read() {
+    let extension = |uri: &str, inside: &str| {
+        format!(
+            "<extLst><ext xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" uri=\"{uri}\">{inside}</ext></extLst>"
+        )
+    };
+    let rule = format!(
+        "<conditionalFormatting sqref=\"A1\"><cfRule type=\"dataBar\" priority=\"1\">{}</cfRule></conditionalFormatting>",
+        extension(
+            "{B025F937-C7B1-47D3-B67F-A62EFF666E3E}",
+            "<x14:id>1</x14:id>"
+        )
+    );
+    let bar = "<x14:conditionalFormatting xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\"><xm:sqref>A1</xm:sqref></x14:conditionalFormatting>";
+    let bars = format!(
+        "{}{}</worksheet>",
+        rule.repeat(120),
+        extension("{78C0D931-6437-407d-A8EE-F0AAD7539E65}", &bar.repeat(120))
+    );
+    let mut book = Book::new("<row><c><v>1</v></c></row>");
+    book.sheet = book.sheet.replace("</worksheet>", &bars);
+
+    assert_eq!(parse(&book.file()).unwrap().header, ["1"]);
 }
 
 #[test]

@@ -252,11 +252,11 @@ impl GrainDebtAction {
             return Err(invalid("quantity", "A quantidade deve ser maior que zero."));
         }
         if record.reversal.as_ref().is_some_and(|reversal| {
-            reversal.reason.is_some() != (record.kind == GrainDebtActionKind::Waive)
+            reversal.reason.is_none() && record.kind == GrainDebtActionKind::Waive
         }) {
             return Err(invalid(
                 "reversal_reason",
-                "Só o estorno de um «Não cobrar» tem motivo.",
+                "O estorno de um «Não cobrar» tem motivo.",
             ));
         }
         let reference = BoardPriceReference {
@@ -534,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_reversal_of_a_waiver_has_a_reason() {
+    fn the_reversal_of_a_waiver_needs_a_reason_and_that_of_a_charge_may_have_one() {
         let reversal = GrainDebtActionReversal {
             movement_id: Uuid::now_v7(),
             reversed_by: Uuid::now_v7(),
@@ -554,7 +554,7 @@ mod tests {
                 reversal: Some(reversal.clone()),
                 ..charge()
             })
-            .is_err()
+            .is_ok()
         );
         assert!(
             GrainDebtAction::restore(GrainDebtActionRecord {

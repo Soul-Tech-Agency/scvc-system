@@ -194,6 +194,7 @@ fn priced(kit: &Kit, price: i64) -> Vec<ClosingInput> {
     vec![ClosingInput {
         product_id: kit.soybean.id,
         beyond_stock: Some(TECHNICAL_SURPLUS.to_string()),
+        beyond_stock_quantity: None,
         surplus_price_per_sack: Some(price),
         excluded_ticket_ids: Vec::new(),
     }]

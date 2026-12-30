@@ -132,7 +132,7 @@ mod tests {
         migrate(&pool).await;
         let (company, elsewhere, sector) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
         let current = employee(&pool, company, "registered", None, false).await;
-        employee(&pool, company, "registered", Some("2020-06-30"), false).await;
+        employee(&pool, company, "registered", Some("2025-06-30"), false).await;
         employee(&pool, company, "registered", Some("2999-12-31"), false).await;
         employee(&pool, company, "registered", None, true).await;
         employee(&pool, elsewhere, "registered", None, false).await;

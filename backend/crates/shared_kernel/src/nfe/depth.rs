@@ -27,9 +27,9 @@ const STRICT: Limits = Limits {
 pub const MAX_SPREADSHEET_ELEMENTS: usize = 300_000;
 
 const SPREADSHEET: Limits = Limits {
-    namespace_tag_bytes: 4 * MAX_NAMESPACE_TAG_BYTES,
+    namespace_tag_bytes: 8 * MAX_NAMESPACE_TAG_BYTES,
     namespaces_per_element: 64,
-    namespaces: 64,
+    namespaces: 256,
     elements: MAX_SPREADSHEET_ELEMENTS,
     ..STRICT
 };
@@ -103,8 +103,8 @@ pub fn within_limits(bytes: &[u8]) -> bool {
     scan(bytes, Some(STRICT))
 }
 
-/// For a part of an `.xlsx`: Excel declares about ten namespaces on its roots, and 5,000 rows pass
-/// the elements of a NF-e.
+/// For a part of an `.xlsx`: Excel declares about ten namespaces on its roots and two for each data
+/// bar, and 5,000 rows pass the elements of a NF-e.
 pub fn within_spreadsheet_limits(bytes: &[u8]) -> bool {
     scan(bytes, Some(SPREADSHEET))
 }
@@ -394,8 +394,11 @@ mod tests {
             sheet(MAX_SPREADSHEET_ELEMENTS + 1).as_bytes()
         ));
         let namespace = |length: usize| format!("<r xmlns=\"{}\"/>", "u".repeat(length));
-        assert!(within_spreadsheet_limits(namespace(16_000).as_bytes()));
-        assert!(!within_spreadsheet_limits(namespace(16_400).as_bytes()));
+        assert!(within_spreadsheet_limits(namespace(32_000).as_bytes()));
+        assert!(!within_spreadsheet_limits(namespace(32_800).as_bytes()));
+        let spread = |count: usize| format!("<r>{}</r>", "<c xmlns=\"urn:c\"/>".repeat(count));
+        assert!(within_spreadsheet_limits(spread(256).as_bytes()));
+        assert!(!within_spreadsheet_limits(spread(257).as_bytes()));
         assert!(!within_spreadsheet_limits(nested(MAX_DEPTH + 1).as_bytes()));
         assert!(!within_spreadsheet_limits(
             b"<!DOCTYPE r [<!ENTITY a \"b\">]><r/>"
