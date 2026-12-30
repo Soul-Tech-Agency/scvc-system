@@ -117,6 +117,7 @@ export function aClosing(overrides: Partial<HarvestClosingData> = {}): HarvestCl
     reopened_by_name: null,
     reopen_reason: null,
     partial: false,
+    outdated: false,
     total_result: 6_059_800,
     totals: { bought: 240_000_000, sold: 240_000_000, owing_total: null, silo_total: null, total_result: 6_059_800 },
     products: [aClosingProduct()],

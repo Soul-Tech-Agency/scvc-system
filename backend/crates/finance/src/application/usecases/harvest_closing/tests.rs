@@ -756,6 +756,74 @@ async fn what_moves_after_the_closing_never_changes_it_and_the_position_shows_it
 }
 
 #[tokio::test]
+async fn what_moves_in_the_stock_after_the_closing_marks_it_outdated_until_it_is_reopened() {
+    let example = example();
+    let kit = &example.kit;
+    kit.stock.record(
+        kit.company_id,
+        kit.harvest.id,
+        moment("2026-03-01T12:00:00Z"),
+        None,
+    );
+    let closed = close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap()
+        .closing;
+    let get = async || {
+        GetHarvestClosingUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(&example.owner, GetHarvestClosingRequest { id: closed.id() })
+            .await
+            .unwrap()
+            .data
+    };
+    let listed = async || {
+        ListHarvestClosingsUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &example.owner,
+                ListHarvestClosingsRequest {
+                    harvest_id: None,
+                    status: None,
+                    page: None,
+                    per_page: None,
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    };
+    let later = closed.closed_at() + chrono::Duration::minutes(5);
+    let own = Some(example.ticket_1201);
+    kit.stock.record(kit.company_id, kit.harvest.id, later, own);
+    kit.stock
+        .record(kit.company_id, kit.old_harvest.id, later, None);
+    assert!(!get().await.outdated);
+    assert!(!listed().await[0].outdated);
+
+    kit.stock
+        .record(kit.company_id, kit.harvest.id, later, Some(Uuid::now_v7()));
+
+    assert!(get().await.outdated);
+    assert_eq!(get().await.closing, closed);
+    assert!(listed().await[0].outdated);
+    answer(
+        kit,
+        closed.id(),
+        SurplusResult::Rejected("invalid".to_string()),
+    )
+    .await;
+    reopen(
+        kit,
+        &example.owner,
+        closed.id(),
+        "Entrada registrada depois",
+    )
+    .await
+    .unwrap();
+    assert!(!get().await.outdated);
+    assert!(!listed().await[0].outdated);
+}
+
+#[tokio::test]
 async fn a_closed_harvest_refuses_another_closing_and_its_preview() {
     let example = example();
     let kit = &example.kit;

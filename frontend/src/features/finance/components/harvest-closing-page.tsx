@@ -21,6 +21,7 @@ import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-compa
 import { errorMessage, isNetworkError } from "@/lib/api/api-error";
 import { EMPTY_VALUE, formatDate, formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
+import { OUTDATED_CLOSING } from "@/lib/records/harvest-closings";
 import { formatQuantity } from "@/lib/units";
 import { useWaitWindow } from "@/lib/wait-window";
 
@@ -60,6 +61,9 @@ export const HARVEST_CLOSING_TEXTS = {
   closeAgain: "Fechar safra de novo",
   otherInForce: "Esta safra já tem outro fechamento em vigor.",
   viewInForce: "Ver o fechamento em vigor",
+  outdatedTitle: "Este fechamento está desatualizado",
+  outdatedOwner: "Para guardar os números de agora, reabra a safra e feche de novo.",
+  outdatedMember: "Para guardar os números de agora, peça a um dono para reabrir a safra e feche de novo.",
   reopenedTitle: "Este fechamento foi reaberto",
   exMember: "Ex-membro",
   requested: "Aguardando o estoque",
@@ -525,7 +529,7 @@ function ClosingView({ id }: { id: string }) {
           ) : undefined
         }
         badges={
-          data.partial || reopened ? (
+          data.partial || data.outdated || reopened ? (
             <>
               {reopened ? <StatusBadge variant="secondary" icon={Undo2} label={HARVEST_CLOSING_TEXTS.reopened} /> : null}
               {data.partial ? (
@@ -534,6 +538,14 @@ function ClosingView({ id }: { id: string }) {
                   icon={TriangleAlert}
                   label={HARVEST_CLOSING_TEXTS.partial}
                   title={HARVEST_CLOSING_TEXTS.partialTitle}
+                />
+              ) : null}
+              {data.outdated ? (
+                <StatusBadge
+                  variant="warning"
+                  icon={TriangleAlert}
+                  label={OUTDATED_CLOSING.label}
+                  title={OUTDATED_CLOSING.title}
                 />
               ) : null}
             </>
@@ -574,11 +586,21 @@ function ClosingView({ id }: { id: string }) {
                 )}; a sobra e as vendas das cargas continuam como estão.`}
               </AlertDescription>
             </Alert>
+          ) : data.outdated ? (
+            <Alert variant="warning" role="status">
+              <TriangleAlert aria-hidden="true" />
+              <AlertTitle>{HARVEST_CLOSING_TEXTS.outdatedTitle}</AlertTitle>
+              <AlertDescription>
+                {`O estoque da safra mudou depois do fechamento. Os números abaixo são os que ficaram guardados em ${formatDate(
+                  data.closed_at,
+                )}. ${isOwner ? HARVEST_CLOSING_TEXTS.outdatedOwner : HARVEST_CLOSING_TEXTS.outdatedMember}`}
+              </AlertDescription>
+            </Alert>
           ) : (
             <Alert variant="info">
               <Info aria-hidden="true" />
               <AlertDescription>
-                {`Estes números ficaram guardados em ${formatDate(data.closed_at)} e não mudam, mesmo que a safra continue recebendo compras, vendas e tickets.`}
+                {`Estes números ficaram guardados em ${formatDate(data.closed_at)} e não mudam, mesmo que a safra continue recebendo vendas e tickets da balança.`}
               </AlertDescription>
             </Alert>
           )}

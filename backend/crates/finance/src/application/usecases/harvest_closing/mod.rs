@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::ports::product_catalog::ProductInfo;
+use crate::application::ports::stock_directory::ClosedHarvest;
 use crate::application::usecases::harvest_position::{ProductPosition, compute};
 use crate::application::usecases::{Ports, Repositories, rule};
 use crate::enterprise::entities::board_price::BoardPrice;
@@ -120,6 +121,8 @@ pub struct ClosingView {
     pub tickets: Vec<ClosingTicketView>,
     pub closed_by_name: Option<String>,
     pub reopened_by_name: Option<String>,
+    /// Something entered or left the harvest's stock after this closing in force.
+    pub outdated: bool,
 }
 
 pub fn closing_json(closing: &HarvestClosing) -> serde_json::Value {
@@ -460,6 +463,41 @@ pub async fn prepare(
     })
 }
 
+/// Marks the closings in force whose harvest moved after them. Read each time, nothing is stored.
+pub async fn mark_outdated(
+    ports: &Ports,
+    company_id: Uuid,
+    views: &mut [ClosingView],
+) -> Result<(), UseCaseError> {
+    let closed: Vec<ClosedHarvest> = views
+        .iter()
+        .filter(|view| view.closing.reopened_at().is_none())
+        .map(|view| ClosedHarvest {
+            harvest_id: view.closing.harvest_id(),
+            closed_at: view.closing.closed_at(),
+            posted_ticket_ids: view
+                .closing
+                .tickets()
+                .iter()
+                .filter(|ticket| ticket.refused.is_none())
+                .map(|ticket| ticket.ticket_id)
+                .collect(),
+        })
+        .collect();
+    if closed.is_empty() {
+        return Ok(());
+    }
+    let moved = ports
+        .stock
+        .harvests_moved_since(company_id, &closed)
+        .await?;
+    for view in views {
+        view.outdated =
+            view.closing.reopened_at().is_none() && moved.contains(&view.closing.harvest_id());
+    }
+    Ok(())
+}
+
 pub struct Known {
     pub harvest: Option<HarvestInfo>,
     pub board_prices: HashMap<Uuid, BoardPrice>,
@@ -568,6 +606,7 @@ pub async fn view(
         reopened_by_name: closing
             .reopened_by()
             .and_then(|id| user_names.get(&id).cloned()),
+        outdated: false,
         closing,
     })
 }

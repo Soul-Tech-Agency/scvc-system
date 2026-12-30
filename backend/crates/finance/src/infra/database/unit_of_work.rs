@@ -39,7 +39,7 @@ use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
 use crate::application::repositories::traits::unit_of_work::{
-    Changes, MonthlyWithholdingChange, PERIOD_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE,
+    Changes, HARVEST_CLOSED, MonthlyWithholdingChange, PERIOD_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE,
     RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange,
     Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
     closed_period_of, launches_salary, period_closed_conflict,
@@ -2978,6 +2978,7 @@ impl PgUnitOfWork {
             return Ok(false);
         }
         lock_purchase_requests(&mut tx, &mut changes).await?;
+        lock_harvests(&mut tx, &changes).await?;
         lock_names(&mut tx, &changes).await?;
         lock_reversed_payments(&mut tx, &changes).await?;
         lock_intercompany_settlements(&mut tx, &changes).await?;
@@ -3412,6 +3413,56 @@ async fn lock_purchase_requests(
         if event.event_type == PurchaseRequestExpenseChanged::TYPE {
             event.occurred_at = checked_at;
         }
+    }
+    Ok(())
+}
+
+/// The advisory lock key of a harvest's closing.
+pub(crate) fn harvest_closing_key(company_id: Uuid, harvest_id: Uuid) -> String {
+    format!("finance.harvest_closing:{company_id}:{harvest_id}")
+}
+
+/// New purchases share their harvest's lock and a new closing takes it whole, so a purchase is
+/// either saved before the closing or sees it: the check is its own statement, after the lock.
+async fn lock_harvests(conn: &mut PgConnection, changes: &Changes) -> Result<(), RepositoryError> {
+    let bought = changes.harvests_bought();
+    let closed: Vec<(Uuid, Uuid)> = changes
+        .harvest_closings
+        .iter()
+        .filter_map(|change| match change {
+            Stored::New(closing) => Some((closing.company_id(), closing.harvest_id())),
+            Stored::Changed(_) => None,
+        })
+        .collect();
+    if bought.is_empty() && closed.is_empty() {
+        return Ok(());
+    }
+    sqlx::query("SET LOCAL lock_timeout = '10s'")
+        .execute(&mut *conn)
+        .await?;
+    for (company_id, harvest_id) in bought {
+        sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))")
+            .bind(harvest_closing_key(company_id, harvest_id))
+            .execute(&mut *conn)
+            .await?;
+        let in_force: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                      SELECT 1 FROM finance.harvest_closings
+                      WHERE company_id = $1 AND harvest_id = $2 AND reopened_at IS NULL)",
+        )
+        .bind(company_id)
+        .bind(harvest_id)
+        .fetch_one(&mut *conn)
+        .await?;
+        if in_force {
+            return Err(RepositoryError::Conflict(HARVEST_CLOSED.to_string()));
+        }
+    }
+    for (company_id, harvest_id) in closed {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(harvest_closing_key(company_id, harvest_id))
+            .execute(&mut *conn)
+            .await?;
     }
     Ok(())
 }

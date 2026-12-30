@@ -26,7 +26,7 @@ pub use application::ports::purchase_request_directory::{
     PurchaseRequestDirectory, PurchaseRequestInfo,
 };
 pub use application::ports::saved_dashboard_cards::SavedDashboardCards;
-pub use application::ports::stock_directory::{GrainBalance, StockDirectory};
+pub use application::ports::stock_directory::{ClosedHarvest, GrainBalance, StockDirectory};
 pub use application::ports::ticket_directory::{
     MAX_SERVICE_TICKET_PAGE, RefusedExit, ServiceTicketCursor, ServiceTicketInfo,
     ServiceTicketSearch, TicketDirectory, TicketInfo, TicketStockStatus,

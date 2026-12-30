@@ -50,8 +50,9 @@ Desktop, a cerealista, Soja 2025/26, with the example of AC-1 (two refused loads
 | 01/09/2025 a 30/04/2026                                                      |
 |                                                                              |
 | (i) O fechamento guarda a posição da safra como ela está agora. Depois dele, |
-|     compras, vendas, retiradas e tickets continuam sendo aceitos, mas o que  |
-|     foi guardado não muda.                                                   |
+|     vendas e tickets da balança continuam sendo aceitos, mas o que foi       |
+|     guardado não muda. Compras e retiradas digitadas à mão são recusadas até |
+|     um dono reabrir a safra.                                                 |
 |                                                                              |
 | (!) Há 300,00 sc vendidas sem preço: o resultado fica parcial.               |
 |     Ver vendas sem preço                                                     |
@@ -120,8 +121,9 @@ Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and
 | • Os tickets 1201 e 1202 voltam para o estoque e viram       |
 |   vendas para os compradores.                                |
 | • O resultado fica parcial: há 300,00 sc vendidas sem preço. |
-| • Compras, vendas, retiradas e tickets da safra continuam    |
-|   sendo aceitos depois.                                      |
+| • Depois de fechar, compras e retiradas digitadas à mão são  |
+|   recusadas até um dono reabrir a safra. Vendas e tickets    |
+|   da balança continuam sendo aceitos.                        |
 | • Por enquanto, um fechamento não pode ser desfeito. O ajuste|
 |   da sobra não tem estorno; se estiver errado, corrija com   |
 |   outro ajuste.                                              |
@@ -140,7 +142,7 @@ The list, with each line shown only when it applies:
 - **Sobra above 0, per product:** "O estoque da companhia ganha {346,65 sc} de {Soja} (sobra técnica)."
 - **Tickets taken** (included, whatever the sobra): "Os tickets {1201 e 1202} voltam para o estoque e viram vendas para os compradores." (up to three codes, then "e mais {n}"; one ticket: "O ticket 1201 volta para o estoque e vira venda para o comprador."). With tickets and a sobra of 0 (the company's balance covers them): "Os tickets {1201 e 1202} são lançados de novo e viram vendas: o estoque da companhia já cobre essas cargas." (one ticket: "O ticket 1201 é lançado de novo e vira venda: o estoque da companhia já cobre essa carga."; same cut at three codes, then "e mais {n}") These lines are absent when no load is included.
 - **Unpriced** (AC-15): "O resultado fica parcial: há {300,00 sc} vendidas sem preço." and/or "…há {200,00 sc} compradas sem preço." When the closing has more than one product, each line names its product: "O resultado fica parcial: há {300,00 sc} de {Soja} vendidas sem preço." (one product: no name, the title already says it)
-- **Always:** "Compras, vendas, retiradas e tickets da safra continuam sendo aceitos depois."
+- **Always:** "Depois de fechar, compras e retiradas digitadas à mão são recusadas até um dono reabrir a safra. Vendas e tickets da balança continuam sendo aceitos."
 - **Always, about undoing: two texts, one per slice.** The wireframe above shows the first.
 
 | Version | When it is shown | The sentence about undoing | When there is a sobra, it adds |

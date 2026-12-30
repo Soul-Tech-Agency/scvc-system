@@ -7187,6 +7187,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         recorded["data"]["products"][0]["surplus_movement_id"],
         json!(movement_id)
     );
+    assert_eq!(recorded["data"]["outdated"], false);
     let position = api
         .ok(
             Method::GET,
@@ -7198,6 +7199,24 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         )
         .await;
     assert_eq!(position["data"]["closing"]["id"], closing["id"]);
+    let (status, refused) = api
+        .owner(
+            Method::POST,
+            "/purchases",
+            Some(json!({
+                "producer_id": api.producer,
+                "product_id": api.corn,
+                "harvest_id": api.corn_harvest,
+                "quantity": 60_000,
+                "purchased_on": "2026-04-23",
+                "producer_note": "with_note",
+                "confirm_negative_balance": true
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "harvest_closing_in_force");
+    assert_eq!(refused["error"]["harvest_id"], json!(api.corn_harvest));
 
     let (status, body) = api
         .owner(

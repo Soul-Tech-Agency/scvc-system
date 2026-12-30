@@ -24,7 +24,7 @@ Desktop, the closing of the feature's example (AC-2), the sobra recorded:
 | Fechada em 30/04/2026 por Ana Souza.                                         |
 |                                                                              |
 | (i) Estes números ficaram guardados em 30/04/2026 e não mudam, mesmo que a   |
-|     safra continue recebendo compras, vendas e tickets.                      |
+|     safra continue recebendo vendas e tickets da balança.                    |
 |                                                                              |
 | Resultado total                                                              |
 | R$ 60.598,00                                                                 |
@@ -123,8 +123,8 @@ flowchart TD
 |   então. A sobra já lançada entra no resultado do novo       |
 |   fechamento; só as cargas recusadas depois formam sobra     |
 |   nova.                                                      |
-| • Compras, vendas, retiradas e tickets continuam sendo       |
-|   aceitos, como antes.                                       |
+| • Compras e retiradas digitadas à mão voltam a ser aceitas.  |
+|   Vendas e tickets da balança continuam como antes.          |
 |                                                              |
 | Motivo da reabertura                                         |
 | [__________________________________________________]        |
@@ -180,7 +180,7 @@ While any product has `surplus_status` `Requested`, the page reads the closing a
 |---|---|
 | Breadcrumb | "Safras / {safra} / Fechamento": the list (`/estoque/safras`) and the harvest (`/estoque/safras/{harvest_id}`); below 640 px a single link to the harvest. Hidden from who may not read the harvests |
 | Title | "Fechamento da safra {harvest_name}" |
-| Badge | `Parcial` (`warning`, `TriangleAlert`; title "Havia compras ou vendas sem preço quando a safra foi fechada.") when `partial`; absent otherwise |
+| Badge | `Parcial` (`warning`, `TriangleAlert`; title "Havia compras ou vendas sem preço quando a safra foi fechada.") when `partial`; `Desatualizado` (`warning`, `TriangleAlert`; title "O estoque da safra mudou depois do fechamento.") when `outdated`; absent otherwise |
 | Description | "Fechada em {closed_at} por {closed_by_name}." with the date as `dd/MM/yyyy`; "Ex-membro" when the name is `null` |
 | Menu "Mais ações" (`MoreHorizontal`, slice 2, **owner only**) | "Reabrir safra" (opens the dialog below), shown while the closing is in force. Disabled with the second line "Espere o estoque responder." while any sobra is `Aguardando o estoque`. Absent for anyone who is not an owner (the menu itself is then absent). The menu button is named "Mais ações do fechamento" |
 | Button on a reopened closing (owner or `harvest_closing:create`) | "Fechar safra de novo" (`default`), only when the harvest has no closing in force; goes to `/comercial/fechamentos-de-safra/novo?safra={harvest_id}`. When another closing is already in force, the page says so with the link "Ver o fechamento em vigor" |
@@ -191,7 +191,7 @@ A closing is never removed. In slice 1 (until reopening ships) the page has no m
 
 | Block | Content | API field |
 |---|---|---|
-| The notice | `Alert` `info`: "Estes números ficaram guardados em {30/04/2026} e não mudam, mesmo que a safra continue recebendo compras, vendas e tickets." | `closed_at` |
+| The notice | `Alert` `info`: "Estes números ficaram guardados em {30/04/2026} e não mudam, mesmo que a safra continue recebendo vendas e tickets da balança." When `outdated`, in its place an `Alert` `warning` (`role="status"`): title "Este fechamento está desatualizado", text "O estoque da safra mudou depois do fechamento. Os números abaixo são os que ficaram guardados em {30/04/2026}. Para guardar os números de agora, reabra a safra e feche de novo." (who isn't an owner: "…, peça a um dono para reabrir a safra e feche de novo.") | `closed_at`, `outdated` |
 | Resultado total | `Money` in `text-3xl`; below, "Resultado bruto {R$ 19.000,00} + Sobra já lançada {R$ 41.598,00} + Sobra técnica {R$ 10.000,00}", each part shown only when it exists (a closing with no sobra shows only the bruto; "Sobra já lançada" only after a reopening; with no result, only the sobras); "—" with the hidden text "não calculado" when none exists | `total_result`, and the products' `gross_result`, `carried_surplus_value`, `surplus_value` |
 | Per product (an `h2` with its name) | the figures (`kept`), then the sobra block | `products[]` and `owners[]` filtered by `product_id` |
 | Parcial explanation | when `partial`, under the notice: "Havia {n} sc sem preço quando a safra foi fechada: o resultado é parcial." per product with `bought_unpriced` or `sold_unpriced` above 0 (the figures show them too) | `bought_unpriced`, `sold_unpriced` |

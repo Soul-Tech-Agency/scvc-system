@@ -1807,3 +1807,10 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - Allowed for any grain, soybean included, only when the closing's own maths shows that more went out than there was, and only with the owner's confirmation. Otherwise "Cobrir com entrada". Nothing is preselected.
 - Replaces "Soja não tem sobra técnica" (2026-12-29) and the setting per product, which is not built.
 - Canonical doc: `backend/crates/finance/docs/harvest-position.md` (The sobra técnica).
+
+## 2026-12-30: a closed harvest refuses the purchase typed by hand (EST-P6, user, 2026-12-29)
+
+- Built: the `finance` half of "Recusar compra e retirada à mão e deixar o ticket da balança entrar com aviso", and the notice "Desatualizado" for what still enters the harvest after its closing.
+- A fixação of a purchase contract is a purchase, so it is refused too.
+- "Desatualizado" is read from the stock at each request; nothing is stored.
+- Canonical docs: `backend/crates/finance/docs/harvest-position.md` (The closing), `backend/crates/finance/docs/stock-and-pricing.md` (Registering a purchase).

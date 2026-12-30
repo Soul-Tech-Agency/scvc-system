@@ -23,7 +23,7 @@ The sobra técnica, in the user's words: "a sobra é o que sai a mais do que o q
 | How it is computed | from what was sold beyond the balance: the company's own-stock outbound tickets the stock refused for lack of balance, minus the company's own balance left in the harvest (see below) | chosen here, on the user's definition |
 | In the stock | an adjustment increase of the company's own stock in the harvest, one per product, with the closing as its origin; then the refused tickets are reposted in the harvest and become sales to their buyers, like any sale | the user (sold apart, as any sale); the mechanism chosen here |
 | Its value | the price per saca the owner types at the closing, starting with the lousa in effect; the closing also shows the total (the result plus the sobra's value) | the user |
-| Movements after the closing | everything as before: the closing is a picture | the user |
+| Movements after the closing | everything as before, except the purchase and the withdrawal typed by hand, refused until it is reopened (2026-12-29); a movement after it marks the closing as outdated; the closing is a picture | the user |
 | Without a price at the closing | the closing is saved, marked "Parcial", with the unpriced sacas kept | the user |
 | Before the harvest's end date | allowed, after a confirmation | the user |
 | A sobra the stock refuses | the closing stays, its sobra marked "Não lançada no estoque" | the user |
@@ -93,7 +93,9 @@ Example: Soja 2025/26 as in [harvest-position](harvest-position.md), after the c
 - **AC-29** Given grain beyond the stock, when who closes isn't an owner, then "Sobra técnica" can't be chosen, with the reason shown, and the API answers 403; "Cobrir com entrada" can.
 - **AC-30** Given the company's own stock of the harvest at −100 sc and no refused load, then the same choice is asked for the 100 sc: as "Sobra técnica" the stock goes back to 0 through the adjustment and the value enters the result; as "Cobrir com entrada" the stock stays negative and nothing enters the result.
 - **AC-31** Given −100 sc and refused loads of 346,65 sc, then it is one quantity, 446,65 sc, with one choice.
-- **AC-32** (EST-P6, user, 2026-12-29) Given a harvest with a closing in force, when a person types a withdrawal of a producer's grain from it by hand, then 422 `harvest_closing_in_force` with the harvest's name and nothing is written, until it is reopened; a scale ticket is still accepted, and so is every other movement typed by hand (AC-12). The purchase typed by hand is refused too, once its `finance` slice is built.
+- **AC-32** (EST-P6, user, 2026-12-29) Given a harvest with a closing in force, when a person types a withdrawal of a producer's grain from it by hand, then 422 `harvest_closing_in_force` with the harvest's name and nothing is written, until it is reopened; a scale ticket is still accepted, and so is every other movement typed by hand (AC-12). The purchase typed by hand is refused too (AC-33).
+- **AC-33** (EST-P6, user, 2026-12-29) Given a harvest with a closing in force, when a person registers a purchase of it by hand, with a price, by contract or without a price, then 422 `harvest_closing_in_force`, "A safra Soja 2025/26 está fechada. Reabra o fechamento da safra antes de registrar esta compra.", and nothing is saved, until an owner reopens it. A purchase and the closing saved at the same moment: the purchase is saved before the closing, or refused.
+- **AC-34** (EST-P6, user, 2026-12-29) Given the closing of AC-2, when a scale ticket, entry, loss, adjustment, correction or reversal of the harvest is recorded in the stock after it, then the closing's page, the list of closings, the list of harvests and the harvest's page show "Desatualizado"; the kept figures don't change; the sobra and the tickets the closing posted don't mark it; reopened, it isn't marked.
 
 ## Out of scope
 

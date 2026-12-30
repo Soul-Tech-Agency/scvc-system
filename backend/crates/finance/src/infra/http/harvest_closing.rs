@@ -252,6 +252,8 @@ pub struct HarvestClosingData {
     #[schema(example = "closed")]
     status: String,
     partial: bool,
+    /// Something entered or left the harvest's stock after this closing in force
+    outdated: bool,
     closed_at: DateTime<Utc>,
     closed_by: Uuid,
     #[schema(required = true, example = "Magno Antonio Moreira Lemos")]
@@ -281,6 +283,7 @@ impl From<&ClosingView> for HarvestClosingData {
             harvest_ends_on: view.harvest_ends_on,
             status: closing.status().as_str().to_string(),
             partial: closing.partial(),
+            outdated: view.outdated,
             closed_at: closing.closed_at(),
             closed_by: closing.closed_by(),
             closed_by_name: view.closed_by_name.clone(),

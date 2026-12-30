@@ -102,9 +102,9 @@ A harvest with a closing in force ("Fechar safra", partial included) refuses one
 
 - Every other typed movement is accepted there: entry, the company's own exit, loss, adjustment, correction, sale by transfer, transfer between companies.
 - What the closed harvest already refused stays: undoing a movement typed by hand (`docs/transfers-and-reversals.md`) and a manual ticket dated in it (`weighing`).
-- Scale tickets, purchases from `finance`, input purchases, field applications, the sobra técnica, and the charge, the offset and the waiver of a grain debt are accepted.
+- Scale tickets, the transfer of a purchase `finance` registered before the closing, input purchases, field applications, the sobra técnica, and the charge, the offset and the waiver of a grain debt are accepted.
 - The closing is read through `HarvestClosingDirectory` just before the write, with no lock, as in ADR 0032 D8: a closing saved in the same instant is not seen.
-- A purchase typed by hand is to be refused too: that half belongs to `finance`, not built yet.
+- A purchase typed by hand is refused too, by `finance` (`crates/finance/docs/stock-and-pricing.md`, Registering a purchase), and every movement accepted after the closing marks it as outdated (`crates/finance/docs/harvest-position.md`).
 
 ## Retries of a register
 
