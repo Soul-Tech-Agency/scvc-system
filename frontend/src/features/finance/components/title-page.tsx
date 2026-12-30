@@ -30,7 +30,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import type { Settlement } from "../api/settlements";
-import { CREDIT_USE, CUSTOMER_CREDIT_TEXTS } from "../lib/customer-credit-texts";
+import { ADVANCE_USE, CREDIT_USE, CUSTOMER_CREDIT_TEXTS, isBalanceUse } from "../lib/customer-credit-texts";
 import { ENCONTRO_LABEL } from "../lib/encontro-texts";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
@@ -605,6 +605,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
   if (settlement.card_label) return <>{paidWithLabelText(settlement.card_label.name)}</>;
   if (settlement.offset_purpose === "encontro") return <>{ENCONTRO_LABEL}</>;
   if (settlement.offset_purpose === CREDIT_USE) return <>{CUSTOMER_CREDIT_TEXTS.settledBy}</>;
+  if (settlement.offset_purpose === ADVANCE_USE) return <>Abatido do adiantamento</>;
   if (offset) {
     return (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -643,7 +644,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
 }
 
 function MovedValue({ settlement }: { settlement: Settlement }) {
-  if (!settlement.offset && !settlement.card_label && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro" && settlement.offset_purpose !== CREDIT_USE) return <Money value={settlement.net} />;
+  if (!settlement.offset && !settlement.card_label && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro" && !isBalanceUse(settlement.offset_purpose)) return <Money value={settlement.net} />;
   return (
     <>
       <span aria-hidden="true">—</span>
@@ -682,9 +683,9 @@ function SettlementsSection({
   const canRefund = useCan("settlement:create") && canUseShared;
   const canReadPayments = useCan("settlement:read");
   const showsReceiptLine = (settlement: Settlement) =>
-    !restrictedDocuments && settlement.offset === null && settlement.offset_purpose !== "encontro" && settlement.offset_purpose !== CREDIT_USE && settlement.offset_purpose !== REFUND_SETTLEMENT && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
+    !restrictedDocuments && settlement.offset === null && settlement.offset_purpose !== "encontro" && !isBalanceUse(settlement.offset_purpose) && settlement.offset_purpose !== REFUND_SETTLEMENT && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
   const reverseButton = (settlement: Settlement, wide: boolean) =>
-    canReverse && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro" && settlement.offset_purpose !== CREDIT_USE && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
+    canReverse && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro" && !isBalanceUse(settlement.offset_purpose) && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
         type="button"
         variant="outline"
@@ -1249,6 +1250,7 @@ function TitleView({
         receivable={kind === "receivable"}
         settlement={reversing}
         again={redoing}
+        loads={title.payment_loads}
         companyId={companyId}
         open={reversing !== null && !reversing.both_sides}
         onOpenChange={(open) => {

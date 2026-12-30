@@ -12,6 +12,7 @@ import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, Tabl
 import { formatDate, formatMoney } from "@/lib/formatters";
 import { formatQuantity } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
+import { cn } from "@/lib/utils";
 
 import type {
   ShareholderFarmDebtLine,
@@ -22,7 +23,7 @@ import type {
   ShareholderTitleLine,
 } from "../api/shareholder-positions";
 import { byEncontro } from "../lib/encontro-texts";
-import { SHAREHOLDER_TEXTS, farmDebtText, grainLineName } from "../lib/shareholder-texts";
+import { SHAREHOLDER_TEXTS, farmDebtText, farmNotLinkedText, grainLineName } from "../lib/shareholder-texts";
 import { NoPriceBadge } from "./shareholder-net";
 
 const t = SHAREHOLDER_TEXTS;
@@ -516,11 +517,14 @@ export function FarmsSection({
   notLinked,
 }: {
   debts: readonly ShareholderFarmDebtLine[];
-  notLinked: readonly string[];
+  notLinked: readonly { farm_name: string; reason: string }[];
 }) {
   if (debts.length === 0 && notLinked.length === 0) return null;
   return (
-    <section aria-labelledby="fazendas-do-socio" className="flex flex-col gap-3 break-inside-avoid-page">
+    <section
+      aria-labelledby="fazendas-do-socio"
+      className={cn("flex flex-col gap-3 break-inside-avoid-page", debts.length === 0 && "print:hidden")}
+    >
       <h2 id="fazendas-do-socio" className="text-lg font-semibold">
         {t.farmsHeading}
       </h2>
@@ -530,9 +534,9 @@ export function FarmsSection({
             {farmDebtText(farm.farm_name, formatMoney(farm.open_amount))}
           </li>
         ))}
-        {notLinked.map((farmName, index) => (
-          <li key={`not-linked-${index}`} className="p-4 wrap-anywhere text-muted-foreground">
-            {`${t.farmNotLinked}: ${farmName}.`}
+        {notLinked.map((farm, index) => (
+          <li key={`not-linked-${index}`} className="p-4 wrap-anywhere text-muted-foreground print:hidden">
+            {farmNotLinkedText(farm)}
           </li>
         ))}
       </ul>

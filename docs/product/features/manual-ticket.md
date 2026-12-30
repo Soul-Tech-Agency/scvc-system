@@ -64,6 +64,8 @@ Who has it: the office clerk who types the paper ticket; the owner, who wants th
 - **AC-23. The assistant.** Given a member connected with full access who is the owner or has "Criar ticket manual", then the assistant can create a manual ticket only through the preview and the confirmation token, recorded "via assistente"; given a member without that permission, then the assistant cannot create one (refused as on the screen). Rule: [Manual ticket](../../../backend/crates/weighing/docs/tickets.md#manual-ticket), [mcp-assistant](mcp-assistant.md).
 - **AC-24. Existing data.** Given the release, then every existing ticket reads as origin "Balança", with its data, stock, and audit unchanged; the change is additive (`backend/docs/production-data.md`).
 
+- **AC-28. Approval before the stock** (user, 2026-12-30: "Apenas os responsáveis"). Given a new manual ticket, then it shows "Esperando aprovação", moves no stock, and is in the bell of who may approve: the owner and who has "Aprovar ticket manual", given to nobody automatically. One of them may approve a ticket they typed. Refusing asks for a reason and keeps the ticket; correcting it asks for approval again. Manual tickets from before the rule count as approved. Built, switched off until no older version runs. Rule: Approval in [manual tickets](../../../backend/crates/weighing/docs/manual-tickets.md).
+
 ### Later slices
 
 - **AC-25. Attachment (slice 3).** Given a manual ticket, then the user may attach the photo or PDF of the paper ticket, optional, readable by who reads the ticket; the file rules are the file storage's (#33).

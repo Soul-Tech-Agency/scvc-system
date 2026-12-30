@@ -2,6 +2,7 @@ import { useCertificateNotices } from "@/components/shared/certificate-expiry-no
 import { useContractNotices } from "@/components/shared/contract-notices";
 import { useDuplicateNotices, useNegativeStockNotices, useSingleDiscountNotices } from "@/components/shared/count-notices";
 import type { NoticeSource } from "@/components/shared/notice-source";
+import { usePaymentAccountNotices } from "@/components/shared/payment-account-notices";
 import { usePurchaseNotices } from "@/components/shared/purchase-notices";
 import { useChangedMonthNotices } from "@/components/shared/changed-month-notices";
 import { useReopenNotices } from "@/components/shared/reopen-notices";
@@ -26,5 +27,6 @@ export function useNoticeSources(kind: CompanyKind, membership: Membership): Not
     useContractNotices(membership),
     useTimeClockNotices(membership),
     useStockChangeNotices(membership),
+    usePaymentAccountNotices(membership),
   ];
 }

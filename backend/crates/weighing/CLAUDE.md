@@ -77,10 +77,10 @@ ticket:create  ticket:read  ticket:update  ticket:delete
 participant_alias:read  participant_alias:update
 product_alias:read  product_alias:update
 discount_alias:read  discount_alias:update
-manual_ticket:create
+manual_ticket:create  manual_ticket:manage
 ```
 
-`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Aceitar", "Manter como está", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import. `manual_ticket:create` (owner-granted, people only): see `docs/manual-tickets.md`.
+`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Aceitar", "Manter como está", undoing a redo pair; users only). The presence report uses `ticket:create`, like the import. `manual_ticket:create` and `manual_ticket:manage` (approving; owner-granted, people only): see `docs/manual-tickets.md`.
 
 ## Routes
 

@@ -11403,6 +11403,129 @@
         ]
       }
     },
+    "/contract-advances/{id}/reverse": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_reverse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The advance's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseContractAdvanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The advance, reversed and kept in the history: its transaction is removed, or stays in the account when it was only linked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such advance in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It was used or reversed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `reason`, or on `account_id` (the account was removed: restore it before undoing); `contract_advance_in_use`: a live deduction or return of it; `contract_advance_reversed`; in a closed month (`period_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/contract-links": {
       "get": {
         "tags": [
@@ -12795,6 +12918,152 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/contracts/{id}/advances": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_contract_advance_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The contract's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per advance, sent again with every retry of the same request. For 7 days, the same key and body answer the advance the first request saved, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterContractAdvanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the advance the first request saved; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The advance: one transaction of the account, out on a purchase contract and in on a sale one; no title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContractAdvanceBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such contract or account in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The contract changed at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`contract_advance_unavailable`; `invalid` on `amount`, `paid_on`, `account_id` (a card) or `notes`; `contract_closed`; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`); `idempotency_key_reused`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -15809,7 +16078,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof of a reversed payment)",
+            "description": "`invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof a refund was made on)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16140,7 +16409,7 @@
             }
           },
           "422": {
-            "description": "The proof of the refund of a reversed payment (`refund_proof_kept`)",
+            "description": "The proof a refund was made on (`refund_proof_kept`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16369,7 +16638,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof of a reversed payment)",
+            "description": "`invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof a refund was made on)",
             "content": {
               "application/json": {
                 "schema": {
@@ -26889,7 +27158,7 @@
         },
         "responses": {
           "201": {
-            "description": "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with a sobra, its `surplus_price_per_sack` and the proposed tickets the owner leaves out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). Soybean's loads stay refused while `missing_quantity` is above 0. `status` `closed`; `total_result` adds the gross results and the sobras",
+            "description": "The closing kept: the harvest's figures at this moment, never recomputed, and its sobra técnica. `products` carries, for each product with grain beyond the stock (the preview's `missing_quantity`), of any kind of grain, `beyond_stock`: `technical_surplus`, the owner only, with its `surplus_price_per_sack`; or `missing_entry`, which records no sobra and leaves its loads refused, with `missing_quantity`. It also carries the proposed tickets left out (`excluded_ticket_ids`, which stay refused). A sobra above 0 is `requested` until the stock records it (`recorded`, with `surplus_movement_id`) or refuses it (`rejected`, with `surplus_rejection_code`). `status` `closed`; `total_result` adds the gross results and the sobras",
             "content": {
               "application/json": {
                 "schema": {
@@ -26919,7 +27188,7 @@
             }
           },
           "403": {
-            "description": "Missing `harvest_closing:create` (`forbidden`)",
+            "description": "Missing `harvest_closing:create`, or `technical_surplus` from someone who isn't an owner (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -26949,7 +27218,7 @@
             }
           },
           "422": {
-            "description": "The harvest has a closing in force (`harvest_already_closed`); a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); a product given twice (`invalid`, field `products.<index>.product_id`); more than 100 products (`invalid`, field `products`); no `harvest_id` (`invalid`)",
+            "description": "The harvest has a closing in force (`harvest_already_closed`); grain beyond the stock without `beyond_stock` or with another value (`invalid`, field `products.<index>.beyond_stock`, or `products` when the product wasn't sent); a sobra without a price above 0 (`invalid`, field `products.<index>.surplus_price_per_sack`); a left-out id that isn't a proposed ticket (`invalid`, field `products.<index>.excluded_ticket_ids`); a product given twice (`invalid`, field `products.<index>.product_id`); more than 100 products (`invalid`, field `products`); no `harvest_id` (`invalid`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27004,7 +27273,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the sobra técnica proposed from the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `surplus_quantity` = the tickets' final weight minus the company's own balance, valued at the lousa in effect (`board_price_id`, `price_per_sack`, both `null` without one), the sobra carried from reopened closings, and `total_result`. A sobra without a lousa has no value yet: its `surplus_value` is `null`, never 0, and so are `total_result` and `totals.total_result`; without a sobra, `surplus_value` is 0. Soybean has no sobra: `missing_quantity` is what lacks an entry. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents",
+            "description": "What a closing of the harvest would keep now, writing nothing: the position's figures per grain product (as `GET /finance/reports/harvest-position`), the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `missing_quantity` = the tickets' final weight minus the company's own balance, which adds when it is negative: grain that went out beyond the stock, for the closing to say if it is sobra técnica or lacks an entry. Until then `surplus_quantity` is 0 and `total_result` and `totals.total_result` are `null`. `board_price_id` and `price_per_sack` are the lousa in effect, the sobra's suggested price, both `null` without one. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, prices and money in cents",
             "content": {
               "application/json": {
                 "schema": {
@@ -35293,7 +35562,7 @@
             }
           },
           "201": {
-            "description": "The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), or never goes (`skipped`, final weight 0)",
+            "description": "The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), waits for the approval of a responsible person (`rejected` with `awaiting_approval`), or never goes (`skipped`, final weight 0)",
             "content": {
               "application/json": {
                 "schema": {
@@ -35458,6 +35727,254 @@
           },
           "429": {
             "description": "More than 60 checks a minute by the user (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/manual-tickets/{id}/approve": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_manual_ticket_approve",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`version`: the one in `manual.approval` of the ticket the person read",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveManualTicketBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The manual ticket, approved by the caller, and on its way to the stock (`requested`), unless it needs a person for another reason. A ticket refused before can be approved too",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `manual_ticket:manage` or `ticket:read`, or not a person: an integration key or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket changed since `version` was read, or someone decided at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The ticket is not waiting (`manual_ticket_not_waiting`), or its date or harvest has a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/manual-tickets/{id}/refuse": {
+      "post": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_manual_ticket_refuse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The ticket's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`version`: the one in `manual.approval` of the ticket the person read; `reason`: 3 to 10.000 characters",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefuseManualTicketBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The manual ticket, refused with its reason; it is kept, out of the stock, and any correction puts it back to wait",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `manual_ticket:manage` or `ticket:read`, or not a person: an integration key or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such ticket in the company, or it was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The ticket changed since `version` was read, or someone decided at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The ticket is not waiting (`manual_ticket_not_waiting`), or invalid reason (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42765,7 +43282,7 @@
         },
         "responses": {
           "201": {
-            "description": "What was returned: one transaction (`credit_return`) out of the account, with the proofs attached to the credit's payment that no other return used",
+            "description": "What was returned: one transaction (`credit_return`) out of the account, with the chosen proof",
             "content": {
               "application/json": {
                 "schema": {
@@ -42825,7 +43342,7 @@
             }
           },
           "422": {
-            "description": "`customer_credit_unavailable`; `invalid` on `amount` or `returned_on`; `customer_credit_exceeded` (above the balance); `refund_proof_required`: no proof that the money was given back (`POST /documents`, `refund=true`, on the credit's `settlement_id`), or `refund_proof_is_payment_proof`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`)",
+            "description": "`customer_credit_unavailable`; `invalid` on `amount`, `returned_on` or `refund_document_id` (not attached to the credit's payment, or of another live return); `customer_credit_exceeded` (above the balance); `refund_proof_required`: no proof that the money was given back (`POST /documents`, `refund=true`, on the credit's `settlement_id`), or `refund_proof_is_payment_proof`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -45390,6 +45907,89 @@
         ]
       }
     },
+    "/payment-account-changes": {
+      "get": {
+        "tags": [
+          "party"
+        ],
+        "operationId": "party_payment_account_change_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The partners' payment accounts added or changed in the last 7 days, by anyone, at most the 20 newest, and how many there are, without the key or the account. Not paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountChangeListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner, signed in (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The audit could not be read (`gateway_error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/payroll/allocations": {
       "get": {
         "tags": [
@@ -45657,6 +46257,16 @@
           },
           "404": {
             "description": "No such employee or cost center (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`expected_allocation_id` was sent and the division is another one now (`allocation_changed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -62596,7 +63206,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the ones in `months_closed` and the possible duplicates (`stock_status=rejected&possible_duplicate=false&awaiting_month=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide`: the caller is a user who can decide them (owner or `ticket:update`)",
+            "description": "The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without closed months, possible duplicates and manual tickets not approved (`stock_status=rejected&possible_duplicate=false&awaiting_month=false&manual_approval=none`); `possible_duplicates` (`possible_duplicate=true`) and `awaiting_approval` (`manual_approval=waiting`) count those, whatever `can_decide` says; `can_decide`: the caller is a user who can decide them (owner or `ticket:update`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -67194,7 +67804,7 @@
         },
         "responses": {
           "200": {
-            "description": "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it; with `keep_as_credit`, the transaction stays",
+            "description": "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed, except with `keep_as_credit`; an offset (`kind: offset`) is reversed whole",
             "content": {
               "application/json": {
                 "schema": {
@@ -67254,7 +67864,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing)",
+            "description": "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing)",
             "content": {
               "application/json": {
                 "schema": {
@@ -74007,6 +74617,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "manual_approval",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "waiting"
           },
           {
             "name": "awaiting_month",
@@ -82467,6 +83086,28 @@
           "disregard"
         ]
       },
+      "AdvanceReversalData": {
+        "type": "object",
+        "required": [
+          "at",
+          "reason"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "AlikeInputPurchaseData": {
         "type": "object",
         "required": [
@@ -82577,9 +83218,27 @@
           "employee_purged",
           "source",
           "pending",
+          "allocation_id",
+          "default_allocation_id",
           "lines"
         ],
         "properties": {
+          "allocation_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The recorded division in effect, `null` when the cost goes by the sector or to\nAdministrativo. A `month` save sends it back in `expected_allocation_id`."
+          },
+          "default_allocation_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The default in effect, also in a month with a division of its own, or `null`. A `default`\nsave sends it back in `expected_allocation_id`."
+          },
           "employee_id": {
             "type": "string",
             "format": "uuid"
@@ -83114,6 +83773,20 @@
             "example": "Loja C"
           }
         }
+      },
+      "ApproveManualTicketBody": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
       },
       "ApproveShortfallChargeBody": {
         "type": "object",
@@ -84559,26 +85232,37 @@
         "additionalProperties": false
       },
       "BulkAllocationBody": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/SetAllocationBody"
-          },
-          {
-            "type": "object",
-            "required": [
-              "employee_ids"
-            ],
-            "properties": {
-              "employee_ids": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "format": "uuid"
-                }
-              }
+        "type": "object",
+        "required": [
+          "employee_ids",
+          "scope",
+          "valid_from",
+          "lines"
+        ],
+        "properties": {
+          "employee_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
             }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareData"
+            }
+          },
+          "scope": {
+            "type": "string",
+            "example": "default"
+          },
+          "valid_from": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-01"
           }
-        ]
+        }
       },
       "BuyBody": {
         "type": "object",
@@ -87590,6 +88274,13 @@
           "product_id"
         ],
         "properties": {
+          "beyond_stock": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "missing_entry"
+          },
           "excluded_ticket_ids": {
             "type": "array",
             "items": {
@@ -87712,7 +88403,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Grams short of an entry; `null` for a grain with sobra técnica.",
+            "description": "Grams beyond the stock short of an entry; `null` when they are sobra técnica.",
             "example": 5799000
           },
           "owing_total": {
@@ -89224,6 +89915,168 @@
           }
         }
       },
+      "ContractAdvanceData": {
+        "type": "object",
+        "required": [
+          "id",
+          "paid_on",
+          "amount",
+          "balance",
+          "linked",
+          "created_at",
+          "moves"
+        ],
+        "properties": {
+          "account_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only with `account:read`"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "linked": {
+            "type": "boolean",
+            "description": "The entry already existed: undoing leaves it in the account"
+          },
+          "moves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractAdvanceMoveData"
+            }
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "reversal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdvanceReversalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ContractAdvanceMoveData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "moved_on",
+          "amount"
+        ],
+        "properties": {
+          "account_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Of a return, only with `account:read`"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`deduction` or `return`",
+            "example": "deduction"
+          },
+          "moved_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "reversal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdvanceReversalData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The bill of a deduction"
+          }
+        }
+      },
+      "ContractAdvancesData": {
+        "type": "object",
+        "description": "The money advanced on the contract, in cents; reversed ones count in no figure",
+        "required": [
+          "advanced",
+          "deducted",
+          "returned",
+          "balance",
+          "items"
+        ],
+        "properties": {
+          "advanced": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "deducted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractAdvanceData"
+            },
+            "description": "Oldest money first, reversed ones included"
+          },
+          "returned": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ContractAttachmentBody": {
         "type": "object",
         "required": [
@@ -89517,6 +90370,26 @@
             "type": "integer",
             "example": 2,
             "minimum": 0
+          },
+          "advance_balance": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Advanced and neither deducted nor returned; absent at zero and without `title:read`",
+            "example": 2000000
+          },
+          "advances": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContractAdvancesData",
+                "description": "Only in one contract, not in the list; absent without `title:read`"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "agreed_value": {
             "type": [
@@ -94143,6 +95016,7 @@
           "title_id",
           "settlement_id",
           "settlement_reversed",
+          "proves_refund",
           "label",
           "title_kind",
           "linked_by",
@@ -94163,6 +95037,10 @@
           },
           "linked_by": {
             "$ref": "#/components/schemas/DocumentMemberData"
+          },
+          "proves_refund": {
+            "type": "boolean",
+            "description": "Of a proof of a refund: the money came back on it, so it is not unlinked, replaced nor edited"
           },
           "settlement_id": {
             "type": [
@@ -96729,6 +97607,24 @@
             "type": "integer",
             "format": "int64",
             "example": 1250000
+          }
+        }
+      },
+      "FarmNotLinked": {
+        "type": "object",
+        "required": [
+          "farm_name",
+          "reason"
+        ],
+        "properties": {
+          "farm_name": {
+            "type": "string",
+            "example": "Fazenda Exemplo"
+          },
+          "reason": {
+            "type": "string",
+            "description": "`other_cpf`: no sócio has its CPF; `several_partners` or `partners_not_informed`: a sócio\nhas it, and the farm's own Settings name more than one sócio, or none",
+            "example": "other_cpf"
           }
         }
       },
@@ -102399,6 +103295,66 @@
           }
         }
       },
+      "ManualApprovalData": {
+        "type": "object",
+        "description": "Where a manual ticket is in the approval by a responsible person.",
+        "required": [
+          "status",
+          "version",
+          "decided_at",
+          "decided_by_user_id",
+          "decided_by_name",
+          "reason"
+        ],
+        "properties": {
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Ana Souza"
+          },
+          "decided_by_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was refused",
+            "example": "O peso não confere com o papel"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ManualApprovalStatusData"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "What the approval or the refusal sends back: who decides answers for what they read",
+            "example": 3
+          }
+        }
+      },
+      "ManualApprovalStatusData": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "approved",
+          "refused"
+        ]
+      },
       "ManualDiscountsBody": {
         "type": "object",
         "description": "Percentages of the net weight; the system works out the kilograms.",
@@ -107452,6 +108408,91 @@
           }
         }
       },
+      "PaymentAccountChangeData": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "partner_id",
+          "partner_name",
+          "partner_removed",
+          "method",
+          "added",
+          "changed_by_name",
+          "by_integration",
+          "by_you",
+          "changed_at"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "added": {
+            "type": "boolean",
+            "description": "A new account; false for a change of one already registered"
+          },
+          "by_integration": {
+            "type": "boolean",
+            "description": "Changed by an integration key"
+          },
+          "by_you": {
+            "type": "boolean",
+            "description": "Changed by who is asking"
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for an integration key and for who left the company"
+          },
+          "method": {
+            "$ref": "#/components/schemas/PartnerPaymentMethod"
+          },
+          "partner_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when the partner was purged",
+            "example": "João da Silva"
+          },
+          "partner_removed": {
+            "type": "boolean",
+            "description": "Removed or purged"
+          }
+        }
+      },
+      "PaymentAccountChangeListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "total"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentAccountChangeData"
+            },
+            "description": "Newest first"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many there are in the period, shown here or not",
+            "example": 23
+          }
+        }
+      },
       "PaymentAccountData": {
         "type": "object",
         "required": [
@@ -112048,6 +113089,25 @@
           }
         }
       },
+      "RefuseManualTicketBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "O peso não confere com o papel"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "example": 3
+          }
+        },
+        "additionalProperties": false
+      },
       "RegisterAccountBody": {
         "type": "object",
         "required": [
@@ -112430,6 +113490,46 @@
             "format": "uuid"
           }
         }
+      },
+      "RegisterContractAdvanceBody": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "amount",
+          "paid_on"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One of the company's bank or cash accounts"
+          },
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents, above 0",
+            "example": 2000000,
+            "minimum": 1
+          },
+          "confirm_above_contract": {
+            "type": "boolean",
+            "description": "It passes what the contract is still worth and the person saw it"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date",
+            "description": "Today (Brasília) or earlier, not before the account's opening",
+            "example": "2027-02-05"
+          }
+        },
+        "additionalProperties": false
       },
       "RegisterContractBody": {
         "type": "object",
@@ -115588,6 +116688,14 @@
             "type": "boolean",
             "description": "`true`: a sale's money stays in the account as the customer's credit"
           },
+          "load_sale_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "One of the title's `payment_loads`"
+          },
           "reason": {
             "type": "string",
             "description": "Why, with line breaks if any. Kept with the reversal and in the audit",
@@ -116891,7 +117999,8 @@
         "required": [
           "account_id",
           "amount",
-          "returned_on"
+          "returned_on",
+          "refund_document_id"
         ],
         "properties": {
           "account_id": {
@@ -116909,6 +118018,11 @@
           "confirm_refund_amount": {
             "type": "boolean",
             "description": "The proof's amount is not this one and the person saw it"
+          },
+          "refund_document_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The proof of this return: a `refund` document of the credit's payment no live return uses"
           },
           "returned_on": {
             "type": "string",
@@ -116994,6 +118108,22 @@
         },
         "additionalProperties": false
       },
+      "ReverseContractAdvanceBody": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Trimmed; 10 to 200 characters",
+            "example": "Lançado no contrato errado",
+            "maxLength": 200,
+            "minLength": 10
+          }
+        },
+        "additionalProperties": false
+      },
       "ReverseGrainDebtWaiverBody": {
         "type": "object",
         "required": [
@@ -117056,6 +118186,14 @@
           "version"
         ],
         "properties": {
+          "load_sale_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "One of the title's `payment_loads`"
+          },
           "reason": {
             "type": "string",
             "description": "The reason of the reversal, 10 to 200 characters",
@@ -118757,6 +119895,50 @@
         },
         "additionalProperties": false
       },
+      "SavedContractAdvanceBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SavedContractAdvanceData"
+          }
+        }
+      },
+      "SavedContractAdvanceData": {
+        "type": "object",
+        "description": "The advance alone; the contract answers its figures",
+        "required": [
+          "id",
+          "contract_id",
+          "amount",
+          "paid_on",
+          "balance"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "contract_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "ScaleBody": {
         "type": "object",
         "required": [
@@ -119441,6 +120623,12 @@
           "can_decide"
         ],
         "properties": {
+          "awaiting_approval": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Absent without any",
+            "example": 1
+          },
           "awaiting_links": {
             "type": "integer",
             "format": "int64",
@@ -119546,7 +120734,7 @@
           },
           "pending": {
             "type": "boolean",
-            "description": "Someone here has no sector nor division yet."
+            "description": "Someone here has no sector nor division, or a default with a removed sector."
           },
           "removed": {
             "type": "boolean",
@@ -120489,6 +121677,14 @@
           "lines"
         ],
         "properties": {
+          "expected_allocation_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "What the list of the month `valid_from` gave for this employee, `null` included:\n`default_allocation_id` for the scope `default`, `allocation_id` for `month`. With another\none now, 409. Without the field nothing is checked, and the last save wins."
+          },
           "lines": {
             "type": "array",
             "items": {
@@ -121101,7 +122297,7 @@
               "string",
               "null"
             ],
-            "description": "Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,\n`intercompany_not_charged`, `paid_by_other`, `intercompany_refund`, `credit_use`), `null` otherwise",
+            "description": "Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,\n`intercompany_not_charged`, `paid_by_other`, `intercompany_refund`, `credit_use`, `contract_advance`), `null` otherwise",
             "example": "not_charged"
           },
           "settled_on": {
@@ -121410,9 +122606,9 @@
           "farms_not_linked": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/FarmNotLinked"
             },
-            "description": "Farms that owe this company and are no sócio's by CPF"
+            "description": "Farms that owe this company and are linked to no sócio; for the screen, not for his paper"
           },
           "net": {
             "$ref": "#/components/schemas/PositionNetData"
@@ -125402,6 +126598,10 @@
           "source_document"
         ],
         "properties": {
+          "approval": {
+            "$ref": "#/components/schemas/ManualApprovalData",
+            "description": "Absent on a ticket typed before the approval existed, which counts as approved"
+          },
           "created_by_name": {
             "type": [
               "string",
@@ -126428,7 +127628,7 @@
             "items": {
               "$ref": "#/components/schemas/TitleCustomerCreditMoveData"
             },
-            "description": "What was used and returned of it, oldest first, undone ones included"
+            "description": "What was used and returned of it, oldest first, undone ones included; the returns only with\n`transaction:read`"
           },
           "reason": {
             "type": [
@@ -126469,6 +127669,7 @@
           "moved_on",
           "title_id",
           "title_description",
+          "document_ids",
           "created_by_name",
           "undone"
         ],
@@ -126482,6 +127683,14 @@
               "string",
               "null"
             ]
+          },
+          "document_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The proof of a return"
           },
           "id": {
             "type": "string",
@@ -127299,6 +128508,43 @@
           }
         }
       },
+      "TitlePaymentLoadData": {
+        "type": "object",
+        "description": "A load a fixation's receivable charges",
+        "required": [
+          "sale_id",
+          "sold_on",
+          "quantity",
+          "value",
+          "undone"
+        ],
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Grams of it priced by the fixation",
+            "example": 30000000
+          },
+          "sale_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sold_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "undone": {
+            "type": "boolean",
+            "description": "Its exit was reversed: it leaves the contract once its payments are reversed"
+          },
+          "value": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cents of it in the receivable",
+            "example": 6000000
+          }
+        }
+      },
       "TitleRoleData": {
         "type": "string",
         "enum": [
@@ -127615,6 +128861,13 @@
                     "type": "null"
                   }
                 ]
+              },
+              "payment_loads": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TitlePaymentLoadData"
+                },
+                "description": "On a fixation's receivable more than one load shares, one of them undone: whose payment is\nreversed is chosen among them (`load_sale_id`); absent otherwise"
               },
               "shareholder_mark": {
                 "oneOf": [
@@ -128324,6 +129577,14 @@
           "reason"
         ],
         "properties": {
+          "load_sale_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "One of the title's `payment_loads`"
+          },
           "reason": {
             "type": "string",
             "description": "Trimmed; 10 to 200 characters",

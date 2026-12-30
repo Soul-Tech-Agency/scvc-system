@@ -24,12 +24,12 @@ Typed documents (nota fiscal, boleto, cupom, contrato, pedido, comprovante, reci
 
 ## Proof of a refund ("Comprovante da devolução", user, 2026-12-29: CVR-30, CVR-P2, CON-27, BAL-30, FIS-09)
 
-A `comprovante` with `refund = true` (`POST /documents`, `refund=true`; only at the upload, never changed later) proves that the money of a settlement came back. It is attached to the live settlement **before** the reversal and stays on it, visible in "Documentos" of the account. The rule that asks for it is in `docs/titles-and-settlements.md` (Settlement, `remove`). A payment kept as the customer's credit asks for none: its money didn't go back. When the credit is returned, the proof is attached to that reversed payment, the only case in which a reversed settlement takes a document; it is never unlinked after that.
+A `comprovante` with `refund = true` (`POST /documents`, `refund=true`; only at the upload, never changed later) proves that the money of a settlement came back. It is attached to the live settlement **before** the reversal and stays on it, visible in "Documentos" of the account. The rule that asks for it is in `docs/titles-and-settlements.md` (Settlement, `remove`). A payment kept as the customer's credit asks for none: its money didn't go back. When the credit is returned, the proof is attached to that reversed payment, the only case in which a reversed settlement takes a document; while no live return used it, a wrong file is unlinked, replaced or edited like any other.
 
 - Who sends it: owner or `settlement:delete` (not `settlement:create`), only to settlements the rule covers, in open months (`refund_proof_not_asked`, `period_closed`).
 - It never counts as the payment's receipt: the views `document_counting_links`, `payment_proof_balances`, `titles_missing_receipt` and `titles_receipt_mismatch`, and `receipt_missing`, leave it out.
 - It is not the proof of the payment: a file with the bytes of any version of any other document ever linked to the settlement, unlinked ones included, doesn't count (`refund_proof_is_payment_proof`). A person who sends another picture of the same paper is not caught.
-- Once the settlement is reversed, the proof is not unlinked, replaced nor edited (`refund_proof_kept`), checked again under the document's lock.
+- Once the settlement was reversed on it, or a live return of the credit uses it, the proof is not unlinked, replaced nor edited (`refund_proof_kept`), checked again under the document's lock. Undoing the return frees it. Each link says so in `proves_refund`.
 - One transfer may cover several payments: linking a proof to one more (`POST /documents/{id}/links`) answers 409 `possible_duplicate`, as the upload does, until `confirm_duplicate=true`.
 - One proof per settlement has a place beyond the limit of 10 (`TargetInfo::is_full`): it is taken with 10 documents there, and never uses the place of a receipt.
 
@@ -118,7 +118,7 @@ Checked before the body: permissions, targets alive, a settlement not reversed (
 | `refund_proof_not_asked` | 422 | the proof of a refund on another type or target, or on a settlement the rule doesn't cover |
 | `refund_proof_is_payment_proof` | 422 | the proof of a refund with the file of the payment |
 | `payment_proof_is_refund_proof` | 422 | a receipt with the file already there as the proof of the refund |
-| `refund_proof_kept` | 422 | unlinking, replacing or editing the proof of a reversed settlement |
+| `refund_proof_kept` | 422 | unlinking, replacing or editing a proof a reversal or a live return of a credit was made on |
 | `field_read_from_file` | 422 | editing a field read from the XML or the boleto line |
 | `signature_not_verified` | 422 | an XML without a verified signature chain |
 | `idempotency_key_reused` | 422 | the same key with another request |

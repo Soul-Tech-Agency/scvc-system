@@ -516,7 +516,17 @@ pub async fn undo_sale(
             .iter()
             .any(|origin| settled.contains(origin));
         let items = sale.allocation_items(allocation.id());
-        if paid || release_fixation_items(items, sale.id(), &titles, cause, changes).is_err() {
+        let kept_by = if paid {
+            None
+        } else {
+            release_fixation_items(items, sale.id(), &titles, cause, changes).err()
+        };
+        if paid || kept_by.is_some() {
+            let kept = titles
+                .values()
+                .map(|(title, _)| title)
+                .filter(|title| Some(title.id()) == kept_by);
+            changes.titles.extend(kept.cloned().map(Stored::Changed));
             standing.push(allocation.id());
         } else {
             commissions.extend(allocation_commission_origins(&sale, allocation.id()));
@@ -1020,6 +1030,40 @@ pub async fn check_over_purchase_contract(
             "Esta compra passa a quantidade do contrato{number}{by}. Confirme para lançar assim."
         ),
     ))
+}
+
+/// The origins of the bills of a sale contract: its loads', or its fixations'.
+pub async fn sale_bill_origins(
+    repositories: &Repositories,
+    company_id: Uuid,
+    contract_id: Uuid,
+) -> Result<Vec<TitleOrigin>, UseCaseError> {
+    let mut origins = Vec::new();
+    for sale in repositories
+        .sales
+        .of_contract(company_id, contract_id)
+        .await?
+    {
+        if sale.contract_id() == Some(contract_id) {
+            origins.push(TitleOrigin::Sale(sale.id()));
+        }
+        origins.extend(
+            sale.allocations()
+                .active()
+                .iter()
+                .filter(|allocation| allocation.target_id() == contract_id)
+                .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
+        );
+    }
+    origins.extend(
+        repositories
+            .fixations
+            .of_contract(company_id, contract_id)
+            .await?
+            .iter()
+            .map(|fixation| TitleOrigin::Fixation(fixation.id())),
+    );
+    Ok(origins)
 }
 
 pub async fn price_purchase(

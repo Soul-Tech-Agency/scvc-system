@@ -25,7 +25,7 @@ use crate::enterprise::value_objects::manual_discount::{
     ManualDiscount, ManualDiscountKind, manual_discounts,
 };
 use crate::enterprise::value_objects::manual_ticket::{
-    MANUAL_OWN_STOCK_CODE, ManualReason, ManualTicketData, SourceDocument,
+    MANUAL_OWN_STOCK_CODE, ManualApproval, ManualReason, ManualTicketData, SourceDocument,
     WEIGHT_CONFIRMATION_MESSAGE, WEIGHT_CONFIRMATION_REQUIRED, check_manual_gross,
     check_not_future, manual_code, manual_trailer_plates, needs_weight_confirmation,
 };
@@ -36,6 +36,9 @@ use crate::enterprise::value_objects::ticket_import::{
 use crate::enterprise::value_objects::weights::{check_weighings, check_weights, moment};
 
 pub const MANUAL_TICKET_PERMISSION: &str = "manual_ticket:create";
+/// Whether a new manual ticket waits for a responsible person. Off until no version that can't read
+/// the approval runs: such a version lets anyone with `ticket:update` post a waiting ticket.
+pub const MANUAL_APPROVAL_ACTIVE: bool = false;
 const NOT_IN_KILOGRAMS: &str = "O ticket só aceita produto medido em quilos.";
 const PRODUCER_OR_OWN_STOCK: &str = "Escolha o produtor ou o estoque da companhia.";
 
@@ -71,6 +74,7 @@ pub struct RegisterManualTicketUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
     clock: Clock,
+    approval_active: bool,
 }
 
 struct ManualDraft {
@@ -258,6 +262,7 @@ fn admit(
     user_id: Uuid,
     ticket_id: Uuid,
     draft: &ManualDraft,
+    approval: ManualApproval,
     slot: &ManualSlot<'_>,
 ) -> Result<Admission, DomainError> {
     let aliases = slot.aliases;
@@ -310,6 +315,7 @@ fn admit(
             source_document: draft.source_document.clone(),
             created_by_user_id: user_id,
             via_assistant: actor.caller().assistant_connection_id().is_some(),
+            approval,
         },
     )?;
     let map = TicketAliasMap::from_aliases(aliases);
@@ -342,7 +348,14 @@ impl RegisterManualTicketUseCase {
             ticket_repository,
             sources,
             clock: system_clock(),
+            approval_active: MANUAL_APPROVAL_ACTIVE,
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_approval(mut self) -> Self {
+        self.approval_active = true;
+        self
     }
 
     #[cfg(test)]
@@ -443,7 +456,12 @@ impl RegisterManualTicketUseCase {
         let ticket_id = Uuid::now_v7();
         let failure: Mutex<Option<DomainError>> = Mutex::new(None);
         let admission = |slot: &ManualSlot<'_>| {
-            admit(actor, user_id, ticket_id, &draft, slot)
+            let approval = if self.approval_active {
+                ManualApproval::Waiting
+            } else {
+                ManualApproval::NotRequired
+            };
+            admit(actor, user_id, ticket_id, &draft, approval, slot)
                 .inspect_err(|error| keep(&failure, error))
         };
         let result = self
@@ -641,6 +659,64 @@ mod tests {
         }
         assert!(world.store.tickets().is_empty());
         assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn with_the_approval_off_a_new_ticket_goes_to_the_stock_and_needs_none() {
+        let world = World::new();
+
+        let ticket = create(&world, manual(&world)).await;
+
+        assert_eq!(ticket.stock().status(), StockStatus::Requested);
+        assert_eq!(
+            ticket.manual().unwrap().approval,
+            ManualApproval::NotRequired
+        );
+    }
+
+    #[tokio::test]
+    async fn a_retry_answers_a_ticket_already_approved_as_it_was_created() {
+        let world = World::new();
+        let actor = creator(&world);
+        let request = || RegisterManualTicketRequest {
+            retry: Some(shared_kernel::idempotency::RequestKey {
+                key: Uuid::nil(),
+                request_hash: "hash".to_string(),
+            }),
+            ..manual(&world)
+        };
+        let waiting = usecase(&world)
+            .with_approval()
+            .handle(&actor, request())
+            .await
+            .unwrap()
+            .data;
+        world.store.update_ticket(waiting.id(), |ticket| {
+            let links = crate::enterprise::entities::ticket::TicketLinks {
+                product_id: Some(world.soybean),
+                producer:
+                    crate::enterprise::value_objects::participant_link::ParticipantLink::Partner(
+                        world.magno,
+                    ),
+                ..Default::default()
+            };
+            ticket
+                .approve_manual(Uuid::now_v7(), now(), &links)
+                .unwrap();
+        });
+
+        let replayed = usecase(&world)
+            .with_approval()
+            .handle(&actor, request())
+            .await
+            .unwrap();
+
+        assert!(replayed.replayed);
+        assert!(replayed.data.waits_for_approval());
+        assert_eq!(
+            replayed.data.manual().unwrap().approval,
+            ManualApproval::Waiting
+        );
     }
 
     #[tokio::test]
@@ -1105,6 +1181,7 @@ mod tests {
         for field in [
             "/manual/reason_text",
             "/manual/source_document",
+            "/manual/approval/reason",
             "/tractor_plate",
             "/trailer_plates/0",
             "/participants/0/name",

@@ -136,12 +136,13 @@ fn not_asked() -> UseCaseError {
     )
 }
 
-/// The proof of a reversed payment stays as it was.
+/// The proof a reversal or a live return of a credit was made on stays as it was. One attached to a
+/// payment kept as a credit and not used yet may still be a wrong file.
 pub fn refuse_kept(view: &DocumentView, link_id: Option<Uuid>) -> Result<(), UseCaseError> {
     let kept = view.document.is_refund()
         && view
             .visible_links()
-            .any(|link| link.settlement_reversed && link_id.is_none_or(|id| link.link.id == id));
+            .any(|link| link.proves_refund && link_id.is_none_or(|id| link.link.id == id));
     if kept {
         return Err(rule(
             "refund_proof_kept",

@@ -420,6 +420,7 @@ impl RegisterContractUseCase {
                 .await?
                 .remove(&contract.id()),
             attachments: Vec::new(),
+            advances: None,
             contract,
         };
         self.respond(actor, data, false).await

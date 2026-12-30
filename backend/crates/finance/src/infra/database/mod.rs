@@ -10,6 +10,9 @@ pub mod category_repository;
 pub mod commission_repository;
 pub mod company_data_repository;
 pub mod competence;
+#[cfg(test)]
+mod contract_advance_tests;
+mod contract_advances;
 pub mod contract_attachment_repository;
 pub mod contract_link_repository;
 pub mod contract_print;
@@ -319,7 +322,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 54] = [
+    const LATEST: [(&str, &str, &str); 55] = [
         (
             "20261202100000",
             include_str!(
@@ -707,6 +710,11 @@ pub(crate) mod testing {
             "20270219110000",
             include_str!("../../../migrations/20270219110000_create_partner_credit_moves.up.sql"),
             include_str!("../../../migrations/20270219110000_create_partner_credit_moves.down.sql"),
+        ),
+        (
+            "20270225100000",
+            include_str!("../../../migrations/20270225100000_create_contract_advances.up.sql"),
+            include_str!("../../../migrations/20270225100000_create_contract_advances.down.sql"),
         ),
     ];
 

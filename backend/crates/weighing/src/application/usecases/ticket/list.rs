@@ -8,8 +8,8 @@ use uuid::Uuid;
 use super::{TicketLabels, TicketSources};
 use crate::application::ports::product_catalog::CatalogProduct;
 use crate::application::repositories::traits::ticket_repository::{
-    OriginFilter, PartnerFilter, PossibleDuplicate, RedoView, TicketFilter, TicketRepository,
-    TicketSearch,
+    ApprovalFilter, OriginFilter, PartnerFilter, PossibleDuplicate, RedoView, TicketFilter,
+    TicketRepository, TicketSearch,
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
@@ -43,6 +43,7 @@ pub struct ListTicketsRequest {
     pub scale_redo_target: Option<bool>,
     pub origin: Option<String>,
     pub possible_duplicate: Option<bool>,
+    pub manual_approval: Option<String>,
     pub awaiting_month: Option<bool>,
     pub do_not_post: Option<bool>,
     pub single_discount_waiting: Option<bool>,
@@ -116,6 +117,11 @@ fn filter(request: ListTicketsRequest) -> Result<TicketFilter, DomainError> {
         scale_redo_target: request.scale_redo_target,
         origin: request.origin.as_deref().map(origin).transpose()?,
         possible_duplicate: request.possible_duplicate,
+        manual_approval: request
+            .manual_approval
+            .as_deref()
+            .map(manual_approval)
+            .transpose()?,
         awaiting_month: request.awaiting_month,
         do_not_post: request.do_not_post,
         single_discount_waiting: request.single_discount_waiting,
@@ -132,6 +138,18 @@ fn origin(value: &str) -> Result<OriginFilter, DomainError> {
         _ => Err(DomainError::Invalid {
             field: "origin",
             message: "Origem inválida. Use scale (balança) ou manual.".to_string(),
+        }),
+    }
+}
+
+fn manual_approval(value: &str) -> Result<ApprovalFilter, DomainError> {
+    match value {
+        "waiting" => Ok(ApprovalFilter::Waiting),
+        "refused" => Ok(ApprovalFilter::Refused),
+        "none" => Ok(ApprovalFilter::Clear),
+        _ => Err(DomainError::Invalid {
+            field: "manual_approval",
+            message: "Aprovação inválida. Use waiting, refused ou none.".to_string(),
         }),
     }
 }

@@ -1,0 +1,300 @@
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use shared_kernel::http::{ApiJson, ApiPath, ErrorBody, IdempotentJson};
+use shared_kernel::{Actor, UseCaseError};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::common::FinanceState;
+use crate::application::repositories::traits::contract_repository::{
+    AdvanceMoveLine, ContractAdvanceLine,
+};
+use crate::application::usecases::Labels;
+use crate::application::usecases::contract::figures::ContractView;
+use crate::application::usecases::contract_advance::register::{
+    RegisterAdvanceRequest, RegisterAdvanceUseCase,
+};
+use crate::application::usecases::contract_advance::reverse::{
+    ReverseAdvanceRequest, ReverseAdvanceUseCase,
+};
+use crate::enterprise::entities::contract_advance::AdvanceReversal;
+
+/// The money advanced on the contract, in cents; reversed ones count in no figure
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractAdvancesData {
+    advanced: i64,
+    deducted: i64,
+    returned: i64,
+    balance: i64,
+    /// Oldest money first, reversed ones included
+    items: Vec<ContractAdvanceData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractAdvanceData {
+    id: Uuid,
+    paid_on: NaiveDate,
+    amount: i64,
+    balance: i64,
+    /// Only with `account:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_name: Option<String>,
+    /// The entry already existed: undoing leaves it in the account
+    linked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notes: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    created_by_name: Option<String>,
+    created_at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reversal: Option<AdvanceReversalData>,
+    moves: Vec<ContractAdvanceMoveData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractAdvanceMoveData {
+    id: Uuid,
+    /// `deduction` or `return`
+    #[schema(example = "deduction")]
+    kind: String,
+    moved_on: NaiveDate,
+    amount: i64,
+    /// The bill of a deduction
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title_id: Option<Uuid>,
+    /// Of a return, only with `account:read`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    account_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reversal: Option<AdvanceReversalData>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AdvanceReversalData {
+    at: DateTime<Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    by_name: Option<String>,
+    reason: String,
+}
+
+impl AdvanceReversalData {
+    fn of(reversal: Option<&AdvanceReversal>, labels: &Labels) -> Option<Self> {
+        reversal.map(|reversal| Self {
+            at: reversal.at,
+            by_name: labels.member(reversal.by).map(str::to_string),
+            reason: reversal.reason.clone(),
+        })
+    }
+}
+
+impl ContractAdvanceMoveData {
+    fn of(line: &AdvanceMoveLine, labels: &Labels) -> Self {
+        let entry = &line.entry;
+        Self {
+            id: entry.id,
+            kind: if entry.is_return() {
+                "return".to_string()
+            } else {
+                "deduction".to_string()
+            },
+            moved_on: entry.moved_on,
+            amount: entry.amount,
+            title_id: line.title_id,
+            account_name: line
+                .account_id
+                .and_then(|id| labels.account(id))
+                .map(str::to_string),
+            reversal: AdvanceReversalData::of(entry.reversed.as_ref(), labels),
+        }
+    }
+}
+
+impl ContractAdvanceData {
+    fn of(line: &ContractAdvanceLine, labels: &Labels) -> Self {
+        let advance = &line.advance;
+        Self {
+            id: advance.id,
+            paid_on: line.paid_on,
+            amount: advance.amount,
+            balance: line.balance(),
+            account_name: labels.account(line.account_id).map(str::to_string),
+            linked: advance.linked,
+            notes: advance.notes.clone(),
+            created_by_name: labels.member(advance.created_by).map(str::to_string),
+            created_at: advance.created_at,
+            reversal: AdvanceReversalData::of(advance.reversed.as_ref(), labels),
+            moves: line
+                .moves
+                .iter()
+                .map(|used| ContractAdvanceMoveData::of(used, labels))
+                .collect(),
+        }
+    }
+}
+
+impl ContractAdvancesData {
+    pub(super) fn of(view: &ContractView, labels: &Labels) -> Option<Self> {
+        let lines = view.advances.as_deref()?;
+        let live = || lines.iter().filter(|line| line.advance.is_live());
+        Some(Self {
+            advanced: live().map(|line| line.advance.amount).sum(),
+            deducted: live().map(|line| line.moved().0).sum(),
+            returned: live().map(|line| line.moved().1).sum(),
+            balance: live().map(ContractAdvanceLine::balance).sum(),
+            items: lines
+                .iter()
+                .map(|line| ContractAdvanceData::of(line, labels))
+                .collect(),
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterContractAdvanceBody {
+    /// One of the company's bank or cash accounts
+    account_id: Uuid,
+    /// Cents, above 0
+    #[schema(example = 2_000_000, minimum = 1)]
+    amount: i64,
+    /// Today (Brasília) or earlier, not before the account's opening
+    #[schema(example = "2027-02-05")]
+    paid_on: NaiveDate,
+    #[schema(max_length = 200)]
+    notes: Option<String>,
+    /// It passes what the contract is still worth and the person saw it
+    #[serde(default)]
+    confirm_above_contract: bool,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReverseContractAdvanceBody {
+    /// Trimmed; 10 to 200 characters
+    #[schema(
+        example = "Lançado no contrato errado",
+        min_length = 10,
+        max_length = 200
+    )]
+    reason: String,
+}
+
+/// The advance alone; the contract answers its figures
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SavedContractAdvanceData {
+    id: Uuid,
+    contract_id: Uuid,
+    amount: i64,
+    paid_on: NaiveDate,
+    balance: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SavedContractAdvanceBody {
+    data: SavedContractAdvanceData,
+}
+
+impl From<ContractAdvanceLine> for SavedContractAdvanceBody {
+    fn from(line: ContractAdvanceLine) -> Self {
+        Self {
+            data: SavedContractAdvanceData {
+                id: line.advance.id,
+                contract_id: line.advance.contract_id,
+                amount: line.advance.amount,
+                paid_on: line.paid_on,
+                balance: line.balance(),
+            },
+        }
+    }
+}
+
+#[utoipa::path(
+    post,
+    path = "/contracts/{id}/advances",
+    operation_id = "finance_contract_advance_register",
+    tag = "finance",
+    security(("session" = [])),
+    params(
+        ("id" = Uuid, Path, description = "The contract's id"),
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per advance, sent again with every retry of the same request. For 7 days, the same key and body answer the advance the first request saved, and save nothing"),
+    ),
+    request_body = RegisterContractAdvanceBody,
+    responses(
+        (status = 200, description = "The same `Idempotency-Key` and body again: the advance the first request saved; nothing is saved", body = SavedContractAdvanceBody),
+        (status = 201, description = "The advance: one transaction of the account, out on a purchase contract and in on a sale one; no title", body = SavedContractAdvanceBody),
+        (status = 400, description = "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:create`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such contract or account in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The contract changed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`contract_advance_unavailable`; `invalid` on `amount`, `paid_on`, `account_id` (a card) or `notes`; `contract_closed`; `advance_above_contract`: above what the contract is still worth, sent again with `confirm_above_contract`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`); `idempotency_key_reused`", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn register(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    IdempotentJson(body, retry): IdempotentJson<RegisterContractAdvanceBody>,
+) -> Result<(StatusCode, Json<SavedContractAdvanceBody>), UseCaseError> {
+    let response = RegisterAdvanceUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            RegisterAdvanceRequest {
+                contract_id: id,
+                account_id: body.account_id,
+                amount: body.amount,
+                paid_on: body.paid_on,
+                notes: body.notes,
+                above_contract_confirmed: body.confirm_above_contract,
+                retry,
+            },
+        )
+        .await?;
+    let status = if response.replayed {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(response.data.into())))
+}
+
+#[utoipa::path(
+    post,
+    path = "/contract-advances/{id}/reverse",
+    operation_id = "finance_contract_advance_reverse",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The advance's id")),
+    request_body = ReverseContractAdvanceBody,
+    responses(
+        (status = 200, description = "The advance, reversed and kept in the history: its transaction is removed, or stays in the account when it was only linked", body = SavedContractAdvanceBody),
+        (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:delete`, `contract:read` or `title:read`, or not a person on screen (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such advance in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "It was used or reversed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`, or on `account_id` (the account was removed: restore it before undoing); `contract_advance_in_use`: a live deduction or return of it; `contract_advance_reversed`; in a closed month (`period_closed`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn reverse(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ReverseContractAdvanceBody>,
+) -> Result<Json<SavedContractAdvanceBody>, UseCaseError> {
+    let line = ReverseAdvanceUseCase::new(finance.repositories.clone())
+        .handle(
+            &actor,
+            ReverseAdvanceRequest {
+                id,
+                reason: body.reason,
+            },
+        )
+        .await?;
+    Ok(Json(line.into()))
+}

@@ -22,11 +22,13 @@ pub trait CostCenterRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
+    /// Whether a division of these employees, in effect at `at` or later, has the center.
     async fn in_use_from(
         &self,
         company_id: Uuid,
         id: Uuid,
         at: chrono::DateTime<chrono::Utc>,
+        employee_ids: &[Uuid],
     ) -> Result<bool, RepositoryError>;
 
     async fn remove(

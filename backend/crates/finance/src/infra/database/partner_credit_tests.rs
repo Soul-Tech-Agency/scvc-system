@@ -11,6 +11,8 @@ use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
 use crate::application::usecases::document::create::CreateForm;
+use crate::application::usecases::document::replace::ReplaceDocumentUseCase;
+use crate::application::usecases::document::unlink::UnlinkDocumentUseCase;
 use crate::application::usecases::fixtures::{date, inbox, owner};
 use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::partner_credit::give_back::{
@@ -322,6 +324,7 @@ async fn give_back(
     docs: &Docs,
     credit_id: Uuid,
     amount: i64,
+    refund_document_id: Uuid,
 ) -> Result<PartnerCreditMove, UseCaseError> {
     ReturnCreditUseCase::new(docs.repositories.clone())
         .allowing_credit()
@@ -332,6 +335,7 @@ async fn give_back(
                 account_id: docs.account.id(),
                 amount,
                 returned_on: date("2026-10-20"),
+                refund_document_id,
                 amount_confirmed: false,
             },
         )
@@ -358,6 +362,40 @@ fn refund(settlement: &Settlement) -> CreateForm {
             DocType::Comprovante,
             &[LinkTarget::Settlement(settlement.id())],
         )
+    }
+}
+
+/// The id of a proof of a refund attached to this payment.
+async fn proof(docs: &Docs, settlement: &Settlement, marker: &str) -> Uuid {
+    let saved = docs.attach(refund(settlement), pdf(marker)).await;
+    saved.view.document.id()
+}
+
+async fn unlink(docs: &Docs, document_id: Uuid) -> Result<(), UseCaseError> {
+    let views = docs
+        .repositories
+        .documents
+        .views(docs.company_id(), &[document_id])
+        .await?;
+    let link = views[0].visible_links().next().unwrap().link.id;
+    UnlinkDocumentUseCase::new(docs.documents())
+        .handle(&docs.owner(), document_id, link)
+        .await
+        .map(|_| ())
+}
+
+async fn may_replace(docs: &Docs, document_id: Uuid) -> String {
+    let permit = ReplaceDocumentUseCase::new(docs.documents())
+        .authorize(&docs.owner(), document_id)
+        .await;
+    code(permit.map(|_| ()))
+}
+
+fn refused_field<T>(result: Result<T, UseCaseError>) -> &'static str {
+    match result {
+        Err(UseCaseError::Domain(DomainError::Invalid { field, .. })) => field,
+        Err(error) => panic!("unexpected error: {error:?}"),
+        Ok(_) => "ok",
     }
 }
 
@@ -421,35 +459,109 @@ async fn a_credit_is_returned_only_with_a_proof_no_other_return_used(pool: PgPoo
     let (credit_id, _, settlement) = credited(&docs).await;
     let kept = cash(&docs).await;
     assert_eq!(
-        code(give_back(&docs, credit_id, 10_000).await),
+        code(give_back(&docs, credit_id, 10_000, Uuid::now_v7()).await),
         "refund_proof_required"
     );
 
-    docs.attach(refund(&settlement), pdf("devolucao um")).await;
-    let first = give_back(&docs, credit_id, 10_000).await.unwrap();
+    let one = proof(&docs, &settlement, "devolucao um").await;
+    let first = give_back(&docs, credit_id, 10_000, one).await.unwrap();
 
     assert_eq!(cash(&docs).await, kept - 10_000);
     assert_eq!(received(&docs).await, 0);
     assert_eq!(balance(&docs, credit_id).await, 31_000);
     assert_eq!(
-        code(give_back(&docs, credit_id, 5_000).await),
-        "refund_proof_required"
+        refused_field(give_back(&docs, credit_id, 5_000, one).await),
+        "refund_document_id"
     );
 
-    docs.attach(refund(&settlement), pdf("devolucao dois"))
-        .await;
+    let other = proof(&docs, &settlement, "devolucao dois").await;
     assert_eq!(
-        code(give_back(&docs, credit_id, 31_001).await),
+        code(give_back(&docs, credit_id, 31_001, other).await),
         "customer_credit_exceeded"
     );
-    give_back(&docs, credit_id, 31_000).await.unwrap();
+    give_back(&docs, credit_id, 31_000, other).await.unwrap();
     assert_eq!(cash(&docs).await, kept - 41_000);
 
     undo(&docs, &first).await.unwrap();
 
     assert_eq!(cash(&docs).await, kept - 31_000);
     assert_eq!(balance(&docs, credit_id).await, 10_000);
-    assert_eq!(code(give_back(&docs, credit_id, 10_000).await), "ok");
+    assert_eq!(code(give_back(&docs, credit_id, 10_000, one).await), "ok");
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_return_takes_only_the_proof_chosen_for_it(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    let one = proof(&docs, &settlement, "devolucao um").await;
+    let other = proof(&docs, &settlement, "devolucao dois").await;
+
+    let first = give_back(&docs, credit_id, 10_000, one).await.unwrap();
+    let second = give_back(&docs, credit_id, 10_000, other).await.unwrap();
+
+    assert_eq!(first.document_ids(), [one]);
+    assert_eq!(second.document_ids(), [other]);
+
+    undo(&docs, &first).await.unwrap();
+    let third = proof(&docs, &settlement, "devolucao tres").await;
+    let again = give_back(&docs, credit_id, 10_000, third).await.unwrap();
+
+    assert_eq!(again.document_ids(), [third]);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_proof_of_another_payment_proves_no_return(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    proof(&docs, &settlement, "devolucao").await;
+    let (_, _, other) = credited(&docs).await;
+    let foreign = proof(&docs, &other, "devolucao de outro").await;
+
+    let refused = give_back(&docs, credit_id, 10_000, foreign).await;
+
+    assert_eq!(refused_field(refused), "refund_document_id");
+    assert_eq!(count(&docs, LIVE_MOVES).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_wrong_file_is_taken_off_while_no_live_return_uses_it(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    let wrong = proof(&docs, &settlement, "arquivo errado").await;
+    assert_eq!(may_replace(&docs, wrong).await, "ok");
+    unlink(&docs, wrong).await.unwrap();
+    assert_eq!(
+        code(give_back(&docs, credit_id, 10_000, wrong).await),
+        "refund_proof_required"
+    );
+
+    let right = proof(&docs, &settlement, "devolucao").await;
+    let entry = give_back(&docs, credit_id, 10_000, right).await.unwrap();
+    assert_eq!(code(unlink(&docs, right).await), "refund_proof_kept");
+    assert_eq!(may_replace(&docs, right).await, "refund_proof_kept");
+
+    undo(&docs, &entry).await.unwrap();
+    assert_eq!(may_replace(&docs, right).await, "ok");
+    assert_eq!(code(unlink(&docs, right).await), "ok");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_proof_is_never_taken_off_and_used_at_the_same_moment(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let (credit_id, _, settlement) = credited(&docs).await;
+    let document_id = proof(&docs, &settlement, "devolucao").await;
+
+    let (removed, returned) = tokio::join!(
+        unlink(&docs, document_id),
+        give_back(&docs, credit_id, 10_000, document_id)
+    );
+
+    assert_ne!(
+        removed.is_ok(),
+        returned.is_ok(),
+        "{removed:?} {returned:?}"
+    );
+    assert_eq!(count(&docs, LIVE_MOVES).await, i64::from(returned.is_ok()));
 }
 
 #[sqlx::test(migrations = false)]
@@ -499,11 +611,11 @@ async fn two_returns_at_once_never_share_a_proof(pool: PgPool) {
     let docs = Docs::new(&pool).await;
     let (credit_id, _, settlement) = credited(&docs).await;
     let kept = cash(&docs).await;
-    docs.attach(refund(&settlement), pdf("devolucao")).await;
+    let document_id = proof(&docs, &settlement, "devolucao").await;
 
     let (first, second) = tokio::join!(
-        give_back(&docs, credit_id, 10_000),
-        give_back(&docs, credit_id, 10_000)
+        give_back(&docs, credit_id, 10_000, document_id),
+        give_back(&docs, credit_id, 10_000, document_id)
     );
 
     assert_ne!(first.is_ok(), second.is_ok(), "{first:?} {second:?}");
@@ -528,7 +640,7 @@ async fn of_two_people_undoing_the_same_use_one_undoes_it(pool: PgPool) {
 async fn another_company_finds_no_credit(pool: PgPool) {
     let docs = Docs::new(&pool).await;
     let (credit_id, _, settlement) = credited(&docs).await;
-    docs.attach(refund(&settlement), pdf("devolucao")).await;
+    let refund_document_id = proof(&docs, &settlement, "devolucao").await;
     let stranger = owner(Uuid::now_v7());
 
     let result = ReturnCreditUseCase::new(docs.repositories.clone())
@@ -540,6 +652,7 @@ async fn another_company_finds_no_credit(pool: PgPool) {
                 account_id: docs.account.id(),
                 amount: 1_000,
                 returned_on: date("2026-10-20"),
+                refund_document_id,
                 amount_confirmed: false,
             },
         )
@@ -554,9 +667,12 @@ async fn the_export_names_the_use_and_the_return(pool: PgPool) {
     let docs = Docs::new(&pool).await;
     let (credit_id, _, settlement) = credited(&docs).await;
     let next = next_bill(&docs).await;
-    use_credit(&docs, credit_id, &next, 10_000).await.unwrap();
-    docs.attach(refund(&settlement), pdf("devolucao")).await;
-    give_back(&docs, credit_id, 5_000).await.unwrap();
+    let used = use_credit(&docs, credit_id, &next, 10_000).await.unwrap();
+    let document_id = proof(&docs, &settlement, "devolucao").await;
+    let returned = give_back(&docs, credit_id, 5_000, document_id)
+        .await
+        .unwrap();
+    undo(&docs, &used).await.unwrap();
 
     let files = export_company(&pool, docs.company_id()).await.unwrap();
 
@@ -569,6 +685,31 @@ async fn the_export_names_the_use_and_the_return(pool: PgPool) {
         let text = String::from_utf8(file.bytes().to_vec()).unwrap();
         assert_eq!(text.matches(label).count(), 1, "{path}: {text}");
     }
+    let sheet = "financeiro/movimentos_dos_creditos_de_clientes.csv";
+    let file = files.iter().find(|entry| entry.path() == sheet).unwrap();
+    let text = String::from_utf8(file.bytes().to_vec()).unwrap();
+    let row = |id: Uuid| {
+        text.lines()
+            .find(|line| line.starts_with(&id.to_string()))
+            .unwrap()
+    };
+    let paid = settlement.id();
+    assert!(
+        row(used.id).starts_with(&format!("{};{credit_id};{paid};Uso em uma conta;", used.id)),
+        "{text}"
+    );
+    assert!(row(used.id).ends_with(&format!(";{REASON}")), "{text}");
+    assert!(
+        row(returned.id).starts_with(&format!(
+            "{};{credit_id};{paid};Devolução a cliente;;",
+            returned.id
+        )),
+        "{text}"
+    );
+    assert!(
+        row(returned.id).contains(&format!(";{document_id};50,00;20/10/2026;")),
+        "{text}"
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -612,8 +753,10 @@ async fn the_migrations_are_taken_back_only_while_no_row_holds_a_new_value(pool:
             "{refused}"
         );
     }
-    docs.attach(refund(&settlement), pdf("devolucao")).await;
-    give_back(&docs, credit_id, 5_000).await.unwrap();
+    let document_id = proof(&docs, &settlement, "devolucao").await;
+    give_back(&docs, credit_id, 5_000, document_id)
+        .await
+        .unwrap();
     assert_eq!(count(&docs, LIVE_MOVES).await, 2);
 }
 

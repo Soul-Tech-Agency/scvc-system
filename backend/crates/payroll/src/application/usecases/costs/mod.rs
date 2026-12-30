@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::application::ports::employee_directory::EmployeeDirectory;
 use crate::application::repositories::traits::allocation_repository::AllocationRepository;
 use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
-use crate::application::usecases::allocation::administrative;
+use crate::application::usecases::allocation::{administrative, removed_by};
 use crate::application::usecases::charges::ChargeSources;
 use crate::application::usecases::figures::{Ledger, charges_of_month};
 use crate::application::usecases::{PAYROLL_READ, PAYROLL_SUMMARY_READ, require_any};
@@ -48,15 +48,25 @@ pub struct MonthCosts {
     partners: BTreeMap<Uuid, BTreeSet<Uuid>>,
 }
 
-/// The employer cost of one talhão in one month, of everyone together. With `single_person`,
-/// `amount` is one person's pay: whoever shows it needs `payroll:read` for it. It has no `Debug`
-/// so that it never reaches a log.
+/// How many months `by_field` reads at most, both ends included: each one is its own round of
+/// queries.
+const MAX_FIELD_MONTHS: u32 = 24;
+
+/// The employer cost of one talhão in one month, in cents. `OnePerson` is that person's pay:
+/// whoever shows it, or a total or a comparison that includes it, needs `payroll:read`. It has no
+/// `Debug` so that it never reaches a log.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FieldAmount {
+    People(i64),
+    OnePerson(i64),
+}
+
+/// The employer cost of one talhão in one month. It has no `Debug`, as `FieldAmount`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct FieldCost {
     pub field_id: Uuid,
     pub month: NaiveDate,
-    pub amount: i64,
-    pub single_person: bool,
+    pub amount: FieldAmount,
 }
 
 /// The employer cost of one sector in one month. `amount` is `None` when the whole cost is one
@@ -161,8 +171,17 @@ impl EmployerCostsUseCase {
             .allocations
             .list(company_id, Some(&ids))
             .await?;
-        let centers = self.sources.cost_centers.list(company_id).await?;
-        let live: Vec<Uuid> = centers.iter().map(|center| center.id()).collect();
+        let centers = self
+            .sources
+            .cost_centers
+            .list_with_removed(company_id)
+            .await?;
+        let live: Vec<Uuid> = centers
+            .iter()
+            .filter(|center| center.deleted_at().is_none())
+            .map(|center| center.id())
+            .collect();
+        let removed = removed_by(&centers, competence);
         let admin = administrative(&centers).unwrap_or_default();
         let fields: BTreeMap<Uuid, Option<Uuid>> = self
             .sources
@@ -184,7 +203,14 @@ impl EmployerCostsUseCase {
                 .copied()
                 .flatten()
                 .filter(|center| live.contains(center));
-            let split = effective(&allocations, cost.employee_id, competence, field, admin);
+            let split = effective(
+                &allocations,
+                cost.employee_id,
+                competence,
+                field,
+                admin,
+                &removed,
+            );
             for (center, amount) in allocate(cost.cost, &split.split) {
                 let entry = by_center.entry(center).or_default();
                 entry.amount += amount;
@@ -228,6 +254,16 @@ impl EmployerCostsUseCase {
             }
             .into());
         }
+        if to
+            .months_before(MAX_FIELD_MONTHS - 1)
+            .is_some_and(|earliest| from < earliest)
+        {
+            return Err(DomainError::Invalid {
+                field: "to",
+                message: format!("O período vai até {MAX_FIELD_MONTHS} meses."),
+            }
+            .into());
+        }
         let fields: BTreeMap<Uuid, Uuid> = self
             .sources
             .cost_centers
@@ -255,8 +291,11 @@ impl EmployerCostsUseCase {
                     .map(|(field_id, (amount, people))| FieldCost {
                         field_id,
                         month: competence.first_day(),
-                        amount,
-                        single_person: people.len() == 1,
+                        amount: if people.len() == 1 {
+                            FieldAmount::OnePerson(amount)
+                        } else {
+                            FieldAmount::People(amount)
+                        },
                     }),
             );
             next = competence.next();

@@ -579,6 +579,10 @@ export async function giveReason(reason = "Lançada em duplicidade.") {
   await userEvent.type(await screen.findByRole("textbox", { name: "Motivo do estorno" }), reason);
 }
 
+export async function chooseBeyondStock(choice: "Sobra técnica" | "Cobrir com entrada" = "Sobra técnica") {
+  await userEvent.click(await screen.findByRole("radio", { name: choice }));
+}
+
 export type EncontroRowData = components["schemas"]["EncontroListItemData"];
 
 export function serveEncontros(read: () => EncontroRowData[], total?: number): Served {

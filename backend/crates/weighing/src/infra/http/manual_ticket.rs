@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiJson, ErrorBody, IdempotentJson};
+use shared_kernel::http::{ApiJson, ApiPath, ErrorBody, IdempotentJson};
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::ToSchema;
@@ -16,6 +16,9 @@ use super::ticket::{TicketBody, TicketOriginData};
 use crate::application::usecases::ticket::check_duplicates::{
     CheckManualDuplicatesRequest, CheckManualDuplicatesUseCase,
 };
+use crate::application::usecases::ticket::decide_manual::{
+    DecideManualTicketRequest, DecideManualTicketUseCase, ManualTicketDecision,
+};
 use crate::application::usecases::ticket::register_manual::{
     RegisterManualTicketRequest, RegisterManualTicketUseCase,
 };
@@ -24,6 +27,7 @@ use crate::enterprise::value_objects::manual_discount::ManualDiscountKind;
 pub struct ManualTicketUseCases {
     pub register: RegisterManualTicketUseCase,
     pub check_duplicates: CheckManualDuplicatesUseCase,
+    pub decide: DecideManualTicketUseCase,
 }
 
 type ManualTicketState = State<Arc<ManualTicketUseCases>>;
@@ -147,6 +151,22 @@ pub struct DuplicateCheckBody {
     second_weighing_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApproveManualTicketBody {
+    #[schema(example = 3)]
+    version: i32,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RefuseManualTicketBody {
+    #[schema(example = 3)]
+    version: i32,
+    #[schema(example = "O peso não confere com o papel")]
+    reason: String,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DuplicateMatchData {
     id: Uuid,
@@ -185,7 +205,7 @@ pub struct DuplicateCheckBodyData {
     ),
     responses(
         (status = 200, description = "The same `Idempotency-Key` and body again: the ticket the first request saved, as it is now for a caller with `ticket:read`, and as it was created, without what the stock answered since, for any other; nothing is saved and no number is used", body = TicketBody),
-        (status = 201, description = "The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), or never goes (`skipped`, final weight 0)", body = TicketBody),
+        (status = 201, description = "The manual ticket, numbered `M-{n}` in `scale_code` and `external_id`, with `origin: manual` and its `manual` data; it went to the stock (`requested`), waits for a person because a scale ticket of the same load is in the stock (`rejected` with `possible_duplicate`), waits for the approval of a responsible person (`rejected` with `awaiting_approval`), or never goes (`skipped`, final weight 0)", body = TicketBody),
         (status = 400, description = "Malformed request, unknown field or invalid `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `manual_ticket:create`, or not a person (an integration key, even with `ticket:create`) (`forbidden`)", body = ErrorBody),
@@ -292,4 +312,92 @@ pub async fn check_duplicates(
             }),
         },
     }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/manual-tickets/{id}/approve",
+    operation_id = "weighing_manual_ticket_approve",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    request_body(content = ApproveManualTicketBody, description = "`version`: the one in `manual.approval` of the ticket the person read"),
+    responses(
+        (status = 200, description = "The manual ticket, approved by the caller, and on its way to the stock (`requested`), unless it needs a person for another reason. A ticket refused before can be approved too", body = TicketBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `manual_ticket:manage` or `ticket:read`, or not a person: an integration key or the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket changed since `version` was read, or someone decided at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The ticket is not waiting (`manual_ticket_not_waiting`), or its date or harvest has a closing in force (`manual_ticket_harvest_closed`, with `harvest_id`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn approve(
+    State(usecases): ManualTicketState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ApproveManualTicketBody>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .decide
+        .handle(
+            &actor,
+            DecideManualTicketRequest {
+                id,
+                version: body.version,
+                decision: ManualTicketDecision::Approve,
+            },
+        )
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/manual-tickets/{id}/refuse",
+    operation_id = "weighing_manual_ticket_refuse",
+    tag = "weighing",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    request_body(content = RefuseManualTicketBody, description = "`version`: the one in `manual.approval` of the ticket the person read; `reason`: 3 to 10.000 characters"),
+    responses(
+        (status = 200, description = "The manual ticket, refused with its reason; it is kept, out of the stock, and any correction puts it back to wait", body = TicketBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `manual_ticket:manage` or `ticket:read`, or not a person: an integration key or the assistant (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The ticket changed since `version` was read, or someone decided at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The ticket is not waiting (`manual_ticket_not_waiting`), or invalid reason (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn refuse(
+    State(usecases): ManualTicketState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<RefuseManualTicketBody>,
+) -> Result<Json<TicketBody>, UseCaseError> {
+    let response = usecases
+        .decide
+        .handle(
+            &actor,
+            DecideManualTicketRequest {
+                id,
+                version: body.version,
+                decision: ManualTicketDecision::Refuse {
+                    reason: body.reason,
+                },
+            },
+        )
+        .await?;
+    Ok(Json(TicketBody::new(
+        &response.data,
+        &response.labels,
+        &actor,
+    )))
 }

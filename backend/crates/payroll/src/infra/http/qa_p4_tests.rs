@@ -1474,6 +1474,25 @@ async fn qa_p4_allocation_sums_to_one_hundred_percent_and_the_precedence_holds(p
     )
     .await;
     assert_eq!(data(&pending).as_array().unwrap().len(), 4);
+    // A change made over a division seen earlier is refused, whatever the scope of either.
+    let seen = row_of(&router, &env, "2026-10-01", e2).await["allocation_id"].clone();
+    let over = |expected: Value, share: i32| {
+        req(
+            Method::PUT,
+            &format!("/payroll/allocations/{e2}"),
+            Some(
+                json!({ "scope": "month", "valid_from": "2026-10-01", "expected_allocation_id": expected,
+                "lines": [{ "cost_center_id": silo_a, "share": share }, { "cost_center_id": silo_b, "share": 10_000 - share }] }),
+            ),
+        )
+    };
+    let saved = send(&router, Some(full(env.a)), over(seen.clone(), 5_000)).await;
+    assert_eq!(saved.status, StatusCode::CREATED, "{}", saved.text());
+    for stale in [seen, Value::Null] {
+        let reply = send(&router, Some(full(env.a)), over(stale, 2_000)).await;
+        assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.text());
+        assert!(reply.text().contains("allocation_changed"));
+    }
     // The database holds exactly one live row per employee, scope and month.
     let dup: i64 = sqlx::query_scalar("SELECT count(*) FROM (SELECT 1 FROM payroll.allocations WHERE company_id = $1 AND superseded_at IS NULL GROUP BY employee_id, scope, valid_from HAVING count(*) > 1) d")
         .bind(env.a).fetch_one(&env.pool).await.unwrap();

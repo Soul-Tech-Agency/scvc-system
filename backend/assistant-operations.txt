@@ -162,6 +162,8 @@ finance_category_update                    write      -        Atualizar categor
 finance_changed_months                     closed     -        -
 finance_commission_get                     read       -        Consultar comissão
 finance_commission_list                    read       -        Listar comissões
+finance_contract_advance_register          closed     -        Registrar adiantamento no contrato
+finance_contract_advance_reverse           closed     soft     Estornar adiantamento do contrato
 finance_contract_attachment_file           closed     -        -
 finance_contract_attachment_preview        closed     -        -
 finance_contract_attachment_remove         write      physical Remover via assinada do contrato
@@ -493,6 +495,7 @@ party_partner_purge                        purge      physical Excluir parceiro 
 party_partner_register                     write_pt   -        Cadastrar parceiro
 party_partner_remove                       write      soft     Remover parceiro
 party_partner_update                       write_pt   -        Atualizar parceiro
+party_payment_account_change_list          closed     -        -
 party_user_get                             read       -        Consultar minha conta
 party_user_purge                           purge      physical -
 party_user_register                        closed     -        -
@@ -663,7 +666,9 @@ tasks_task_update                          write      -        Atualizar tarefa
 weighing_discount_alias_get                read       -        Consultar apelido de desconto
 weighing_discount_alias_list               read       -        Listar apelidos de desconto
 weighing_discount_alias_update             write      -        Atualizar apelido de desconto
+weighing_manual_ticket_approve             closed     -        -
 weighing_manual_ticket_duplicate_check     full_read  -        Verificar possível ticket duplicado
+weighing_manual_ticket_refuse              closed     -        -
 weighing_manual_ticket_register            closed     -        Criar ticket manual
 weighing_open_ticket_list                  full_read  -        Listar tickets em andamento na balança
 weighing_open_ticket_report                closed     -        -

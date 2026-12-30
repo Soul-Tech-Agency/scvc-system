@@ -5,7 +5,7 @@ use shared_kernel::Actor;
 use shared_kernel::AssistantReach;
 use uuid::Uuid;
 
-use super::farm_debts::FarmDebt;
+use super::farm_debts::{FarmDebt, FarmDebts, NotLinkedReason};
 use super::fixtures::Shareholders;
 use super::get_position::{
     GetShareholderPositionRequest, GetShareholderPositionUseCase, ShareholderPosition,
@@ -30,12 +30,24 @@ impl Case {
         let (user, farm) = (Uuid::now_v7(), Uuid::now_v7());
         owners.farm(farm, "Fazenda Exemplo", &[kit.magno]);
         owners.grant(farm, user, "title:read");
-        Self {
+        let case = Self {
             kit,
             owners,
             user,
             farm,
-        }
+        };
+        case.partners_there(farm, 1);
+        case
+    }
+
+    /// How many sócios the farm has in its own Settings.
+    fn partners_there(&self, farm: Uuid, count: usize) {
+        let mut settings = Settings::defaults(farm);
+        settings.set_shareholders((0..count).map(|_| Uuid::now_v7()).collect());
+        self.kit
+            .kit
+            .store
+            .seed(|state| state.settings.push(settings));
     }
 
     /// Another farm the user reads, nobody's by CPF.
@@ -73,6 +85,13 @@ impl Case {
     }
 }
 
+fn names(farms: &FarmDebts) -> Vec<(&str, NotLinkedReason)> {
+    let not_linked = farms.not_linked.iter();
+    not_linked
+        .map(|farm| (farm.farm_name.as_str(), farm.reason))
+        .collect()
+}
+
 fn debt(farm_name: &str, open_amount: i64) -> FarmDebt {
     FarmDebt {
         farm_name: farm_name.to_string(),
@@ -99,18 +118,14 @@ async fn the_farm_with_his_cpf_shows_what_is_open_and_no_total_changes() {
 }
 
 #[tokio::test]
-async fn a_farm_that_is_nobodys_by_cpf_or_that_two_partners_could_have_is_not_linked() {
+async fn a_farm_that_is_nobodys_or_not_surely_of_one_partner_is_not_linked_and_says_why() {
     let case = Case::new();
     let nobodys = case.other_farm("Sítio Exemplo", &[]);
     let both = case.other_farm("Chácara Exemplo", &[case.kit.magno, case.kit.clovis]);
     let two_partners = case.other_farm("Estância Exemplo", &[case.kit.magno]);
-    let mut settings = Settings::defaults(two_partners);
-    settings.set_shareholders(vec![Uuid::now_v7(), Uuid::now_v7()]);
-    case.kit
-        .kit
-        .store
-        .seed(|state| state.settings.push(settings));
-    for farm in [nobodys, both, two_partners] {
+    case.partners_there(two_partners, 2);
+    let silent = case.other_farm("Granja Exemplo", &[case.kit.magno]);
+    for farm in [nobodys, both, two_partners, silent] {
         case.kit.paid_for(farm, 1_000);
     }
 
@@ -118,8 +133,13 @@ async fn a_farm_that_is_nobodys_by_cpf_or_that_two_partners_could_have_is_not_li
         let farms = case.read(partner).await.farms;
         assert!(farms.of_partner.is_empty());
         assert_eq!(
-            farms.not_linked,
-            ["Chácara Exemplo", "Estância Exemplo", "Sítio Exemplo"]
+            names(&farms),
+            [
+                ("Chácara Exemplo", NotLinkedReason::OtherCpf),
+                ("Estância Exemplo", NotLinkedReason::SeveralPartners),
+                ("Granja Exemplo", NotLinkedReason::PartnersNotInformed),
+                ("Sítio Exemplo", NotLinkedReason::OtherCpf),
+            ]
         );
     }
 }
@@ -157,9 +177,11 @@ async fn only_who_reads_the_titles_of_both_companies_sees_the_farm() {
         .farms;
 
     assert_eq!(reader.of_partner, [debt("Fazenda Exemplo", 1_000)]);
-    assert_eq!(reader.not_linked, ["Sítio Exemplo"]);
-    assert_eq!(without_titles.of_partner, reader.of_partner);
-    assert!(without_titles.not_linked.is_empty());
+    assert_eq!(
+        names(&reader),
+        [("Sítio Exemplo", NotLinkedReason::OtherCpf)]
+    );
+    assert_eq!(without_titles, Default::default());
     for actor in [
         case.kit.kit.owner(),
         Actor::integration(None, case.user, company_id, permissions.clone()),

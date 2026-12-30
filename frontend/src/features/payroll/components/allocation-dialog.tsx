@@ -89,6 +89,7 @@ function AllocationForm({
       body: {
         scope: values.scope,
         valid_from: competenceDate(competence),
+        expected_allocation_id: values.scope === "default" ? row.default_allocation_id : row.allocation_id,
         lines: values.lines.map((line) => ({
           cost_center_id: line.cost_center_id,
           share: rateHundredths(line.percent) ?? 0,

@@ -40,6 +40,7 @@ import { HeldChangeNotice, WaitingForMonth } from "./closed-month-notice";
 import { DO_NOT_POST_LABEL } from "./do-not-post-dialog";
 import { useExitHref } from "./do-not-post-parts";
 import type { LinkCode } from "./link-alias-dialog";
+import { ManualApprovalContent, type ManualDecision } from "./manual-approval";
 import { POST_ANYWAY_LABEL } from "./repost-ticket-dialog";
 import { kilos, movementWord } from "./stock-dialogs";
 import { SITUATION_LOOK } from "./ticket-badges";
@@ -60,6 +61,8 @@ const ALERT_VARIANT: Readonly<Record<Situation, "default" | "success" | "warning
   reverted: "default",
   conferir_duplicado: "warning",
   nao_lancado: "default",
+  esperando_aprovacao: "warning",
+  aprovacao_recusada: "destructive",
 };
 
 export function productCode(ticket: Ticket): LinkCode | null {
@@ -104,6 +107,7 @@ export type StatusActions = {
   onRevert: () => void;
   onDoNotPost: () => void;
   onUndoMark: () => void;
+  onDecide: (decision: ManualDecision) => void;
   onRefresh: () => void;
 };
 
@@ -553,7 +557,8 @@ export function TicketStatusBlock({
   const mark = ticket.do_not_post;
   const Icon = SITUATION_LOOK[situation].icon;
   const label = SITUATION_LABELS[situation];
-  const refusalShown = status === "rejected" || (status === "posted" && ticket.stock_rejection !== null);
+  const refusalShown =
+    (status === "rejected" && situation !== "esperando_aprovacao") || (status === "posted" && ticket.stock_rejection !== null);
   const waitingJob = status === "awaiting_links" && linksComplete(ticket);
   const stillWaiting =
     timedOut && (status === "requested" || status === "reversal_requested" || waitingJob) ? (
@@ -572,6 +577,10 @@ export function TicketStatusBlock({
       break;
     case "conferir_duplicado":
       content = <DuplicateContent ticket={ticket} actions={actions} />;
+      break;
+    case "esperando_aprovacao":
+    case "aprovacao_recusada":
+      content = <ManualApprovalContent ticket={ticket} onDecide={actions.onDecide} />;
       break;
     case "skipped":
       content = <SkippedText ticket={ticket} />;

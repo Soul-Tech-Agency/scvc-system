@@ -7,6 +7,7 @@ use super::{TitleView, label_ids};
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
 use crate::application::repositories::traits::document_repository::RefundProof;
 use crate::application::repositories::traits::title_repository::TitleAuthor;
+use crate::application::usecases::commercial::sale_bill_origins;
 use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{
     SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
@@ -16,6 +17,7 @@ use crate::application::usecases::paid_by_other::is_payroll;
 use crate::application::usecases::partner_credit::{
     CUSTOMER_CREDIT_ACTIVE, NamedPartnerCredit, allow_moves, credits_of_title, require_person,
 };
+use crate::application::usecases::payment_load::{PaymentLoad, loads_to_choose};
 use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::shareholder;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
@@ -42,6 +44,8 @@ pub struct GetTitleResponse {
     pub can_keep_as_credit: Vec<Uuid>,
     /// The credits of the customer of a receivable, whatever bill they came from.
     pub customer_credits: Vec<NamedPartnerCredit>,
+    /// The loads to choose from when the caller reverses a payment of a fixation's bill.
+    pub payment_loads: Vec<PaymentLoad>,
     pub shareholder_mark: Option<TitleShareholderMark>,
     /// `None` on a payroll title for who lacks `payroll:read`.
     pub author: Option<NamedAuthor>,
@@ -174,6 +178,13 @@ impl GetTitleUseCase {
             allow_moves(&self.repositories, actor, &title, &mut customer_credits).await?;
         }
 
+        let payment_loads = match title.origin() {
+            TitleOrigin::Fixation(id) if actor.has("settlement:delete") => {
+                loads_to_choose(&self.repositories, actor.company_id(), id).await?
+            }
+            _ => Vec::new(),
+        };
+
         let shareholder_mark = if actor.has(shareholder::READ) {
             match self
                 .repositories
@@ -235,6 +246,7 @@ impl GetTitleUseCase {
             refund_proofs_missing,
             can_keep_as_credit,
             customer_credits,
+            payment_loads,
             shareholder_mark,
             author,
         })
@@ -308,32 +320,7 @@ impl GetTitleUseCase {
         if contract.is_none_or(|contract| contract.kind() != ContractKind::Sale) {
             return Ok(None);
         }
-        let mut origins = Vec::new();
-        for sale in self
-            .repositories
-            .sales
-            .of_contract(company_id, contract_id)
-            .await?
-        {
-            if sale.contract_id() == Some(contract_id) {
-                origins.push(TitleOrigin::Sale(sale.id()));
-            }
-            origins.extend(
-                sale.allocations()
-                    .active()
-                    .iter()
-                    .filter(|allocation| allocation.target_id() == contract_id)
-                    .map(|allocation| TitleOrigin::SaleAllocation(allocation.id())),
-            );
-        }
-        origins.extend(
-            self.repositories
-                .fixations
-                .of_contract(company_id, contract_id)
-                .await?
-                .iter()
-                .map(|fixation| TitleOrigin::Fixation(fixation.id())),
-        );
+        let origins = sale_bill_origins(&self.repositories, company_id, contract_id).await?;
         let titles = self
             .repositories
             .titles
@@ -405,6 +392,79 @@ mod tests {
         .unwrap();
         kit.store.seed(|state| state.titles.push(title.clone()));
         title
+    }
+
+    #[tokio::test]
+    async fn the_loads_of_a_fixations_payment_are_shown_only_to_who_reverses_payments() {
+        use crate::application::usecases::sale::reallocation::LineRequest;
+        use crate::application::usecases::sale::set_allocations::{
+            SetSaleAllocationsRequest, SetSaleAllocationsUseCase,
+        };
+
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            Some(0),
+            None,
+        );
+        let fixation = kit.fixation(&contract, 200, 12_500, "2026-03-01");
+        let mut sales = Vec::new();
+        for _ in 0..2 {
+            let sale = kit.sale(kit.buyer, 100, "2026-03-05T15:00:00Z");
+            let request = SetSaleAllocationsRequest {
+                id: sale.id(),
+                version: sale.version(),
+                allocations: vec![LineRequest {
+                    contract_id: contract.id(),
+                    quantity: crate::application::usecases::fixtures::sacks(100),
+                }],
+                remainder_price_per_sack: None,
+                confirm_over_contract: false,
+                confirm_end_allocations: false,
+                correction: None,
+            };
+            SetSaleAllocationsUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.fiscal_notes.clone(),
+            )
+            .handle(&kit.owner(), request)
+            .await
+            .unwrap();
+            sales.push(sale.id());
+        }
+        kit.store.seed(|state| {
+            let undone = state.sales.iter_mut().find(|sale| sale.id() == sales[1]);
+            undone.unwrap().undo(true);
+        });
+        let bill = kit
+            .store
+            .live_titles()
+            .into_iter()
+            .find(|title| title.origin() == TitleOrigin::Fixation(fixation.id()))
+            .unwrap();
+        let mut shown = Vec::new();
+        for granted in [
+            &["title:read"][..],
+            &["title:read", "settlement:delete"][..],
+        ] {
+            let answer = GetTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.member(granted), GetTitleRequest { id: bill.id() })
+                .await
+                .unwrap();
+            let loads: Vec<(Uuid, bool)> = answer
+                .payment_loads
+                .iter()
+                .map(|load| (load.sale_id, load.undone))
+                .collect();
+            shown.push(loads);
+        }
+        assert!(shown[0].is_empty());
+        shown[1].sort_by_key(|(id, _)| sales.iter().position(|sale| sale == id));
+        assert_eq!(shown[1], [(sales[0], false), (sales[1], true)]);
     }
 
     #[tokio::test]

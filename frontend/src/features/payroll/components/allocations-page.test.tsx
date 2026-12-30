@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { seriousAxeViolations } from "@/test/axe";
+import { errorBody } from "@/test/factories";
 import { server } from "@/test/msw/server";
 import { payrollHttp } from "@/test/payroll/http";
 import { renderPayrollPage } from "@/test/payroll/render";
@@ -35,6 +36,8 @@ const ANA: AllocationRow = {
   employee_purged: false,
   source: "fallback",
   pending: true,
+  allocation_id: "a-ana",
+  default_allocation_id: "a-ana-default",
   lines: [{ cost_center_id: ADMIN.id, share: 10_000 }],
 };
 
@@ -84,6 +87,7 @@ describe("AllocationsPage", () => {
         {
           scope: "month",
           valid_from: "2026-10-01",
+          expected_allocation_id: "a-ana",
           lines: [
             { cost_center_id: ADMIN.id, share: 6_000 },
             { cost_center_id: SILO.id, share: 4_000 },
@@ -94,11 +98,31 @@ describe("AllocationsPage", () => {
   });
 
   it("offers every month from now on only from the current month", async () => {
-    serve();
+    const sent = serve();
     renderPayrollPage(<AllocationsPage />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Mudar o rateio de Ana Souza" }));
-    expect(await screen.findByRole("radio", { name: "Todos os meses a partir de 11/2026" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("radio", { name: "Todos os meses a partir de 11/2026" }));
+    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() =>
+      expect(sent).toMatchObject([{ scope: "default", expected_allocation_id: "a-ana-default" }]),
+    );
+  });
+
+  it("keeps the dialog open with the reason when someone else changed it", async () => {
+    serve();
+    const message = "Este rateio mudou depois que você abriu. Abra de novo, confira e salve.";
+    server.use(
+      payrollHttp.put("/payroll/allocations/{employee_id}", ({ response }) =>
+        response(409).json(errorBody("allocation_changed", message)),
+      ),
+    );
+    renderPayrollPage(<AllocationsPage />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Mudar o rateio de Ana Souza" }));
+    const dialog = await screen.findByRole("dialog", { name: "Rateio de Ana Souza" });
+    await user.click(within(dialog).getByRole("button", { name: "Salvar" }));
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
   });
 
   it("only shows to who can't change it", async () => {

@@ -138,6 +138,20 @@ describe("DocumentsSection", () => {
     expect(within(list).getByText("Sem comprovante em alguma baixa")).toBeInTheDocument();
   });
 
+  it.each([
+    { used: true, changes: false },
+    { used: false, changes: true },
+  ])("lets the proof of a refund of a reversed baixa change only while no refund was made on it: %o", async ({ used, changes }) => {
+    const link = { ...aProof().links[0], settlement_reversed: true, proves_refund: used };
+    serveDocuments(() =>
+      documentsOf({ own: [], settlements: [aSettlementBlock({ reversed: true, documents: [aProof({ refund: true, links: [link] })] })] }),
+    );
+    renderPage(<DocumentsSection title={title} />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Ações do documento/ }));
+    await screen.findByRole("menuitem", { name: /^Ver/ });
+    expect(screen.queryAllByRole("menuitem", { name: "Substituir arquivo" })).toHaveLength(changes ? 1 : 0);
+  });
+
   it("disables attaching at 10 documents with its reason", async () => {
     const many = Array.from({ length: 10 }, (_, index) => aDocument({ id: `d${index}`, original_name: `n${index}.pdf` }));
     serveDocuments(() => documentsOf({ own: many, settlements: [] }));

@@ -20,7 +20,7 @@ In the menu since 2026-12-29 (user), after "Equipe" (`system/navigation.md`), bo
 | Relatórios | `/folha/relatorios` (opens "Resumo mensal"; `SectionNav` with four tabs) | `ChartColumn` | see 2 | `relatorios.md` |
 | Configurações | `/folha/configuracoes` (opens "Encargos do empregador"; `SectionNav`: "Encargos do empregador", "Rubricas") | `SlidersHorizontal` | owner or `payroll:read` (writes need more) | `charge-profile.md`, `rubrics.md` |
 
-The `alsoActiveFor` of "Folhas" includes `/folha/nova`, `/folha/importar`, `/folha/{id}`. The group is drawn only when at least one of its rows is visible. A member **without** `payroll:read` who has `finance_report:read` sees the group with **one** row, "Custo por centro de custo" (`/folha/relatorios/centros-de-custo`, `relatorios.md` 3), and nothing else.
+The `alsoActiveFor` of "Folhas" includes `/folha/nova`, `/folha/importar`, `/folha/{id}`. The group is drawn only when at least one of its rows is visible. A member **without** `payroll:read` who has `payroll_summary:read` sees the group with **one** row, "Custo por setor" (`/folha/relatorios/centros-de-custo`, `relatorios.md` 3), and nothing else.
 
 ## 2. Permissions: "Folha" and without it
 
@@ -40,7 +40,7 @@ The owner has all three. The resource label in 6.10 is **"Folha"**, hint line "F
 | Owner, or `payroll:read` and the writes | everything |
 | `payroll:read` only | everything is drawn **read-only**: no "Nova folha", "Importar", "Nova versão", "Estornar", "Registrar guia", "Nova vigência", "Nova rubrica", "Editar rateio", "Ajustar conta ao líquido" (hide, don't disable, 8) |
 | `payroll:create` without `payroll:update` | the run actions; the config and allocation read-only |
-| **No** `payroll:read` | the group shows at most "Custo por centro de custo" (needs `finance_report:read`). A deep link to any other route of the folder opens `ForbiddenState` (6.7), which says nothing about payroll. No page of this folder ever draws a name next to a salary for this member; the aggregated report shows no employee name, no individual figure, and no count that would isolate one (see `relatorios.md` 3 and Q-PF2) |
+| **No** `payroll:read` | the group shows at most "Custo por setor" (needs `payroll_summary:read`). A deep link to any other route of the folder opens `ForbiddenState` (6.7), which says nothing about payroll. No page of this folder ever draws a name next to a salary for this member; the aggregated report shows no employee name; the figure of a sector with one person is not shown (see `relatorios.md` 3) |
 | `employee_payment:read` only | does not see anything here (known consequence, AC-33: the scheduled salary amount stays visible in `finance/employee-payments.md`) |
 | A write permission revoked while a form is open | the API answers 403: toast "Você não tem permissão para esta ação." and the permissions refresh (9); the typed data stays in the open page |
 

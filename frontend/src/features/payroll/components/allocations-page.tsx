@@ -35,8 +35,8 @@ export const ALLOCATIONS_TEXTS = {
   pending: "Para revisar",
   pendingCount: (count: number) =>
     count === 1
-      ? "1 funcionário está sem setor e sem rateio: o custo dele vai para o Administrativo."
-      : `${count} funcionários estão sem setor e sem rateio: o custo deles vai para o Administrativo.`,
+      ? "1 funcionário está sem setor ou com rateio em setor removido. Confira para onde vai o custo dele."
+      : `${count} funcionários estão sem setor ou com rateio em setor removido. Confira para onde vai o custo deles.`,
   onlyPending: "Ver só estes",
   showAll: "Ver todos",
   change: "Mudar",

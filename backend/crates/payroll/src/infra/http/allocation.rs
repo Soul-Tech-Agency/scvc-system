@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::NaiveDate;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
@@ -40,13 +40,26 @@ pub struct SetAllocationBody {
     #[schema(example = "2026-11-01")]
     valid_from: NaiveDate,
     lines: Vec<ShareData>,
+    /// What the list of the month `valid_from` gave for this employee, `null` included:
+    /// `default_allocation_id` for the scope `default`, `allocation_id` for `month`. With another
+    /// one now, 409. Without the field nothing is checked, and the last save wins.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    expected_allocation_id: Option<Option<Uuid>>,
+}
+
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct BulkAllocationBody {
     employee_ids: Vec<Uuid>,
-    #[serde(flatten)]
-    split: SetAllocationBody,
+    #[schema(example = "default")]
+    scope: String,
+    #[schema(example = "2026-11-01")]
+    valid_from: NaiveDate,
+    lines: Vec<ShareData>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -59,6 +72,14 @@ pub struct AllocationRowData {
     #[schema(example = "fallback")]
     source: String,
     pending: bool,
+    /// The recorded division in effect, `null` when the cost goes by the sector or to
+    /// Administrativo. A `month` save sends it back in `expected_allocation_id`.
+    #[schema(required = true)]
+    allocation_id: Option<Uuid>,
+    /// The default in effect, also in a month with a division of its own, or `null`. A `default`
+    /// save sends it back in `expected_allocation_id`.
+    #[schema(required = true)]
+    default_allocation_id: Option<Uuid>,
     lines: Vec<ShareData>,
 }
 
@@ -115,6 +136,7 @@ fn request(employee_ids: Vec<Uuid>, body: SetAllocationBody) -> SetAllocationReq
                 share: line.share,
             })
             .collect(),
+        expected: body.expected_allocation_id,
     }
 }
 
@@ -185,6 +207,8 @@ pub async fn list(
                 employee_purged: names.purged(row.partner_id),
                 source: row.effective.source.as_str().to_string(),
                 pending: row.effective.pending,
+                allocation_id: row.effective.allocation_id,
+                default_allocation_id: row.default_allocation_id,
                 lines: shares(&row.effective.split),
             })
             .collect(),
@@ -203,6 +227,7 @@ pub async fn list(
         (status = 201, description = "The new split; the earlier one of the same scope and month is superseded", body = AllocationSetBody),
         (status = 403, description = "Missing `payroll:create` or `payroll:read` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee or cost center (`not_found`)", body = ErrorBody),
+        (status = 409, description = "`expected_allocation_id` was sent and the division is another one now (`allocation_changed`)", body = ErrorBody),
         (status = 422, description = "Not 100% (`allocation_sum`), a default before this month (`invalid`, `valid_from`), invalid data (`invalid`), or its month is closed in the financeiro (`period_closed`, with `month`)", body = ErrorBody),
     )
 )]
@@ -234,7 +259,13 @@ pub async fn bulk(
     actor: Actor,
     ApiJson(body): ApiJson<BulkAllocationBody>,
 ) -> Result<(StatusCode, Json<AllocationSetBody>), UseCaseError> {
-    set(state, actor, request(body.employee_ids, body.split)).await
+    let split = SetAllocationBody {
+        scope: body.scope,
+        valid_from: body.valid_from,
+        lines: body.lines,
+        expected_allocation_id: None,
+    };
+    set(state, actor, request(body.employee_ids, split)).await
 }
 
 #[utoipa::path(

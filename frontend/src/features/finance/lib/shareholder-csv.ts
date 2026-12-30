@@ -108,7 +108,6 @@ export function positionCsvRows(position: ShareholderPosition): Row[] {
   for (const farm of position.farm_debts ?? []) {
     rows.push(row(t.farmsHeading, farm.farm_name, t.farmDebtNote, "", "", csvMoney(farm.open_amount)));
   }
-  for (const farmName of position.farms_not_linked ?? []) rows.push(row(t.farmsHeading, farmName, t.farmNotLinked));
 
   rows.push(row(t.companyOwesHeading, t.total, "", "", "", csvMoney(position.company_owes.total)));
   rows.push(row(t.shareholderOwesHeading, t.total, "", "", "", csvMoney(owes.total)));

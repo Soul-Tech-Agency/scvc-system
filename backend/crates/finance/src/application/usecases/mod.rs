@@ -14,6 +14,7 @@ pub mod commercial;
 pub mod commission;
 pub mod company;
 pub mod contract;
+pub mod contract_advance;
 pub mod contract_attachment;
 pub mod contract_link;
 pub mod contracts_totals;
@@ -36,6 +37,7 @@ pub mod not_charged;
 pub mod paid_by_other;
 pub mod partner_contract;
 pub mod partner_credit;
+pub mod payment_load;
 pub mod period_close;
 pub mod period_lock;
 #[cfg(test)]
@@ -213,6 +215,23 @@ pub fn rule(code: &'static str, message: &str) -> UseCaseError {
         code,
         message: message.to_string(),
     })
+}
+
+/// The user with the permission who acts on screen, never an integration key nor the assistant.
+pub fn require_on_screen(
+    actor: &Actor,
+    permission: &'static str,
+    message: &str,
+) -> Result<Uuid, UseCaseError> {
+    actor.require(permission)?;
+    let user_id = actor.caller().require_user()?;
+    if actor.caller().assistant_connection_id().is_some() {
+        return Err(UseCaseError::ForbiddenBecause {
+            permission,
+            message: message.to_string(),
+        });
+    }
+    Ok(user_id)
 }
 
 /// The attempt of a request that came with an `Idempotency-Key`. Call it after the permission

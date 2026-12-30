@@ -121,6 +121,9 @@ pub struct State {
     pub settlements: Vec<Settlement>,
     pub partner_credits: Vec<PartnerCredit>,
     pub partner_credit_moves: Vec<PartnerCreditMove>,
+    pub contract_advances: Vec<crate::enterprise::entities::contract_advance::ContractAdvance>,
+    pub contract_advance_moves:
+        Vec<crate::enterprise::entities::contract_advance::ContractAdvanceMove>,
     pub commission_marks: Vec<crate::enterprise::entities::commission::CommissionMark>,
     pub offsets: Vec<Offset>,
     pub board_prices: Vec<BoardPrice>,

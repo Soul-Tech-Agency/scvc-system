@@ -50,6 +50,7 @@ import {
 import { SingleDiscountNotice } from "./single-discount";
 import { WeightCheckNotice } from "./weight-check";
 import { TicketStatusBlock } from "./ticket-status-block";
+import { ManualApprovalDialog, type ManualDecision } from "./manual-approval";
 import { ManualTicketSection, manualCreatedLine } from "./manual-ticket-section";
 import { correctionsOf, sourceOf } from "../api/scale-changes";
 import { isHeldAtScale } from "../api/scale-removals";
@@ -158,6 +159,7 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
   const [decision, setDecision] = useState<DecisionMode | null>(null);
   const [lastDecision, setLastDecision] = useState<DecisionMode>("keep");
   const [reasonOpen, setReasonOpen] = useState(false);
+  const [approval, setApproval] = useState<ManualDecision | null>(null);
   const [undoingToMark, setUndoingToMark] = useState<"asked" | "answering" | null>(null);
   const title = ticketTitle(ticket);
   const held = isHeldAtScale(ticket);
@@ -283,6 +285,10 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
           onRevert: () => open("revert"),
           onDoNotPost: () => open(ticket.stock_status === "posted" ? "undo-to-mark" : "do-not-post"),
           onUndoMark: () => open("undo-mark"),
+          onDecide: (next) => {
+            remember();
+            setApproval(next);
+          },
           onRefresh,
         }}
       />
@@ -306,6 +312,20 @@ function TicketView({ ticket, timedOut, refreshing, onRefresh, onGone, extra }: 
         onUndoneToMark={() => setUndoingToMark("asked")}
         onCloseAutoFocus={returnFocus}
       />
+      {manual?.approval ? (
+        <ManualApprovalDialog
+          ticket={ticket}
+          version={manual.approval.version}
+          decision={approval}
+          onClose={() => setApproval(null)}
+          onDecided={() => {
+            setUrgent(true);
+            onRefresh();
+          }}
+          onRefresh={onRefresh}
+          onCloseAutoFocus={returnFocus}
+        />
+      ) : null}
       {ticket.scale_removal ? (
         <>
           <ScaleRemovalDecisionDialog

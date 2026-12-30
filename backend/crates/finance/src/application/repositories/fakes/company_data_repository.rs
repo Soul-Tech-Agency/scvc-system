@@ -150,6 +150,12 @@ impl CompanyDataRepository for FakeFinance {
             .retain(|item| item.company_id() != company_id);
         state.titles.retain(|item| item.company_id() != company_id);
         state
+            .contract_advance_moves
+            .retain(|entry| entry.company_id != company_id);
+        state
+            .contract_advances
+            .retain(|advance| advance.company_id != company_id);
+        state
             .partner_credit_moves
             .retain(|entry| entry.company_id != company_id);
         state

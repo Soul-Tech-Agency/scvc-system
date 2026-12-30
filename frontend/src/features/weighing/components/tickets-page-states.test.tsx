@@ -835,10 +835,12 @@ describe("TicketsPage states", () => {
     });
 
     it.each([
-      ["conferir_duplicado", { possible_duplicate: "true", awaiting_month: null, do_not_post: null, stock_status: null }],
-      ["nao_lancado", { possible_duplicate: null, awaiting_month: null, do_not_post: "true", stock_status: null }],
-      ["rejected", { possible_duplicate: "false", awaiting_month: "false", do_not_post: null, stock_status: "rejected" }],
-      ["skipped", { possible_duplicate: null, awaiting_month: null, do_not_post: "false", stock_status: "skipped" }],
+      ["conferir_duplicado", { possible_duplicate: "true", awaiting_month: null, do_not_post: null, stock_status: null, manual_approval: null }],
+      ["nao_lancado", { possible_duplicate: null, awaiting_month: null, do_not_post: "true", stock_status: null, manual_approval: null }],
+      ["esperando_aprovacao", { possible_duplicate: null, awaiting_month: null, do_not_post: null, stock_status: null, manual_approval: "waiting" }],
+      ["aprovacao_recusada", { possible_duplicate: null, awaiting_month: null, do_not_post: null, stock_status: null, manual_approval: "refused" }],
+      ["rejected", { possible_duplicate: "false", awaiting_month: "false", do_not_post: null, stock_status: "rejected", manual_approval: "none" }],
+      ["skipped", { possible_duplicate: null, awaiting_month: null, do_not_post: "false", stock_status: "skipped", manual_approval: null }],
     ])("sends the filter of %s", async (situacao, expected) => {
       const served = serveTickets(() => [undone]);
       renderPage(<TicketsPage />, { searchParams: `?situacao=${situacao}&periodo=todos` });
@@ -850,6 +852,7 @@ describe("TicketsPage states", () => {
         awaiting_month: query.get("awaiting_month"),
         do_not_post: query.get("do_not_post"),
         stock_status: query.get("stock_status"),
+        manual_approval: query.get("manual_approval"),
       }).toEqual(expected);
     });
 

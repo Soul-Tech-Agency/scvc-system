@@ -2173,3 +2173,30 @@ async fn a_scale_registered_before_the_open_tickets_report_never_reported(pool: 
     .unwrap();
     assert_eq!(reported, 0);
 }
+
+const MANUAL_APPROVAL_VERSION: i64 = 20270227100000;
+
+#[sqlx::test(migrations = false)]
+async fn a_manual_ticket_typed_before_the_approval_needs_none_and_is_not_rewritten(pool: PgPool) {
+    use crate::infra::database::manual_ticket_tests::{create, manual};
+    use crate::infra::database::testing::PgWorld;
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = create(&pg, manual(&pg)).await;
+    let tickets = "SELECT (to_jsonb(m) - ARRAY['approval_required', 'approval_decided_at',
+                           'approval_decided_by_user_id', 'approval_refusal_reason'])::text
+                   FROM weighing.manual_tickets m ORDER BY ticket_id";
+    let before = rows(&pool, tickets).await;
+
+    sqlx::migrate!()
+        .undo(&pool, MANUAL_APPROVAL_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(rows(&pool, tickets).await, before);
+    crate::migrate(&pool).await.unwrap();
+
+    assert_eq!(rows(&pool, tickets).await, before);
+    let stored = pg.stored(ticket.id()).await;
+    assert!(!stored.manual().unwrap().approval.is_required());
+    assert_eq!(stored.stock(), ticket.stock());
+}

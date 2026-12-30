@@ -84,9 +84,8 @@ export const SHAREHOLDER_TEXTS = {
   seeAllReceivables: "Ver todas em Contas a receber",
   farmsHeading: "Fazendas do sócio (fora do total)",
   farmDebtNote: "Fora do total",
-  farmNotLinked: "Não ligada a nenhum sócio pelo CPF",
   farmsFootnote:
-    "A fazenda é ligada ao sócio quando o CPF dela é o mesmo do cadastro dele. Só contas entram aqui: nada muda no saldo.",
+    "A fazenda é ligada ao sócio quando o CPF dela é o mesmo do cadastro dele e ela tem um só sócio nas Configurações dela. Só contas entram aqui: nada muda no saldo.",
   kindTitle: "Conta",
   kindGrain: "Grão",
   unmark: "Desmarcar",
@@ -96,6 +95,16 @@ export const SHAREHOLDER_TEXTS = {
 
 export function partnerNameOf(name: string | null | undefined): string {
   return name ?? SHAREHOLDER_TEXTS.noName;
+}
+
+export function farmNotLinkedText(farm: { farm_name: string; reason: string }): string {
+  if (farm.reason === "several_partners") {
+    return `Não ligada: ${farm.farm_name} tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela.`;
+  }
+  if (farm.reason === "partners_not_informed") {
+    return `Não ligada: ${farm.farm_name} tem o CPF de um sócio, mas as Configurações dela não dizem quem são os sócios.`;
+  }
+  return `Não ligada a nenhum sócio pelo CPF: ${farm.farm_name}.`;
 }
 
 export function farmDebtText(farmName: string, amount: string): string {

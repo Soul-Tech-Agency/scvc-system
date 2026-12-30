@@ -17,11 +17,15 @@ use crate::enterprise::value_objects::calendar::format_date;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
+const PROOF: &str = "refund_document_id";
+
 pub struct ReturnCreditRequest {
     pub credit_id: Uuid,
     pub account_id: Uuid,
     pub amount: i64,
     pub returned_on: NaiveDate,
+    /// The proof of this return, chosen by the person among the ones attached to the payment.
+    pub refund_document_id: Uuid,
     /// The person saw that the proof's amount is not the returned one and goes on anyway.
     pub amount_confirmed: bool,
 }
@@ -88,7 +92,9 @@ impl ReturnCreditUseCase {
             .credit
             .settlement_id
             .ok_or(UseCaseError::NotFound("customer_credit"))?;
-        let (held, proof) = self.unused_proof(company_id, settlement_id, &line).await?;
+        let (held, proof) = self
+            .chosen_proof(company_id, settlement_id, &line, request.refund_document_id)
+            .await?;
         let files = refund_proof::require(proof, None, request.amount, request.amount_confirmed)?;
         let document_ids: Vec<Uuid> = files.iter().map(|file| file.document_id).collect();
         changes.refund_proofs.push(HeldRefundProof {
@@ -134,13 +140,14 @@ impl ReturnCreditUseCase {
         Ok(entry)
     }
 
-    /// Every proof attached to the payment, to hold in the commit, and the ones no other return
-    /// already used.
-    async fn unused_proof(
+    /// Every proof attached to the payment, to hold in the commit, and the chosen one, which no
+    /// live return may have used. The proof of an undone return is free, and only a person takes it.
+    async fn chosen_proof(
         &self,
         company_id: Uuid,
         settlement_id: Uuid,
         line: &PartnerCreditLine,
+        document_id: Uuid,
     ) -> Result<(Vec<RefundFile>, RefundProof), UseCaseError> {
         let proof = self
             .repositories
@@ -150,21 +157,27 @@ impl ReturnCreditUseCase {
         let RefundProof::Attached(files) = proof else {
             return Ok((Vec::new(), proof));
         };
-        let unused: Vec<_> = files
+        let chosen = files
             .iter()
-            .filter(|file| {
-                !line.moves.iter().any(|used| {
-                    used.entry.is_live() && used.entry.document_ids().contains(&file.document_id)
-                })
-            })
+            .find(|file| file.document_id == document_id)
             .cloned()
-            .collect();
-        let proof = if unused.is_empty() {
-            RefundProof::Missing
-        } else {
-            RefundProof::Attached(unused)
-        };
-        Ok((files, proof))
+            .ok_or_else(|| {
+                invalid(
+                    PROOF,
+                    "Escolha um comprovante da devolução anexado a este recebimento.",
+                )
+            })?;
+        let used = line
+            .moves
+            .iter()
+            .any(|used| used.entry.is_live() && used.entry.document_ids().contains(&document_id));
+        if used {
+            return Err(invalid(
+                PROOF,
+                "Este comprovante já é de outra devolução. Escolha ou anexe outro.",
+            ));
+        }
+        Ok((files, RefundProof::Attached(vec![chosen])))
     }
 }
 

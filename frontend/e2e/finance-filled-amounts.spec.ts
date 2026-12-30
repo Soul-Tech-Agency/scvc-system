@@ -303,6 +303,7 @@ const PRICES: PriceCase[] = [
           return { status: 500, body: {} };
         },
       });
+      await page.getByRole("radio", { name: "Sobra técnica" }).click();
       return sent;
     },
     save: async (page) => {

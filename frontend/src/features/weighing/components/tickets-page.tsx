@@ -88,6 +88,7 @@ export const AWAITING_EMPTY_TEXT =
 const SITUATION_EMPTY_TEXT: Partial<Record<Situation, string>> = {
   awaiting_links: AWAITING_EMPTY_TEXT,
   nao_lancado: "Nenhum ticket marcado «Não lançar».",
+  esperando_aprovacao: "Nenhum ticket manual está esperando aprovação.",
 };
 export const FILTERED_EMPTY_TEXT =
   "Nenhum ticket corresponde ao período, à busca e aos filtros escolhidos. Confira o que você escolheu ou limpe os filtros.";

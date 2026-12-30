@@ -95,7 +95,7 @@ The company as the issuer of notes. One per company.
 - Every day, `app` runs `AlertExpiringCertificatesUseCase` (`System`). It reads the certificates of every company, the only read in this module not filtered by one company, and computes each one's `days_left`: the date of `expires_at` minus today, both in Brasília time. It reads only what it needs (the company, its name, `expires_at`, and `last_warned_days`), never the sealed file or password.
 - The thresholds are 30, 15, 7, and 1 day before, and the day itself (0). A certificate whose `days_left` is at or below a threshold it wasn't warned about yet gets one warning, with its real `days_left`, and `last_warned_days` becomes the smallest threshold at or above `days_left`. So each run sends at most one warning per certificate, a day the job didn't run is made up on the next run, and a certificate uploaded with 10 days left is warned at once, then at 7, 1, and 0.
 - A warning publishes `CertificateExpiryDetected` (`company_id`, `company_name`: the profile's `trade_name`, or else its `legal_name`, `expires_at`, `days_left`) and sets `last_warned_days`, in one transaction per certificate, with one `ActionPerformed` (`fiscal.certificate.warn_expiry`, actor `System`, the company's `company_id`).
-- `notification` sends it to the company's owners, by e-mail and by WhatsApp.
+- `notification` only records it: the owners see the certificate in the bell from 30 days before it expires, and nothing goes out by e-mail or WhatsApp (user, 2026-12-29).
 - After the day it expires, there are no more warnings: notes can't be issued (`fiscal_profile_incomplete`) until a new certificate is uploaded. A new certificate starts with `last_warned_days` empty.
 
 ## Usecases

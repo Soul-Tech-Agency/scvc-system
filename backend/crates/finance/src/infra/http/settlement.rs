@@ -41,6 +41,8 @@ pub struct RemoveSettlementBody {
     keep_as_credit: bool,
     /// `true`: another payment comes next; `false`: none. Required once the operation was undone
     to_correct: Option<bool>,
+    /// One of the title's `payment_loads`
+    load_sale_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -164,7 +166,7 @@ pub struct SettlementData {
     #[schema(required = true)]
     offset_id: Option<Uuid>,
     /// Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
-    /// `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`, `credit_use`), `null` otherwise
+    /// `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`, `credit_use`, `contract_advance`), `null` otherwise
     #[schema(required = true, example = "not_charged")]
     offset_purpose: Option<String>,
     /// Purpose `paid_by_other` only (ADR 0053): whose card paid it, also when the label was
@@ -449,13 +451,13 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The settlement's id")),
     request_body = RemoveSettlementBody,
     responses(
-        (status = 200, description = "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it; with `keep_as_credit`, the transaction stays", body = SettlementBody),
+        (status = 200, description = "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed, except with `keep_as_credit`; an offset (`kind: offset`) is reversed whole", body = SettlementBody),
         (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:delete`, or `keep_as_credit` without a person on screen (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The title changed at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -465,13 +467,14 @@ pub async fn remove(
     ApiPath(id): ApiPath<Uuid>,
     body: Option<ApiJson<RemoveSettlementBody>>,
 ) -> Result<Json<SettlementBody>, UseCaseError> {
-    let (reason, confirmed, keep, to_correct) = body
+    let (reason, confirmed, keep, to_correct, load) = body
         .map(|ApiJson(body)| {
             (
                 body.reason,
                 body.confirm_refund_amount,
                 body.keep_as_credit,
                 body.to_correct,
+                body.load_sale_id,
             )
         })
         .unwrap_or_default();
@@ -480,6 +483,7 @@ pub async fn remove(
             .confirming_refund_amount(confirmed)
             .keeping_as_credit(keep)
             .stating_correction(to_correct)
+            .of_load(load)
             .handle(&actor, RemoveSettlementRequest { id, reason })
             .await?;
     Ok(Json(SettlementBody {

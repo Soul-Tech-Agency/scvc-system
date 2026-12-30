@@ -17,12 +17,12 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    AuditStockChanges, AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources,
-    DashboardSavedCards, FarmingFieldDirectory, FarmingGrainMerchantTickets,
-    FarmingPlantingDirectory, FinanceClosedMonths, FinanceCostDirectory,
-    FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
-    FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory,
-    FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
+    AuditPaymentAccountChanges, AuditStockChanges, AuditTaxRuleHistory, DashboardCatalogOptions,
+    DashboardEvaluationSources, DashboardSavedCards, FarmingFieldDirectory,
+    FarmingGrainMerchantTickets, FarmingPlantingDirectory, FinanceClosedMonths,
+    FinanceCostDirectory, FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory,
+    FinanceHarvestClosingDirectory, FinancePayrollDirectory, FinancePlantingExpenses,
+    FinanceSalaryDirectory, FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
     InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryManualExits,
     InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
     PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
@@ -357,7 +357,12 @@ fn api_routes(
             config.cameras().is_some(),
         )))
         .merge(company_kind::serving(
-            party::router(pool.clone(), catalog.clone(), partner_purge_guard(&pool)),
+            party::router(
+                pool.clone(),
+                catalog.clone(),
+                partner_purge_guard(&pool),
+                Arc::new(AuditPaymentAccountChanges::new(pool.clone())),
+            ),
             party::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
@@ -2080,37 +2085,33 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn the_owners_are_told_of_a_partners_new_payment_account_through_the_dispatcher(
-        pool: PgPool,
-    ) {
+    async fn the_owners_are_told_of_a_partners_new_payment_account_only_in_the_bell(pool: PgPool) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
         let company = api.company_of(&token).await;
 
         partner_with_pix(&api, &token, &company).await;
 
-        let sent = api.sent_with("payment_account_changed").await;
-        let mut channels: Vec<(String, String)> = sent
-            .iter()
-            .map(|message| {
-                (
-                    message.channel.as_str().to_string(),
-                    message.destination.clone(),
-                )
-            })
-            .collect();
-        channels.sort();
-        assert_eq!(
-            channels,
-            [
-                ("email".to_string(), "dora@example.com".to_string()),
-                ("whatsapp".to_string(), "+5514955555555".to_string()),
-            ]
-        );
         assert!(
-            sent.iter()
-                .all(|message| !message.body.contains("52998224725"))
+            api.sent_with("payment_account_changed").await.is_empty(),
+            "the bell tells it"
         );
+        let (status, _, told) = api
+            .call(
+                "GET",
+                "/payment-account-changes",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{told}");
+        assert_eq!(told["total"], 1);
+        assert_eq!(told["data"][0]["partner_name"], "João da Silva");
+        assert_eq!(told["data"][0]["method"], "pix");
+        assert_eq!(told["data"][0]["added"], true);
+        assert_eq!(told["data"][0]["by_you"], true);
+        assert!(!told.to_string().contains("52998224725"));
         let pending: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM outbox.events WHERE event_type = 'PartnerPaymentAccountChanged'",
         )

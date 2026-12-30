@@ -516,6 +516,7 @@ fn return_request(credit_id: Uuid, account_id: Uuid, amount: i64) -> ReturnCredi
         account_id,
         amount,
         returned_on: date("2026-04-20"),
+        refund_document_id: Uuid::now_v7(),
         amount_confirmed: false,
     }
 }

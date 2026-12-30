@@ -13,7 +13,7 @@ use super::get::{GetHarvestClosingRequest, GetHarvestClosingUseCase};
 use super::list::{ListHarvestClosingsRequest, ListHarvestClosingsUseCase};
 use super::preview::{PreviewHarvestClosingRequest, PreviewHarvestClosingUseCase};
 use super::reopen::{ReopenHarvestClosingRequest, ReopenHarvestClosingUseCase};
-use super::{ClosingInput, ClosingTicketView, ClosingView};
+use super::{ClosingInput, ClosingTicketView, ClosingView, MISSING_ENTRY, TECHNICAL_SURPLUS};
 use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
 use crate::application::ports::ticket_directory::RefusedExit;
 use crate::application::usecases::fixtures::{
@@ -45,8 +45,7 @@ struct Example {
     pedro: Uuid,
 }
 
-/// A kit whose harvest's product, `kit.soybean`, is of this subcategory: only soybean has no
-/// sobra técnica.
+/// A kit whose harvest's product, `kit.soybean`, is of this subcategory: every grain closes alike.
 fn kit_of(subcategory: &str) -> Kit {
     let mut kit = Kit::new();
     kit.soybean.subcategory = Some(subcategory.to_string());
@@ -194,8 +193,17 @@ fn example_of(subcategory: &str) -> Example {
 fn priced(kit: &Kit, price: i64) -> Vec<ClosingInput> {
     vec![ClosingInput {
         product_id: kit.soybean.id,
+        beyond_stock: Some(TECHNICAL_SURPLUS.to_string()),
         surplus_price_per_sack: Some(price),
         excluded_ticket_ids: Vec::new(),
+    }]
+}
+
+fn waiting_entry(kit: &Kit) -> Vec<ClosingInput> {
+    vec![ClosingInput {
+        product_id: kit.soybean.id,
+        beyond_stock: Some(MISSING_ENTRY.to_string()),
+        ..ClosingInput::default()
     }]
 }
 
@@ -324,10 +332,13 @@ async fn the_preview_proposes_the_refused_loads_with_their_buyer_and_the_lousa()
         ]
     );
     let soybean = &view.products[0];
-    assert_eq!(soybean.product.surplus.quantity, 20_799_000);
-    assert_eq!(soybean.product.surplus.price_per_sack, Some(12_000));
-    assert_eq!(soybean.product.surplus.known_value(), Some(4_159_800));
-    assert_eq!(view.closing.total_result(), Some(6_059_800));
+    assert_eq!(soybean.product.missing_quantity, Some(20_799_000));
+    assert_eq!(
+        soybean.product.surplus,
+        Default::default(),
+        "nothing is preselected"
+    );
+    assert_eq!(view.closing.total_result(), Some(1_900_000));
     assert_eq!(
         soybean
             .board_price
@@ -504,21 +515,21 @@ async fn a_left_out_ticket_stays_out_of_the_sobra_and_of_the_stock() {
         kit,
         &example.owner,
         vec![ClosingInput {
-            product_id: kit.soybean.id,
-            surplus_price_per_sack: Some(12_000),
             excluded_ticket_ids: vec![example.ticket_1202],
+            ..priced(kit, 12_000).remove(0)
         }],
     )
     .await
     .unwrap();
 
     assert_eq!(view.closing.products()[0].surplus.quantity, 15_000_000);
-    let ticket_ids: Vec<Uuid> = view
-        .tickets
-        .iter()
-        .map(|ticket| ticket.ticket.ticket_id)
-        .collect();
-    assert_eq!(ticket_ids, [example.ticket_1201]);
+    assert_eq!(
+        loads(&view),
+        [
+            (example.ticket_1201, None),
+            (example.ticket_1202, Some(RefusedLoad::LeftOut)),
+        ]
+    );
     assert_eq!(
         closed_events(kit)[0].surplus[0].ticket_ids,
         [example.ticket_1201]
@@ -822,13 +833,11 @@ async fn a_sobra_needs_its_price_and_left_out_ids_must_be_proposed() {
                 vec![
                     ClosingInput {
                         product_id: kit.corn.id,
-                        surplus_price_per_sack: None,
-                        excluded_ticket_ids: Vec::new(),
+                        ..ClosingInput::default()
                     },
                     ClosingInput {
-                        product_id: kit.soybean.id,
-                        surplus_price_per_sack: Some(12_000),
                         excluded_ticket_ids: vec![Uuid::now_v7()],
+                        ..priced(kit, 12_000).remove(0)
                     },
                 ],
             )
@@ -846,8 +855,7 @@ async fn a_repeated_product_and_too_many_products_are_invalid_with_their_index()
     let kit = &example.kit;
     let other = |_| ClosingInput {
         product_id: Uuid::now_v7(),
-        surplus_price_per_sack: None,
-        excluded_ticket_ids: Vec::new(),
+        ..ClosingInput::default()
     };
     let mut repeated: Vec<ClosingInput> = (0..11).map(other).collect();
     repeated.extend(priced(kit, 12_000));
@@ -891,7 +899,24 @@ async fn the_close_permission_previews_and_closes_but_reading_needs_the_report()
     }
     let previewed = preview(kit, &closer).await.unwrap();
     assert_eq!(previewed.owners, None);
-    let closed = close(kit, &closer, priced(kit, 12_000)).await.unwrap();
+    match close(kit, &closer, priced(kit, 12_000)).await {
+        Err(UseCaseError::ForbiddenBecause {
+            permission,
+            message,
+        }) => {
+            assert_eq!(permission, "owner");
+            assert_eq!(
+                message,
+                "Só o dono pode escolher «Sobra técnica»: ela entra no resultado da safra sem entrada de dinheiro nem de grão."
+            );
+        }
+        other => panic!(
+            "expected forbidden, got {:?}",
+            other.map(|view| view.closing)
+        ),
+    }
+    assert!(kit.store.state().harvest_closings.is_empty());
+    let closed = close(kit, &closer, waiting_entry(kit)).await.unwrap();
     assert_eq!(closed.owners, None);
     assert_eq!(closed.closing.owners().len(), 4);
     let get = GetHarvestClosingUseCase::new(kit.repositories.clone(), kit.ports.clone());
@@ -1222,7 +1247,7 @@ async fn the_tickets_of_a_refused_sobra_are_proposed_again() {
 }
 
 #[tokio::test]
-async fn without_a_lousa_the_preview_proposes_the_sobra_with_no_price_and_no_value() {
+async fn without_a_lousa_the_preview_has_no_price_to_suggest() {
     let kit = kit_of("corn");
     bought(&kit, sacks(10), 11_600);
     refuse(
@@ -1240,11 +1265,8 @@ async fn without_a_lousa_the_preview_proposes_the_sobra_with_no_price_and_no_val
 
     let product = &view.products[0];
     assert_eq!(product.board_price, None);
-    assert_eq!(product.product.surplus.quantity, 6_000_000);
-    assert_eq!(product.product.surplus.price_per_sack, None);
-    assert_eq!(product.product.surplus.known_value(), None);
-    assert_eq!(product.product.surplus.status, None);
-    assert_eq!(view.closing.total_result(), None);
+    assert_eq!(product.product.missing_quantity, Some(6_000_000));
+    assert_eq!(product.product.surplus, Default::default());
     assert!(kit.store.events().is_empty());
 }
 
@@ -1265,7 +1287,7 @@ async fn without_a_sobra_the_preview_has_its_total_with_or_without_a_lousa() {
 }
 
 #[tokio::test]
-async fn only_the_product_without_a_lousa_has_its_sobra_unvalued_and_the_total_waits() {
+async fn the_preview_shows_what_went_beyond_the_stock_of_each_product_apart() {
     let example = example();
     let kit = &example.kit;
     kit.stock.set(
@@ -1291,18 +1313,17 @@ async fn only_the_product_without_a_lousa_has_its_sobra_unvalued_and_the_total_w
 
     let view = preview(kit, &example.owner).await.unwrap();
 
-    let value_of = |product_id: Uuid| {
+    let line_of = |product_id: Uuid| {
         view.products
             .iter()
             .find(|line| line.product.product_id == product_id)
             .unwrap()
-            .product
-            .surplus
-            .known_value()
     };
-    assert_eq!(value_of(kit.soybean.id), Some(4_159_800));
-    assert_eq!(value_of(kit.corn.id), None);
-    assert_eq!(view.closing.total_result(), None);
+    let (soybean, corn) = (line_of(kit.soybean.id), line_of(kit.corn.id));
+    assert_eq!(soybean.product.missing_quantity, Some(20_799_000));
+    assert!(soybean.board_price.is_some());
+    assert_eq!(corn.product.missing_quantity, Some(6_000_000));
+    assert_eq!(corn.board_price, None);
 }
 
 #[tokio::test]
@@ -1420,11 +1441,17 @@ async fn a_harvest_with_a_ticket_of_a_closed_month_is_not_closed_at_all() {
     assert!(closed_events(kit).is_empty());
     let without_tickets = vec![ClosingInput {
         product_id: kit.soybean.id,
-        surplus_price_per_sack: None,
         excluded_ticket_ids: vec![example.ticket_1201, example.ticket_1202],
+        ..ClosingInput::default()
     }];
     let closed = close(kit, &example.owner, without_tickets).await.unwrap();
-    assert!(closed.closing.tickets().is_empty());
+    assert_eq!(
+        loads(&closed),
+        [
+            (example.ticket_1201, Some(RefusedLoad::LeftOut)),
+            (example.ticket_1202, Some(RefusedLoad::LeftOut)),
+        ]
+    );
 }
 
 #[tokio::test]
@@ -1510,20 +1537,19 @@ fn loads(view: &ClosingView) -> Vec<(Uuid, Option<RefusedLoad>)> {
 
 fn leaving_out(kit: &Kit, ticket_id: Uuid) -> Vec<ClosingInput> {
     vec![ClosingInput {
-        product_id: kit.soybean.id,
-        surplus_price_per_sack: None,
         excluded_ticket_ids: vec![ticket_id],
+        ..waiting_entry(kit).remove(0)
     }]
 }
 
 #[tokio::test]
-async fn soybean_loads_beyond_the_stock_are_a_missing_entry_and_never_a_sobra() {
+async fn covering_with_an_entry_keeps_the_loads_refused_and_out_of_the_result() {
     let example = example_of("soybean");
     let kit = &example.kit;
     soybean_stock(kit, 6_000_000);
 
     let shown = preview(kit, &example.owner).await.unwrap();
-    let view = close(kit, &example.owner, priced(kit, 12_000))
+    let view = close(kit, &example.owner, waiting_entry(kit))
         .await
         .unwrap();
 
@@ -1559,7 +1585,7 @@ async fn soybean_loads_beyond_the_stock_are_a_missing_entry_and_never_a_sobra() 
 async fn soybean_closes_without_a_price() {
     let example = example_of("soybean");
 
-    let view = close(&example.kit, &example.owner, Vec::new())
+    let view = close(&example.kit, &example.owner, waiting_entry(&example.kit))
         .await
         .unwrap();
 
@@ -1635,7 +1661,9 @@ async fn a_lacking_load_of_a_closed_month_does_not_stop_the_closing_that_only_na
     let kit = &example.kit;
     kit.store.close_month(kit.company_id, date("2026-04-01"));
 
-    let view = close(kit, &example.owner, Vec::new()).await.unwrap();
+    let view = close(kit, &example.owner, waiting_entry(kit))
+        .await
+        .unwrap();
 
     assert!(
         view.tickets
@@ -1657,7 +1685,9 @@ async fn soybean_with_only_refused_loads_shows_the_missing_entry() {
     let without_harvest = refuse(&kit, "1202", 5_799_000, "2026-04-23T10:00:00Z", None);
 
     let shown = preview(&kit, &kit.owner()).await.unwrap();
-    let view = close(&kit, &kit.owner(), Vec::new()).await.unwrap();
+    let view = close(&kit, &kit.owner(), waiting_entry(&kit))
+        .await
+        .unwrap();
 
     for closing in [&shown, &view] {
         assert_eq!(closing.products.len(), 1);
@@ -1726,7 +1756,9 @@ async fn without_refused_loads_soybean_with_no_figures_has_no_line() {
 async fn after_a_reopening_the_soybean_loads_left_refused_are_proposed_again() {
     let example = example_of("soybean");
     let kit = &example.kit;
-    let first = close(kit, &example.owner, Vec::new()).await.unwrap();
+    let first = close(kit, &example.owner, waiting_entry(kit))
+        .await
+        .unwrap();
     reopen(
         kit,
         &example.owner,
@@ -1749,7 +1781,7 @@ async fn after_a_reopening_the_soybean_loads_left_refused_are_proposed_again() {
 }
 
 #[tokio::test]
-async fn another_grain_of_the_harvest_keeps_its_sobra_beside_the_soybean() {
+async fn each_product_of_the_harvest_has_its_own_choice() {
     let example = example_of("soybean");
     let kit = &example.kit;
     kit.stock.set(
@@ -1773,13 +1805,15 @@ async fn another_grain_of_the_harvest_keeps_its_sobra_beside_the_soybean() {
             old_one_in_review: false,
         },
     );
-    let corn_priced = vec![ClosingInput {
+    let corn_priced = ClosingInput {
         product_id: kit.corn.id,
-        surplus_price_per_sack: Some(6_000),
-        excluded_ticket_ids: Vec::new(),
-    }];
+        ..priced(kit, 6_000).remove(0)
+    };
+    let soybean_covered = waiting_entry(kit).remove(0);
 
-    let view = close(kit, &example.owner, corn_priced).await.unwrap();
+    let view = close(kit, &example.owner, vec![corn_priced, soybean_covered])
+        .await
+        .unwrap();
 
     let of = |product_id: Uuid| {
         view.closing
@@ -1800,4 +1834,143 @@ async fn another_grain_of_the_harvest_keeps_its_sobra_beside_the_soybean() {
     let event = &closed_events(kit)[0];
     assert_eq!(event.surplus.len(), 1);
     assert_eq!(event.surplus[0].product_id, kit.corn.id);
+}
+
+#[tokio::test]
+async fn the_owner_takes_soybean_beyond_the_stock_as_a_sobra_like_any_grain() {
+    let example = example_of("soybean");
+    let kit = &example.kit;
+
+    let view = close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap();
+
+    let kept = &view.closing.products()[0];
+    assert_eq!(kept.surplus.quantity, 20_799_000);
+    assert_eq!(kept.surplus.value, 4_159_800);
+    assert_eq!(kept.missing_quantity, None);
+    assert_eq!(view.closing.total_result(), Some(6_059_800));
+    assert_eq!(
+        loads(&view),
+        [(example.ticket_1201, None), (example.ticket_1202, None)]
+    );
+    assert_eq!(closed_events(kit)[0].surplus[0].quantity, 20_799_000);
+}
+
+#[tokio::test]
+async fn corn_beyond_the_stock_may_wait_for_its_entry_without_a_sobra() {
+    let example = example();
+    let kit = &example.kit;
+
+    let view = close(kit, &example.owner, waiting_entry(kit))
+        .await
+        .unwrap();
+
+    let kept = &view.closing.products()[0];
+    assert_eq!(kept.missing_quantity, Some(20_799_000));
+    assert_eq!(kept.surplus, Default::default());
+    assert_eq!(view.closing.total_result(), Some(1_900_000));
+    assert!(closed_events(kit).is_empty());
+}
+
+#[tokio::test]
+async fn grain_beyond_the_stock_without_a_choice_does_not_close() {
+    for subcategory in ["corn", "soybean"] {
+        let example = example_of(subcategory);
+        let kit = &example.kit;
+        for chosen in [None, Some("sobra")] {
+            let products = vec![ClosingInput {
+                beyond_stock: chosen.map(str::to_string),
+                ..priced(kit, 12_000).remove(0)
+            }];
+            match close(kit, &example.owner, products).await {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                    assert_eq!(field, "products.0.beyond_stock");
+                    assert_eq!(
+                        message,
+                        format!(
+                            "Escolha «Sobra técnica» ou «Cobrir com entrada» para {}.",
+                            kit.soybean.name
+                        )
+                    );
+                }
+                other => panic!("expected invalid, got {:?}", other.map(|view| view.closing)),
+            }
+        }
+        assert!(kit.store.state().harvest_closings.is_empty());
+        assert!(kit.store.events().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_member_closes_without_a_choice_when_nothing_went_beyond_the_stock() {
+    let example = example();
+    let kit = &example.kit;
+    soybean_stock(kit, 20_799_000);
+
+    let view = close(kit, &kit.member(&["harvest_closing:create"]), Vec::new())
+        .await
+        .unwrap();
+
+    assert_eq!(view.closing.products()[0].missing_quantity, Some(0));
+    assert_eq!(closed_events(kit)[0].surplus[0].quantity, 0);
+}
+
+#[tokio::test]
+async fn the_companys_own_negative_becomes_a_sobra_without_any_load() {
+    let example = example();
+    let kit = &example.kit;
+    kit.tickets.clear_refused();
+    soybean_stock(kit, -6_000_000);
+
+    let shown = preview(kit, &example.owner).await.unwrap();
+    let view = close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        shown.closing.products()[0].missing_quantity,
+        Some(6_000_000)
+    );
+    let kept = &view.closing.products()[0];
+    assert_eq!(kept.figures.company_stock, -6_000_000);
+    assert_eq!(kept.surplus.quantity, 6_000_000);
+    assert_eq!(kept.surplus.value, 1_200_000);
+    let event = &closed_events(kit)[0];
+    assert_eq!(event.surplus[0].quantity, 6_000_000);
+    assert!(event.surplus[0].ticket_ids.is_empty());
+}
+
+#[tokio::test]
+async fn the_companys_own_negative_waiting_for_an_entry_asks_nothing_of_the_stock() {
+    let example = example();
+    let kit = &example.kit;
+    kit.tickets.clear_refused();
+    soybean_stock(kit, -6_000_000);
+
+    let view = close(kit, &example.owner, waiting_entry(kit))
+        .await
+        .unwrap();
+
+    let kept = &view.closing.products()[0];
+    assert_eq!(kept.missing_quantity, Some(6_000_000));
+    assert_eq!(kept.surplus, Default::default());
+    assert!(closed_events(kit).is_empty());
+}
+
+#[tokio::test]
+async fn the_companys_own_negative_and_the_refused_loads_are_one_quantity() {
+    let example = example();
+    let kit = &example.kit;
+    soybean_stock(kit, -6_000_000);
+
+    let view = close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap();
+
+    assert_eq!(view.closing.products()[0].surplus.quantity, 26_799_000);
+    let event = &closed_events(kit)[0];
+    assert_eq!(event.surplus.len(), 1);
+    assert_eq!(event.surplus[0].quantity, 26_799_000);
+    assert_eq!(event.surplus[0].ticket_ids.len(), 2);
 }

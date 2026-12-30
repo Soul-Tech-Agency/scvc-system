@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::{credit_of, require_person};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::{Repositories, period_lock, rule};
 use crate::enterprise::entities::partner_credit::{CreditMoveTarget, PartnerCreditMove};
@@ -21,11 +22,21 @@ pub struct UndoCreditMoveRequest {
 /// off, so nothing that was done stays without a way back.
 pub struct UndoCreditMoveUseCase {
     repositories: Repositories,
+    load: Option<Uuid>,
 }
 
 impl UndoCreditMoveUseCase {
     pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+        Self {
+            repositories,
+            load: None,
+        }
+    }
+
+    /// The load it was for, on a fixation's bill more than one load shares.
+    pub fn of_load(mut self, sale_id: Option<Uuid>) -> Self {
+        self.load = sale_id;
+        self
     }
 
     pub async fn handle(
@@ -92,7 +103,13 @@ impl UndoCreditMoveUseCase {
         changes
             .partner_credit_moves
             .push(Stored::Changed(entry.clone()));
-        retire_undone(&self.repositories, actor, &mut changes).await?;
+        retire_undone(
+            &self.repositories,
+            actor,
+            PaidLoad::Named(self.load),
+            &mut changes,
+        )
+        .await?;
         period_lock::commit(&self.repositories, changes).await?;
         Ok(entry)
     }
