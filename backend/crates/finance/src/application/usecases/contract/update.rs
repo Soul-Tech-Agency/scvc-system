@@ -2741,6 +2741,62 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn the_closed_month_answers_before_the_paid_broker_s_bill() {
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            let brokerage = current(&kit).unwrap();
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 30_000);
+            let earned_on = kit.commissions()[0].earned_on();
+            for (closed, input) in [
+                (
+                    earned_on,
+                    BrokerageInput {
+                        rate: fixed(20_000),
+                        ..BrokerageInput::default()
+                    },
+                ),
+                (
+                    date("2026-06-30"),
+                    BrokerageInput {
+                        due_on: Some(Some(date("2026-09-30"))),
+                        ..BrokerageInput::default()
+                    },
+                ),
+            ] {
+                kit.store.seed(|state| state.month_closes.clear());
+                kit.store.close_month(kit.company_id, closed);
+
+                let result = change(&kit, &contract, set(input)).await;
+
+                assert!(
+                    matches!(result, Err(UseCaseError::PeriodClosed { .. })),
+                    "{closed}"
+                );
+            }
+
+            let kit = Kit::new();
+            let (contract, brokerage) = brokered(&kit, Some("2026-06-30")).await;
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 1_000);
+            kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+            let result = change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: per_sack(12),
+                    applies_to: Some(AppliesTo::Unpaid),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await;
+
+            assert!(matches!(
+                result,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+            ));
+        }
+
+        #[tokio::test]
         async fn the_date_of_a_fixed_amount_after_a_payment_does_not_change() {
             let kit = Kit::new();
             let contract = fixed_contract(&kit).await;

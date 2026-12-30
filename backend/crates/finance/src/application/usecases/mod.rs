@@ -3,6 +3,8 @@ pub mod attach_target;
 pub mod bank_statement;
 pub mod barter;
 pub mod board_price;
+#[cfg(test)]
+mod broker_bill_month_tests;
 pub mod brokerage;
 pub mod card;
 pub mod card_label;

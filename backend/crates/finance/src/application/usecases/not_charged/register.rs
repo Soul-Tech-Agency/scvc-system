@@ -11,7 +11,7 @@ use super::{
     require_owner_on_screen, title_summary,
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::brokerage::{books_json, brokers, write_books};
+use crate::application::usecases::brokerage::{bill_months, books_json, brokers, write_books};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::settlement::settlement_json;
 use crate::application::usecases::title::{TitleView, label_ids};
@@ -130,6 +130,7 @@ impl RegisterNotChargedUseCase {
         changes
             .periods
             .push(PeriodTouch::month(actor.company_id(), offset.settled_on()));
+        changes.periods.extend(bill_months(books));
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), offset.id()));
         changes.titles.push(Stored::Changed(checked.after));
         changes.offsets.push(Stored::New(checked.planned.offset));

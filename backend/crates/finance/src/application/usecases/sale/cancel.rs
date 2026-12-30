@@ -5,7 +5,9 @@ use uuid::Uuid;
 use super::sale_json;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
-use crate::application::usecases::brokerage::{self, books_json, brokers, write_books};
+use crate::application::usecases::brokerage::{
+    self, bill_months, books_json, brokers, write_books,
+};
 use crate::application::usecases::commercial::{
     fixation_titles, release_fixation_items, sale_title_origins,
 };
@@ -62,6 +64,8 @@ impl CancelSaleUseCase {
         for book in &mut books {
             book.reconcile()?;
         }
+        let bills = bill_months(&books);
+        refuse_closed(&self.repositories, &bills).await?;
 
         let mut changes = Changes::default();
         let titles = fixation_titles(&self.repositories, actor.company_id(), &stored).await?;
@@ -111,6 +115,7 @@ impl CancelSaleUseCase {
             );
         }
         changes.periods.push(month);
+        changes.periods.extend(bills);
         changes.sales.push(Stored::Changed(sale.clone()));
         write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;

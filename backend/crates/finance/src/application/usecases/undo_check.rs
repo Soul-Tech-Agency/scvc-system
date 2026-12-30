@@ -7,6 +7,7 @@ use shared_kernel::{Actor, Detailed, DetailedStatus, DomainError, PathMessage, U
 use uuid::Uuid;
 
 use super::barter;
+use super::brokerage::{refuse_closed_bills, sale_commission_origins};
 use super::commercial::{fixation_titles, release_fixation_items, sale_title_origins, title_of};
 use super::not_charged::origin_guard::settled_refusal;
 use super::period_lock::{closed_months, refusal_of};
@@ -16,6 +17,7 @@ use crate::application::usecases::{Repositories, require_system};
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
 use crate::enterprise::value_objects::reversal_reason::ReversalReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -36,7 +38,8 @@ pub type UndoAccounts = BTreeMap<Uuid, i64>;
 /// 422 `title_has_settlements`, with the account's name, id and kind for who may read it, and for
 /// the system, which reverses a ticket's stock and answers with the id only. Before it, 422
 /// `period_closed` when the Funrural of a purchase is in a closed month: its competence, which may
-/// not be the month of the movement (Q-11).
+/// not be the month of the movement (Q-11); or when a broker's bill the undo would lower is due in
+/// one.
 pub async fn check_undo(
     repositories: &Repositories,
     actor: &Actor,
@@ -44,6 +47,13 @@ pub async fn check_undo(
 ) -> Result<UndoAccounts, UseCaseError> {
     let company_id = actor.company_id();
     refuse_closed_competence(repositories, company_id, &targets.purchase_ids).await?;
+    let purchases: Vec<CommissionOrigin> = targets
+        .purchase_ids
+        .iter()
+        .copied()
+        .map(CommissionOrigin::Purchase)
+        .collect();
+    refuse_closed_bills(repositories, company_id, &purchases, None).await?;
     let mut origins: Vec<TitleOrigin> = targets
         .purchase_ids
         .iter()
@@ -163,12 +173,20 @@ async fn of_sale(
     sale: &Sale,
 ) -> Result<Accounts, UseCaseError> {
     let company_id = actor.company_id();
+    let cause = asked_by(actor, ReversalReason::SaleCanceled);
+    refuse_closed_bills(
+        repositories,
+        company_id,
+        &sale_commission_origins(sale),
+        Some(cause),
+    )
+    .await?;
     let fixations = fixation_titles(repositories, company_id, sale).await?;
     if let Err(blocking) = release_fixation_items(
         sale.fixation_items(),
         sale.id(),
         &fixations,
-        asked_by(actor, ReversalReason::SaleCanceled),
+        cause,
         &mut Changes::default(),
     ) && let Some((title, _)) = fixations.values().find(|(title, _)| title.id() == blocking)
     {

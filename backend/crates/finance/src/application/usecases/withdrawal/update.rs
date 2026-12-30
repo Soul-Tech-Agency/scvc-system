@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::{label_ids, of_the_same_ticket, withdrawal_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::{title_of, withdrawal_title};
-use crate::application::usecases::period_lock::due_months;
+use crate::application::usecases::period_lock::{due_months, refuse_closed};
 use crate::application::usecases::{
     Labels, Ports, Repositories, load_labels, product_name, system_category,
 };
@@ -67,7 +67,13 @@ impl UpdateWithdrawalUseCase {
             TitleOrigin::Withdrawal(stored.id()),
         )
         .await?;
+        let mut months: Vec<PeriodTouch> = title.iter().flat_map(due_months).collect();
+        months.push(PeriodTouch::month(
+            stored.company_id(),
+            stored.withdrawn_on(),
+        ));
         if let Some(settled) = title.as_ref().filter(|title| title.has_settlements()) {
+            refuse_closed(&self.repositories, &months).await?;
             return Err(
                 crate::application::usecases::not_charged::origin_guard::settled_refusal(
                     &self.repositories,
@@ -86,13 +92,9 @@ impl UpdateWithdrawalUseCase {
         }
 
         let mut changes = Changes {
-            periods: title.iter().flat_map(due_months).collect(),
+            periods: months,
             ..Changes::default()
         };
-        changes.periods.push(PeriodTouch::month(
-            withdrawal.company_id(),
-            withdrawal.withdrawn_on(),
-        ));
         let value = withdrawal.charge().map_or(0, |charge| charge.value());
         let title_id = match title {
             Some(mut title) if value > 0 => {
@@ -248,6 +250,26 @@ mod tests {
             Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
         ));
         assert!(kit.store.live_titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_closed_month_answers_before_the_paid_fee() {
+        let kit = Kit::new();
+        let withdrawal = kit.withdrawal(300, "2026-03-10T15:00:00Z");
+        let usecase = UpdateWithdrawalUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        usecase
+            .handle(&kit.owner(), request(withdrawal.id(), 350))
+            .await
+            .unwrap();
+        kit.pay(&kit.store.live_titles()[0], 100);
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+        assert!(matches!(
+            usecase
+                .handle(&kit.owner(), request(withdrawal.id(), 100))
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+        ));
     }
 
     #[tokio::test]

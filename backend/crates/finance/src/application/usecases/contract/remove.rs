@@ -586,5 +586,21 @@ mod tests {
             assert_eq!(kit.brokerages().len(), 1);
             assert!(!kit.store.state().contracts[0].is_removed());
         }
+
+        #[tokio::test]
+        async fn the_closed_month_answers_before_the_paid_broker_s_bill() {
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            let brokerage = kit.brokerages()[0].clone();
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 10_000);
+            let earned_on = kit.commissions()[0].earned_on();
+            kit.store.close_month(kit.company_id, earned_on);
+
+            let result = remove(&kit, &contract).await;
+
+            assert!(matches!(result, Err(UseCaseError::PeriodClosed { .. })));
+            assert_eq!(kit.brokerages().len(), 1);
+            assert!(!kit.store.state().contracts[0].is_removed());
+        }
     }
 }
