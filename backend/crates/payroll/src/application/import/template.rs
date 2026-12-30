@@ -78,7 +78,7 @@ fn competence_of(value: &str) -> Option<Competence> {
 }
 
 struct Row<'a> {
-    separator: char,
+    separator: Option<char>,
     number: u32,
     values: &'a [String],
     columns: &'a HashMap<TemplateField, usize>,
@@ -120,7 +120,7 @@ impl Row<'_> {
     fn number(&mut self, field: TemplateField, scale: u32, signed: bool) -> Option<i64> {
         let value = self.required(field)?;
         let parsed = decimal(&value, scale, signed);
-        if self.separator == ',' && is_ambiguous(&value) {
+        if matches!(self.separator, Some(',') | None) && is_ambiguous(&value) {
             self.problems.push(Problem::warning(
                 Some(self.number),
                 Some(self.mapping.column_for(field)),
@@ -222,7 +222,15 @@ fn read_groups(
         }
         let document = row
             .required(TemplateField::Cpf)
-            .map(|value| cpf::digits(&value));
+            .map(|value| cpf::digits(&value))
+            .map(|digits| {
+                // Excel drops the leading zeros of a CPF typed as a number.
+                if table.separator.is_none() && (8..11).contains(&digits.len()) {
+                    format!("{digits:0>11}")
+                } else {
+                    digits
+                }
+            });
         let document = match document {
             Some(document) if cpf::is_valid(&document) => Some(document),
             Some(document) => {
@@ -241,7 +249,7 @@ fn read_groups(
                 row.fail(
                     TemplateField::Cargo,
                     "text_invalid",
-                    "O cargo tem caracteres inválidos. Salve o arquivo como CSV UTF-8.".to_string(),
+                    "O cargo tem caracteres inválidos ou quebra de linha. Corrija o texto ou salve o arquivo como CSV UTF-8.".to_string(),
                 );
                 None
             }

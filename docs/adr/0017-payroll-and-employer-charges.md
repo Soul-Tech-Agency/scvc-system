@@ -502,7 +502,7 @@ CREATE TABLE payroll.import_mappings (         -- saved per company: source colu
   - CPF → partner (`PartnerDirectory`) → the staff employee record active in the competência (`EmployeeDirectory`). If none matches, the error is "CPF 123.***.***-09 sem funcionário cadastrado nesta empresa em 10/2026". CPFs are masked in errors.
   - The code → `payroll.rubrics`.
   - The cost center name → `payroll.cost_centers`, case-insensitive. An unknown name is an error.
-- **Excel parsing:** `calamine` (pure Rust). Adding the dependency triggers the QA [Security] gate. Limits: 5 MB, 5.000 rows, formulas read as cached values.
+- **Excel parsing:** ~~`calamine`~~ `zip` and `roxmltree`, which the workspace already had (2026-12-30, FOL F19: no new dependency; see `crates/payroll/docs/import-template.md`). Limits: 5 MB, 5.000 rows, formulas read as cached values.
 - **Phase 2 extension point** (designed, not built): a trait `RunSourceParser { fn parse(&self, bytes, mapping) -> Result<RunDraft, Vec<LineError>> }` with `CsvTemplateParser` and `XlsxTemplateParser` now, and `ExemploLayoutParser` and `PdfExtractionParser` later. Every parser produces the same `RunDraft`, and the same preview and confirm path records it, with `source` and `imports.format` already allowing the phase-2 values. PDF extraction always ends in the preview and never records directly.
 
 ## Decision 14: reports (all derived queries; no materialized views in phase 1)

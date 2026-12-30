@@ -1,6 +1,6 @@
-# Payroll import template (CSV)
+# Payroll import template (CSV and Excel)
 
-`GET /payroll/import-template?format=csv` downloads `modelo-folha.csv`. One row per rubric line; the employee's fields repeat on each of their rows and must agree.
+`GET /payroll/import-template?format=csv` downloads `modelo-folha.csv`. One row per rubric line; the employee's fields repeat on each of their rows and must agree. An `.xlsx` (FOL F19) has the same columns, rules and problems; its template isn't downloadable yet (`format=xlsx` answers `xlsx_unavailable`): the CSV one opened and saved in Excel works.
 
 | Column | Required | Format |
 |---|---|---|
@@ -17,7 +17,14 @@
 | `base_inss`, `base_fgts`, `valor_fgts`, `base_irrf` | yes | money, up to 2 decimals |
 
 - **Detection (the API decides):** UTF-8 (with or without BOM), else Windows-1252 (Excel's default; control characters in `cargo` are refused); separator `;`, tab or `,` from the header line; per value, the decimal mark is the last of `,`/`.` when both appear, `,` when only commas appear, and `.` when a single dot is followed by 1, 2 or 4+ digits (a single dot followed by exactly 3 digits, or several dots, are thousands).
-- **Limits:** 5 MB, 5.000 data rows and 64 columns, counted while parsing. In a `,`-separated file a `referencia` like `30.000` is read as thousands and warned (`number_ambiguous`). `.xls` is refused ("Salve como .xlsx ou .csv"). `.xlsx` is recognized but not parsed yet (`xlsx_unavailable`): it needs the `calamine` dependency (QA [Security] gate).
+- **Limits:** 5 MB, 5.000 data rows and 64 columns, counted while parsing. In a `,`-separated file a `referencia` like `30.000` is read as thousands and warned (`number_ambiguous`). `.xls` and a file with a password are refused ("Salve como .xlsx sem senha ou .csv").
+- **Excel (`application/import/xlsx.rs`):**
+  - Read with `zip` and `roxmltree`, already in the workspace, not with the `calamine` of ADR 0017. `office_type` checks the archive first (macros, encryption, repeated names, ZIP64), two files at a time; then each part opens to at most 10 MB and `depth::within_spreadsheet_limits` (300,000 elements, no DOCTYPE or entity), and the cells' text adds up to at most 5 MB. Anything outside is `file_unreadable`.
+  - Only the first visible sheet. Hidden rows and columns are read, as when Excel saves a CSV. `detected.separator` and `detected.encoding` are `null`.
+  - Nothing is run or fetched: a formula is the result Excel saved, and without one it is `formula_without_value`. `#REF!` and the like are `cell_error`. Both stop at the first such cell and name it (`Célula J12`).
+  - A number cell is read by its value, never as thousands. One shown with 2 or more decimals is rounded half up to what is shown, as Excel's own CSV; one shown with fewer keeps its cents; one without a format isn't rounded, so more decimals than the column takes is `number_invalid`. A percentage cell is `number_invalid`, never 0,3 for 30%.
+  - A date cell is its month (`10/2026`): Excel turns a typed `10/2026` into a date. A CPF kept as a number gets its leading zeros back; a rubric code doesn't.
+  - A text cell stays text, also when it starts with `=`, `+`, `-` or `@`. A single dot before 3 digits in one warns `number_ambiguous`.
 - **Mapping:** the form field `columns` (JSON `{ "<template field>": "<file column>" }`) or a saved `mapping_id`; unmapped fields use the template names. Header matching ignores case, accents and repeated spaces.
 - **Problems:** `{row, column, code, severity, message}`; errors fail the import, warnings (`name_mismatch`, `rubric_repeated`, `number_ambiguous`) don't. Messages never carry names, CPFs are masked (`123.***.***-09`), and echoed cell text is cut to 12 characters. **Any export of problems to CSV/XLSX must neutralize formulas** (prefix `'` to a cell starting with `=`, `+`, `-` or `@`).
 - **Commit:** within 24 h of validation (410 `import_expired`), re-parsing the stored file with the saved mapping after checking its SHA-256 (409 `import_file_changed`); onto an existing run it requires `base_number` = the current version (409 `run_changed`); a second or concurrent commit returns the same version.
