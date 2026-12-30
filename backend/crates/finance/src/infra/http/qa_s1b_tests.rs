@@ -699,11 +699,13 @@ async fn qa_s1b_t2_the_lock_timeout_is_a_409_and_the_event_path_retries(pool: Pg
     let s = scene(&pool).await;
     let launch = s.launch("2026-10").await;
     let mut held = pool.begin().await.unwrap();
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind(month_key(s.api.company_id, s.jose, "2026-10"))
-        .execute(&mut *held)
-        .await
-        .unwrap();
+    for month in ["2026-10", "2026-11"] {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(month_key(s.api.company_id, s.jose, month))
+            .execute(&mut *held)
+            .await
+            .unwrap();
+    }
 
     let started = Instant::now();
     let (status, body) = tokio::time::timeout(
@@ -725,7 +727,7 @@ async fn qa_s1b_t2_the_lock_timeout_is_a_409_and_the_event_path_retries(pool: Pg
             .is_empty()
     );
 
-    let event = s.launch_event("2026-10");
+    let event = s.launch_event("2026-11");
     let envelope = EventEnvelope::new(&Caller::system(None), &event);
     let subscriber = s
         .api
@@ -741,14 +743,14 @@ async fn qa_s1b_t2_the_lock_timeout_is_a_409_and_the_event_path_retries(pool: Pg
 
     held.rollback().await.unwrap();
     subscriber.handle(&envelope).await.unwrap();
-    let second = s.payment_of(event.launch_id).await.expect("redelivered");
-    let body = s.manual(CREATE_READ, "salary", "2026-10").await;
-    let mut ids: Vec<Uuid> =
-        serde_json::from_value(body["salary_duplicate"]["canceled_payment_ids"].clone()).unwrap();
-    ids.sort();
-    let mut expected = vec![launch.payment, second];
-    expected.sort();
-    assert_eq!(ids, expected);
+    let redelivered = s.payment_of(event.launch_id).await.expect("redelivered");
+    for (month, payment) in [("2026-10", launch.payment), ("2026-11", redelivered)] {
+        let body = s.manual(CREATE_READ, "salary", month).await;
+        assert_eq!(
+            body["salary_duplicate"]["canceled_payment_ids"],
+            json!([payment])
+        );
+    }
 }
 
 // ---------------------------------------------------------------- A.6: the 201's ids by permission

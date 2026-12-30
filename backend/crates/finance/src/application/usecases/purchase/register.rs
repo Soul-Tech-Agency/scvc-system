@@ -805,6 +805,7 @@ mod tests {
             "2026-03-12T10:00:00-03:00",
             99_000,
         );
+        with_stock(&kit, 800);
         let at = "2026-03-10T11:00:00-03:00";
         let without_its_own =
             RegisterPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
