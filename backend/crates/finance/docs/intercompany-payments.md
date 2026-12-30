@@ -150,8 +150,8 @@ Closes the same amount of the receivable in A and of the payable in B, together 
 - The ordinary `POST /settlements` still settles one side, as before; whether to refuse it is the user's decision.
 - `GET /intercompany-settlements/differing` (`title:read` in both): the balances whose open amount differs between the companies. Read only.
 - **Audit:** `finance.settlement.register` and `finance.settlement.remove` in each company, with its own ids, the pair's id and the other company's name.
-- **Off in this release:** `BOTH_SIDES_PAYMENT_ACTIVE` (`src/application/usecases/intercompany/both_sides.rs`) is `false`: the register and terms routes answer 422 `both_sides_payment_off` and `can_settle_both_sides` is `false`; reading, the reversal of both sides and the refusal of a one-side undo work. The next release sets it to `true`.
-- **Going back:** the version before reads these settlements as ordinary ones and lets one side be undone alone. The migration `20270203100000` only widens the kinds; its down refuses while a `payment` exists.
+- **The switch:** `BOTH_SIDES_PAYMENT_ACTIVE` (`src/application/usecases/intercompany/both_sides.rs`) is `true`. The release before had it `false`, with the reading, the reversal of both sides and the refusal of a one-side undo already in place.
+- **Going back:** the version before reads these pairs and refuses to undo one side alone. The migration `20270203100000` only widens the kinds; its down refuses while a `payment` exists.
 
 ## Purge (D4.3)
 
