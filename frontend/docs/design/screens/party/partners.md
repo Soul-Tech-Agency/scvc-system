@@ -62,9 +62,26 @@ The search finds names containing the term ("joao" finds "JOÃO") and documents 
 | Editar (or "Ver" without `partner:update`) | the viewer can open it (always, for who sees the list) | goes to `/parceiros/{id}` |
 | Contas para pagamento | owner or `partner_payment_account:read` | goes to `/parceiros/{id}/contas-para-pagamento` (`payment-accounts.md`) |
 | Impostos retidos | grain merchant only: owner or `withholding_tax:read` | goes to `/parceiros/{id}/impostos-retidos` (`producer-withholdings.md`) |
-| Remover | owner or `partner:delete` | `ConfirmDialog` then `DELETE /partners/{id}` (`party_partner_remove`) → 200 with the partner, removed; 404 `not_found` (already gone: the list is read again), 409 `conflict` (a toast) |
+| Remover | owner or `partner:delete` | the dialog below, then `DELETE /partners/{id}` (`party_partner_remove`) → 200 with the partner, removed; 404 `not_found` (already gone: the list is read again), 409 `conflict` (a toast) |
 
 **Remover confirmation (`simple`):** title "Remover o parceiro {nome}?"; text "Ele sai da lista de parceiros. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Parceiro removido." and the list reloads; if it was the only row on the last page, the page goes back by one.
+
+**What he still has open (user, 2026-12-29, GER-07: "Precisa haver um aviso").** The server removes without checking, so the dialog reads, each time it opens, the same things that hold the purge (ADR 0058), and warns. It is a warning, not a refusal: the person can always go on. The same dialog (`RemovePartnerDialog`) serves "Remover parceiro" of `partner-form.md`.
+
+| Check | Read (`per_page=1`, the total of the answer, unless said) | Needs | Rows, each a link in a new tab |
+|---|---|---|---|
+| "o estoque" | `GET /stock-balances?owner_id=` (`per_page=100`, split by `negative`) | `stock_balance:read` | "{n} saldos no estoque" → `/estoque/saldos?dono={id}&safra=todas`; "{n} dívidas de grão" → `/estoque/dividas-de-grao?dono={id}` |
+| "as contas" | `GET /titles?partner_id=&status=open&kind=`, once per kind | `title:read` | "{n} contas a receber em aberto ({R$})" → `/financeiro/contas-a-receber?parceiro={id}`; "{n} contas a pagar em aberto ({R$})" → `/financeiro/contas-a-pagar?parceiro={id}` |
+| "os contratos" | `GET /contracts?partner_id=&status=open` | `contract:read` | "{n} contratos de compra ou venda abertos" → `/comercial/contratos?parceiro={id}&safra=todas` |
+| "os contratos de serviço" (grain merchant only) | `GET /service-contracts?partner_id=&status=open` | `service_contract:read` | "{n} contratos de serviço abertos" → `/comercial/contratos/servico?cliente={id}&safra=todas` |
+| "os contratos de sócio" (grain merchant only) | `GET /partner-contracts?status=open` with `seller_id=`, then with `buyer_id=` | `partner_contract:read` | "{n} contratos de sócio abertos, como vendedor" → `/comercial/contratos-de-socios?socio={id}&safra=todas`; "…, como comprador" → `?comprador={id}&safra=todas` |
+
+- **Checking:** "Conferindo saldos, contas e contratos…", with the confirm button disabled until every read answers (no retries, so a failure shows at once). Coming back from a link's tab reads again, with the rows still on screen.
+- **Something open:** `Alert` warning "Este parceiro ainda tem:" with the rows above zero (the singular for one), then "Se você remover, isso continua no sistema, com "Parceiro removido" no lugar do nome, e não dá mais para lançar nada novo para ele."; with a balance or a grain debt, also "O estoque dele fica parado: não dá mais para lançar entrada, saída nem transferência." (a stock line needs an owner not removed). The confirm button says "Remover mesmo assim".
+- **No permission for a check (missing, or a 403):** in the same `Alert`, "Não foi possível conferir {checks}, porque você não tem permissão para ver. Pode haver algo em aberto."; the request is not made without the permission.
+- **A read that failed:** "Não foi possível conferir {checks} agora. Pode haver algo em aberto." and "Tentar de novo", which reads only what failed.
+- **Everything checked and nothing open:** "Nada em aberto: sem saldo no estoque, dívida de grão, conta ou contrato." Never shown when a check was refused or failed.
+- All of it is in one `status` region, so a screen reader hears the answer when it arrives.
 
 ## Actions
 
@@ -84,6 +101,7 @@ The search finds names containing the term ("joao" finds "JOÃO") and documents 
 | Empty, filtered | `Empty` with icon `SearchX`, title "Nada encontrado", text "Nenhum parceiro corresponde à busca ou ao tipo escolhido. Confira o que você digitou ou limpe os filtros.", button "Limpar filtros" |
 | Error | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
+| Opening the removal | what the partner still has open, in the dialog ("What he still has open") |
 | Removing | the dialog's confirm button "Removendo…" |
 | Success | toast "Parceiro removido." |
 
