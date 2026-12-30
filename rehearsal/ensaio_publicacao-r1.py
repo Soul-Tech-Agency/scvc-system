@@ -742,9 +742,10 @@ class Estado(Comum):
         antes = self.foto_quieta()
         saida = self.docker("exec", "-i", f"{self.id}-postgres", "psql", "-X", "-v", "ON_ERROR_STOP=1",
                             "-U", "scvc", "-d", "scvc", entrada=consulta, prazo=300)
-        (self.pasta / "logs" / f"r2-dry-run-{quando}.txt").write_text(saida)
-        self.marca(self.item(f"relatório r2, {quando}: roda até o fim e não muda nada"),
-                   antes == self.foto_quieta() and "DR-10" in saida, f"{len(saida.splitlines())} linhas")
+        print(f"=== r2-dry-run {quando}\n{self.esconde(saida)}\n=== fim r2-dry-run {quando}", flush=True)
+        if antes != self.foto_quieta() or "DR-10" not in saida:
+            raise Parada(f"relatório r2, {quando}: mudou dados ou não chegou ao fim")
+        self.nota(f"relatório r2, {quando}: rodou até o fim e não mudou nada, {len(saida.splitlines())} linhas")
 
     def ciclo(self):
         (ida, antiga, nova), (volta, _, de_volta), (de_novo_, _, outra_vez) = self.passos
