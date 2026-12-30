@@ -217,7 +217,7 @@ mod tests {
     use crate::application::usecases::ticket::revert_scale_removal::{
         RevertScaleRemovalRequest, RevertScaleRemovalUseCase,
     };
-    use crate::enterprise::entities::participant_alias::ParticipantLink;
+    use crate::enterprise::value_objects::participant_link::ParticipantLink;
 
     fn usecase(world: &World) -> ListRefusedTicketsUseCase {
         ListRefusedTicketsUseCase::new(world.store.clone(), world.sources())

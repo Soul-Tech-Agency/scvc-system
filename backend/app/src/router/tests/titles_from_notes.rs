@@ -4,6 +4,8 @@
 #![allow(clippy::unwrap_used)]
 
 use shared_kernel::nfe::{AccessKey, check_digit};
+use sqlx::Postgres;
+use sqlx::pool::PoolConnection;
 
 use super::fix_invoice_detail_matching::{World, access_key, note_xml_of};
 use super::qa_78_s1a::{Person, person};
@@ -347,6 +349,10 @@ async fn the_history_names_the_member_who_made_the_account_from_the_note(pool: P
 
 async fn link_to_purchase(world: &World, note: &str) -> (StatusCode, Value) {
     let purchase = world.purchase().await;
+    link_to(world, note, purchase).await
+}
+
+async fn link_to(world: &World, note: &str, purchase: Uuid) -> (StatusCode, Value) {
     world
         .call(
             "PATCH",
@@ -402,17 +408,22 @@ async fn the_closed_month_of_the_note_refuses_the_account_with_open_due_months(p
     assert_eq!(body["error"]["code"], "period_closed", "{body}");
 }
 
-/// Neither route holds a connection of the pool while it asks for another: many at once would
-/// leave every company waiting. The create reads the note again while it holds the note's lock.
-#[sqlx::test]
-async fn both_routes_answer_with_a_single_free_connection(pool: PgPool) {
-    let (world, note) = start(pool).await;
-    let confirmation = confirmation(&world, &note).await;
-    let pool = &world.api.pool;
+/// Takes every connection of the pool but one. A route that holds a connection while it asks for
+/// another then waits for itself: many of them at once would leave every company waiting.
+async fn leave_one_connection(pool: &PgPool) -> Vec<PoolConnection<Postgres>> {
     let mut taken = Vec::new();
     while taken.len() + 1 < pool.options().get_max_connections() as usize {
         taken.push(pool.acquire().await.unwrap());
     }
+    taken
+}
+
+/// The create reads the note again while it holds the note's lock.
+#[sqlx::test]
+async fn both_routes_answer_with_a_single_free_connection(pool: PgPool) {
+    let (world, note) = start(pool).await;
+    let confirmation = confirmation(&world, &note).await;
+    let _taken = leave_one_connection(&world.api.pool).await;
 
     let (status, created) = world.call("POST", CREATE, Some(confirmation)).await;
     let (_, draft) = world.call("GET", &draft_of(&note), None).await;
@@ -422,6 +433,19 @@ async fn both_routes_answer_with_a_single_free_connection(pool: PgPool) {
         draft["data"]["existing_title"]["id"], created["data"]["id"],
         "{draft}"
     );
+}
+
+/// Linking asks finance for the note's account while it holds the note's lock.
+#[sqlx::test]
+async fn a_note_is_linked_with_a_single_free_connection(pool: PgPool) {
+    let (world, note) = start(pool).await;
+    let purchase = world.purchase().await;
+    let _taken = leave_one_connection(&world.api.pool).await;
+
+    let (status, linked) = link_to(&world, &note, purchase).await;
+
+    assert_eq!(status, StatusCode::OK, "{linked}");
+    assert_eq!(linked["data"]["operation_id"], purchase.to_string());
 }
 
 #[sqlx::test]
