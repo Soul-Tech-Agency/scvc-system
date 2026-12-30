@@ -49,6 +49,11 @@ ITENS = (
 
 (NOS_DOIS, DIVIDIDO, ESTORNADA, SALARIO, LIQUIDO, COTACAO, DIVIDIDO_DE_NOVO) = ITENS
 REPETIDO = "volta: o mesmo pedido repetido não cria duas contas da venda"
+RECUSA_PURA = "a antiga pura recusa o banco migrado"
+# O que a nova mostra a mais que a volta, por rota e campo (LEIA-r2b.md explica cada um). Nada alem disto.
+PERMISSOES_NOVAS = {"payroll_guide:manage", "price:negotiate", "stock_entry_exit:create"}
+INDICADORES_NOVOS = {"finance.interest_paid", "finance.interest_received", "finance.discount_obtained",
+                     "finance.discount_given"}
 
 
 class Montagem(r1.Montagem):
@@ -95,18 +100,71 @@ class Montagem(r1.Montagem):
 
 
 class Estado(r1.Estado):
-    def anota(self, nome, certo, detalhe=""):
-        """Como marca, sem parar: um NÃO aqui não esconde as outras provas, e o resultado final continua NÃO."""
-        self.itens[self.item(nome)] = (bool(certo), self.esconde(detalhe))
+    def registra(self, nome, certo, detalhe):
+        self.itens[nome] = (bool(certo), self.esconde(detalhe))
         self.diz(f"{'SIM' if certo else 'NÃO'}  {nome}{': ' + detalhe if detalhe else ''}")
         self.escreve()
 
+    def anota(self, nome, certo, detalhe=""):
+        """Como marca, sem parar: um NÃO aqui não esconde as outras provas, e o resultado final continua NÃO."""
+        self.registra(self.item(nome), certo, detalhe)
+
     def marca(self, nome, certo, detalhe=""):
-        # Uma rota diferente na volta nao impede as provas seguintes: fica NÃO e o ensaio continua.
-        curto = nome.removeprefix(self.item(""))
-        if curto == "volta: toda rota de leitura que abria continua abrindo":
-            return self.anota(curto, certo, detalhe)
-        return super().marca(nome, certo, detalhe)
+        # So a versao que nao sobe impede o que vem depois; o resto fica NÃO e o ensaio continua.
+        if nome not in self.itens or nome.endswith(base.CONFERENCIAS[0]):
+            return super().marca(nome, certo, detalhe)
+        if self.itens[nome][0] is not False:  # um NÃO nunca vira SIM
+            self.registra(nome, certo, detalhe)
+
+    def trabalha(self):
+        try:
+            self.ciclo()
+        except Exception as erro:
+            self.fim = f"PAROU: {erro}" if isinstance(erro, Parada) else \
+                f"PAROU por um defeito do próprio script: {type(erro).__name__}: {erro}"
+            # A recusa da antiga pura so depende do banco ja migrado.
+            migrado = self.itens.get(self.item(f"ida: {base.CONFERENCIAS[0]}"), (None,))[0]
+            if migrado and self.itens[self.item(RECUSA_PURA)][0] is None and not str(erro).startswith(
+                    ("interrompido", "passou do limite", "parado")):
+                self.tenta([RECUSA_PURA], super().prova_recusa)
+        self.encerra()
+
+    def abre_tudo(self):
+        self.ultimo = super().abre_tudo()
+        return self.ultimo
+
+    def sem_o_explicado(self, rota, corpo):
+        """A resposta da nova sem as diferencas ja explicadas, para comparar com a da volta."""
+        if not isinstance(corpo, dict) or "data" not in corpo:
+            return corpo
+        corpo = json.loads(json.dumps(corpo))
+        data = corpo["data"]
+        if rota == "/permissions":
+            corpo["data"] = [p for p in data if p not in PERMISSOES_NOVAS]
+        elif rota == "/dashboard/catalog":
+            data["metrics"] = [m for m in data["metrics"] if m["id"] not in INDICADORES_NOVOS]
+        elif rota == "/employees/{id}/salary-launches":
+            for mes in data:
+                if mes.get("cancel_reason") == "stopped":
+                    mes["cancel_reason"] = "terminated"
+        elif rota in ("/purchases", "/purchases/{id}"):
+            for compra in data if isinstance(data, list) else [data]:
+                if compra["id"] == getattr(self, "compra_digitada", None):
+                    compra["spot_price"] = None
+        return corpo
+
+    def compara(self, nome, quem, na_nova=None, instaveis=()):
+        na_nova = {chave: (codigo, self.sem_o_explicado(self.modelos.get(chave[1]), corpo))
+                   for chave, (codigo, corpo) in (na_nova or {}).items()}
+        super().compara(nome, quem, na_nova, instaveis)
+        campos = {}
+        for chave, (codigo, corpo) in self.ultimo.items():
+            la_codigo, la = na_nova.get(chave, (None, None))
+            if codigo == la_codigo == 200 and chave not in instaveis:
+                campos.setdefault(self.modelos[chave[1]], set()).update(self.diferencas(corpo, la))
+        for rota, quais in sorted(campos.items()):
+            if quais:
+                self.nota(f"{nome}: {rota}, campos diferentes: {'; '.join(sorted(quais)[:20])}")
 
     def tenta(self, nomes, passo):
         """Roda um passo que só serve a estas provas; recusado, elas saem NÃO com a resposta."""
@@ -196,8 +254,9 @@ class Estado(r1.Estado):
         self.venda = self.venda_nova("MNO1P23", 10_000)
         self.api("PATCH", f"/sales/{self.venda}", {"contract_id": next(iter(self.partes))}, empresa=e)
         versao = self.api("GET", f"/sales/{self.venda}", empresa=e)["version"]
-        self.api("PUT", f"/sales/{self.venda}/allocations", {"version": versao, "allocations": [
-            {"contract_id": c, "quantity": q} for c, q in self.partes.items()]}, empresa=e)
+        self.api("PUT", f"/sales/{self.venda}/allocations", {
+            "version": versao, "confirm_end_allocations": True,
+            "allocations": [{"contract_id": c, "quantity": q} for c, q in self.partes.items()]}, empresa=e)
         estornadas = self.sql(
             "SELECT t.id FROM finance.titles t WHERE t.reversed_by_offset_id IS NOT NULL AND t.origin_id IN "
             f"(SELECT id FROM finance.sale_allocations WHERE sale_id = '{self.venda}' UNION SELECT '{self.venda}')")
@@ -228,9 +287,27 @@ class Estado(r1.Estado):
         """Salario parado: o do funcionario da antiga e o de um que a volta vai apagar."""
         e = self.empresas[0]
         self.apagado = self.funcionario_com_salario(e, "Funcionário Inventado Dois")
+        dois = f"('{self.parado}', '{self.apagado}')"
+        contas = ("SELECT t.id FROM finance.titles t JOIN finance.employee_payments p "
+                  f"ON t.origin = 'employee_payment' AND t.origin_id = p.id WHERE p.employee_id IN {dois}")
+        apagadas = "SELECT id FROM finance.titles WHERE deleted_at IS NOT NULL"
+        antes = {linha[0] for linha in self.sql(apagadas)}
         for funcionario in (self.parado, self.apagado):
             self.api("POST", f"/employees/{funcionario}/salary-launches/stop",
                      {"month": self.hoje.strftime("%Y-%m"), "reason": "Parada inventada do ensaio."}, empresa=e)
+        # Parar o salario retira o mes, e o financeiro apaga a conta a pagar dele: esperar antes de abrir as rotas.
+        self.espera(90, "o financeiro retirar as contas do salário parado", lambda: not self.sql(
+            f"SELECT 1 FROM staff.salary_launches WHERE employee_id IN {dois} AND status IN ('requested', 'withdrawing')")
+            and not self.sql(contas + " AND t.deleted_at IS NULL"))
+        sumiram = {linha[0] for linha in self.sql(apagadas)} - antes
+        deles = {linha[0] for linha in self.sql(contas)}
+        if sumiram - deles:
+            raise Parada(f"a parada apagou contas que não são do salário parado: {sorted(sumiram - deles)}")
+        # O endereco de uma conta que o proprio ensaio retirou sai da lista a abrir; a rota continua cobrada.
+        for chave, ids in self.ids.items():
+            if chave[1] == "/titles":
+                ids[:] = [i for i in ids if i not in sumiram]
+        self.nota(f"parada de salário: o financeiro apagou {len(sumiram)} conta(s) a pagar dos dois: {sorted(sumiram)}")
         self.lancamentos = self.salarios()
         self.extras.append(("/employees/{id}/salary-launches", f"/employees/{self.parado}/salary-launches"))
 
@@ -259,8 +336,8 @@ class Estado(r1.Estado):
         produtor = self.pessoa_de_fora("Produtor Inventado Dois", "producer")
         self.cotacao = self.api("POST", "/board-prices", {"product_id": self.produto2[e][0],
                                                           "price_per_sack": 12_700}, empresa=e)["id"]
-        self.api("POST", "/purchases", {**self.compra_solta(produtor), "price_per_sack": 12_000, "spot_price": {}},
-                 empresa=e)
+        self.compra_digitada = self.api("POST", "/purchases", {
+            **self.compra_solta(produtor), "price_per_sack": 12_000, "spot_price": {}}, empresa=e)["id"]
         referencias = self.sql("SELECT count(*) FROM finance.purchase_lousa_references "
                                f"WHERE board_price_id = '{self.cotacao}'")[0][0]
         if referencias != "1":
@@ -309,11 +386,17 @@ class Estado(r1.Estado):
         if self.salarios() != self.lancamentos:
             erros.append(f"lançamentos do salário parado: {self.lancamentos} -> {self.salarios()}")
         paradas = f"SELECT count(*) FROM staff.salary_stops WHERE employee_id = '{self.apagado}'"
-        codigo, corpo = self.pede(e, "DELETE", f"/employees/{self.apagado}")
-        sobram = self.sql(paradas)[0][0]
-        if not 200 <= codigo < 300 or sobram != "0":
-            erros.append(f"apagar o funcionário parado: {codigo} {json.dumps(corpo)[:200]}, sobram {sobram} parada(s)")
-        self.anota(SALARIO, not erros, "; ".join(erros) or f"lançamentos {self.lancamentos}; parada apagada junto")
+        # Remover so esconde (na 2b tambem): a parada fica. Quem apaga a linha e o expurgo.
+        for nome, fica, pedido in (
+                ("remover", "1", lambda: self.pede(e, "DELETE", f"/employees/{self.apagado}")),
+                ("expurgar", "0", lambda: self.pede(e, "POST", f"/employees/{self.apagado}/purge"))):
+            codigo, corpo = pedido()
+            sobram = self.sql(paradas)[0][0]
+            if not 200 <= codigo < 300 or sobram != fica:
+                erros.append(f"{nome} respondeu {codigo} {json.dumps(corpo)[:200]}; paradas {sobram}, e não {fica}")
+                break
+        self.anota(SALARIO, not erros, "; ".join(erros) or
+                   f"lançamentos {self.lancamentos}; a parada fica ao remover e sai no expurgo")
 
     def prova_liquido(self):
         compras = "SELECT count(*) FROM finance.purchases"
