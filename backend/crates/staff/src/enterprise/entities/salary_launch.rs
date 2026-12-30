@@ -82,7 +82,8 @@ pub const WAITING_CANCELLATION: &str = "waiting_cancellation";
 /// Another salary of the person in the month has a payment: launching this one would pay twice.
 pub const ANOTHER_SALARY_PAID: &str = "another_salary_paid";
 /// Finance has the month's salary of another record of the person, open or paid, and nobody asked
-/// to cancel it: this one is never asked by itself while it is there.
+/// to cancel it: this one is never asked by itself while it is there. Finance refuses with the
+/// same code when both were asked.
 pub const OTHER_RECORD_SALARY: &str = "other_record_salary";
 
 /// What a withdrawal did to a row.

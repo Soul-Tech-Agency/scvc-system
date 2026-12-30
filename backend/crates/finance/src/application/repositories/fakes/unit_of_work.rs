@@ -1171,11 +1171,11 @@ fn check_salary_month(
                 })
         })
     };
-    let settled = (launches_salary(changes) && seen.scheduled.iter().any(|(id, _)| paid(*id)))
+    let refused = (launches_salary(changes) && !seen.scheduled.is_empty())
         || changes.employee_payments.iter().any(|change| {
             matches!(change, Stored::Changed(payment) if payment.is_canceled() && paid(payment.id()))
         });
-    if settled {
+    if refused {
         return Err(changed());
     }
     Ok(())
