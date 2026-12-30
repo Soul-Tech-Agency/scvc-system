@@ -987,11 +987,12 @@ async fn tickets_written_after_the_grams_keep_their_weights_through_the_kg_drop_
         ),
         grams
     );
-    // The revert also drops the newer posting history and single discount mark, which come back
-    // as not recorded.
+    // The revert also drops the newer posting history, single discount mark, and heavy weight
+    // mark, which come back as not recorded.
     for restore in [
         "UPDATE weighing.ticket_stock SET ever_posted = false WHERE ticket_id = $1",
         "UPDATE weighing.tickets SET warns_single_discount = true WHERE id = $1",
+        "UPDATE weighing.tickets SET warns_heavy_weight = true WHERE id = $1",
     ] {
         sqlx::query(restore)
             .bind(fraction.id())
