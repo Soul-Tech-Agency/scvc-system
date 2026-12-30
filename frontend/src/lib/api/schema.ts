@@ -2672,6 +2672,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/grain-debts/offset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inventory_grain_debt_offset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/grain-debts/summary": {
         parameters: {
             query?: never;
@@ -12760,6 +12776,7 @@ export interface components {
             /** @example Milho 2025/26 */
             harvest_name: string | null;
             is_residue: boolean;
+            offset_sources: components["schemas"]["GrainDebtOffsetSourceData"][];
             /**
              * Format: int64
              * @example 18000000
@@ -12875,6 +12892,17 @@ export interface components {
         GrainDebtListBody: {
             data: components["schemas"]["GrainDebtData"][];
             meta: components["schemas"]["PageMeta"];
+        };
+        GrainDebtOffsetSourceData: {
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** @example Milho 2026/27 */
+            harvest_name: string | null;
+            /**
+             * Format: int64
+             * @example 9000000
+             */
+            quantity: number;
         };
         GrainDebtReversedData: {
             /** Format: date-time */
@@ -14973,6 +15001,26 @@ export interface components {
             access_key: string | null;
             /** Format: uuid */
             invoice_id: string;
+        };
+        OffsetGrainDebtBody: {
+            /**
+             * Format: int64
+             * @example 6000000
+             */
+            expected_open_quantity: number;
+            /** Format: uuid */
+            from_harvest_id: string | null;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** Format: uuid */
+            owner_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example 6000000
+             */
+            quantity: number;
         };
         OpenReceivablesData: {
             items: components["schemas"]["TitleLine"][];
@@ -42879,7 +42927,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is "Sem safra"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue nor a sócio's debt, by the owner, in person; `offset` for a grain, by the owner or a member with `movement:create`, in person; `waive` only by the owner; all false for an integration key or an assistant connection */
+            /** @description The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is "Sem safra"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue nor a sócio's debt, by the owner, in person; `offset` for a grain, only by the owner, in person; `waive` only by the owner; all false for an integration key or an assistant connection */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -43118,6 +43166,97 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_offset: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Pays part or all of one open grain debt with the partner's own grain of the same product in another harvest ("Abater com o saldo"): `from_harvest_id` null is "Sem safra"; `quantity` in grams, at most the debt and the source balance; `expected_open_quantity` is the open quantity the screen showed. Any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OffsetGrainDebtBody"];
+            };
+        };
+        responses: {
+            /** @description The offset, as a history entry: one `Correction` transfer of the same partner from `from_harvest_id` to `harvest_id`; no money and no company stock. Undone by the owner, by `POST /movements/{id}/reverse` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtActionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The partner, the product or a harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` (with `field`); `grain_debt_offset_not_grain`; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the source balance is smaller than `quantity` (with `balance`). Nothing is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     inventory_grain_debt_summary: {

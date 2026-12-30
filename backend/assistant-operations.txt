@@ -402,6 +402,7 @@ fiscal_tax_rule_version_update             closed     -        Atualizar vigênc
 inventory_grain_debt_charge                closed     -        Cobrar dívida de grão
 inventory_grain_debt_history               full_read  -        Consultar histórico da dívida de grão
 inventory_grain_debt_list                  read       -        Listar dívidas de grão
+inventory_grain_debt_offset                closed     -        Abater dívida de grão
 inventory_grain_debt_summary               read       -        Consultar resumo das dívidas de grão
 inventory_harvest_costs                    read       -        Consultar custos da safra
 inventory_harvest_get                      read       -        Consultar safra

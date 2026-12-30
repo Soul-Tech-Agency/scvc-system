@@ -1750,3 +1750,9 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - The person needs access to both companies (`ticket:read` in the cerealista). Integration keys and the assistant are refused. Only the farm's own tickets are read, without other producers, prices, or drivers.
 - A ticket already in another colheita asks for a confirmation, and its weight may be split between talhões. A ticket corrected later only marks the colheita.
 - Canonical doc: `backend/crates/farming/docs/harvest-records.md`.
+
+## 2026-12-29: "Abater com o saldo" is the owner's decision (SOC-P5, user)
+
+- The owner is asked, per debt: only the owner, in person, offsets a grain debt with another harvest's balance, and only the owner reverses it. Other people see the debt and that the owner decides.
+- Replaces Q-31 (estoque) (a) of 2026-12-15 and the last sentence of AC-14a (`movement:create` was enough).
+- Canonical doc: `backend/crates/inventory/docs/stock-balances.md`.

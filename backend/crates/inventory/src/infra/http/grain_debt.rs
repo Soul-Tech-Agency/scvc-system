@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiQuery, ErrorBody, IdempotentJson, error_response};
+use shared_kernel::http::{ApiJson, ApiQuery, ErrorBody, IdempotentJson, error_response};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -16,6 +16,7 @@ use crate::application::usecases::grain_debt::history::{
     GrainDebtHistoryAction, GrainDebtHistoryRequest, GrainDebtHistoryResponse,
 };
 use crate::application::usecases::grain_debt::list::{GrainDebt, ListGrainDebtsRequest};
+use crate::application::usecases::grain_debt::offset::OffsetGrainDebtRequest;
 use crate::application::usecases::grain_debt::summary::GrainDebtSummaryRequest;
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
@@ -46,6 +47,16 @@ pub struct GrainDebtActionsData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+pub struct GrainDebtOffsetSourceData {
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(required = true, example = "Milho 2026/27")]
+    harvest_name: Option<String>,
+    #[schema(minimum = 1, example = 9_000_000)]
+    quantity: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
 pub struct GrainDebtData {
     owner_id: Uuid,
     #[schema(required = true, example = "P1")]
@@ -67,6 +78,7 @@ pub struct GrainDebtData {
     open_quantity: i64,
     status: GrainDebtStatusData,
     actions: GrainDebtActionsData,
+    offset_sources: Vec<GrainDebtOffsetSourceData>,
 }
 
 impl GrainDebtData {
@@ -94,6 +106,15 @@ impl GrainDebtData {
                 offset: row.actions.offset,
                 waive: row.actions.waive,
             },
+            offset_sources: row
+                .offset_sources
+                .iter()
+                .map(|source| GrainDebtOffsetSourceData {
+                    harvest_id: source.harvest_id,
+                    harvest_name: harvest_name(labels, source.harvest_id),
+                    quantity: source.quantity,
+                })
+                .collect(),
         }
     }
 }
@@ -124,7 +145,7 @@ pub struct GrainDebtListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(GrainDebtListQuery),
     responses(
-        (status = 200, description = "The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is \"Sem safra\"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue nor a sócio's debt, by the owner, in person; `offset` for a grain, by the owner or a member with `movement:create`, in person; `waive` only by the owner; all false for an integration key or an assistant connection", body = GrainDebtListBody),
+        (status = 200, description = "The open grain debts of the active company: each partner's balance below zero, of any product, per product and harvest (`harvest_id` null is \"Sem safra\"), ordered by `open_quantity` (grams, positive) from the largest, then by owner name. `is_residue` marks a product that is some grain's residue product; `owner_is_shareholder` a sócio. `actions` says what the caller may start on the row (the server still checks every write): `charge` for a grain that is not residue nor a sócio's debt, by the owner, in person; `offset` for a grain, only by the owner, in person; `waive` only by the owner; all false for an integration key or an assistant connection", body = GrainDebtListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read` (`forbidden`)", body = ErrorBody),
@@ -632,5 +653,83 @@ mod tests {
         assert_eq!(entry.reason.as_deref(), Some("Acordo com o produtor"));
         assert_eq!(reversed.by_name.as_deref(), Some("Dono"));
         assert_eq!(reversed.reason.as_deref(), Some("Lançado por engano"));
+    }
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OffsetGrainDebtBody {
+    owner_id: Uuid,
+    product_id: Uuid,
+    #[schema(required = true)]
+    harvest_id: Option<Uuid>,
+    #[schema(required = true)]
+    from_harvest_id: Option<Uuid>,
+    #[schema(minimum = 1, example = 6_000_000)]
+    quantity: i64,
+    #[schema(minimum = 1, example = 6_000_000)]
+    expected_open_quantity: i64,
+}
+
+#[utoipa::path(
+    post,
+    path = "/grain-debts/offset",
+    operation_id = "inventory_grain_debt_offset",
+    tag = "inventory",
+    security(("session" = [])),
+    request_body(
+        content = OffsetGrainDebtBody,
+        description = "Pays part or all of one open grain debt with the partner's own grain of the same product in another harvest (\"Abater com o saldo\"): `from_harvest_id` null is \"Sem safra\"; `quantity` in grams, at most the debt and the source balance; `expected_open_quantity` is the open quantity the screen showed. Any other field answers 400"
+    ),
+    responses(
+        (status = 201, description = "The offset, as a history entry: one `Correction` transfer of the same partner from `from_harvest_id` to `harvest_id`; no money and no company stock. Undone by the owner, by `POST /movements/{id}/reverse`", body = GrainDebtActionBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
+        (status = 404, description = "The partner, the product or a harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`)", body = ErrorBody),
+        (status = 409, description = "The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`)", body = ErrorBody),
+        (status = 422, description = "`invalid` (with `field`); `grain_debt_offset_not_grain`; `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the source balance is smaller than `quantity` (with `balance`). Nothing is written", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn offset(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiJson(body): ApiJson<OffsetGrainDebtBody>,
+) -> Response {
+    let result = usecases
+        .offset_grain_debt
+        .handle(
+            &actor,
+            OffsetGrainDebtRequest {
+                owner_id: body.owner_id,
+                product_id: body.product_id,
+                harvest_id: body.harvest_id,
+                from_harvest_id: body.from_harvest_id,
+                quantity: body.quantity,
+                expected_open_quantity: body.expected_open_quantity,
+            },
+        )
+        .await;
+    let response = match result {
+        Ok(response) => response,
+        Err(UseCaseError::NotFound(GRAIN_DEBT)) => {
+            return error_response(
+                StatusCode::NOT_FOUND,
+                "grain_debt_not_found",
+                "Esta dívida já foi resolvida.",
+            );
+        }
+        Err(other) => return other.into_response(),
+    };
+    match response.data.first() {
+        Some(action) => (
+            StatusCode::CREATED,
+            Json(GrainDebtActionBody {
+                data: GrainDebtHistoryEntryData::new(action, &response),
+            }),
+        )
+            .into_response(),
+        None => UseCaseError::NotFound("grain_debt_action").into_response(),
     }
 }

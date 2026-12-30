@@ -35,6 +35,7 @@ use crate::application::repositories::traits::stock_balance_repository::StockBal
 use crate::application::usecases::grain_debt::charge::ChargeGrainDebtUseCase;
 use crate::application::usecases::grain_debt::history::GrainDebtHistoryUseCase;
 use crate::application::usecases::grain_debt::list::ListGrainDebtsUseCase;
+use crate::application::usecases::grain_debt::offset::OffsetGrainDebtUseCase;
 use crate::application::usecases::grain_debt::summary::GrainDebtSummaryUseCase;
 use crate::application::usecases::harvest::costs::HarvestCostsUseCase;
 use crate::application::usecases::harvest::get::GetHarvestUseCase;
@@ -92,6 +93,7 @@ struct UseCases {
     grain_debt_summary: GrainDebtSummaryUseCase,
     grain_debt_history: GrainDebtHistoryUseCase,
     charge_grain_debt: ChargeGrainDebtUseCase,
+    offset_grain_debt: OffsetGrainDebtUseCase,
 }
 
 pub struct GrainDebtDirectories {
@@ -207,6 +209,13 @@ pub fn router(
             grain_debts.users.clone(),
             grain_debts.sales,
         ),
+        offset_grain_debt: OffsetGrainDebtUseCase::new(
+            debts.clone(),
+            products.clone(),
+            harvests.clone(),
+            partners.clone(),
+            grain_debts.users.clone(),
+        ),
         charge_grain_debt: ChargeGrainDebtUseCase::new(
             debts,
             products,
@@ -251,6 +260,7 @@ pub fn router(
         .route("/grain-debts/summary", get(grain_debt::summary))
         .route("/grain-debts/history", get(grain_debt::history))
         .route("/grain-debts/charge", post(grain_debt::charge))
+        .route("/grain-debts/offset", post(grain_debt::offset))
         .with_state(Arc::new(usecases))
 }
 
@@ -298,6 +308,7 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         grain_debt::summary,
         grain_debt::history,
         grain_debt::charge,
+        grain_debt::offset,
         residue_setting::get,
         residue_setting::update,
     ),
@@ -345,6 +356,8 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         stock_balance::NegativeBalanceDismissalBody,
         grain_debt::GrainDebtStatusData,
         grain_debt::GrainDebtActionsData,
+        grain_debt::GrainDebtOffsetSourceData,
+        grain_debt::OffsetGrainDebtBody,
         grain_debt::GrainDebtData,
         grain_debt::GrainDebtListBody,
         grain_debt::GrainDebtSummaryData,
@@ -2333,7 +2346,7 @@ mod tests {
         assert_eq!(counts(&pool).await, before);
         assert_eq!(
             member_list["data"][0]["actions"],
-            json!({ "charge": false, "offset": true, "waive": false })
+            json!({ "charge": false, "offset": false, "waive": false })
         );
         assert_eq!(
             key_list["data"][0]["actions"],

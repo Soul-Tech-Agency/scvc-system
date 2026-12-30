@@ -113,7 +113,7 @@ Aligned with #140 A2: owner only, one balance at a time, preview then register w
 
 ### D3.5 Offset with another harvest ("Abater", S4; AC-14)
 
-`POST /grain-debts/offset` `{ owner_id, product_id, harvest_id, from_harvest_id, quantity, expected_open_quantity }`; owner or `movement:create`. Grain products only (a product outside `Grain` has no harvests: 422 `grain_debt_offset_not_grain`). `from_harvest_id` ≠ `harvest_id`, a harvest of the product's crop or `null` (sem safra). One `Correction` transfer of the same owner, origin line `from_harvest_id` with policy **`Never`** (the source balance never goes below zero: `insufficient_stock` "O saldo de {safra} mudou e já não tem {x} sc. Atualize e tente de novo."), destination line the bounded increase of D3.3. Same 404/409/422 of D3.3 step 1. Audit `inventory.grain_debt.offset`. Sócios too (AC-15).
+`POST /grain-debts/offset` `{ owner_id, product_id, harvest_id, from_harvest_id, quantity, expected_open_quantity }`; only the owner, in person (SOC-P5, user 2026-12-29). Grain products only (a product outside `Grain` has no harvests: 422 `grain_debt_offset_not_grain`). `from_harvest_id` ≠ `harvest_id`, a harvest of the product's crop or `null` (sem safra). One `Correction` transfer of the same owner, origin line `from_harvest_id` with policy **`Never`** (the source balance never goes below zero: `insufficient_stock` "O saldo de {safra} mudou e já não tem {x} sc. Atualize e tente de novo."), destination line the bounded increase of D3.3. Same 404/409/422 of D3.3 step 1. Audit `inventory.grain_debt.offset`. Sócios too (AC-15).
 
 ### D3.6 Debt covered by any other entry (AC-14, "Quitada com grão" with no action)
 
@@ -135,7 +135,7 @@ Answer to #128 C-6 and #127 AC-15: **the conversion moves the company's own stoc
 | the `Reversal` of a `ticket_residue` entry | the company's own line | `Always` (#127 Q-13 (a), D7.4) |
 | everything else | | unchanged |
 
-Reversal routes: charge (`Sale`) and offset (`Correction`) by `POST /movements/{id}/reverse` (owner or `movement:create`, assistant `write` as today; for the offset this widens `Movement::reversibility`: a `Correction` with origin `grain_debt` is reversible); `finance` cancels the charge's sale and removes its unsettled receivable, or marks it `Reverted` when settled (step 5, unchanged; designer Q-D6 answered). Waive: D3.4's own route. A reversal writes the action's reversal columns in the same transaction (generic route included: the repository updates `grain_debt_actions` when the reversed movement's origin is `grain_debt`).
+Reversal routes: charge (`Sale`) and offset (`Correction`) by `POST /movements/{id}/reverse` (charge: owner or `movement:create`, assistant `write` as today; offset: only the owner, in person; for the offset this widens `Movement::reversibility`: a `Correction` with origin `grain_debt` is reversible); `finance` cancels the charge's sale and removes its unsettled receivable, or marks it `Reverted` when settled (step 5, unchanged; designer Q-D6 answered). Waive: D3.4's own route. A reversal writes the action's reversal columns in the same transaction (generic route included: the repository updates `grain_debt_actions` when the reversed movement's origin is `grain_debt`).
 
 ### D3.9 Reads
 
@@ -721,7 +721,7 @@ All R2.15 recommendations were accepted in the same entry, except P-1, and the P
 | R2-Q7 | per harvest: the company's residue balance = physical count + partners' negative residue, per (product, harvest) | D4, R2.11 |
 | R2-Q8 | approved | M-I0 in G1 |
 | Q-1 | (a) a "Vencimento" field, default today, up to today + 365 | `due_on` stays in the contract (R2.1) |
-| Q-31 | (a) "Abater" keeps owner or `movement:create` | as D3.5 |
+| Q-31 | (a) "Abater" keeps owner or `movement:create` (replaced 2026-12-29 by SOC-P5: only the owner) | as D3.5 |
 | **P-1** | **conditional** on the S1 conversion simulation: the rule of D3.7 (the conversion moves the company's own stock and is refused when it is short) stands; if the simulation shows it refused because the corn already left physically, the rule goes back to the user before #128 S3 builds it | D3.7 unchanged; #128 S3 waits for the simulation's outcome |
 
 Not decisions, still to do: R2-Q6 is a read-only production check (the residue product's category) before S5 is used; Q-30 stays with the PO (the recommended (a) needs nothing new here).
