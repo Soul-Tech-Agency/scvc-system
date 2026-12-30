@@ -1494,7 +1494,7 @@ mod tests {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct DraftPartnerData {
+pub struct PartnerDraftPartnerData {
     id: Uuid,
     name: String,
     removed: bool,
@@ -1539,7 +1539,7 @@ pub struct PartnerDraftFieldsData {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PartnerDraftData {
     #[schema(required = true)]
-    partner: Option<DraftPartnerData>,
+    partner: Option<PartnerDraftPartnerData>,
     #[schema(required = true)]
     partner_draft: Option<PartnerDraftFieldsData>,
 }
@@ -1578,7 +1578,7 @@ pub async fn partner_draft(
         .await?;
     Ok(Json(PartnerDraftBody {
         data: PartnerDraftData {
-            partner: response.partner.map(|partner| DraftPartnerData {
+            partner: response.partner.map(|partner| PartnerDraftPartnerData {
                 id: partner.id,
                 name: partner.name,
                 removed: partner.removed,

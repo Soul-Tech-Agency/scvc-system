@@ -10,7 +10,7 @@ use super::*;
 const SUPPLIER_CNPJ: &str = "45723174000110";
 const BOUNDARY: &str = "fix-invoice-detail-boundary";
 
-fn access_key(number: u32) -> AccessKey {
+pub(super) fn access_key(number: u32) -> AccessKey {
     let body = format!("412610{SUPPLIER_CNPJ}55001{number:09}1{number:08}");
     let digit = check_digit(body.as_bytes());
     AccessKey::new(&format!("{body}{digit}")).unwrap()
@@ -24,6 +24,11 @@ fn note_xml(key: &AccessKey, cobr: bool) -> Vec<u8> {
     } else {
         ""
     };
+    note_xml_of(key, "1500.00", cobr)
+}
+
+/// The same note with its total and its `<cobr>` group as given.
+pub(super) fn note_xml_of(key: &AccessKey, total: &str, cobr: &str) -> Vec<u8> {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
@@ -32,7 +37,7 @@ fn note_xml(key: &AccessKey, cobr: bool) -> Vec<u8> {
       <ide><cUF>41</cUF><mod>55</mod><serie>1</serie><nNF>{number}</nNF><dhEmi>2026-10-01T10:30:00-03:00</dhEmi><tpNF>1</tpNF><tpAmb>1</tpAmb></ide>
       <emit><CNPJ>{SUPPLIER_CNPJ}</CNPJ><xNome>AGROPECUARIA SAO JOAO LTDA</xNome><enderEmit><xLgr>Rua A</xLgr><nro>10</nro><xBairro>Centro</xBairro><cMun>4106902</cMun><xMun>Curitiba</xMun><UF>PR</UF><CEP>80000000</CEP></enderEmit><IE>9087654321</IE></emit>
       <dest><CNPJ>11222333000181</CNPJ><xNome>Cerealista</xNome></dest>
-      <total><ICMSTot><vNF>1500.00</vNF></ICMSTot></total>{cobr}
+      <total><ICMSTot><vNF>{total}</vNF></ICMSTot></total>{cobr}
     </infNFe>
   </NFe>
 </nfeProc>
@@ -44,15 +49,15 @@ fn note_xml(key: &AccessKey, cobr: bool) -> Vec<u8> {
     .into_bytes()
 }
 
-struct World {
-    api: Running,
+pub(super) struct World {
+    pub(super) api: Running,
     router: Router,
-    token: String,
-    company: String,
+    pub(super) token: String,
+    pub(super) company: String,
 }
 
 impl World {
-    async fn start(pool: PgPool) -> Self {
+    pub(super) async fn start(pool: PgPool) -> Self {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
         let company = api.company_of(&token).await;
@@ -92,7 +97,7 @@ impl World {
         )
     }
 
-    async fn call_as(
+    pub(super) async fn call_as(
         &self,
         company: &str,
         method: &str,
@@ -113,7 +118,12 @@ impl World {
         .await
     }
 
-    async fn call(&self, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    pub(super) async fn call(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         self.call_as(&self.company, method, path, body).await
     }
 
@@ -131,7 +141,7 @@ impl World {
     }
 
     /// A key with exactly these permissions, as the owner would issue it.
-    async fn key(&self, permissions: &[&str]) -> String {
+    pub(super) async fn key(&self, permissions: &[&str]) -> String {
         let (status, created) = self
             .call(
                 "POST",
@@ -143,7 +153,7 @@ impl World {
         format!("Bearer {}", created["key"].as_str().unwrap())
     }
 
-    fn company_id(&self) -> Uuid {
+    pub(super) fn company_id(&self) -> Uuid {
         self.company.parse().unwrap()
     }
 
@@ -205,7 +215,7 @@ impl World {
         id
     }
 
-    async fn supplier(&self) {
+    pub(super) async fn supplier(&self) {
         let (status, body) = self
             .call(
                 "POST",
@@ -222,7 +232,7 @@ impl World {
     }
 
     /// Imports one XML as the owner (unsigned kept) and answers the received note's id.
-    async fn import(&self, key: &AccessKey, xml: &[u8]) -> String {
+    pub(super) async fn import(&self, key: &AccessKey, xml: &[u8]) -> String {
         let (status, batch) = self.call("POST", "/invoice-imports", None).await;
         assert_eq!(status, StatusCode::CREATED, "{batch}");
         let id = batch["data"]["id"].as_str().unwrap().to_string();

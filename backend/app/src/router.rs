@@ -23,13 +23,14 @@ use crate::adapters::{
     FinanceCostDirectory, FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory,
     FinanceHarvestClosingDirectory, FinancePayrollDirectory, FinancePlantingExpenses,
     FinanceSalaryDirectory, FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
-    InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryManualExits,
-    InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
-    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
-    PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
-    PayrollCostCenterDirectory, ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory,
-    StaffPayrollEmployeeDirectory, TasksTaskDirectory, WeighingCoveredTickets,
-    WeighingTicketDirectory, fiscal_ports, partner_purge_guard, printable_forms_ports,
+    FiscalNoteReader, InventoryFinanceClosedHarvests, InventoryHarvestCatalog,
+    InventoryManualExits, InventoryProductCatalog, InventoryStockDirectory,
+    PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
+    PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount, PartyOwnerDirectory,
+    PartyPartnerDirectory, PartyUserDirectory, PayrollCostCenterDirectory,
+    ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
+    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, fiscal_ports,
+    partner_purge_guard, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -493,6 +494,21 @@ fn api_routes(
             finance::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
+            finance::fiscal_note_titles_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+                Arc::new(FiscalNoteReader::new(pool.clone())),
+            ),
+            finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
             finance::card_preview_router(
                 pool.clone(),
                 Arc::new(DashboardSavedCards::new(pool.clone())),
@@ -809,6 +825,7 @@ mod tests {
     mod qa_s2_small_upload;
     mod service_contracts_served;
     mod tasks_purchase_requests;
+    mod titles_from_notes;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
