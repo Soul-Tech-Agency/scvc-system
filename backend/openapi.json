@@ -82502,11 +82502,18 @@
             "$ref": "#/components/schemas/FiguresData"
           },
           "id": {
-            "type": "string",
-            "format": "uuid"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null`, as the name, on the line of the tasks without an area."
           },
           "name": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "Silos e Armazenagem"
           }
         }
@@ -122501,7 +122508,14 @@
         ],
         "properties": {
           "area": {
-            "$ref": "#/components/schemas/RefData"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "caller_is_responsible": {
             "type": "boolean"

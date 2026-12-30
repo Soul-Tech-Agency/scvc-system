@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::value_objects::Permission;
 use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
@@ -64,7 +65,29 @@ impl UpdateMemberUseCase {
         }
 
         let permissions = match &request.permissions {
-            Some(values) => parse_permissions(values, &self.permission_catalog)?,
+            Some(values) => {
+                let unknown: BTreeSet<Permission> = current
+                    .permissions()
+                    .iter()
+                    .filter(|held| {
+                        !self
+                            .permission_catalog
+                            .iter()
+                            .any(|code| *code == held.as_str())
+                    })
+                    .cloned()
+                    .collect();
+                let known: Vec<String> = values
+                    .iter()
+                    .filter(|value| !unknown.iter().any(|held| held.as_str() == value.as_str()))
+                    .cloned()
+                    .collect();
+                let mut permissions = parse_permissions(&known, &self.permission_catalog)?;
+                if role != Role::Owner {
+                    permissions.extend(unknown);
+                }
+                permissions
+            }
             None if role == Role::Owner => BTreeSet::new(),
             None => current.permissions().clone(),
         };
@@ -318,6 +341,40 @@ mod tests {
             serde_json::json!(["ticket:read"])
         );
         assert_eq!(action.subject_ids, [s.member.user_id()]);
+    }
+
+    #[tokio::test]
+    async fn a_permission_this_version_does_not_know_stays_as_it_is() {
+        let mut s = setup(Role::Restricted, &["ticket:read"]);
+        let newer = Permission::new("manual_ticket:manage", &["manual_ticket:manage"]).unwrap();
+        let mut granted = permissions(&["ticket:read"]);
+        granted.insert(newer.clone());
+        s.member = s
+            .company
+            .add_member(Uuid::now_v7(), Role::Restricted, granted)
+            .unwrap()
+            .clone();
+        s.companies = Arc::new(FakeCompanyRepository::with(vec![s.company.clone()]));
+        s.usecase = UpdateMemberUseCase::new(s.companies.clone(), catalog());
+
+        for sent in [
+            &["partner:read", "manual_ticket:manage"][..],
+            &["partner:read"][..],
+        ] {
+            let member = s
+                .usecase
+                .handle(
+                    &owner_of(&s.company, s.owner_id),
+                    request(s.member.id(), None, Some(sent)),
+                )
+                .await
+                .unwrap()
+                .data;
+
+            let mut wanted = permissions(&["partner:read"]);
+            wanted.insert(newer.clone());
+            assert_eq!(member.permissions(), &wanted);
+        }
     }
 
     #[tokio::test]

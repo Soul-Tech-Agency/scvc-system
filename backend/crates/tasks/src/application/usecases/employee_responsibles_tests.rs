@@ -38,7 +38,7 @@ fn task_of(world: &World, area: &Area, people: &[PersonRef]) -> Task {
         title_text: "Consertar a cerca",
         description: None,
         notes: None,
-        area_id: area.id(),
+        area_id: Some(area.id()),
         sector_id: None,
         requester_id: world.ana,
         rules: &RESPONSIBLES,

@@ -8456,10 +8456,13 @@ export interface components {
         };
         AreaFiguresData: {
             figures: components["schemas"]["FiguresData"];
-            /** Format: uuid */
-            id: string;
+            /**
+             * Format: uuid
+             * @description `null`, as the name, on the line of the tasks without an area.
+             */
+            id: string | null;
             /** @example Silos e Armazenagem */
-            name: string;
+            name: string | null;
         };
         AreaListBody: {
             data: components["schemas"]["AreaData"][];
@@ -22358,7 +22361,7 @@ export interface components {
             text: string;
         };
         TaskData: {
-            area: components["schemas"]["RefData"];
+            area: components["schemas"]["RefData"] | null;
             caller_is_responsible: boolean;
             cancel_reason: string | null;
             /** Format: date */

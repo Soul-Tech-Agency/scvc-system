@@ -30,6 +30,7 @@ import {
 } from "../api/tasks";
 import {
   NEW_TASK_PATH,
+  NO_AREA_LABEL,
   SUMMARY_PATH,
   TASKS_PATH,
   auditHref,
@@ -196,7 +197,7 @@ function TasksList({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurc
             <TextLink href={taskHref(task.id)}>{task.title}</TextLink>
             {task.sector ? <span className="text-sm text-muted-foreground">{task.sector.name}</span> : null}
             <span className="flex flex-wrap items-center gap-2 text-sm lg:hidden">
-              {task.area.name}
+              {task.area?.name ?? NO_AREA_LABEL}
               <TaskStatusBadge status={task.status} />
             </span>
           </span>
@@ -207,7 +208,7 @@ function TasksList({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurc
       id: "area",
       header: "Área",
       meta: { className: "whitespace-normal max-lg:hidden" },
-      cell: (info) => info.row.original.area.name,
+      cell: (info) => info.row.original.area?.name ?? NO_AREA_LABEL,
     }),
     helper.display({
       id: "responsibles",
@@ -327,7 +328,7 @@ function TasksList({ renderPurchaseNotice }: { renderPurchaseNotice?: RenderPurc
                 <TextLink href={taskHref(task.id)} className="inline-flex min-h-11 items-center">
                   {task.title}
                 </TextLink>
-                <span className="text-sm text-muted-foreground">{`nº ${task.number} · ${task.area.name}`}</span>
+                <span className="text-sm text-muted-foreground">{`nº ${task.number} · ${task.area?.name ?? NO_AREA_LABEL}`}</span>
               </span>
               {actions(task)}
             </div>
