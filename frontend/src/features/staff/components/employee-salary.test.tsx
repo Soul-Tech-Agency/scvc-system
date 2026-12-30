@@ -13,6 +13,7 @@ import { resetNavigation, router } from "@/test/navigation";
 import { renderInCompany, restrictedTo } from "@/test/render";
 
 import { anEmployee } from "../test/factories";
+import { launchNoteText } from "../lib/salary";
 import { jsonOf, renderPage, serveEmployee } from "../test/helpers";
 import { SALARY_CATEGORY, aLaunch, serveSalaryLaunches, serveSalaryPreview } from "../test/salary-helpers";
 import { EmployeeCreatePage, EmployeeEditPage } from "./employee-form";
@@ -141,6 +142,16 @@ describe("EmployeeCreatePage, salary", () => {
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     expect(await screen.findByText(/O salário de 10\/2026 já foi pago manualmente\. Os lançamentos começam pelo de 11\/2026\./)).toBeInTheDocument();
     expect(queries.at(-1)?.get("partner_id")).toBe("p-found");
+  });
+
+  it("says a month with a salary of the person in finance is not launched by this record", async () => {
+    serveRegister([]);
+    serveSalaryPreview([{ reference_month: "2026-12", due_month: "2027-01", due_on: "2027-01-08", overdue: false }], [], null, null, ["2026-11"]);
+    renderPage(<EmployeeCreatePage />);
+    await fillFirstSalary(userEvent.setup());
+
+    expect(await screen.findByText(/o salário de 12\/2026 entra em Contas a pagar/)).toBeInTheDocument();
+    expect(screen.getByText(/O salário de 11\/2026 não entra em Contas a pagar por este cadastro/)).toBeInTheDocument();
   });
 
   it("says the month past its due date is treated as paid, and sends the other answer", async () => {
@@ -473,7 +484,7 @@ describe("the salary reads of the form when another tab changed the company", ()
       }),
       http.get("/employees/salary-preview", ({ request, response }) => {
         seen(request);
-        return response(200).json({ data: { today: "2026-10-16", months: [], paid_reference_month: null, previous_month: null } });
+        return response(200).json({ data: { today: "2026-10-16", months: [], already_in_finance: [], paid_reference_month: null, previous_month: null } });
       }),
     );
     setActiveCompanyId("c2");
@@ -496,6 +507,14 @@ describe("the salary reads of the form when another tab changed the company", ()
     const reads = recordReads();
     renderInCompany(<EmployeeEditPage id={anEmployee().id} />, { company: aCompany({ id: "c1" }) });
     await waitFor(() => expect(reads).toEqual(new Set(["/categories c1", "/employees/salary-preview c1"])));
+  });
+});
+
+describe("launchNoteText", () => {
+  it("names only the months that are launched", () => {
+    expect(launchNoteText(["2026-10", "2026-11"])).toContain("o salário de 10/2026 e o de 11/2026 entram em Contas a pagar");
+    expect(launchNoteText(["2026-12"])).toContain("o salário de 12/2026 entra em Contas a pagar");
+    expect(launchNoteText([])).toContain("Nenhum salário entra");
   });
 });
 
@@ -528,17 +547,17 @@ describe("EmployeePage, Salário lançado", () => {
     serveSalaryLaunches([
       aLaunch({ ...notAsked, id: "l2", due_month: "2026-11", reference_month: "2026-10", failure_code: "waiting_cancellation", failure_message: "Espera o cancelamento." }),
       aLaunch({ ...notAsked, id: "l1", failure_code: "another_salary_paid", failure_message: "Registre à mão." }),
+      aLaunch({ ...notAsked, id: "l0", due_month: "2026-09", reference_month: "2026-08", failure_code: "other_record_salary", failure_message: "Já há outro." }),
     ]);
     renderPage(<EmployeePage id={employee.id} />);
 
     const table = await screen.findByRole("table", { name: "Salário lançado de José da Silva" });
     expect(within(table).getByText("Aguardando")).toBeInTheDocument();
     expect(within(table).getByText("Espera o cancelamento.")).toBeInTheDocument();
-    expect(within(table).getAllByText("Não lançado")).toHaveLength(1);
-    expect(within(table).getByRole("link", { name: /^Registrar pagamento à mão de/ })).toHaveAttribute(
-      "href",
-      "/financeiro/pagamentos-a-funcionarios/novo",
-    );
+    expect(within(table).getAllByText("Não lançado")).toHaveLength(2);
+    const links = within(table).getAllByRole("link", { name: /^Registrar pagamento à mão de/ });
+    expect(links).toHaveLength(2);
+    links.forEach((link) => expect(link).toHaveAttribute("href", "/financeiro/pagamentos-a-funcionarios/novo"));
   });
 
   it("lists the launched months with their situation and an overdue summary", async () => {

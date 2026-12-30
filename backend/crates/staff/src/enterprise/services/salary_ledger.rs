@@ -18,8 +18,9 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::{
-    ANOTHER_SALARY_PAID, PERIOD_CLOSED, Registration, SalaryLaunch, SalaryLaunchStatus,
-    WAITING_CANCELLATION, Withdrawal, WithdrawalReason, launch_not_editable, launch_pending,
+    ANOTHER_SALARY_PAID, OTHER_RECORD_SALARY, PERIOD_CLOSED, Registration, SalaryLaunch,
+    SalaryLaunchStatus, WAITING_CANCELLATION, Withdrawal, WithdrawalReason, launch_not_editable,
+    launch_pending,
 };
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::SALARY_READ_PERMISSION as PAYMENT_READ;
@@ -206,23 +207,27 @@ struct Working<'a> {
 }
 
 /// The months this employee can't be launched because of the person's other records: a
-/// withdrawal finance hasn't confirmed (a closed month refusing it is no confirmation), or a
-/// month it kept because it was paid.
+/// withdrawal finance hasn't confirmed (a closed month refusing it is no confirmation), a
+/// month it kept because it was paid, or one it holds as launched.
 fn held_elsewhere(employee: &Employee, rows: &[SalaryLaunch]) -> BTreeMap<Month, &'static str> {
     let mut held = BTreeMap::new();
     for row in rows.iter().filter(|row| row.employee_id() != employee.id()) {
+        let month = row.reference_month();
         if row.status() == SalaryLaunchStatus::Kept {
-            held.insert(row.reference_month(), ANOTHER_SALARY_PAID);
+            held.insert(month, ANOTHER_SALARY_PAID);
         } else if row.withdrawal_unanswered() {
-            held.entry(row.reference_month())
-                .or_insert(WAITING_CANCELLATION);
+            if held.get(&month) != Some(&ANOTHER_SALARY_PAID) {
+                held.insert(month, WAITING_CANCELLATION);
+            }
+        } else if row.status() == SalaryLaunchStatus::Launched {
+            held.entry(month).or_insert(OTHER_RECORD_SALARY);
         }
     }
     held
 }
 
-/// `rows` are the employee's, and the withdrawn-in-progress and kept ones of the person's other
-/// records.
+/// `rows` are the employee's, and the launched, withdrawn-in-progress and kept ones of the
+/// person's other records.
 pub fn decide(
     employee: &Employee,
     rows: &[SalaryLaunch],
@@ -304,9 +309,7 @@ pub fn decide(
         }
         LedgerCommand::AskWaiting => {
             if let Some(terms) = working.terms() {
-                working.ask_again(&terms, &BTreeSet::new(), |row, _| {
-                    row.waits_for_cancellation()
-                })?;
+                working.ask_again(&terms, None, |row, _| row.waits_for_cancellation())?;
             }
         }
     }
@@ -422,7 +425,7 @@ impl Working<'_> {
         };
         self.check_admission(&terms)?;
         if retry_rejected {
-            self.ask_again(&terms, paid, |row, _| {
+            self.ask_again(&terms, Some(paid), |row, _| {
                 row.status() == SalaryLaunchStatus::Rejected
             })?;
         }
@@ -444,7 +447,7 @@ impl Working<'_> {
         let Some(terms) = self.terms() else {
             return Ok(());
         };
-        self.ask_again(&terms, paid, |row, now| {
+        self.ask_again(&terms, Some(paid), |row, now| {
             row.status() == SalaryLaunchStatus::Rejected
                 && older_than(row.last_requested_at(), now, REJECTED_RETRY_AFTER_HOURS)
         })?;
@@ -522,7 +525,23 @@ impl Working<'_> {
         }
     }
 
-    /// Asks again the rows `due` picks. A `Rejected` row whose reference month is in `paid`
+    /// Why the person's other record holds the month. The clerk may cancel a launched salary in
+    /// finance without staff hearing of it: once the month is out of `paid`, nothing holds it.
+    fn held_by_other(
+        &self,
+        reference_month: Month,
+        paid: Option<&BTreeSet<Month>>,
+    ) -> Option<&'static str> {
+        self.held_elsewhere
+            .get(&reference_month)
+            .copied()
+            .filter(|code| {
+                *code != OTHER_RECORD_SALARY
+                    || paid.is_none_or(|paid| paid.contains(&reference_month))
+            })
+    }
+
+    /// Asks again the rows `due` picks; `paid` is `None` when finance wasn't read. A `Rejected` row whose reference month is in `paid`
     /// is left as it is, with no write and no event: finance would now accept it and a
     /// second `Salário` would be registered next to the one paid by hand (AC-33). It is
     /// re-checked on every decision, so a manual payment canceled later frees it (AC-34),
@@ -530,7 +549,7 @@ impl Working<'_> {
     fn ask_again(
         &mut self,
         terms: &SalaryTerms,
-        paid: &BTreeSet<Month>,
+        paid: Option<&BTreeSet<Month>>,
         due: impl Fn(&SalaryLaunch, DateTime<Utc>) -> bool,
     ) -> Result<(), DomainError> {
         let now = self.now;
@@ -545,14 +564,14 @@ impl Working<'_> {
                 continue;
             }
             let reference = self.rows[index].0.reference_month();
-            if let Some(code) = self.held_elsewhere.get(&reference) {
+            if let Some(code) = self.held_by_other(reference, paid) {
                 if self.rows[index].0.hold(code) {
                     self.rows[index].1 = true;
                 }
                 continue;
             }
             if self.rows[index].0.status() == SalaryLaunchStatus::Rejected
-                && paid.contains(&self.rows[index].0.reference_month())
+                && paid.is_some_and(|paid| paid.contains(&reference))
             {
                 self.effects.skipped_paid += 1;
                 continue;
@@ -599,19 +618,23 @@ impl Working<'_> {
             if held.contains(&planned.due_month) || self.stops.covers(planned.reference_month) {
                 continue;
             }
-            if paid.contains(&planned.reference_month)
-                && !self.held_elsewhere.contains_key(&planned.reference_month)
-            {
+            let held_by_other = self.held_by_other(planned.reference_month, Some(paid));
+            if held_by_other.is_none() && paid.contains(&planned.reference_month) {
                 self.effects.skipped_paid += 1;
                 continue;
             }
-            self.insert(terms, planned);
+            self.insert(terms, planned, held_by_other);
         }
         Ok(())
     }
 
     /// `false` when the month is written without asking finance: another record holds it.
-    fn insert(&mut self, terms: &SalaryTerms, planned: PlannedMonth) -> bool {
+    fn insert(
+        &mut self,
+        terms: &SalaryTerms,
+        planned: PlannedMonth,
+        held_by_other: Option<&'static str>,
+    ) -> bool {
         let days = worked_days(
             planned.reference_month,
             self.employee.admitted_on(),
@@ -626,10 +649,7 @@ impl Working<'_> {
             self.now,
         )
         .paying_days(days);
-        let held = self
-            .held_elsewhere
-            .get(&launch.reference_month())
-            .is_some_and(|code| launch.hold(code));
+        let held = held_by_other.is_some_and(|code| launch.hold(code));
         if !held {
             self.request(&launch);
         }
@@ -686,9 +706,8 @@ impl Working<'_> {
             if self.stops.covers(reference_month) {
                 continue;
             }
-            if paid.contains(&reference_month)
-                && !self.held_elsewhere.contains_key(&reference_month)
-            {
+            let held_by_other = self.held_by_other(reference_month, Some(paid));
+            if held_by_other.is_none() && paid.contains(&reference_month) {
                 // `schedule` already counts the months of the window (up to C + 1); count
                 // each month beyond it once, however many settled months reach it.
                 if month > Month::of(today).next() && self.counted_beyond.insert(month) {
@@ -701,7 +720,7 @@ impl Working<'_> {
                 reference_month,
                 due_on: terms.due_rule().due_on(month)?,
             };
-            if self.insert(terms, planned) {
+            if self.insert(terms, planned, held_by_other) {
                 launched.push(month);
             }
         }

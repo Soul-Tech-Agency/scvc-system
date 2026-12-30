@@ -309,9 +309,12 @@ impl TimePunchRepository for PgTimePunchRepository {
         company_id: Uuid,
     ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
         Ok(sqlx::query_scalar(
-            "SELECT min(punched_at) FROM staff.time_punches
-             WHERE company_id = $1 AND NOT disregarded
-               AND chosen_role IS NOT NULL AND role_accepted IS NULL",
+            "SELECT min(p.punched_at)
+             FROM staff.time_punches p
+             JOIN staff.employees e ON e.id = p.employee_id AND e.company_id = p.company_id
+             WHERE p.company_id = $1 AND NOT p.disregarded
+               AND p.chosen_role IS NOT NULL AND p.role_accepted IS NULL
+               AND e.deleted_at IS NULL",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -662,7 +665,10 @@ mod tests {
         let maria = ended(pg.world.maria.clone());
 
         pg.punch_of(maria.id(), late).await;
-        let dismissal = employees.save(&maria, &action(maria.id())).await;
+        let dismissal = employees
+            .save(&maria, &action(maria.id()))
+            .await
+            .unwrap_err();
         employees.save(&jose, &action(jose.id())).await.unwrap();
         let punch = TimePunch::restore(TimePunchRecord {
             id: Uuid::now_v7(),
@@ -681,11 +687,51 @@ mod tests {
             .register(&punch, None, None, None, &action(punch.id()))
             .await;
 
-        assert!(matches!(dismissal, Err(RepositoryError::Conflict(_))));
+        assert!(format!("{dismissal:?}").contains("Há marcação de ponto em 17/10/2026"));
         assert!(matches!(refused, Err(RepositoryError::Conflict(_))));
         assert!(!pg.punches.has_punches(company_id, jose.id()).await.unwrap());
         let last_day = at(date("2026-10-16"), "07:58");
         pg.punch_of(jose.id(), last_day).await;
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_oldest_role_to_check_ignores_a_removed_employee(pool: PgPool) {
+        let pg = stored(&pool).await;
+        let employees = PgEmployeeRepository::new(pool.clone());
+        let company_id = pg.world.company_id;
+        let choosing = async |employee_id: Uuid, moment: DateTime<Utc>| {
+            let mut punch = TimePunch::restore(TimePunchRecord {
+                id: Uuid::now_v7(),
+                company_id,
+                employee_id,
+                punched_at: moment,
+                origin: PunchOrigin::Employee,
+                disregarded: false,
+                choice: None,
+                version: 1,
+                created_at: moment,
+            })
+            .unwrap();
+            punch.choose_role(PunchRole::Entrada);
+            pg.punches
+                .register(&punch, None, None, None, &action(punch.id()))
+                .await
+                .unwrap();
+        };
+        let (old, recent) = (
+            at(date("2026-08-03"), "07:58"),
+            at(date("2026-10-16"), "07:58"),
+        );
+        choosing(pg.world.maria.id(), old).await;
+        choosing(pg.world.jose.id(), recent).await;
+        let oldest = async || pg.punches.oldest_role_to_check(company_id).await.unwrap();
+        assert_eq!(oldest().await, Some(old));
+
+        let mut maria = pg.world.maria.clone();
+        maria.remove();
+        employees.save(&maria, &action(maria.id())).await.unwrap();
+
+        assert_eq!(oldest().await, Some(recent));
     }
 
     #[sqlx::test(migrations = false)]

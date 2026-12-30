@@ -70,7 +70,9 @@ import { useSalaryAccess } from "../lib/salary-access";
 import {
   DIARISTA_ONLY_TEXT,
   NO_SALARY_TEXT,
+  alreadyInFinanceText,
   dueRuleText,
+  launchNoteText,
   monthText,
   monthsListText,
   paidNoteText,
@@ -368,8 +370,11 @@ function EmployeeCreate() {
     />
   );
 
-  const firstMonth = preview.data?.months[0]?.reference_month ?? previousMonthOf(todayIn().slice(0, 7));
-  const secondMonth = preview.data?.months[1]?.reference_month ?? nextMonthOf(firstMonth);
+  const previousMonth = previousMonthOf(todayIn().slice(0, 7));
+  const launchedMonths = preview.data?.months.map((month) => month.reference_month) ?? [
+    previousMonth,
+    nextMonthOf(previousMonth),
+  ];
 
   const steps: StepDefinition<EmployeeInput>[] = [
     {
@@ -549,9 +554,10 @@ function EmployeeCreate() {
           ) : null}
           <ProportionalMonthAlert preview={preview.data} salary={typeof typedSalary === "number" ? typedSalary : null} />
           <OverdueMonthAlert month={preview.data?.months[0]} />
-          <InfoAlert>
-            {`Ao cadastrar, o salário de ${monthText(firstMonth)} e o de ${monthText(secondMonth)} entram em Contas a pagar. A cada virada de mês, entra mais um.`}
-          </InfoAlert>
+          <InfoAlert>{launchNoteText(launchedMonths)}</InfoAlert>
+          {preview.data?.already_in_finance?.length ? (
+            <InfoAlert>{alreadyInFinanceText(preview.data.already_in_finance)}</InfoAlert>
+          ) : null}
         </div>
       ),
     },

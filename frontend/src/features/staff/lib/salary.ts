@@ -31,6 +31,17 @@ export function monthsListText(months: readonly string[]): string {
   return labels.length <= 1 ? (labels[0] ?? "") : `${labels.slice(0, -1).join(", ")} e ${labels[labels.length - 1]}`;
 }
 
+export function launchNoteText(months: readonly string[]): string {
+  const turn = "A cada virada de mês, entra mais um.";
+  if (months.length === 0) return `Nenhum salário entra em Contas a pagar ao cadastrar. ${turn}`;
+  const names = months.map(monthText).join(" e o de ");
+  return `Ao cadastrar, o salário de ${names} ${months.length === 1 ? "entra" : "entram"} em Contas a pagar. ${turn}`;
+}
+
+export function alreadyInFinanceText(months: readonly string[]): string {
+  return `O salário de ${monthsListText(months)} não entra em Contas a pagar por este cadastro: já há salário desta pessoa nesse período no financeiro. Se este cadastro também tem valor a receber, registre em Pagamentos a funcionários, depois de pagar o outro.`;
+}
+
 export function previewDatesText(months: readonly { due_on: string }[]): string {
   const dates = months.map((month) => formatCalendarDate(month.due_on));
   return dates.length <= 1 ? (dates[0] ?? "") : `${dates.slice(0, -1).join(", ")} e ${dates[dates.length - 1]}`;

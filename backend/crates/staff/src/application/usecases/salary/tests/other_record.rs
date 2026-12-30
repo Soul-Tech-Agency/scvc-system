@@ -60,6 +60,17 @@ fn situation(kit: &Kit, employee: &Employee) -> (SalaryLaunchStatus, Option<Stri
     (launch.status(), code)
 }
 
+/// How many times finance was asked for the employee's November.
+fn asked(kit: &Kit, employee: &Employee) -> usize {
+    let launch_id = serde_json::json!(november(kit, employee).id());
+    kit.world
+        .store
+        .events_of("EmployeeSalaryLaunchRequested")
+        .iter()
+        .filter(|event| event.payload["launch_id"] == launch_id)
+        .count()
+}
+
 fn held(code: &str) -> (SalaryLaunchStatus, Option<String>) {
     (Rejected, Some(code.to_string()))
 }
@@ -69,14 +80,13 @@ async fn the_month_is_asked_only_when_finance_confirms_the_old_cancellation() {
     let kit = Kit::new();
     let carlos = kit.carlos("2026-11-04").await;
     kit.register_all().await;
-    let asked = kit.count("EmployeeSalaryLaunchRequested");
 
     let contractor = changed(&kit, &carlos).await;
 
     let old = november(&kit, &carlos);
     assert_eq!(old.status(), Withdrawing);
     assert_eq!(situation(&kit, &contractor), held(WAITING));
-    assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), asked);
+    assert_eq!(asked(&kit, &contractor), 0);
 
     kit.answer(LedgerCommand::Canceled {
         launch_id: old.id(),
@@ -84,12 +94,7 @@ async fn the_month_is_asked_only_when_finance_confirms_the_old_cancellation() {
     .await;
 
     assert_eq!(november(&kit, &contractor).status(), Requested);
-    let requests = kit.world.store.events_of("EmployeeSalaryLaunchRequested");
-    assert_eq!(requests.len(), asked + 1);
-    assert_eq!(
-        requests.last().unwrap().payload["launch_id"],
-        serde_json::json!(november(&kit, &contractor).id())
-    );
+    assert_eq!(asked(&kit, &contractor), 1);
 }
 
 #[tokio::test]
@@ -97,7 +102,6 @@ async fn an_old_month_paid_before_its_cancellation_is_kept_and_the_new_one_never
     let kit = Kit::new();
     let carlos = kit.carlos("2026-11-04").await;
     kit.register_all().await;
-    let asked = kit.count("EmployeeSalaryLaunchRequested");
     let contractor = changed(&kit, &carlos).await;
 
     kit.answer(LedgerCommand::CancelRefused {
@@ -109,7 +113,7 @@ async fn an_old_month_paid_before_its_cancellation_is_kept_and_the_new_one_never
 
     assert_eq!(november(&kit, &carlos).status(), Kept);
     assert_eq!(situation(&kit, &contractor), held("another_salary_paid"));
-    assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), asked);
+    assert_eq!(asked(&kit, &contractor), 0);
 }
 
 #[tokio::test]
@@ -155,8 +159,8 @@ async fn a_cancellation_without_an_answer_is_sent_again_daily_and_the_month_keep
     let kit = Kit::new();
     let carlos = kit.carlos("2026-11-04").await;
     kit.register_all().await;
-    let asked = kit.count("EmployeeSalaryLaunchRequested");
     let contractor = changed(&kit, &carlos).await;
+    kit.register_all().await;
 
     for (day, sent) in [("2026-11-21", 2), ("2026-11-22", 3)] {
         assert_eq!(kit.job(day).await.retried, 1, "{day}");
@@ -164,7 +168,7 @@ async fn a_cancellation_without_an_answer_is_sent_again_daily_and_the_month_keep
         assert_eq!(situation(&kit, &contractor), held(WAITING), "{day}");
     }
 
-    assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), asked);
+    assert_eq!(asked(&kit, &contractor), 0);
 }
 
 #[tokio::test]
@@ -172,8 +176,8 @@ async fn a_cancellation_refused_by_a_closed_month_is_no_answer() {
     let kit = Kit::new();
     let carlos = kit.carlos("2026-11-04").await;
     kit.register_all().await;
-    let asked = kit.count("EmployeeSalaryLaunchRequested");
     let contractor = changed(&kit, &carlos).await;
+    kit.register_all().await;
     let launch_id = november(&kit, &carlos).id();
 
     for (day, sent) in [("2026-11-21", 2), ("2026-11-22", 3)] {
@@ -186,14 +190,14 @@ async fn a_cancellation_refused_by_a_closed_month_is_no_answer() {
         kit.job(day).await;
         assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), sent, "{day}");
         assert_eq!(situation(&kit, &contractor), held(WAITING), "{day}");
-        assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), asked, "{day}");
+        assert_eq!(asked(&kit, &contractor), 0, "{day}");
     }
 
     kit.answer(LedgerCommand::Canceled { launch_id }).await;
 
     assert_eq!(november(&kit, &carlos).status(), Withdrawn);
     assert_eq!(november(&kit, &contractor).status(), Requested);
-    assert_eq!(kit.count("EmployeeSalaryLaunchRequested"), asked + 1);
+    assert_eq!(asked(&kit, &contractor), 1);
 }
 
 #[tokio::test]
@@ -208,6 +212,94 @@ async fn a_person_rehired_while_the_old_month_is_being_canceled_waits_too() {
         .await;
 
     assert_eq!(situation(&kit, &rehired), held(WAITING));
+    kit.answer(LedgerCommand::Canceled {
+        launch_id: november(&kit, &carlos).id(),
+    })
+    .await;
+    assert_eq!(november(&kit, &rehired).status(), Requested);
+}
+
+const OTHER_RECORD: &str = "other_record_salary";
+
+/// Carlos, dismissed on 10/11 with November launched (and paid, when `paid`), is hired again on
+/// 20/11.
+async fn rehired_in_the_month(kit: &Kit, paid: bool) -> (Employee, Employee) {
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.register_all().await;
+    kit.terminate("2026-11-10", &carlos, "2026-11-10").await;
+    if paid {
+        kit.answer(LedgerCommand::Settled {
+            launch_id: november(kit, &carlos).id(),
+            today: date("2026-11-12"),
+            paid: std::collections::BTreeSet::new(),
+        })
+        .await;
+    }
+    let rehired = RegisterEmployeeUseCase::new(
+        kit.world.store.clone(),
+        Arc::new(kit.world.partners()),
+        Arc::new(kit.world.memberships()),
+        SalaryPorts {
+            ledger: kit.world.store.clone(),
+            finance: Arc::new(november_in_finance(kit)),
+            clock: clock("2026-11-20"),
+        },
+    )
+    .handle(&kit.actor(), kit.registered(300_000, "2026-11-20"))
+    .await
+    .unwrap()
+    .data;
+    assert_eq!(november(kit, &carlos).status(), Launched);
+    (carlos, rehired)
+}
+
+fn november_in_finance(
+    kit: &Kit,
+) -> crate::application::ports::fakes::finance_directory::FakeFinanceDirectory {
+    kit.world.finance().salary_paid(
+        kit.world.company_id,
+        kit.world.carlos_partner,
+        date("2026-11-01"),
+    )
+}
+
+#[tokio::test]
+async fn a_rehire_in_the_month_of_the_old_salary_shows_it_as_not_launched() {
+    for paid in [false, true] {
+        let kit = Kit::new();
+        let (_, rehired) = rehired_in_the_month(&kit, paid).await;
+
+        kit.job_with("2026-11-22", november_in_finance(&kit)).await;
+
+        assert_eq!(situation(&kit, &rehired), held(OTHER_RECORD), "{paid}");
+        assert_eq!(asked(&kit, &rehired), 0, "{paid}");
+    }
+}
+
+#[tokio::test]
+async fn the_rehires_month_is_asked_when_the_old_salary_is_canceled_in_finance() {
+    let kit = Kit::new();
+    let (_, rehired) = rehired_in_the_month(&kit, false).await;
+
+    kit.job("2026-11-22").await;
+
+    assert_eq!(november(&kit, &rehired).status(), Requested);
+}
+
+#[tokio::test]
+async fn the_rehires_month_is_asked_when_the_old_salary_is_replaced_or_withdrawn() {
+    let kit = Kit::new();
+    let (carlos, rehired) = rehired_in_the_month(&kit, false).await;
+    kit.answer(LedgerCommand::ReplacedByManual {
+        launch_id: november(&kit, &carlos).id(),
+    })
+    .await;
+    assert_eq!(november(&kit, &rehired).status(), Requested);
+
+    let kit = Kit::new();
+    let (carlos, rehired) = rehired_in_the_month(&kit, false).await;
+    kit.terminate("2026-11-21", &carlos, "2026-10-31").await;
+    assert_eq!(november(&kit, &carlos).status(), Withdrawing);
     kit.answer(LedgerCommand::Canceled {
         launch_id: november(&kit, &carlos).id(),
     })

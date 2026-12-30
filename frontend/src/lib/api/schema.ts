@@ -19710,7 +19710,7 @@ export interface components {
             due_on: string;
             /** Format: uuid */
             employee_payment_id: string | null;
-            /** @description While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`, `waiting_cancellation`. */
+            /** @description While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`, `waiting_cancellation`, `other_record_salary`. */
             failure_code: string | null;
             failure_message: string | null;
             /** Format: uuid */
@@ -19806,6 +19806,14 @@ export interface components {
             data: components["schemas"]["SalaryPreviewData"];
         };
         SalaryPreviewData: {
+            /**
+             * @description `yyyy-mm`: the reference months left out of `months` because finance already has a
+             *     salary of the person in them.
+             * @example [
+             *       "2026-11"
+             *     ]
+             */
+            already_in_finance: string[];
             months: components["schemas"]["PreviewMonthData"][];
             /**
              * @description `yyyy-mm`: the salary already paid in finance, so the launches start next month
@@ -39713,7 +39721,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No month from this one on is stopped (`salary_not_stopped`), or invalid data (`invalid`, with `field`: `month`) */
+            /** @description No month from this one on is stopped (`salary_not_stopped`), or invalid data (`invalid`, with `field`: `month`, or `terminated_on` for a punch after the last day) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -39807,7 +39815,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The employee has no salary (`salary_not_set`), the month is already stopped (`salary_already_stopped`), or invalid data (`invalid`, with `field`: `month`, `reason`) */
+            /** @description The employee has no salary (`salary_not_set`), the month is already stopped (`salary_already_stopped`), or invalid data (`invalid`, with `field`: `month`, `reason`, or `terminated_on` for a punch after the last day) */
             422: {
                 headers: {
                     [name: string]: unknown;

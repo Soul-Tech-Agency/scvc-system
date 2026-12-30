@@ -81,6 +81,9 @@ impl WithdrawalReason {
 pub const WAITING_CANCELLATION: &str = "waiting_cancellation";
 /// Another salary of the person in the month has a payment: launching this one would pay twice.
 pub const ANOTHER_SALARY_PAID: &str = "another_salary_paid";
+/// Finance has the month's salary of another record of the person, open or paid, and nobody asked
+/// to cancel it: this one is never asked by itself while it is there.
+pub const OTHER_RECORD_SALARY: &str = "other_record_salary";
 
 /// What a withdrawal did to a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -464,9 +467,13 @@ impl SalaryLaunch {
         self.status == SalaryLaunchStatus::Withdrawing || self.awaits_withdrawal()
     }
 
+    /// Held by a salary of another record that finance may still cancel.
     pub fn waits_for_cancellation(&self) -> bool {
         self.status == SalaryLaunchStatus::Rejected
-            && self.rejection_code.as_deref() == Some(WAITING_CANCELLATION)
+            && matches!(
+                self.rejection_code.as_deref(),
+                Some(WAITING_CANCELLATION | OTHER_RECORD_SALARY)
+            )
     }
 
     /// Finance isn't asked for this month because of another record of the person; `code` says

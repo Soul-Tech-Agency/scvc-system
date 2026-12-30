@@ -145,7 +145,7 @@ pub struct SalaryLaunchData {
     due_on: NaiveDate,
     category_id: Uuid,
     status: SalaryLaunchStatusData,
-    /// While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`, `waiting_cancellation`.
+    /// While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`, `waiting_cancellation`, `other_record_salary`.
     #[schema(required = true)]
     failure_code: Option<String>,
     #[schema(required = true)]
@@ -425,7 +425,7 @@ fn labels(months: Vec<Month>) -> Vec<String> {
         (status = 403, description = "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The employee changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The employee has no salary (`salary_not_set`), the month is already stopped (`salary_already_stopped`), or invalid data (`invalid`, with `field`: `month`, `reason`)", body = ErrorBody),
+        (status = 422, description = "The employee has no salary (`salary_not_set`), the month is already stopped (`salary_already_stopped`), or invalid data (`invalid`, with `field`: `month`, `reason`, or `terminated_on` for a punch after the last day)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -471,7 +471,7 @@ pub async fn stop(
         (status = 403, description = "Missing `employee:read`, `employee_payment:read` or `employee_payment:create` (`forbidden`; a missing `employee_payment:*` adds `reason: salary_permission`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The employee changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "No month from this one on is stopped (`salary_not_stopped`), or invalid data (`invalid`, with `field`: `month`)", body = ErrorBody),
+        (status = 422, description = "No month from this one on is stopped (`salary_not_stopped`), or invalid data (`invalid`, with `field`: `month`, or `terminated_on` for a punch after the last day)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -554,6 +554,10 @@ pub struct PreviewMonthData {
 pub struct SalaryPreviewData {
     today: NaiveDate,
     months: Vec<PreviewMonthData>,
+    /// `yyyy-mm`: the reference months left out of `months` because finance already has a
+    /// salary of the person in them.
+    #[schema(example = json!(["2026-11"]))]
+    already_in_finance: Vec<String>,
     /// `yyyy-mm`: the salary already paid in finance, so the launches start next month
     /// ("11/2026 já pago manualmente"); `null` otherwise.
     #[schema(required = true, example = "2026-10")]
@@ -623,6 +627,11 @@ pub async fn preview(
                         worked_days(month.reference_month, admitted_on, None),
                     ),
                 })
+                .collect(),
+            already_in_finance: response
+                .already_in_finance
+                .into_iter()
+                .map(|month| month.label())
                 .collect(),
             paid_reference_month,
             previous_month: response.previous_month.map(|month| PreviousMonthData {

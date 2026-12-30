@@ -48,12 +48,19 @@ export function serveSalaryPreview(
   queries: URLSearchParams[] = [],
   paidReferenceMonth: string | null = null,
   previousMonth: PreviousMonth | null = null,
+  alreadyInFinance: string[] = [],
 ) {
   server.use(
     http.get("/employees/salary-preview", ({ request, response }) => {
       queries.push(new URL(request.url).searchParams);
       return response(200).json({
-        data: { today: "2026-10-16", months, paid_reference_month: paidReferenceMonth, previous_month: previousMonth },
+        data: {
+          today: "2026-10-16",
+          months,
+          already_in_finance: alreadyInFinance,
+          paid_reference_month: paidReferenceMonth,
+          previous_month: previousMonth,
+        },
       });
     }),
   );
