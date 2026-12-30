@@ -64,7 +64,7 @@ rc2 = "0.9"
 rmcp = { version = "3.9", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rsa = "0.9"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-roxmltree = "0.21"
+roxmltree = "0.21.3"
 rust_decimal = "1"
 rusty-s3 = { version = "0.10", default-features = false, features = ["full", "rustcrypto"] }
 serde ={ version = "1", features = ["derive"] }
