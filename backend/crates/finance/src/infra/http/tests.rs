@@ -3110,7 +3110,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 220);
+    assert_eq!(total, 223);
 }
 
 impl Api {
