@@ -52,20 +52,18 @@ describe("the position CSV (AC-29a)", () => {
     expect(lines[11]).toBe("Posição para conferência: nada foi lançado.;;;;;");
   });
 
-  it("lists the farms before the totals, outside them", () => {
+  it("lists his farms before the totals, outside them, and names nobody else's farm", () => {
     const plain = positionCsv(aPosition()).split("\r\n");
     const lines = positionCsv(
       aPosition({
-        farm_debts: [{ farm_name: "Fazenda Exemplo", open_amount: 1250000 }],
-        farms_not_linked: ["=Sítio Exemplo"],
+        farm_debts: [{ farm_name: "=Fazenda Exemplo", open_amount: 1250000 }],
+        farms_not_linked: [{ farm_name: "Sítio Exemplo", reason: "other_cpf" }],
       }),
     ).split("\r\n");
 
-    expect(lines.slice(8, 10)).toEqual([
-      "Fazendas do sócio (fora do total);Fazenda Exemplo;Fora do total;;;12500,00",
-      "Fazendas do sócio (fora do total);'=Sítio Exemplo;Não ligada a nenhum sócio pelo CPF;;;",
-    ]);
-    expect([...lines.slice(0, 8), ...lines.slice(10)]).toEqual(plain);
+    expect(lines[8]).toBe("Fazendas do sócio (fora do total);'=Fazenda Exemplo;Fora do total;;;12500,00");
+    expect(lines.join("\n")).not.toContain("Sítio Exemplo");
+    expect([...lines.slice(0, 8), ...lines.slice(9)]).toEqual(plain);
   });
 
   it("says when a grain line has no price and when a list was cut", () => {

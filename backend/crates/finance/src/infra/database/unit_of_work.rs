@@ -3290,6 +3290,7 @@ impl PgUnitOfWork {
             .execute(&mut *tx)
             .await?;
             super::partner_credits::forget_reasons(&mut tx, company_id, partner_id).await?;
+            super::contract_advances::forget_texts(&mut tx, company_id, partner_id).await?;
         }
         write_uses(&mut tx, &changes.paid_by_other.used).await?;
         write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;
@@ -3328,6 +3329,7 @@ impl PgUnitOfWork {
             write_transaction(&mut tx, change).await?;
         }
         super::partner_credits::write_moves(&mut tx, &changes.partner_credit_moves).await?;
+        super::contract_advances::write(&mut tx, &changes.contract_advances).await?;
         for mark in &changes.card_marks {
             write_mark(&mut tx, mark).await?;
         }

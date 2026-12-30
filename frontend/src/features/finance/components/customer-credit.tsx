@@ -10,9 +10,11 @@ import { DateInput } from "@/components/shared/date-input";
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
+import { ChoiceOption } from "@/components/shared/radio-field";
 import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { RadioGroup } from "@/components/ui/radio-group";
 import { useCan } from "@/lib/account/active-company-context";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
@@ -27,6 +29,7 @@ import {
   type CustomerCreditMove,
 } from "../api/customer-credits";
 import type { TitleWithPaymentAccount } from "../api/titles";
+import { useTitleDocuments } from "../documents/api/hooks";
 import {
   REFUND_PROOF_CODES,
   REFUND_PROOF_TEXTS,
@@ -38,6 +41,7 @@ import {
   creditName,
   creditTotalText,
   moveText,
+  proofSentText,
   returnDescription,
   spendDescription,
   undoMoveDescription,
@@ -55,6 +59,7 @@ import {
 } from "../schemas/customer-credit-schema";
 import { AccountSelect } from "./account-select";
 import { Footer, FormDialog, SHARED_CODES } from "./card-entry-dialogs";
+import { usePaymentLoad } from "./payment-load";
 
 const ALERT_CODES = {
   ...SHARED_CODES,
@@ -81,6 +86,7 @@ const RETURN_ERRORS: ApiErrorOptions<ReturnCreditInput> = {
   fields: { returned_on: "date", account_id: "account" },
 };
 
+const OTHER_PROOF = "other";
 const PROOF_TEXTS = { ...REFUND_PROOF_TEXTS, notReversed: TEXTS.notReturned, duplicate: TEXTS.duplicate };
 
 type FormProps = { credit: CustomerCredit; companyId: string | undefined; onDone: () => void };
@@ -120,6 +126,21 @@ function UseCreditForm({
   );
 }
 
+/** The proofs already attached to the credit's payment that no return in force used. */
+function useAttachedProofs(credit: CustomerCredit) {
+  const { data } = useTitleDocuments(credit.title_id);
+  const undone = new Set(credit.moves.filter((move) => move.undone).flatMap((move) => move.document_ids));
+  return (data?.settlements ?? [])
+    .filter((block) => block.settlement_id === credit.settlement_id)
+    .flatMap((block) => block.documents)
+    .filter((document) => document.refund && !document.links.some((link) => link.proves_refund))
+    .map((document) => ({
+      value: document.id,
+      label: document.original_name ?? document.file_name,
+      description: `${proofSentText(document.current_version.uploaded_at)}${undone.has(document.id) ? ` ${TEXTS.undoneProof}` : ""}`,
+    }));
+}
+
 function ReturnCreditForm({
   credit,
   companyId,
@@ -127,7 +148,10 @@ function ReturnCreditForm({
   onDone,
 }: FormProps & { giveBack: ReturnType<typeof useReturnCredit> }) {
   const proof = useRefundProof(credit.settlement_id, companyId, PROOF_TEXTS);
-  const confirmation = useRefundConfirmation(proof);
+  const attached = useAttachedProofs(credit).filter((option) => option.value !== proof.sent);
+  const [choice, setChoice] = useState(OTHER_PROOF);
+  const chosen = choice === OTHER_PROOF ? null : choice;
+  const confirmation = useRefundConfirmation(chosen ? undefined : proof);
   const schema = useMemo(() => returnCreditSchema(credit.balance), [credit.balance]);
   const form = useForm<ReturnCreditInput, unknown, ReturnCreditValues>({
     resolver: zodResolver(schema),
@@ -136,7 +160,13 @@ function ReturnCreditForm({
   });
   const onSubmit = async ({ amount, date, account }: ReturnCreditValues) => {
     await confirmation.reverse((flag) =>
-      giveBack.mutateAsync({ account_id: account, amount, returned_on: date, ...flag }),
+      giveBack.mutateAsync({
+        account_id: account,
+        amount,
+        returned_on: date,
+        refund_document_id: chosen ?? proof.sentId() ?? "",
+        ...flag,
+      }),
     );
     notify.success(TEXTS.returnedDone);
     onDone();
@@ -173,7 +203,22 @@ function ReturnCreditForm({
           render={({ field, controlProps }) => <DateInput {...controlProps} {...field} />}
         />
       </div>
-      {proof.field}
+      {attached.length > 0 ? (
+        <RadioGroup
+          aria-label={TEXTS.proofs}
+          value={choice}
+          onValueChange={(value) => {
+            confirmation.reset();
+            setChoice(value);
+          }}
+          className="gap-2"
+        >
+          {[...attached, { value: OTHER_PROOF, label: TEXTS.otherProof }].map((option) => (
+            <ChoiceOption key={option.value} option={option} />
+          ))}
+        </RadioGroup>
+      ) : null}
+      {chosen ? null : proof.field}
       <Footer onCancel={onDone} submit={TEXTS.returnSubmit} pending={TEXTS.returning} />
     </Form>
   );
@@ -293,6 +338,7 @@ export function CustomerCreditNotice({
   const undo = useUndoCreditMove(companyId);
   const [undoing, setUndoing] = useState<{ creditId: string; move: CustomerCreditMove } | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
+  const load = usePaymentLoad(undoing?.move.title_id === title.id ? title.payment_loads : undefined);
   const credits = title.customer_credits ?? [];
   if (credits.length === 0) return null;
   const total = credits.reduce((sum, credit) => sum + credit.balance, 0);
@@ -307,26 +353,24 @@ export function CustomerCreditNotice({
               {`${formatMoney(credit.amount)}, recebido em ${formatCalendarDate(credit.settled_on)}, da conta a receber `}
               <TextLink href={titleHref(credit.title_id, "receivable")}>{credit.title_description}</TextLink>
               {`. ${credit.created_by_name ? `Deixado como crédito por ${credit.created_by_name}. ` : ""}${credit.reason ? `Motivo: ${credit.reason}` : ""}`}
+              {credit.balance !== credit.amount ? <p>{`Resta ${formatMoney(credit.balance)}.`}</p> : null}
               {credit.moves.length > 0 ? (
-                <>
-                  <p>{`Resta ${formatMoney(credit.balance)}.`}</p>
-                  <ul className="flex list-disc flex-col gap-1 pl-5">
-                    {credit.moves.map((move) => (
-                      <CreditMove
-                        key={move.id}
-                        move={move}
-                        onUndo={
-                          canUndo
-                            ? () => {
-                                setUndoing({ creditId: credit.id, move });
-                                setUndoOpen(true);
-                              }
-                            : null
-                        }
-                      />
-                    ))}
-                  </ul>
-                </>
+                <ul className="flex list-disc flex-col gap-1 pl-5">
+                  {credit.moves.map((move) => (
+                    <CreditMove
+                      key={move.id}
+                      move={move}
+                      onUndo={
+                        canUndo
+                          ? () => {
+                              setUndoing({ creditId: credit.id, move });
+                              setUndoOpen(true);
+                            }
+                          : null
+                      }
+                    />
+                  ))}
+                </ul>
               ) : null}
               <CreditActions credit={credit} title={title} companyId={companyId} />
             </li>
@@ -334,16 +378,21 @@ export function CustomerCreditNotice({
         </ul>
         <ConfirmDialog
           open={undoOpen}
-          onOpenChange={setUndoOpen}
+          onOpenChange={(open) => {
+            if (!open) load.reset();
+            setUndoOpen(open);
+          }}
           title={undoing ? undoMoveTitle(undoing.move) : ""}
           description={undoing ? undoMoveDescription(undoing.move) : ""}
           confirmLabel={TEXTS.undo}
           pendingLabel={TEXTS.undoing}
+          notice={load.field}
+          confirmDisabled={load.missing}
           reason={TEXTS.undoReason}
           codes={["conflict", "invalid", "not_found", "customer_credit_move_undone", PERIOD_CLOSED]}
           onConfirm={async (reason) => {
             if (!undoing) return;
-            await undo.mutateAsync({ creditId: undoing.creditId, moveId: undoing.move.id, reason });
+            await undo.mutateAsync({ creditId: undoing.creditId, moveId: undoing.move.id, reason, ...load.body });
             notify.success(TEXTS.undone);
           }}
         />

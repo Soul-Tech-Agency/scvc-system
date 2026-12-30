@@ -22,6 +22,7 @@ use crate::application::usecases::encontro::TitleEncontro;
 use crate::application::usecases::intercompany::both_sides::can_settle_both_sides;
 use crate::application::usecases::intercompany::not_charged::can_not_charge_pair;
 use crate::application::usecases::partner_credit::NamedPartnerCredit;
+use crate::application::usecases::payment_load::PaymentLoad;
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase, NamedAuthor};
 use crate::application::usecases::title::list::{
     ListTitlesRequest, ListTitlesUseCase, TitleTotals,
@@ -731,6 +732,37 @@ pub struct TitleWithPaymentAccountData {
     /// On a receivable, the customer's credits, from any bill; absent without one
     #[serde(skip_serializing_if = "Vec::is_empty")]
     customer_credits: Vec<TitleCustomerCreditData>,
+    /// On a fixation's receivable more than one load shares, one of them undone: whose payment is
+    /// reversed is chosen among them (`load_sale_id`); absent otherwise
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    payment_loads: Vec<TitlePaymentLoadData>,
+}
+
+/// A load a fixation's receivable charges
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitlePaymentLoadData {
+    sale_id: Uuid,
+    sold_on: NaiveDate,
+    /// Grams of it priced by the fixation
+    #[schema(example = 30000000)]
+    quantity: i64,
+    /// Cents of it in the receivable
+    #[schema(example = 6000000)]
+    value: i64,
+    /// Its exit was reversed: it leaves the contract once its payments are reversed
+    undone: bool,
+}
+
+impl From<PaymentLoad> for TitlePaymentLoadData {
+    fn from(load: PaymentLoad) -> Self {
+        Self {
+            sale_id: load.sale_id,
+            sold_on: load.sold_on,
+            quantity: load.quantity,
+            value: load.value,
+            undone: load.undone,
+        }
+    }
 }
 
 /// Money of a reversed payment the customer left as a credit
@@ -758,7 +790,8 @@ pub struct TitleCustomerCreditData {
     can_use: bool,
     /// Whether the caller may give it back now; the server still checks
     can_return: bool,
-    /// What was used and returned of it, oldest first, undone ones included
+    /// What was used and returned of it, oldest first, undone ones included; the returns only with
+    /// `transaction:read`
     moves: Vec<TitleCustomerCreditMoveData>,
 }
 
@@ -775,6 +808,8 @@ pub struct TitleCustomerCreditMoveData {
     title_id: Option<Uuid>,
     #[schema(required = true)]
     title_description: Option<String>,
+    /// The proof of a return
+    document_ids: Vec<Uuid>,
     #[schema(required = true)]
     created_by_name: Option<String>,
     #[schema(required = true)]
@@ -810,7 +845,12 @@ impl From<NamedPartnerCredit> for TitleCustomerCreditData {
             moves: line
                 .moves
                 .into_iter()
+                .filter(|used| {
+                    named.sees_returns
+                        || !matches!(used.entry.target, CreditMoveTarget::Return { .. })
+                })
                 .map(|used| {
+                    let document_ids = used.entry.document_ids().to_vec();
                     let (title_id, title_description) = used.title.unzip();
                     TitleCustomerCreditMoveData {
                         id: used.entry.id,
@@ -822,6 +862,7 @@ impl From<NamedPartnerCredit> for TitleCustomerCreditData {
                         moved_on: used.entry.moved_on,
                         title_id,
                         title_description,
+                        document_ids,
                         created_by_name: name(&used.entry.created_by),
                         undone: used
                             .entry
@@ -1126,6 +1167,11 @@ pub async fn get(
                 .into_iter()
                 .map(TitleCustomerCreditData::from)
                 .collect(),
+            payment_loads: response
+                .payment_loads
+                .into_iter()
+                .map(TitlePaymentLoadData::from)
+                .collect(),
             partner_payment_account: response
                 .partner_payment_account
                 .map(TitlePaymentAccountData::from),
@@ -1258,4 +1304,75 @@ pub async fn purge(
     Ok(Json(RemovedTitleBody {
         data: TitleData::new(&response.data, &Labels::default()),
     }))
+}
+
+#[cfg(test)]
+mod customer_credit_tests {
+    use std::collections::HashMap;
+
+    use super::*;
+    use crate::application::repositories::traits::settlement_repository::{
+        CreditMoveLine, PartnerCreditLine,
+    };
+    use crate::enterprise::entities::partner_credit::{PartnerCredit, PartnerCreditMove};
+
+    fn shown(sees_returns: bool) -> TitleCustomerCreditData {
+        let (company_id, credit_id, by) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let day = NaiveDate::from_ymd_opt(2026, 4, 20).unwrap();
+        let entry = |target, amount| CreditMoveLine {
+            entry: PartnerCreditMove {
+                id: Uuid::now_v7(),
+                company_id,
+                credit_id,
+                target,
+                amount,
+                moved_on: day,
+                created_by: by,
+                created_at: shared_kernel::now(),
+                undone: None,
+            },
+            title: None,
+        };
+        let used = CreditMoveTarget::Use {
+            offset_id: Uuid::now_v7(),
+        };
+        let returned = CreditMoveTarget::Return {
+            transaction_id: Uuid::now_v7(),
+            document_ids: vec![Uuid::now_v7()],
+        };
+        TitleCustomerCreditData::from(NamedPartnerCredit {
+            line: PartnerCreditLine {
+                credit: PartnerCredit {
+                    id: credit_id,
+                    company_id,
+                    partner_id: Uuid::now_v7(),
+                    settlement_id: Some(Uuid::now_v7()),
+                    amount: 1_000,
+                    created_by: by,
+                    created_at: shared_kernel::now(),
+                },
+                title_id: Uuid::now_v7(),
+                title_description: "Venda de milho".to_string(),
+                settled_on: day,
+                reason: None,
+                moves: vec![entry(used, 300), entry(returned, 200)],
+            },
+            names: HashMap::new(),
+            can_use: false,
+            can_return: false,
+            sees_returns,
+        })
+    }
+
+    #[test]
+    fn a_return_is_shown_only_to_who_reads_transactions_and_the_balance_counts_it() {
+        let (all, without) = (shown(true), shown(false));
+
+        let kinds: Vec<&str> = all.moves.iter().map(|used| used.kind).collect();
+        assert_eq!(kinds, ["use", "return"]);
+        assert_eq!(all.moves[1].document_ids.len(), 1);
+        let kinds: Vec<&str> = without.moves.iter().map(|used| used.kind).collect();
+        assert_eq!(kinds, ["use"]);
+        assert_eq!((all.balance, without.balance), (500, 500));
+    }
 }

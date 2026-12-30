@@ -199,15 +199,37 @@ struct LinkViewRow {
     link: LinkRow,
     owner_title_id: Option<Uuid>,
     settlement_reversed: bool,
+    proves_refund: bool,
     visible: bool,
     title_kind: String,
     title_description: String,
 }
 
-const LINK_VIEW_SELECT: &str = "SELECT l.id, l.company_id, l.document_id, l.doc_type, l.target,
+/// `l` is a link of a proof of a refund and `s` its settlement: it was reversed on this proof, or,
+/// kept as a credit, a live return used the proof.
+macro_rules! proves_refund {
+    () => {
+        "(s.deleted_at IS NOT NULL AND (
+           NOT EXISTS (
+             SELECT 1 FROM finance.partner_credits c
+             WHERE c.settlement_id = s.id AND c.company_id = s.company_id)
+           OR EXISTS (
+             SELECT 1 FROM finance.partner_credits c
+             JOIN finance.partner_credit_moves m
+               ON m.partner_credit_id = c.id AND m.company_id = c.company_id
+             WHERE c.settlement_id = s.id AND c.company_id = s.company_id
+               AND m.reversed_at IS NULL AND l.document_id = ANY(m.document_ids))))"
+    };
+}
+
+const LINK_VIEW_SELECT: &str = concat!(
+    "SELECT l.id, l.company_id, l.document_id, l.doc_type, l.target,
         l.title_id, l.settlement_id, l.card_bill_payment_id, l.linked_by, l.linked_at,
         l.unlinked_by, l.unlinked_at, t.id AS owner_title_id,
         COALESCE(s.deleted_at, y.reversed_at) IS NOT NULL AS settlement_reversed,
+        d.refund AND ",
+    proves_refund!(),
+    " AS proves_refund,
         (l.unlinked_at IS NULL AND d.purged_at IS NULL AND t.deleted_at IS NULL) AS visible,
         COALESCE(t.kind, 'payable') AS title_kind,
         COALESCE(t.description, x.description) AS title_description
@@ -218,7 +240,8 @@ const LINK_VIEW_SELECT: &str = "SELECT l.id, l.company_id, l.document_id, l.doc_
        ON t.id = COALESCE(l.title_id, s.title_id) AND t.company_id = l.company_id
      LEFT JOIN finance.card_bill_payments y
        ON y.id = l.card_bill_payment_id AND y.company_id = l.company_id
-     LEFT JOIN finance.transactions x ON x.id = y.bank_transaction_id";
+     LEFT JOIN finance.transactions x ON x.id = y.bank_transaction_id"
+);
 
 fn person(text: Option<String>) -> Result<Option<PersonDocument>, RepositoryError> {
     text.map(|text| PersonDocument::new(&text).map_err(corrupt))
@@ -1298,6 +1321,7 @@ pub(super) async fn views_in(
         let view = LinkView {
             title_id: row.owner_title_id,
             settlement_reversed: row.settlement_reversed,
+            proves_refund: row.proves_refund,
             visible: row.visible,
             title_kind: row.title_kind,
             title_description: row.title_description,
@@ -1456,19 +1480,21 @@ pub(super) async fn hold_refund_proof(
     Ok(())
 }
 
-/// Under the document's lock: a settlement was reversed on this proof.
-async fn proves_a_reversal(
+/// Under the document's lock: a settlement was reversed, or a credit returned, on this proof.
+async fn proves_a_refund(
     conn: &mut PgConnection,
     company_id: Uuid,
     document_id: Uuid,
 ) -> Result<bool, RepositoryError> {
-    Ok(sqlx::query_scalar(
+    Ok(sqlx::query_scalar(concat!(
         "SELECT EXISTS (
            SELECT 1 FROM finance.document_links l
            JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = l.company_id
            WHERE l.company_id = $1 AND l.document_id = $2 AND l.unlinked_at IS NULL
-             AND s.deleted_at IS NOT NULL)",
-    )
+             AND ",
+        proves_refund!(),
+        ")"
+    ))
     .bind(company_id)
     .bind(document_id)
     .fetch_one(&mut *conn)
@@ -2057,14 +2083,16 @@ impl DocumentRepository for PgDocumentRepository {
             &[],
         )
         .await?;
-        let updated = sqlx::query(
+        let updated = sqlx::query(concat!(
             "UPDATE finance.document_links l SET unlinked_by = $4, unlinked_at = $5
              WHERE l.company_id = $1 AND l.document_id = $2 AND l.id = $3 AND l.unlinked_at IS NULL
                AND NOT EXISTS (
                  SELECT 1 FROM finance.documents d
                  JOIN finance.settlements s ON s.id = l.settlement_id AND s.company_id = $1
-                 WHERE d.id = l.document_id AND d.refund AND s.deleted_at IS NOT NULL)",
-        )
+                 WHERE d.id = l.document_id AND d.refund AND ",
+            proves_refund!(),
+            ")"
+        ))
         .bind(company_id)
         .bind(document_id)
         .bind(link_id)
@@ -2139,7 +2167,7 @@ impl DocumentRepository for PgDocumentRepository {
             return Ok(Saved::DocumentGone);
         }
         if current.version() != expected_version
-            || (current.is_refund() && proves_a_reversal(&mut tx, company_id, current.id()).await?)
+            || (current.is_refund() && proves_a_refund(&mut tx, company_id, current.id()).await?)
         {
             return Ok(Saved::VersionChanged);
         }
@@ -2249,7 +2277,7 @@ impl DocumentRepository for PgDocumentRepository {
             return Ok(Saved::Replayed(stored));
         }
         if current.version() != expected_version
-            || (current.is_refund() && proves_a_reversal(&mut tx, company_id, current.id()).await?)
+            || (current.is_refund() && proves_a_refund(&mut tx, company_id, current.id()).await?)
         {
             return Ok(Saved::VersionChanged);
         }

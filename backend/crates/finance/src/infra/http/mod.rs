@@ -11,6 +11,7 @@ mod category;
 mod commission;
 mod common;
 mod contract;
+mod contract_advance;
 mod contract_attachment;
 mod contract_link;
 mod contracts_totals;
@@ -277,6 +278,11 @@ pub fn router(
                 .delete(contract::remove),
         )
         .route("/contracts/{id}/close", post(contract::close))
+        .route("/contracts/{id}/advances", post(contract_advance::register))
+        .route(
+            "/contract-advances/{id}/reverse",
+            post(contract_advance::reverse),
+        )
         .route("/contracts/{id}/reopen", post(contract::reopen))
         .route("/contracts/{id}/tolerance", post(contract::tolerance))
         .route(
@@ -1024,6 +1030,8 @@ pub struct StatementsApiDoc;
         encontro_list::list,
         encontro_list::export,
         encontro_list::authors,
+        contract_advance::register,
+        contract_advance::reverse,
         partner_credit::use_on_bill,
         partner_credit::give_back,
         partner_credit::undo,

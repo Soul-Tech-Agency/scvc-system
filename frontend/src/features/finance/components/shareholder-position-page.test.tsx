@@ -83,7 +83,11 @@ describe("Posição do sócio (detail)", () => {
     serve(() =>
       aPosition({
         farm_debts: [{ farm_name: "Fazenda Exemplo", open_amount: 1250000 }],
-        farms_not_linked: ["Sítio Exemplo"],
+        farms_not_linked: [
+          { farm_name: "Sítio Exemplo", reason: "other_cpf" },
+          { farm_name: "Estância Exemplo", reason: "several_partners" },
+          { farm_name: "Granja Exemplo", reason: "partners_not_informed" },
+        ],
       }),
     );
     renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
@@ -92,10 +96,23 @@ describe("Posição do sócio (detail)", () => {
     expect(within(farms).getAllByRole("listitem").map(plain)).toEqual([
       "Fazenda Exemplo deve à Cerealista: R$ 12.500,00. Fora do total.",
       "Não ligada a nenhum sócio pelo CPF: Sítio Exemplo.",
+      "Não ligada: Estância Exemplo tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela.",
+      "Não ligada: Granja Exemplo tem o CPF de um sócio, mas as Configurações dela não dizem quem são os sócios.",
     ]);
+    const [his, ...others] = within(farms).getAllByRole("listitem");
+    expect(farms).not.toHaveClass("print:hidden");
+    expect(his).not.toHaveClass("print:hidden");
+    for (const other of others) expect(other).toHaveClass("print:hidden");
     expect(plain(screen.getByRole("region", { name: "Saldo após o encontro" }))).toContain(
       "A favor da Cerealista: R$ 60.779,80",
     );
+  });
+
+  it("prints no farms block when the only ones to name are not his", async () => {
+    serve(() => aPosition({ farm_debts: [], farms_not_linked: [{ farm_name: "Sítio Exemplo", reason: "other_cpf" }] }));
+    renderInCompany(<ShareholderPositionPage partnerId={PARTNER_ID} />, { membership: READER });
+
+    expect(await screen.findByRole("region", { name: "Fazendas do sócio (fora do total)" })).toHaveClass("print:hidden");
   });
 
   it("has no farms block when none is to show", async () => {

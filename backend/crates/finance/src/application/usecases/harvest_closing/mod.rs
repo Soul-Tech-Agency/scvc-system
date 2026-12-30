@@ -29,9 +29,14 @@ use crate::enterprise::value_objects::surplus_status::SurplusStatus;
 
 pub const MAX_PRODUCTS: usize = 100;
 
+/// What the owner may do with the grain that went out beyond the company's stock, of any grain.
+pub const TECHNICAL_SURPLUS: &str = "technical_surplus";
+pub const MISSING_ENTRY: &str = "missing_entry";
+
 const PRICE: usize = 0;
 const EXCLUDED: usize = 1;
 const PRODUCT: usize = 2;
+const BEYOND_STOCK: usize = 3;
 
 fn check_products(inputs: &[ClosingInput]) -> Result<(), DomainError> {
     if inputs.len() > MAX_PRODUCTS {
@@ -59,13 +64,14 @@ fn check_products(inputs: &[ClosingInput]) -> Result<(), DomainError> {
 }
 
 fn product_field(index: Option<usize>, field: usize) -> &'static str {
-    static FIELDS: LazyLock<Vec<[&'static str; 3]>> = LazyLock::new(|| {
+    static FIELDS: LazyLock<Vec<[&'static str; 4]>> = LazyLock::new(|| {
         (0..MAX_PRODUCTS)
             .map(|index| {
                 [
                     &*format!("products.{index}.surplus_price_per_sack").leak(),
                     &*format!("products.{index}.excluded_ticket_ids").leak(),
                     &*format!("products.{index}.product_id").leak(),
+                    &*format!("products.{index}.beyond_stock").leak(),
                 ]
             })
             .collect()
@@ -78,6 +84,7 @@ fn product_field(index: Option<usize>, field: usize) -> &'static str {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClosingInput {
     pub product_id: Uuid,
+    pub beyond_stock: Option<String>,
     pub surplus_price_per_sack: Option<i64>,
     pub excluded_ticket_ids: Vec<Uuid>,
 }
@@ -202,6 +209,30 @@ pub async fn find_harvest(
         .ok_or(UseCaseError::NotFound("harvest"))
 }
 
+/// The sobra enters the harvest's result without money or grain coming in: only the owner says so.
+fn taken_as_surplus(
+    actor: &Actor,
+    quantity: i64,
+    input: Option<(usize, &ClosingInput)>,
+) -> Result<ClosingSurplus, UseCaseError> {
+    if !actor.is_owner() {
+        return Err(UseCaseError::ForbiddenBecause {
+            permission: "owner",
+            message: "Só o dono pode escolher «Sobra técnica»: ela entra no resultado da safra sem entrada de dinheiro nem de grão.".to_string(),
+        });
+    }
+    let price = input.and_then(|(_, input)| input.surplus_price_per_sack);
+    ClosingSurplus::new(quantity, price).map_err(|error| {
+        UseCaseError::Domain(match error {
+            DomainError::Invalid { message, .. } => DomainError::Invalid {
+                field: product_field(input.map(|(index, _)| index), PRICE),
+                message,
+            },
+            other => other,
+        })
+    })
+}
+
 pub struct Prepared {
     pub harvest: HarvestInfo,
     pub closing: HarvestClosing,
@@ -269,7 +300,7 @@ pub async fn prepare(
         .grains_of_crop(company_id, &harvest.crop)
         .await?
         .into_iter()
-        .filter(|product| !product.has_technical_surplus() && !product_ids.contains(&product.id))
+        .filter(|product| !product_ids.contains(&product.id))
         .collect();
     product_ids.extend(without_figures.iter().map(|product| product.id));
     let refused = if product_ids.is_empty() {
@@ -296,7 +327,6 @@ pub async fn prepare(
             .filter(|product| proposed.iter().any(|exit| exit.product_id == product.id))
             .map(|product| ProductPosition {
                 product_id: product.id,
-                has_technical_surplus: product.has_technical_surplus(),
                 product_name: Some(product.name),
                 position: HarvestPosition::default(),
                 balances: None,
@@ -344,41 +374,34 @@ pub async fn prepare(
             });
         let beyond_stock =
             ClosingSurplus::quantity_of(tickets_quantity, line.position.company_stock);
-        let (quantity, missing_quantity) = if line.has_technical_surplus {
-            (beyond_stock, None)
-        } else {
-            (0, Some(beyond_stock))
-        };
-        let surplus = match inputs {
-            Some(_) => ClosingSurplus::new(
-                quantity,
-                input.and_then(|(_, input)| input.surplus_price_per_sack),
-            )
-            .map_err(|error| match error {
-                DomainError::Invalid { message, .. } => DomainError::Invalid {
-                    field: product_field(input.map(|(index, _)| index), PRICE),
-                    message,
-                },
-                other => other,
-            })?,
-            None => {
-                let lousa = repositories
-                    .board_prices
-                    .in_effect_at(company_id, product_id, now)
-                    .await?;
-                let price = lousa.as_ref().map(BoardPrice::price_per_sack);
-                if let Some(lousa) = lousa {
-                    board_prices.insert(product_id, lousa);
+        let (surplus, missing_quantity) = match inputs {
+            Some(_) if beyond_stock > 0 => {
+                match input.and_then(|(_, input)| input.beyond_stock.as_deref()) {
+                    Some(TECHNICAL_SURPLUS) => {
+                        (taken_as_surplus(actor, beyond_stock, input)?, None)
+                    }
+                    Some(MISSING_ENTRY) => (ClosingSurplus::default(), Some(beyond_stock)),
+                    _ => {
+                        return Err(UseCaseError::Domain(DomainError::Invalid {
+                            field: product_field(input.map(|(index, _)| index), BEYOND_STOCK),
+                            message: format!(
+                                "Escolha «Sobra técnica» ou «Cobrir com entrada» para {}.",
+                                line.product_name.as_deref().unwrap_or("o produto")
+                            ),
+                        }));
+                    }
                 }
-                let mut surplus =
-                    ClosingSurplus::new(quantity, price).unwrap_or_else(|_| ClosingSurplus {
-                        quantity,
-                        ..ClosingSurplus::default()
-                    });
-                surplus.status = None;
-                surplus
             }
+            _ => (ClosingSurplus::default(), Some(beyond_stock)),
         };
+        if inputs.is_none()
+            && let Some(lousa) = repositories
+                .board_prices
+                .in_effect_at(company_id, product_id, now)
+                .await?
+        {
+            board_prices.insert(product_id, lousa);
+        }
         let (carried_quantity, carried_value) =
             carried.get(&product_id).copied().unwrap_or_default();
         products.push(ClosingProduct {
@@ -399,9 +422,6 @@ pub async fn prepare(
         }
         for exit in loads {
             let refused = if excluded.contains(&exit.id) {
-                if line.has_technical_surplus {
-                    continue;
-                }
                 Some(RefusedLoad::LeftOut)
             } else if missing_quantity.is_some_and(|missing| missing > 0) {
                 Some(RefusedLoad::LacksEntry)

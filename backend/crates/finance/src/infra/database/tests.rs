@@ -1796,7 +1796,7 @@ mod purge_and_defaults {
     use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
     use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 
-    const TABLES: [&str; 38] = [
+    const TABLES: [&str; 39] = [
         "withholding_notices",
         "brokerages",
         "commissions",
@@ -1812,6 +1812,7 @@ mod purge_and_defaults {
         "installments",
         "partner_credit_moves",
         "partner_credits",
+        "contract_advances",
         "settlements",
         "board_prices",
         "settings",
@@ -2023,6 +2024,26 @@ mod purge_and_defaults {
         let selling = contract(ContractKind::Sale, buyer);
         changes.contracts.push(Stored::New(buying.clone()));
         changes.contracts.push(Stored::New(selling.clone()));
+        let advanced = Transaction::new(TransactionDraft {
+            company_id,
+            account_id: bank.id(),
+            direction: CashDirection::Out,
+            amount: 200,
+            occurred_on: date("2026-03-02"),
+            description: "Adiantamento",
+            origin: TransactionOrigin::Manual(category(SystemCategory::GrainPurchase)),
+        })
+        .unwrap();
+        changes.contract_advances.push(Stored::New(
+            crate::enterprise::entities::contract_advance::ContractAdvance::register(
+                &buying,
+                &advanced,
+                None,
+                Uuid::now_v7(),
+            )
+            .unwrap(),
+        ));
+        changes.transactions.push(Stored::New(advanced));
         let brokerage = crate::enterprise::entities::brokerage::Brokerage::new(
             company_id,
             selling.id(),

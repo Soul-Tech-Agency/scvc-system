@@ -9,8 +9,8 @@ use uuid::Uuid;
 use super::corrupt;
 use super::figure_rules::left_value;
 use crate::application::repositories::traits::contract_repository::{
-    AggregateFigure, ContractFilter, ContractGroupTotals, ContractRepository, ContractTotals,
-    LoadWatch, Removal,
+    AggregateFigure, ContractAdvanceLine, ContractFilter, ContractGroupTotals, ContractRepository,
+    ContractTotals, LoadWatch, Removal,
 };
 use crate::enterprise::entities::contract::{Contract, ContractRecord};
 use crate::enterprise::entities::partner_contract::Stamp;
@@ -618,6 +618,34 @@ impl ContractRepository for PgContractRepository {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().collect())
+    }
+
+    async fn advances(
+        &self,
+        company_id: Uuid,
+        contract_ids: &[Uuid],
+    ) -> Result<Vec<ContractAdvanceLine>, RepositoryError> {
+        super::contract_advances::find(&self.pool, company_id, contract_ids, None).await
+    }
+
+    async fn advance(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+    ) -> Result<Option<ContractAdvanceLine>, RepositoryError> {
+        Ok(
+            super::contract_advances::find(&self.pool, company_id, &[], Some(id))
+                .await?
+                .pop(),
+        )
+    }
+
+    async fn advance_of_transaction(
+        &self,
+        company_id: Uuid,
+        transaction_id: Uuid,
+    ) -> Result<Option<bool>, RepositoryError> {
+        super::contract_advances::of_transaction(&self.pool, company_id, transaction_id).await
     }
 
     async fn load_watch(&self, company_id: Uuid) -> Result<Vec<LoadWatch>, RepositoryError> {

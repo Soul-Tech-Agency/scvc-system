@@ -53,11 +53,14 @@ macro_rules! settled_amount {
     };
 }
 
+/// An advance on a contract moved its money, and counts, on its own day: what it takes off a bill
+/// later is not money again.
 macro_rules! is_charged {
     () => {
         "o.purpose IS DISTINCT FROM 'creditor_forgave'
               AND o.purpose IS DISTINCT FROM 'not_charged'
               AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'
+              AND o.purpose IS DISTINCT FROM 'contract_advance'
               AND o.purpose IS DISTINCT FROM 'reversal'"
     };
 }

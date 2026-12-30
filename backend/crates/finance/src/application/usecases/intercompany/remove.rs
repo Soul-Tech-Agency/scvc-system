@@ -12,6 +12,7 @@ use crate::application::repositories::traits::document_repository::RefundProof;
 use crate::application::repositories::traits::unit_of_work::{Changes, HeldRefundProof, Stored};
 use crate::application::usecases::card::{bill_touches, purchase_has_refund, purchase_to_undo};
 use crate::application::usecases::paid_by_other::installment_marked;
+use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof, require};
 use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
@@ -253,7 +254,7 @@ impl RemoveIntercompanyPaymentUseCase {
             entry.reverse();
             changes.credit.entries.push(Stored::Changed(entry));
         }
-        retire_undone(repositories, actor, &mut changes).await?;
+        retire_undone(repositories, actor, PaidLoad::Named(None), &mut changes).await?;
         counterparties.check(repositories, &changes).await?;
         if let Some(proof) = proof {
             let there = match side {

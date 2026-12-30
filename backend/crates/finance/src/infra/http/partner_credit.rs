@@ -44,6 +44,8 @@ pub struct ReturnCustomerCreditBody {
     /// Today (Brasília) or earlier, not before the money came in
     #[schema(example = "2026-12-14")]
     returned_on: NaiveDate,
+    /// The proof of this return: a `refund` document of the credit's payment no live return uses
+    refund_document_id: Uuid,
     /// The proof's amount is not this one and the person saw it
     #[serde(default)]
     confirm_refund_amount: bool,
@@ -55,6 +57,8 @@ pub struct UndoCustomerCreditMoveBody {
     /// Trimmed; 10 to 200 characters
     #[schema(example = "Usado na conta errada", min_length = 10, max_length = 200)]
     reason: String,
+    /// One of the title's `payment_loads`
+    load_sale_id: Option<Uuid>,
 }
 
 /// What was used or returned; the title answers the credit's balance
@@ -132,13 +136,13 @@ pub async fn use_on_bill(
     params(("id" = Uuid, Path, description = "The credit's id")),
     request_body = ReturnCustomerCreditBody,
     responses(
-        (status = 201, description = "What was returned: one transaction (`credit_return`) out of the account, with the proofs attached to the credit's payment that no other return used", body = CustomerCreditMoveBody),
+        (status = 201, description = "What was returned: one transaction (`credit_return`) out of the account, with the chosen proof", body = CustomerCreditMoveBody),
         (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:delete`, or not a person on screen (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such credit or account in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "The credit was used or returned, or its proof changed, at the same time (`conflict`), or the proof's amount is another and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`)", body = ErrorBody),
-        (status = 422, description = "`customer_credit_unavailable`; `invalid` on `amount` or `returned_on`; `customer_credit_exceeded` (above the balance); `refund_proof_required`: no proof that the money was given back (`POST /documents`, `refund=true`, on the credit's `settlement_id`), or `refund_proof_is_payment_proof`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`)", body = ErrorBody),
+        (status = 422, description = "`customer_credit_unavailable`; `invalid` on `amount`, `returned_on` or `refund_document_id` (not attached to the credit's payment, or of another live return); `customer_credit_exceeded` (above the balance); `refund_proof_required`: no proof that the money was given back (`POST /documents`, `refund=true`, on the credit's `settlement_id`), or `refund_proof_is_payment_proof`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -156,6 +160,7 @@ pub async fn give_back(
                 account_id: body.account_id,
                 amount: body.amount,
                 returned_on: body.returned_on,
+                refund_document_id: body.refund_document_id,
                 amount_confirmed: body.confirm_refund_amount,
             },
         )
@@ -192,6 +197,7 @@ pub async fn undo(
     ApiJson(body): ApiJson<UndoCustomerCreditMoveBody>,
 ) -> Result<Json<CustomerCreditMoveBody>, UseCaseError> {
     let entry = UndoCreditMoveUseCase::new(finance.repositories.clone())
+        .of_load(body.load_sale_id)
         .handle(
             &actor,
             UndoCreditMoveRequest {
