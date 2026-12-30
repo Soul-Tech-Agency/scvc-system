@@ -173,7 +173,7 @@ describe("the sound of the notices", () => {
     expect(tones).toEqual(["notice"]);
 
     pass(60_000);
-    bell.scale({ awaiting_links: 9, rejected: 1, possible_duplicates: 0 });
+    bell.scale({ awaiting_links: 9, rejected: 1 });
     await settle();
     expect(tones).toEqual(["notice", "notice"]);
   });
