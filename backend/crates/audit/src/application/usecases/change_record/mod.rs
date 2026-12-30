@@ -7,7 +7,8 @@ use shared_kernel::Actor;
 use crate::enterprise::entities::change_record::ChangeRecord;
 
 const ASSISTANT_HIDDEN_PREFIXES: &[&str] = &["partner_contract:"];
-const MOVEMENT_ACTIONS: &str = "inventory.movement.";
+/// The actions whose `before` and `after` are a movement.
+pub const MOVEMENT_ACTIONS: &str = "inventory.movement.";
 
 fn hidden_from_assistant(actor: &Actor, permission: &str) -> bool {
     actor.caller().assistant_connection_id().is_some()

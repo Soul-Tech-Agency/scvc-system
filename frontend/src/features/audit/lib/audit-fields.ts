@@ -276,14 +276,16 @@ function itemText(path: FieldPath, value: unknown): string {
   return JSON.stringify(value) ?? "";
 }
 
-function isMovementLineId(path: FieldPath): boolean {
-  return path.length === 3 && path[0] === "lines" && typeof path[1] === "number" && OTHER_COMPANY_KEYS.includes(path[2]);
+function isOtherCompanyValue(path: FieldPath): boolean {
+  if (path.length !== 3 || typeof path[1] !== "number") return false;
+  if (path[0] === "negative_balances" && path[2] === "quantity") return true;
+  return (path[0] === "lines" || path[0] === "negative_balances") && OTHER_COMPANY_KEYS.includes(path[2]);
 }
 
 export function fieldDisplay(path: FieldPath, value: unknown): FieldDisplay {
   if (value === null || value === undefined || value === "") return { type: "empty" };
   if (value === ANONYMIZED_VALUE) return { type: "anonymized" };
-  if (value === RESTRICTED_VALUE) return { type: isMovementLineId(path) ? "other_company" : "restricted" };
+  if (value === RESTRICTED_VALUE) return { type: isOtherCompanyValue(path) ? "other_company" : "restricted" };
   if (Array.isArray(value)) {
     return value.length === 0 ? { type: "empty" } : { type: "text", text: value.map((item) => itemText(path, item)).join(", ") };
   }
