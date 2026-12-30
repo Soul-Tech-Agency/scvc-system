@@ -4586,7 +4586,7 @@ mod tests {
         let bank = json!({
             "method": "bank_account",
             "bank_account": {
-                "bank_code": "341", "branch": "7788-9", "number": "55443-2", "kind": "savings"
+                "bank_code": "341", "branch": "5566-4", "number": "55443-2", "kind": "savings"
             },
             "holder": { "name": "Carlos Souza", "document": "11.222.333/0001-81" },
             "notes": "conta da empresa"
@@ -4641,7 +4641,7 @@ mod tests {
             "Maria da Silva",
             "11144477735",
             "341",
-            "7788-9",
+            "5566-4",
             "55443-2",
             "Carlos Souza",
             "11222333000181",
