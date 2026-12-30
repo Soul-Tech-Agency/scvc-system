@@ -119,11 +119,21 @@ impl RegisterFixationUseCase {
             .iter()
             .map(|fixation| i128::from(fixation.quantity()))
             .sum();
-        if fixed + i128::from(fixation.quantity()) > i128::from(contract.quantity().unwrap_or(0)) {
-            return Err(rule(
-                "fixation_exceeds_contract",
-                "As fixações passam da quantidade do contrato.",
-            ));
+        let asked = fixed + i128::from(fixation.quantity());
+        if asked > i128::from(contract.quantity().unwrap_or(0)) {
+            let delivered = self
+                .repositories
+                .contracts
+                .totals(actor.company_id(), &[contract.id()])
+                .await?
+                .get(&contract.id())
+                .map_or(0, |totals| totals.delivered);
+            if asked > i128::from(delivered) {
+                return Err(rule(
+                    "fixation_exceeds_contract",
+                    "As fixações passam da quantidade do contrato e do que já foi entregue.",
+                ));
+            }
         }
 
         let name = product_name(&self.ports, actor.company_id(), contract.product_id()).await?;
@@ -431,6 +441,38 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn what_was_delivered_above_the_contract_can_be_fixed_and_no_more() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        let sale = kit.sale(kit.buyer, 1_050, "2026-03-05T15:00:00Z");
+        allocate(&kit, sale.id(), contract.id()).await;
+        let usecase = RegisterFixationUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let above = usecase
+            .handle(&kit.owner(), request(contract.id(), 1_051))
+            .await;
+        let delivered = usecase
+            .handle(&kit.owner(), request(contract.id(), 1_050))
+            .await;
+
+        assert!(matches!(
+            above,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "fixation_exceeds_contract",
+                ..
+            }))
+        ));
+        assert!(delivered.is_ok());
     }
 
     fn priced_items(kit: &Kit, sale_id: Uuid) -> Vec<(i64, Option<i64>, Option<i64>)> {

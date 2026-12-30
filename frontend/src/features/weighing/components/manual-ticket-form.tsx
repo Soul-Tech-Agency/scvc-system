@@ -71,7 +71,6 @@ import { MANUAL_EXCLUDED_PARTNER_TYPES } from "../lib/manual-limits";
 import {
   LET_STOCK_CHOOSE,
   MANUAL_MESSAGES,
-  MANUAL_REASON_OTHER_MAX,
   MANUAL_SOURCE_DOCUMENT_COUNTER_FROM,
   MANUAL_SOURCE_DOCUMENT_MAX,
   MAX_TRAILER_PLATES,
@@ -392,9 +391,9 @@ function PlatesFields({ form }: { form: FormApi }) {
 }
 
 function ReasonFields({ form }: { form: FormApi }) {
-  const [reason, reasonText, document] = useWatch({
+  const [reason, document] = useWatch({
     control: form.control,
-    name: ["reason", "reason_text", "source_document"],
+    name: ["reason", "source_document"],
   });
   const documentLength = textLength(document);
   return (
@@ -411,7 +410,6 @@ function ReasonFields({ form }: { form: FormApi }) {
           name="reason_text"
           label="Explique o motivo"
           description="Escreva pelo menos 10 caracteres."
-          note={<span aria-hidden="true">{`${textLength(reasonText)}/${MANUAL_REASON_OTHER_MAX}`}</span>}
           render={({ field, controlProps }) => (
             <Input
               {...controlProps}

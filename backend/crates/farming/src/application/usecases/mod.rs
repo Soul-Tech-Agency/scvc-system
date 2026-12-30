@@ -12,9 +12,11 @@ pub mod property;
 
 use std::collections::HashMap;
 
+use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, CallerKind, PageRequest, UseCaseError};
 use uuid::Uuid;
 
+use crate::application::ports::finance_directory::PlantingExpense;
 use crate::application::ports::harvest_catalog::{CatalogHarvest, HarvestCatalog};
 use crate::application::repositories::traits::field_repository::FieldRepository;
 use crate::application::repositories::traits::property_repository::PropertyRepository;
@@ -94,6 +96,14 @@ struct Lookups<'a> {
     properties: &'a dyn PropertyRepository,
     fields: &'a dyn FieldRepository,
     harvests: &'a dyn HarvestCatalog,
+}
+
+/// The expenses `actor` may read: the totals are summed after it, so no subtraction gives the
+/// payroll back.
+fn readable_expenses(actor: &Actor, mut expenses: Vec<PlantingExpense>) -> Vec<PlantingExpense> {
+    let sees_payroll = actor.has(PAYROLL_READ);
+    expenses.retain(|expense| sees_payroll || !expense.payroll);
+    expenses
 }
 
 async fn planting_details(

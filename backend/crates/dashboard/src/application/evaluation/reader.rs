@@ -565,8 +565,13 @@ impl SourceReader {
     pub async fn planting_expenses(
         &mut self,
         planting_ids: &[Uuid],
+        with_payroll: bool,
     ) -> Result<HashMap<Uuid, i128>, Failure> {
-        read!(self, "planting expenses", planting_expenses(planting_ids))
+        read!(
+            self,
+            "planting expenses",
+            planting_expenses(planting_ids, with_payroll)
+        )
     }
 
     pub async fn planting_yields(

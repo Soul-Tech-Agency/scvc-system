@@ -170,6 +170,8 @@ finance_contract_link_remove               write      physical Remover vínculo 
 finance_contract_link_update               write      -        Atualizar vínculo de contrato
 finance_contract_list                      read       -        Listar contratos
 finance_contract_next_number               read       -        Consultar próximo número de contrato
+finance_contract_notice_list               read       -        Consultar avisos de contrato
+finance_contract_notice_seen               closed     -        -
 finance_contract_register                  write      -        Cadastrar contrato
 finance_contract_remove                    write      soft     Remover contrato
 finance_contract_reopen                    closed     -        -
@@ -414,6 +416,7 @@ inventory_product_update                   write      -        Atualizar produto
 inventory_residue_settings_get             read       -        Consultar configuração de resíduos
 inventory_residue_settings_put             closed     -        Atualizar configuração de resíduos
 inventory_stock_balance_list               read       -        Listar saldos de estoque
+inventory_stock_change_list                closed     -        -
 monitoring_camera_get                      read       -        Consultar câmera
 monitoring_camera_issue_viewer_token       closed     -        -
 monitoring_camera_list                     read       -        Listar câmeras
@@ -477,6 +480,7 @@ payroll_cost_center_remove                 closed     soft     Remover centro de
 payroll_cost_center_update                 closed     -        Atualizar centro de custo
 payroll_document_file                      closed     -        Baixar documento da folha
 payroll_guide_link                         closed     -        Vincular guia de encargos
+payroll_guide_payables                     closed     -        Listar contas para vincular à guia
 payroll_guide_unlink                       closed     soft     Desvincular guia de encargos
 payroll_guide_update                       closed     -        Atualizar guia de encargos
 payroll_import_commit                      closed     -        Gravar importação da folha
@@ -575,6 +579,7 @@ staff_time_sheet_close                     closed     -        Fechar folha de p
 staff_time_sheet_day                       closed     -        Consultar pontos do dia
 staff_time_sheet_get                       closed     -        Consultar folha de ponto
 staff_time_sheet_get_own                   closed     -        -
+staff_time_sheet_notices                   closed     -        -
 staff_time_sheet_reopen                    closed     -        Reabrir folha de ponto
 tasks_area_get                             read       -        Consultar área
 tasks_area_list                            read       -        Listar áreas

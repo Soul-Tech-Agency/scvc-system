@@ -272,6 +272,7 @@ describe("ContractPage", () => {
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 12/03/2026" }));
     const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da remoção/ }), "Preço digitado errado.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
   });
@@ -292,6 +293,7 @@ describe("ContractPage", () => {
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 12/03/2026" }));
     const dialog = await screen.findByRole("alertdialog", { name: /^Remover a fixação de 100,00\ssc a R\$\s130,00 \/ sc\?$/ });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da remoção/ }), "Preço digitado errado.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent("Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda.");
@@ -317,6 +319,7 @@ describe("ContractPage", () => {
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Remover a fixação de 12/03/2026" }));
     const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: /Motivo da remoção/ }), "Preço digitado errado.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     await waitFor(() => expect(failed).toHaveBeenCalledWith(message));
   });

@@ -19,7 +19,7 @@ import {
   aTicketParticipant,
   aTicketProduct,
 } from "../test/factories";
-import { renderPage, serveTicket } from "../test/helpers";
+import { renderPage, serveTicket, serveTickets } from "../test/helpers";
 import { TicketPage } from "./ticket-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -413,6 +413,7 @@ describe("TicketPage refusals", () => {
   });
 
   it("opens the link dialog to change the product the refusal is about", async () => {
+    serveTickets(() => []);
     show(aTicket({ stock_status: "rejected", stock_rejection: "product_not_found" }));
 
     const block = await findStatus("Recusado pelo estoque");

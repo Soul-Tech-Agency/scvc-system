@@ -20,7 +20,7 @@ A ticket whose reason is missing shows **Motivo pendente** everywhere it appears
 | 4 | Peso errado (refeito em outro ticket) | `wrong_weight_redone` | optional "Novo ticket" |
 | 5 | Caminhão desistiu ou cancelou | `truck_cancelled` | |
 | 6 | Teste | `test` | |
-| 7 | Outro | `other` | required text, 10 to 500 characters |
+| 7 | Outro | `other` | required text, at least 10 characters |
 | (system only) | Refeito no ticket {código} | `redone` | set by the automatic pairing when a strong match links the new ticket and the reason is still empty; it appears as the current value, never as a choice; "pelo sistema" is its author |
 
 The seven choices are a `Select` (up to 7 options, 5.1; typing the first letters picks an option, which is the keyboard path of the clerk filling many). When the current value is `redone`, the `Select` shows it as a disabled first option, already selected, so it reads as the current value and cannot be chosen again; picking any other option replaces it (a person may change it).
@@ -54,7 +54,7 @@ With "Outro":
 | Explique o motivo                                              |
 | [ O caminhão voltou para pesar de novo e o operador          ] |
 | [ apagou o primeiro ticket.                                  ] |
-| 52/500                                                         |
+|                                                                |
 ```
 
 Phone (360 px): the dialog is full width at the bottom, with rounded top corners; the fields at 44 px; the footer stacks with the main button on top ("Salvar motivo"), "Salvar e próximo" under it only when it exists, "Cancelar" last. The picker of the new ticket opens as a bottom `Sheet` (6.12).
@@ -71,7 +71,7 @@ The same fields, as part of "Estornar do estoque" or "Manter no sistema" (`scale
 |---|---|---|---|---|---|---|
 | Motivo | `Select`, placeholder "Escolha o motivo" | none | yes | the current reason, or empty | "Informe o motivo da exclusão para continuar." | `reason` |
 | Novo ticket (opcional) | `TicketCombobox`; shown only when "Peso errado (refeito em outro ticket)" is chosen | none | no | the confirmed or suggested pair, if any | the API's message for `scale_redo_in_use`: "Este ticket já está ligado a outro ticket excluído na balança." | `redo_ticket_id` |
-| Explique o motivo | `Textarea`, 3 rows, `maxLength` 500, counter "{n}/500"; shown only when "Outro" is chosen | none | yes, 10 to 500 characters after trimming | the current note, if any | "Descreva o motivo com pelo menos 10 caracteres." (AC-86) · "Use no máximo 500 caracteres." | `note` |
+| Explique o motivo | `Textarea`, 3 rows, no counter: the limit is never shown until it is reached; shown only when "Outro" is chosen | none | yes, at least 10 characters after trimming | the current note, if any | "Descreva o motivo com pelo menos 10 caracteres." (AC-86) · "Use no máximo 10.000 caracteres." | `note` |
 
 - **`TicketCombobox`** searches the scale's tickets by code, as `GET /tickets?scale_id={id}&search={texto}&scale_redo_target=true&per_page=10` (`weighing_ticket_list`; the filter makes the API leave out tickets that cannot be the new one, ADR 0008 §R18), debounced 300 ms, minimum 1 character; options in this order: the pair suggested by the system (`scale_redos[]` with `status` `suggested`; with the hidden-and-visible word "Sugerido"), the other candidates of the pairing (`scale_redo_candidates[]`; "Possível"), then the search results. Each option: the code in `font-medium`, then "{data hora} · {produtor} · {peso final} kg" in `text-muted-foreground`. A ticket that is itself "Excluído na balança", the ticket being edited, and a ticket of another scale are not offered (the screen filters the search results; the API refuses them too). Empty search: "Nenhum ticket encontrado nesta balança." Error: the shared option "Não foi possível carregar. Tentar de novo." (6.12). A first option "Sem novo ticket" clears the field. Without `ticket:read` the field cannot appear (the dialog needs it anyway).
 - **Texts of the "Novo ticket (opcional)" picker** (Maestro-approved 2026-12-13, as built): trigger placeholder "Escolha o novo ticket"; search field label "Buscar ticket pelo código"; sheet title (small screens) "Novo ticket"; polite announcement when the field appears "Campo Novo ticket, opcional".
@@ -124,7 +124,7 @@ The same fields, as part of "Estornar do estoque" or "Manter no sistema" (`scale
 
 ## Accessibility
 
-- Every field has a visible label tied by `htmlFor`; the description of "Novo ticket" is tied with `aria-describedby`; the counter is `aria-live="off"` and its text is "52 de 500 caracteres" for a screen reader.
+- Every field has a visible label tied by `htmlFor`; the description of "Novo ticket" is tied with `aria-describedby`.
 - On validation errors focus goes to the first invalid field; the error is text with the `CircleAlert` icon, not only red.
 - The fields that appear after a choice ("Novo ticket", "Explique o motivo") are announced politely ("Campo Explique o motivo, obrigatório") and take no focus by themselves; focus moves to "Explique o motivo" only when the person chose "Outro" with the keyboard, so typing can go on.
 - "Sugerido" and "Possível" are words, not colors. A `Select` option disabled for `redone` keeps its text visible.

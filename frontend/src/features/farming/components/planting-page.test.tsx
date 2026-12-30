@@ -166,6 +166,15 @@ describe("PlantingPage", () => {
     expect(screen.getByText(/Nenhuma despesa ligada a este talhão/)).toBeInTheDocument();
   });
 
+  it("says that the payroll expenses are hidden", async () => {
+    servePlantings();
+    serveCosts(somePlantingCosts({ payroll_hidden: true }));
+    renderPage(<PlantingPage id={PLANTING_ID} />);
+    expect(
+      await screen.findByText("Sem os gastos com pessoal: você não tem permissão para ver."),
+    ).toBeInTheDocument();
+  });
+
   it("shows a plantio without applications with the way to register one", async () => {
     servePlantings();
     serveCosts(somePlantingCosts({ applications: [], applications_total: 0 }));

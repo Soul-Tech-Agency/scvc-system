@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::future::Future;
 
 use async_trait::async_trait;
@@ -120,6 +121,37 @@ impl payroll::FinanceDirectory for FinancePayrollDirectory {
         .await?;
         Ok(titles.into_iter().map(title).collect())
     }
+
+    async fn payroll_payables(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<payroll::FinanceTitle>, UseCaseError> {
+        // shortcut: reads every payroll title of the company to keep a few months; replace with
+        // a windowed query in finance once a company has some thousands of them.
+        let mut ids = finance::find_payroll_record_ids(&self.pool, company_id).await?;
+        ids.sort();
+        ids.dedup();
+        let employees: HashSet<Uuid> =
+            finance::find_employee_payment_partner_ids(&self.pool, company_id)
+                .await?
+                .into_iter()
+                .collect();
+        let titles = self.titles_by_ids(company_id, &ids).await?;
+        Ok(titles
+            .into_iter()
+            .filter(|title| {
+                title.category_is_payroll
+                    && !title.removed
+                    && title.due_on >= from
+                    && title.due_on <= to
+                    && title
+                        .payee_partner_id
+                        .is_none_or(|payee| !employees.contains(&payee))
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]
@@ -227,6 +259,13 @@ mod tests {
         assert!(
             directory
                 .unlinked_payroll_titles(Uuid::now_v7(), &[Uuid::now_v7()], month, month)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            directory
+                .payroll_payables(Uuid::now_v7(), month, month)
                 .await
                 .unwrap()
                 .is_empty()

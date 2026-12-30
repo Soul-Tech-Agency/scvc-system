@@ -37,8 +37,8 @@ pub(super) mod tests {
     use super::*;
     use crate::adapters::testing::product_of;
     use crate::adapters::{
-        FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory, FinanceUndoGuard,
-        PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
+        AuditStockChanges, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
+        FinanceUndoGuard, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
         PartyPartnerDirectory,
     };
 
@@ -59,6 +59,7 @@ pub(super) mod tests {
                 users: Arc::new(PartyMemberDirectory::new(pool.clone())),
                 board_prices: finance,
             },
+            Arc::new(AuditStockChanges::new(pool.clone())),
         )
     }
 

@@ -169,7 +169,7 @@ describe("visibleNavigation", () => {
       ["/funcionarios", "employee:read"],
       ["/ponto", "time_punch:read"],
       ["/folha", "payroll:read"],
-      ["/folha/encargos", "payroll:read"],
+      ["/folha/encargos", ["payroll:read", "payroll_guide:manage"]],
       ["/folha/provisoes", "payroll:read"],
       ["/folha/configuracoes", "payroll:read"],
       ["/parceiros", "partner:read"],
@@ -418,6 +418,11 @@ describe("the group Folha", () => {
       payroll(kind, "payroll_summary:read", "finance_report:read", "title:read", "employee:read", "employee_payment:read"),
     ).toBeUndefined();
     expect(homeHref(kind, restricted("payroll:read"))).toBe("/folha");
+  });
+
+  it("shows only Encargos to the accountant who records the guides", () => {
+    expect(payroll("farm", "payroll_guide:manage")).toEqual(["Encargos"]);
+    expect(homeHref("farm", restricted("payroll_guide:manage"))).toBe("/folha/encargos");
   });
 
   it.each([

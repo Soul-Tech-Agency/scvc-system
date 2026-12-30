@@ -179,7 +179,7 @@ Entries defined by the payroll specs (#74; in the menu by the user's decision of
 | Group | Label | Route | Icon | Visible when |
 |---|---|---|---|---|
 | Folha | Folhas | `/folha` (also current on `/folha/nova`, `/folha/importar`, `/folha/{id}`) | `FileSpreadsheet` | `payroll:read` |
-| Folha | Encargos | `/folha/encargos` | `Receipt` | `payroll:read` |
+| Folha | Encargos | `/folha/encargos` | `Receipt` | `payroll:read` or `payroll_guide:manage` |
 | Folha | Provisões | `/folha/provisoes` | `PiggyBank` | `payroll:read` |
 | Folha | Configurações | `/folha/configuracoes` (also current on its rubrics) | `SlidersHorizontal` | `payroll:read` |
 

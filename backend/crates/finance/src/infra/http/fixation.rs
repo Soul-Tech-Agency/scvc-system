@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -102,6 +102,12 @@ pub struct FixationListQuery {
     contract_id: Option<Uuid>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveFixationBody {
+    reason: String,
+}
+
 #[utoipa::path(
     post,
     path = "/fixations",
@@ -118,7 +124,7 @@ pub struct FixationListQuery {
         (status = 403, description = "Missing `fixation:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract or a sale changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than the contract's quantity (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future; the `Idempotency-Key` already saved a fixation with another body (`idempotency_key_reused`), or that fixation was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than both the contract's quantity and what was delivered on it (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future; the `Idempotency-Key` already saved a fixation with another body (`idempotency_key_reused`), or that fixation was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -230,6 +236,7 @@ pub async fn get(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The fixation's id")),
+    request_body(content = Option<RemoveFixationBody>, description = "Optional: why it is removed, 10 to 200 characters, kept in the history"),
     responses(
         (status = 200, description = "The fixation as it was before it was deleted, with its receivable", body = FixationBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
@@ -245,9 +252,11 @@ pub async fn remove(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<RemoveFixationBody>>,
 ) -> Result<Json<FixationBody>, UseCaseError> {
+    let reason = body.map(|ApiJson(body)| body.reason);
     let response = RemoveFixationUseCase::new(finance.repositories.clone())
-        .handle(&actor, RemoveFixationRequest { id })
+        .handle(&actor, RemoveFixationRequest { id, reason })
         .await?;
     Ok(Json(FixationBody {
         data: FixationData::removed(&response.data),

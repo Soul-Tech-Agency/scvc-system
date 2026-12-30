@@ -4,14 +4,15 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, RepositoryError, UseCaseError, now};
 use uuid::Uuid;
 
+use super::payables::GuidePayables;
 use super::{
-    LineRequest, TitleRequest, check_codes, check_titles, guide_json, linked_elsewhere,
-    parse_lines, parse_titles,
+    LineRequest, PERSONAL_FIELDS, TitleRequest, check_codes, check_titles, guide_json,
+    linked_elsewhere, parse_lines, parse_titles,
 };
-use crate::application::ports::finance_directory::FinanceDirectory;
-use crate::application::repositories::traits::guide_repository::GuideRepository;
 use crate::application::repositories::traits::revenue_code_repository::RevenueCodeRepository;
-use crate::application::usecases::{PAYROLL_UPDATE, actor_id, require_write};
+use crate::application::usecases::{
+    AUDIT_READ_PERMISSION, PAYROLL_UPDATE, actor_id, require_guide,
+};
 use crate::enterprise::entities::guide::Guide;
 
 pub struct UpdateGuideRequest {
@@ -26,21 +27,18 @@ pub struct UpdateGuideResponse {
 }
 
 pub struct UpdateGuideUseCase {
-    guide_repository: Arc<dyn GuideRepository>,
     revenue_code_repository: Arc<dyn RevenueCodeRepository>,
-    finance_directory: Arc<dyn FinanceDirectory>,
+    payables: GuidePayables,
 }
 
 impl UpdateGuideUseCase {
     pub fn new(
-        guide_repository: Arc<dyn GuideRepository>,
         revenue_code_repository: Arc<dyn RevenueCodeRepository>,
-        finance_directory: Arc<dyn FinanceDirectory>,
+        payables: GuidePayables,
     ) -> Self {
         Self {
-            guide_repository,
             revenue_code_repository,
-            finance_directory,
+            payables,
         }
     }
 
@@ -49,10 +47,11 @@ impl UpdateGuideUseCase {
         actor: &Actor,
         request: UpdateGuideRequest,
     ) -> Result<UpdateGuideResponse, UseCaseError> {
-        require_write(actor, PAYROLL_UPDATE)?;
+        require_guide(actor, PAYROLL_UPDATE)?;
         let company_id = actor.company_id();
         let mut guide = self
-            .guide_repository
+            .payables
+            .guides
             .find(company_id, request.id)
             .await?
             .ok_or(UseCaseError::NotFound("payroll_guide"))?;
@@ -63,7 +62,8 @@ impl UpdateGuideUseCase {
         let titles = request.titles.as_deref().map(parse_titles).transpose()?;
         let lines = request.lines.as_deref().map(parse_lines);
         if let Some(titles) = &titles {
-            check_titles(actor, titles, self.finance_directory.as_ref()).await?;
+            let kept: Vec<Uuid> = guide.titles().iter().map(|title| title.title_id).collect();
+            check_titles(actor, titles, guide.competence(), &kept, &self.payables).await?;
         }
         if let Some(lines) = &lines {
             check_codes(company_id, lines, self.revenue_code_repository.as_ref()).await?;
@@ -73,13 +73,17 @@ impl UpdateGuideUseCase {
         let action =
             ActionPerformed::new(actor, "payroll.guide.update", "payroll_guide", guide.id())
                 .before(before)
-                .after(guide_json(&guide));
-        self.guide_repository
+                .after(guide_json(&guide))
+                .personal_fields(PERSONAL_FIELDS)
+                .read_permission(AUDIT_READ_PERMISSION);
+        self.payables
+            .guides
             .save(request.version, &guide, actor_id(actor), at, &action)
             .await
             .map_err(linked_elsewhere)?;
         let saved = self
-            .guide_repository
+            .payables
+            .guides
             .find(company_id, guide.id())
             .await?
             .ok_or(UseCaseError::NotFound("payroll_guide"))?;

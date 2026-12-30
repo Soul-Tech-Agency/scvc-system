@@ -206,6 +206,21 @@ impl GuideRepository for PgGuideRepository {
         Ok(load(&mut conn, company_id, rows).await?.pop())
     }
 
+    async fn linked_titles(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT title_id FROM payroll.guide_titles
+             WHERE company_id = $1 AND title_id = ANY($2) AND unlinked_at IS NULL",
+        )
+        .bind(company_id)
+        .bind(title_ids)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     async fn add(&self, guide: &Guide, action: &ActionPerformed) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
         sqlx::query(

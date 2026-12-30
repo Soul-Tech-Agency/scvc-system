@@ -124,6 +124,7 @@ describe("resource labels of the design system (6.10)", () => {
     ["product", "Produtos"],
     ["harvest", "Safras"],
     ["movement", "Movimentos"],
+    ["stock_entry_exit", "Entradas e saídas de estoque"],
     ["stock_balance", "Saldos de estoque"],
     ["request_record", "Registros de requisições"],
     ["change_record", "Registros de alterações"],
@@ -198,6 +199,14 @@ describe("Criar ticket manual", () => {
       "Tickets: Ver",
       "Criar ticket manual",
     ]);
+  });
+});
+
+describe("Registrar as guias de encargos da folha", () => {
+  it("is owner-granted, with its own label and line", () => {
+    expect(isOwnerGrantedPermission("payroll_guide:manage")).toBe(true);
+    expect(permissionLabel("payroll_guide:manage")).toBe("Registrar as guias de encargos da folha");
+    expect(permissionLines(["payroll_guide:manage"])).toEqual(["Registrar as guias de encargos da folha"]);
   });
 });
 

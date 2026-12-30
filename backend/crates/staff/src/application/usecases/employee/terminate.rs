@@ -10,7 +10,7 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
-use crate::application::usecases::salary::{access, paid_reference_months};
+use crate::application::usecases::salary::{access, paid_reference_months, pending_is_a_conflict};
 use crate::application::usecases::subjects;
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::services::salary_ledger::LedgerCommand;
@@ -111,7 +111,8 @@ impl TerminateEmployeeUseCase {
                 actor,
                 now,
             )
-            .await?;
+            .await
+            .map_err(pending_is_a_conflict)?;
         employee.mark_saved();
 
         let labels = EmployeeLabels::load(

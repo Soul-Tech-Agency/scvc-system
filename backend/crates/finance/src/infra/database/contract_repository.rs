@@ -10,6 +10,7 @@ use super::corrupt;
 use super::figure_rules::left_value;
 use crate::application::repositories::traits::contract_repository::{
     AggregateFigure, ContractFilter, ContractGroupTotals, ContractRepository, ContractTotals,
+    LoadWatch, Removal,
 };
 use crate::enterprise::entities::contract::{Contract, ContractRecord};
 use crate::enterprise::entities::partner_contract::Stamp;
@@ -619,6 +620,88 @@ impl ContractRepository for PgContractRepository {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.into_iter().collect())
+    }
+
+    async fn load_watch(&self, company_id: Uuid) -> Result<Vec<LoadWatch>, RepositoryError> {
+        let rows: Vec<(Uuid, i64, i64, Option<NaiveDate>, i64, i64)> = sqlx::query_as(
+            "WITH open_contracts AS (
+               SELECT id FROM finance.contracts
+               WHERE company_id = $1 AND closed_at IS NULL AND deleted_at IS NULL
+             ), loads AS (
+               SELECT contract_id, purchased_on AS load_on, i.quantity, p.status
+               FROM finance.purchases p
+               JOIN finance.purchase_items i ON i.purchase_id = p.id
+               WHERE p.company_id = $1 AND p.contract_id IN (SELECT id FROM open_contracts)
+               UNION ALL
+               SELECT a.contract_id, (s.occurred_at AT TIME ZONE 'America/Sao_Paulo')::date,
+                      a.quantity, s.status
+               FROM finance.sale_allocations a
+               JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+               WHERE a.company_id = $1 AND a.ended_at IS NULL
+                 AND a.contract_id IN (SELECT id FROM open_contracts)
+             )
+             SELECT c.id,
+                    COALESCE(SUM(l.quantity) - c.quantity, 0)::bigint,
+                    COALESCE(SUM(l.quantity) FILTER (
+                      WHERE l.load_on < c.delivery_from OR l.load_on > c.delivery_until), 0)::bigint,
+                    MAX(l.load_on),
+                    COALESCE(c.over_seen_grams, 0),
+                    COALESCE(c.outside_seen_grams, 0)
+             FROM finance.contracts c
+             LEFT JOIN loads l ON l.contract_id = c.id AND l.status <> 'canceled'
+               AND (l.status <> 'reverted' OR c.agreed_value IS NULL)
+             WHERE c.company_id = $1 AND c.closed_at IS NULL AND c.deleted_at IS NULL
+             GROUP BY c.id",
+        )
+        .bind(company_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(contract_id, over, outside, last_load, over_seen, outside_seen)| LoadWatch {
+                    contract_id,
+                    over,
+                    outside,
+                    last_load,
+                    over_seen,
+                    outside_seen,
+                },
+            )
+            .collect())
+    }
+
+    async fn unseen_removals(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+    ) -> Result<Vec<Removal>, RepositoryError> {
+        type Row = (Uuid, String, Option<String>, Uuid, Uuid, DateTime<Utc>);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT id, kind, number, partner_id, removed_by, deleted_at
+             FROM finance.contracts
+             WHERE company_id = $1 AND deleted_at >= $2 AND removed_by IS NOT NULL
+               AND removal_seen_at IS NULL
+             ORDER BY deleted_at DESC",
+        )
+        .bind(company_id)
+        .bind(since)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(
+                |(contract_id, kind, number, partner_id, removed_by, removed_at)| {
+                    Ok(Removal {
+                        contract_id,
+                        kind: kind.parse().map_err(|_| corrupt("contracts.kind"))?,
+                        number,
+                        partner_id,
+                        removed_by,
+                        removed_at,
+                    })
+                },
+            )
+            .collect()
     }
 
     async fn in_use(&self, company_id: Uuid, id: Uuid) -> Result<bool, RepositoryError> {

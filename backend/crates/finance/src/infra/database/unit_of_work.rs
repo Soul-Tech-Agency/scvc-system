@@ -36,6 +36,7 @@ use super::shortfall_charges;
 use super::title_repository::{TitleRow, assemble};
 use super::withholding_tax_repository::lock_tax;
 use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
+use crate::application::repositories::traits::unit_of_work::ContractMark;
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, PERIOD_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE,
     RecalculatedTax, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange, Stored,
@@ -2911,6 +2912,43 @@ impl PgUnitOfWork {
             .bind(change.hundredths)
             .execute(&mut *tx)
             .await?;
+            expect_one(updated.rows_affected(), "contracts")?;
+        }
+        for change in &changes.contract_marks {
+            let (sql, user, grams) = match change.mark {
+                ContractMark::RemovedBy(by) => (
+                    "UPDATE finance.contracts SET removed_by = $3 WHERE id = $1 AND company_id = $2",
+                    Some(by),
+                    None,
+                ),
+                ContractMark::RemovalSeen => (
+                    "UPDATE finance.contracts SET removal_seen_at = now()
+                     WHERE id = $1 AND company_id = $2",
+                    None,
+                    None,
+                ),
+                ContractMark::OverSeen(grams) => (
+                    "UPDATE finance.contracts SET over_seen_grams = $3
+                     WHERE id = $1 AND company_id = $2",
+                    None,
+                    Some(grams),
+                ),
+                ContractMark::OutsideSeen(grams) => (
+                    "UPDATE finance.contracts SET outside_seen_grams = $3
+                     WHERE id = $1 AND company_id = $2",
+                    None,
+                    Some(grams),
+                ),
+            };
+            let query = sqlx::query(sql)
+                .bind(change.contract_id)
+                .bind(change.company_id);
+            let query = match (user, grams) {
+                (Some(user), _) => query.bind(user),
+                (None, Some(grams)) => query.bind(grams),
+                (None, None) => query,
+            };
+            let updated = query.execute(&mut *tx).await?;
             expect_one(updated.rows_affected(), "contracts")?;
         }
         for reopening in &changes.reopenings {

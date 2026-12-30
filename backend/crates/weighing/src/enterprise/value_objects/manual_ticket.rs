@@ -5,9 +5,9 @@ use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
 
 use crate::enterprise::value_objects::plate::Plate;
+use crate::enterprise::value_objects::reason::REASON_MAX_CHARS;
 
 pub const MANUAL_REASON_OTHER_MIN_CHARS: usize = 10;
-pub const MANUAL_REASON_OTHER_MAX_CHARS: usize = 200;
 pub const MANUAL_GROSS_CONFIRM_FROM_KG: i32 = 60_000;
 pub const MANUAL_GROSS_MAX_KG: i32 = 100_000;
 pub const MANUAL_MAX_TRAILER_PLATES: usize = 5;
@@ -63,8 +63,8 @@ impl ManualReason {
         if count < MANUAL_REASON_OTHER_MIN_CHARS {
             return Err(invalid("reason_text", "Use pelo menos 10 caracteres."));
         }
-        if count > MANUAL_REASON_OTHER_MAX_CHARS {
-            return Err(invalid("reason_text", "Use no máximo 200 caracteres."));
+        if count > REASON_MAX_CHARS {
+            return Err(invalid("reason_text", "Use no máximo 10.000 caracteres."));
         }
         Ok(Self::Other(text.to_string()))
     }
@@ -355,18 +355,21 @@ mod tests {
     }
 
     #[test]
-    fn the_other_text_has_from_10_to_200_characters() {
+    fn the_other_text_has_from_10_to_10000_characters() {
         let short = "a".repeat(MANUAL_REASON_OTHER_MIN_CHARS - 1);
-        let long = "a".repeat(MANUAL_REASON_OTHER_MAX_CHARS + 1);
+        let long = "a".repeat(REASON_MAX_CHARS + 1);
         assert_eq!(
             field_of(ManualReason::parse(Some("other"), Some(&short)).unwrap_err()),
             ("reason_text", "Use pelo menos 10 caracteres.".to_string())
         );
         assert_eq!(
             field_of(ManualReason::parse(Some("other"), Some(&long)).unwrap_err()),
-            ("reason_text", "Use no máximo 200 caracteres.".to_string())
+            (
+                "reason_text",
+                "Use no máximo 10.000 caracteres.".to_string()
+            )
         );
-        for length in [MANUAL_REASON_OTHER_MIN_CHARS, MANUAL_REASON_OTHER_MAX_CHARS] {
+        for length in [MANUAL_REASON_OTHER_MIN_CHARS, REASON_MAX_CHARS] {
             let text = "a".repeat(length);
             assert_eq!(
                 ManualReason::parse(Some("other"), Some(&text)).unwrap(),
@@ -385,7 +388,7 @@ mod tests {
         let accented = "ç".repeat(MANUAL_REASON_OTHER_MIN_CHARS);
         assert!(accented.len() > MANUAL_REASON_OTHER_MIN_CHARS);
         assert!(ManualReason::parse(Some("other"), Some(&accented)).is_ok());
-        let accented_max = "ã".repeat(MANUAL_REASON_OTHER_MAX_CHARS);
+        let accented_max = "ã".repeat(REASON_MAX_CHARS);
         assert!(ManualReason::parse(Some("other"), Some(&accented_max)).is_ok());
     }
 

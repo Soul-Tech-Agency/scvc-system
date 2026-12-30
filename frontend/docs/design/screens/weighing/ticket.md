@@ -431,7 +431,7 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 | Loading | the breadcrumb and the title area at once; then the skeleton of the status block (a tall bar), of two `dl`s, and of the tables |
 | Loaded | as in the layout |
 | Waiting for the stock | the block with the transitional badge, the live refetch of 6.13, then the settled state; after 2 minutes: "O estoque ainda não respondeu. Isso pode levar alguns minutos." and "Atualizar" |
-| Not found (removed or another company's) | `Not found` state (6.7): "Registro não encontrado", button "Voltar para tickets" |
+| Not found (removed or another company's) | `Not found` state (6.7): "Registro não encontrado", button "Voltar para tickets", link "Ver tickets removidos" (the list with "Só removidos", every period) |
 | Error loading | `Alert` destructive with the API's message and "Tentar de novo" |
 | No permission | `ForbiddenState` |
 | Not available (farm) | `NotAvailableState` |

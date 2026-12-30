@@ -24,7 +24,7 @@ macro_rules! select_launches {
         "SELECT id, company_id, employee_id, due_month, reference_month, amount, due_on,
                 category_id, status, rejection_code, employee_payment_id, title_id, attempts,
                 last_requested_at, withdrawal_requested_at, pending_amount, amount_change_id,
-                worked_days, scheduled_amount, version, created_at
+                worked_days, pending_worked_days, scheduled_amount, version, created_at
          FROM staff.salary_launches"
     };
 }
@@ -49,6 +49,7 @@ struct LaunchRow {
     pending_amount: Option<i64>,
     amount_change_id: Option<Uuid>,
     worked_days: Option<i16>,
+    pending_worked_days: Option<i16>,
     scheduled_amount: Option<i64>,
     version: i64,
     created_at: DateTime<Utc>,
@@ -75,6 +76,7 @@ impl LaunchRow {
             pending_amount: self.pending_amount,
             amount_change_id: self.amount_change_id,
             worked_days: self.worked_days,
+            pending_worked_days: self.pending_worked_days,
             scheduled_amount: self.scheduled_amount,
             version: self.version,
             created_at: self.created_at,
@@ -192,7 +194,8 @@ async fn update_launch(
          SET amount = $3, due_on = $4, category_id = $5, status = $6, rejection_code = $7,
              employee_payment_id = $8, title_id = $9, attempts = $10, last_requested_at = $11,
              withdrawal_requested_at = $12, pending_amount = $14, amount_change_id = $15,
-             worked_days = $16, scheduled_amount = $17, version = version + 1
+             worked_days = $16, scheduled_amount = $17, pending_worked_days = $18,
+             version = version + 1
          WHERE id = $1 AND company_id = $2 AND version = $13",
     )
     .bind(launch.id())
@@ -212,6 +215,7 @@ async fn update_launch(
     .bind(launch.amount_change_id())
     .bind(launch.worked_days())
     .bind(launch.scheduled_amount())
+    .bind(launch.pending_worked_days())
     .execute(&mut *conn)
     .await?;
     if updated.rows_affected() != 1 {

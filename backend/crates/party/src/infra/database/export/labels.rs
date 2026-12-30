@@ -7,7 +7,7 @@ use crate::enterprise::value_objects::payment_account::bank_account::BankAccount
 use crate::enterprise::value_objects::payment_account::method::PaymentMethod;
 use crate::enterprise::value_objects::payment_account::pix_key::PixKeyType;
 
-const RESOURCES: [(&str, &str); 38] = [
+const RESOURCES: [(&str, &str); 39] = [
     ("company", "Dados da companhia"),
     ("member", "Membros"),
     ("partner", "Parceiros"),
@@ -19,6 +19,7 @@ const RESOURCES: [(&str, &str); 38] = [
     ("product", "Produtos"),
     ("harvest", "Safras"),
     ("movement", "Movimentos"),
+    ("stock_entry_exit", "Entradas e saídas de estoque"),
     ("stock_balance", "Saldos de estoque"),
     ("request_record", "Registros de requisições"),
     ("change_record", "Registros de alterações"),

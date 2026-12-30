@@ -22,10 +22,9 @@ import {
   MANUAL_REASON_OTHER_MIN,
   MANUAL_SOURCE_DOCUMENT_COUNTER_FROM,
   MANUAL_SOURCE_DOCUMENT_MAX,
-  MANUAL_TEXT_MAX,
 } from "../lib/manual-limits";
+import { TEXT_MAX_LENGTH, TEXT_TOO_LONG } from "../lib/text-limits";
 
-export const MANUAL_REASON_OTHER_MAX = MANUAL_TEXT_MAX;
 export const MAX_TRAILER_PLATES = MANUAL_MAX_TRAILER_PLATES;
 export const OWN_STOCK = MANUAL_OWN_STOCK;
 export {
@@ -56,7 +55,7 @@ export const MANUAL_MESSAGES = {
   reason: "Escolha o motivo.",
   reasonText: "Explique o motivo.",
   reasonTextShort: "Use pelo menos 10 caracteres.",
-  reasonTextLong: MANUAL_LIMIT_MESSAGES.textLong,
+  reasonTextLong: TEXT_TOO_LONG,
   reasonTextControl: "O motivo não pode ter quebra de linha nem caracteres de controle.",
   sourceDocumentLong: MANUAL_LIMIT_MESSAGES.sourceDocumentLong,
   missingRecord: "Algum cadastro deixou de existir: o produto, um parceiro ou a safra. Escolha de novo.",
@@ -194,7 +193,7 @@ export function reasonTextIssue(text: string): string | null {
   if (CONTROL.test(trimmed)) return MANUAL_MESSAGES.reasonTextControl;
   const length = textLength(trimmed);
   if (length < MANUAL_REASON_OTHER_MIN) return MANUAL_MESSAGES.reasonTextShort;
-  if (length > MANUAL_REASON_OTHER_MAX) return MANUAL_MESSAGES.reasonTextLong;
+  if (length > TEXT_MAX_LENGTH) return MANUAL_MESSAGES.reasonTextLong;
   return null;
 }
 

@@ -166,6 +166,8 @@ pub struct Movement {
     /// travels in `MovementRegistered` and in the audit, and `finance` keeps it
     /// on the sale. Never stored here, so `None` on a restored movement.
     price_per_sack: Option<i64>,
+    /// Grain given from one partner to another without money, apart from an ordinary correction.
+    without_charge: bool,
 }
 
 fn invalid(field: &'static str, message: &str) -> DomainError {
@@ -195,6 +197,7 @@ impl Movement {
             reversed_origin: None,
             within_balance: false,
             price_per_sack: None,
+            without_charge: false,
         };
         movement.check()?;
         if movement.occurred_at > movement.created_at {
@@ -222,6 +225,7 @@ impl Movement {
             reversed_origin: None,
             within_balance: false,
             price_per_sack: None,
+            without_charge: false,
         };
         movement.check()?;
         if !movement.costs_are_known() {
@@ -330,6 +334,27 @@ impl Movement {
 
     pub fn transfer_purpose(&self) -> Option<TransferPurpose> {
         self.transfer_purpose
+    }
+
+    pub fn giving_without_charge(self) -> Result<Self, DomainError> {
+        let between_partners = self.transfer_purpose == Some(TransferPurpose::Correction)
+            && self.lines.iter().all(|line| line.owner_id.is_some())
+            && self.lines[0].owner_id != self.lines[1].owner_id
+            && self.lines[0].harvest_id == self.lines[1].harvest_id;
+        if !between_partners {
+            return Err(invalid(
+                "without_charge",
+                "Uma transferência sem cobrança vai de um parceiro para outro, na mesma safra.",
+            ));
+        }
+        Ok(Self {
+            without_charge: true,
+            ..self
+        })
+    }
+
+    pub fn is_without_charge(&self) -> bool {
+        self.without_charge
     }
 
     pub fn selling_at(self, price_per_sack: i64) -> Result<Self, DomainError> {

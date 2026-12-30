@@ -1224,6 +1224,22 @@ impl GuideRepository for FakeStore {
             .cloned())
     }
 
+    async fn linked_titles(
+        &self,
+        company_id: Uuid,
+        title_ids: &[Uuid],
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        Ok(self
+            .guides
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|guide| guide.company_id() == company_id && guide.is_live())
+            .flat_map(|guide| guide.titles().iter().map(|title| title.title_id))
+            .filter(|title_id| title_ids.contains(title_id))
+            .collect())
+    }
+
     async fn add(&self, guide: &Guide, action: &ActionPerformed) -> Result<(), RepositoryError> {
         let mut guides = self.guides.lock().unwrap();
         let taken = guides

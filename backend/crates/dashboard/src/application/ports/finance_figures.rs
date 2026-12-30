@@ -313,11 +313,12 @@ pub trait FinanceFigures: Send {
         window: MonthWindow,
     ) -> Result<Vec<MonthAmount>, UseCaseError>;
 
-    /// The cents of the expenses of each plantio that has one.
+    /// The cents of the expenses of each plantio that has one; the payroll ones only `with_payroll`.
     async fn planting_expenses(
         &mut self,
         call: SourceCall,
         planting_ids: &[Uuid],
+        with_payroll: bool,
     ) -> Result<HashMap<Uuid, i128>, UseCaseError>;
 
     async fn withdrawn_by_month(

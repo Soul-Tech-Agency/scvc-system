@@ -74,16 +74,12 @@ impl ReopenContractUseCase {
             }
             let mut after = contract_json(&contract);
             after["reopen_reason"] = json!(reason.as_str());
-            let action = ActionPerformed::new(
-                actor,
-                "finance.contract.reopen",
-                "contract",
-                contract.id(),
-            )
-            .before(before)
-            .after(after)
-            .personal_fields(["/notes", "/reopen_reason"])
-            .subject_ids([contract.partner_id()]);
+            let action =
+                ActionPerformed::new(actor, "finance.contract.reopen", "contract", contract.id())
+                    .before(before)
+                    .after(after)
+                    .personal_fields(["/notes", "/reopen_reason"])
+                    .subject_ids([contract.partner_id()]);
             let mut changes = Changes::audited(action);
             if let Some(mut title) = title {
                 title.remove();

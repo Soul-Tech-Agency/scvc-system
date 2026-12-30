@@ -773,15 +773,9 @@ mod tests {
             .rev()
             .map(|fixation| {
                 let due_on = sale.sold_on();
-                let title = fixation_title(
-                    fixation,
-                    &contract,
-                    None,
-                    Uuid::now_v7(),
-                    due_on,
-                    2_600_000,
-                )
-                .unwrap();
+                let title =
+                    fixation_title(fixation, &contract, None, Uuid::now_v7(), due_on, 2_600_000)
+                        .unwrap();
                 (fixation.id(), (title, due_on))
             })
             .collect();

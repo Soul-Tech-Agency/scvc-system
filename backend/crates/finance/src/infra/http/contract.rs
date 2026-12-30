@@ -22,13 +22,16 @@ use crate::application::usecases::contract::list::{ListContractsRequest, ListCon
 use crate::application::usecases::contract::next_number::{
     NextContractNumberRequest, NextContractNumberUseCase,
 };
+use crate::application::usecases::contract::notices::{ContractNotice, ContractNoticesUseCase};
 use crate::application::usecases::contract::register::{
     RegisterContractRequest, RegisterContractUseCase,
 };
 use crate::application::usecases::contract::remove::{
     RemoveContractRequest, RemoveContractUseCase,
 };
-use crate::application::usecases::contract::reopen::{ReopenContractRequest, ReopenContractUseCase};
+use crate::application::usecases::contract::reopen::{
+    ReopenContractRequest, ReopenContractUseCase,
+};
 use crate::application::usecases::contract::tolerate::{
     SetTolerancePercentRequest, SetTolerancePercentUseCase, TolerateContractRequest,
     TolerateContractUseCase,
@@ -744,6 +747,130 @@ pub async fn list(
             .map(|view| ContractData::listed(view, &response.labels))
             .collect(),
         meta: response.meta,
+    }))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractNoticeData {
+    contract_id: Uuid,
+    /// `over`, `outside_period`, or `removed`.
+    kind: String,
+    contract_kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    partner_name: Option<String>,
+    /// Grams above the contract or outside its period; absent for a removal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quantity: Option<i64>,
+    /// The last load, or the removal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    on: Option<NaiveDate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    removed_by_name: Option<String>,
+}
+
+impl ContractNoticeData {
+    fn new(notice: ContractNotice, labels: &Labels) -> Self {
+        Self {
+            contract_id: notice.contract_id,
+            kind: notice.kind.as_str().to_string(),
+            contract_kind: notice.contract_kind.as_str().to_string(),
+            number: notice.number,
+            partner_name: labels.partner(notice.partner_id).map(str::to_string),
+            quantity: notice.quantity,
+            on: notice.on,
+            removed_by_name: notice
+                .removed_by
+                .and_then(|id| labels.member(id))
+                .map(str::to_string),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractNoticeListBody {
+    data: Vec<ContractNoticeData>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContractNoticeBody {
+    kind: String,
+    /// Grams on the notice the person saw; required for `over` and `outside_period`.
+    quantity: Option<i64>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractNoticeSeenBody {
+    data: ContractNoticeSeenData,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ContractNoticeSeenData {
+    seen: bool,
+}
+
+#[utoipa::path(
+    get,
+    path = "/contracts/notices",
+    operation_id = "finance_contract_notice_list",
+    tag = "finance",
+    security(("session" = [])),
+    responses(
+        (status = 200, description = "Loads above an open contract or outside its delivery period, and contracts removed in the last 30 days, not marked as seen", body = ContractNoticeListBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `contract:read` (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn notices(
+    State(finance): FinanceState,
+    actor: Actor,
+) -> Result<Json<ContractNoticeListBody>, UseCaseError> {
+    let response = ContractNoticesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .list(&actor)
+        .await?;
+    let labels = response.labels;
+    Ok(Json(ContractNoticeListBody {
+        data: response
+            .data
+            .into_iter()
+            .map(|notice| ContractNoticeData::new(notice, &labels))
+            .collect(),
+    }))
+}
+
+#[utoipa::path(
+    post,
+    path = "/contracts/{id}/notice-seen",
+    operation_id = "finance_contract_notice_seen",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The contract's id")),
+    request_body = ContractNoticeBody,
+    responses(
+        (status = 200, description = "The notice leaves the bell until its quantity changes", body = ContractNoticeSeenBody),
+        (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `contract:update` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "Not answered today: a notice that is gone answers 200", body = ErrorBody),
+        (status = 422, description = "A `kind` other than `over`, `outside_period`, or `removed` (`invalid`, `kind`), or no `quantity` above 0 for the first two (`invalid`, `quantity`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn notice_seen(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ContractNoticeBody>,
+) -> Result<Json<ContractNoticeSeenBody>, UseCaseError> {
+    ContractNoticesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .seen(&actor, id, &body.kind, body.quantity)
+        .await?;
+    Ok(Json(ContractNoticeSeenBody {
+        data: ContractNoticeSeenData { seen: true },
     }))
 }
 

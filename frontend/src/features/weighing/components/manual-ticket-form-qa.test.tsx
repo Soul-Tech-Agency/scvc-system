@@ -135,16 +135,16 @@ describe("ManualTicketPage QA", () => {
       expect(await screen.findByText("Use pelo menos 10 caracteres.")).toBeInTheDocument();
     });
 
-    it("accepts 200 characters and refuses 201 with the counter showing the excess", async () => {
+    it("shows no limit until 10.000 characters are passed", async () => {
       renderManual(<ManualTicketPage />);
       await toStepThree();
       await fillStepThree("Outro");
       const text = await screen.findByRole("textbox", { name: "Explique o motivo" });
       await userEvent.click(text);
-      await userEvent.paste("a".repeat(201));
-      expect(screen.getByText("201/200")).toBeInTheDocument();
+      await userEvent.paste("a".repeat(10_001));
+      expect(screen.queryByText(/\/10\.?000/)).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
-      expect(await screen.findByText("Use no máximo 200 caracteres.")).toBeInTheDocument();
+      expect(await screen.findByText("Use no máximo 10.000 caracteres.")).toBeInTheDocument();
       await userEvent.keyboard("{Backspace}");
       await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
       await stepHeading("Transporte e partes (opcional)");

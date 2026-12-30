@@ -523,7 +523,7 @@ async fn qa_s2_d51_the_preview_lists_every_taking_line_in_item_order(pool: PgPoo
     let movements = json!([
         adjust(Some(&b), "decrease", 1_000),
         adjust(Some(&a), "increase", 2_000),
-        { "kind": "transfer", "transfer_purpose": "correction", "confirm_negative_balance": true, "lines": [line(Some(&a), 4_000), line(None, 4_000)] },
+        { "kind": "transfer", "transfer_purpose": "correction", "reason": "Acerto", "confirm_negative_balance": true, "lines": [line(Some(&a), 4_000), line(None, 4_000)] },
         adjust(Some(&a), "decrease", 4_000),
         adjust(None, "decrease", 1_000),
     ]);

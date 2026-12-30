@@ -55,7 +55,7 @@ Components: `Dialog`/`Sheet`, `FieldSet` with `RadioGroup` (bordered options), `
 | Field | Type | Required | Default | Message | API |
 |---|---|---|---|---|---|
 | Em qual saída esta carga já saiu? | `RadioGroup` | yes | none, also with a single option | "Escolha a saída já lançada desta carga." | `covered_by`, `covered_by_id` |
-| Motivo | `Textarea`, 3 to 500 | yes | empty | "Escreva o motivo (pelo menos 3 letras)." · "Use no máximo 500 caracteres." | `reason` |
+| Motivo | `Textarea`, at least 3, no counter: the limit is never shown until it is reached | yes | empty | "Escreva o motivo (pelo menos 3 letras)." · "Use no máximo 10.000 caracteres." | `reason` |
 | Entendi e quero continuar | `Checkbox` | only with a difference | unchecked; unchecks when the option or the difference changes | "Marque para continuar." | `confirmed_difference_kg`: exactly the `difference_kg` the API gave, unrounded, with its sign; not sent without a difference |
 
 **An option** (`GET /tickets/{id}/covering-exits`, in the API's order):

@@ -578,7 +578,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     href: "/folha/encargos",
     icon: Receipt,
     kinds: EVERY_KIND,
-    requires: "payroll:read",
+    requires: ["payroll:read", "payroll_guide:manage"],
   },
   {
     group: "payroll",

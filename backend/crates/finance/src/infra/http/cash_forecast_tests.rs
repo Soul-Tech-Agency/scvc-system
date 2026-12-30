@@ -185,6 +185,50 @@ async fn the_bill_of_an_undone_operation_is_told_apart_and_a_reversed_one_is_gon
 }
 
 #[sqlx::test(migrations = false)]
+async fn what_is_left_of_the_freight_of_an_undone_purchase_is_told_apart(pool: PgPool) {
+    let api = api(&pool).await;
+    let cash = api.cash_with(100_000).await;
+    let fuel = api.category("Combustível").await;
+    let purchase = api
+        .created(
+            "/input-purchases",
+            json!({
+                "supplier_id": api.supplier, "purchased_on": today(), "category_id": fuel,
+                "items": [{ "product_id": api.diesel, "quantity": 1_000, "cost": 50_000 }],
+                "installments": [{ "due_on": on(5), "amount": 50_000 }],
+                "freight": { "value": 10_000, "carrier_id": api.carrier, "due_on": on(5) }
+            }),
+        )
+        .await;
+    let freight = purchase["freight_id"].as_str().unwrap();
+    let title = api
+        .ok(
+            Method::GET,
+            &format!("/titles?origin=freight&origin_id={freight}"),
+            None,
+        )
+        .await["data"][0]
+        .clone();
+    api.pays(&title, 1, &cash, 4_000).await;
+    let standing = api.forecast(None, 30).await;
+
+    api.deliver(&MovementRegistered {
+        category: "fuel".to_string(),
+        product_id: api.diesel,
+        input_purchase_id: Some(Uuid::parse_str(&id(&purchase)).unwrap()),
+        ..api.movement(MovementKind::Reversal, None, vec![])
+    })
+    .await;
+    let undone = api.forecast(None, 30).await;
+
+    assert_eq!(standing["undone"], amounts(0, 0));
+    assert_eq!(standing["lines"][0]["payable"], 56_000);
+    assert_eq!(undone["undone"], amounts(0, 6_000));
+    assert_eq!(undone["overdue"], amounts(0, 0));
+    assert_eq!(undone["lines"], json!([]));
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_payroll_is_left_out_and_said_to_who_may_not_see_it(pool: PgPool) {
     let api = api(&pool).await;
     api.cash_with(100_000).await;

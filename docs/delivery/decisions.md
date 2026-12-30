@@ -1674,7 +1674,7 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 
 "Não quero mais que exista." Nothing deleted or changed at the scale is reversed, applied, reposted or paired without a person, whatever a scale's stored setting says; everything goes to "Para revisar", with what the ticket is linked to (BAL-32, BAL-36). A remade ticket is only suggested (BAL-41). The daily summary and the cap notice are no longer sent. Kept: plate, driver and carrier on a posted ticket are filled in without review (2026-12-03). Replaces the automatic parts of the decisions of 2026-12-03 (AC-62, AC-67, AC-72, AC-75 to AC-78, AC-21 to AC-27). No stored data changes. Rules: `backend/crates/weighing/docs/scale-removals.md`.
 
-**What it covers (review of 2026-12-29, BAL-32 and BAL-35).** A change at the scale that moves the stock waits for "Aceitar" on every ticket ever posted, also when reversed or kept since, and on a swap between "avulso" and "com produtor". A ticket never posted keeps taking the scale's version by itself. The producer's purchases are not in the links: `finance` does not tie a purchase to a ticket.
+**What it covers (review of 2026-12-29, BAL-32 and BAL-35).** A change at the scale that moves the stock waits for "Aceitar" on every ticket ever posted, also when reversed or kept since, and on a swap between "avulso" and "com produtor". A ticket never posted keeps taking the scale's version by itself, unless a person corrected it by hand: then it waits too (BAL-33). The producer's purchases are not in the links: `finance` does not tie a purchase to a ticket.
 
 **The decision on a change (user, 2026-12-29).** "Aceitar" and "Manter como está" on deletions and changes alike; a change asks for a reason too, and the history shows who, when and why. Changes decided before show no reason.
 
@@ -1699,6 +1699,12 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Without `input_purchase:read`, only whether there is one** (security review, 2026-12-29): no count, so nobody learns supplier by supplier what the company buys.
 - Canonical doc: `backend/crates/finance/docs/planting-expenses.md`.
 
+## 2026-12-29: general expenses and what was used outside the talhões (FAZ-P3)
+
+- **On lines of their own.** The comparison of the safra shows the products used outside the talhões and the general expenses of the period, and they enter neither the cost per area nor the cost per saca.
+- **Payroll never shows to who cannot read it**, not by subtraction either: without `payroll:read` it is out of the plantio's costs, of the comparison and of the dashboard's cost per hectare before any sum, with a notice. The general expenses never have it.
+- Canonical docs: `backend/crates/farming/docs/costs-and-yield.md`, `backend/crates/finance/docs/planting-expenses.md`.
+
 ## 2026-12-29: the freight of an input purchase is part of its cost (FAZ-27, FAZ-P4)
 
 - **Shared by value.** The freight of a purchase, in the same nota or of a carrier, is divided among its products by value and enters the stock's cost; the last cents go to the largest item.
@@ -1712,3 +1718,10 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Heavy load.** From 60 to 100 tonnes of peso líquido, the person confirms; above 100 it stays refused. Confirms the answer of 2026-12-03.
 - **Existing colheitas don't change**, and nothing already saved is checked.
 - Canonical doc: `backend/crates/farming/docs/harvest-records.md` (Confirmations).
+
+## 2026-12-29: who registers a loss, an adjustment and a correction (EST-P2, EST-P8, user)
+
+- **Their own permission.** `movement:create` keeps its code and reach and implies the new `stock_entry_exit:create` (entries, exits, sales by transfer, other companies), so no saved permission changes and nobody loses it on the day of the release: the owner separates a person by swapping one for the other.
+- **Between a partner and the company** a correction is only for the owner, with a reason.
+- **The owner is told in the bell**, never by e-mail or WhatsApp.
+- Canonical doc: `backend/crates/inventory/docs/movements.md` (Who registers what).

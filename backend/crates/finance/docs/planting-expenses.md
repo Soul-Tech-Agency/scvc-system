@@ -27,7 +27,19 @@ A product bought as an input purchase enters a plantio's cost when it is applied
 
 ## Public query
 
-`find_planting_expenses(company_id, planting_ids)` (see Public queries in `docs/integration.md`): for each plantio, its titles not removed (`kind` `title`, `id`, `description`, `category_name`, `date` = the first installment's due date, `amount` = the title's total, `category_name` = its category's name, removed or not) and its manual lançamentos not removed (`kind` `transaction`, `id`, `description`, `category_name`, `date` = `occurred_on`, `amount`). Each live refund on a card is a line of its own, `kind` `transaction`, with `amount` below zero; one of a payment with another company's card has no transaction here, so its `id` is the refund's and its `description` is "Reembolso no cartão".
+`find_planting_expenses(company_id, planting_ids)` (see Public queries in `docs/integration.md`): for each plantio, its titles not removed (`kind` `title`, `id`, `description`, `category_name`, `date` = the first installment's due date, `amount` = the title's total, `category_name` = its category's name, removed or not) and its manual lançamentos not removed (`kind` `transaction`, `id`, `description`, `category_name`, `date` = `occurred_on`, `amount`). Each live refund on a card is a line of its own, `kind` `transaction`, with `amount` below zero; one of a payment with another company's card has no transaction here, so its `id` is the refund's and its `description` is "Reembolso no cartão". `payroll` is true for a title or a refund of an employee's payment and for any expense in a payroll category; who shows them checks `payroll:read`.
+
+## General expenses (user, 2026-12-29)
+
+`find_general_expenses(company_id, from, to)` sums what the company spent in the period that belongs to no plantio: the installments of payables by due date, paid or not, and the manual outgoing lançamentos by their date, less the live refunds on a card by theirs. Only expense categories count. It leaves out:
+
+- payroll, for everyone;
+- grain purchases, withheld taxes and the inter-company categories, as the expense report does;
+- the payables of input purchases and of their carrier's freight, whose products are in the stock's cost;
+- payables marked as a partner's personal expense, removed ones, and those reversed by an offset;
+- transfers between accounts.
+
+A loan installment or a partner's withdrawal typed as an ordinary expense, without that mark, can't be told apart and counts.
 
 ## Audit
 

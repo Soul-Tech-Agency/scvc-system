@@ -126,6 +126,7 @@ export function somePlantingCosts(overrides: Partial<PlantingCostsData> = {}): P
       },
     ],
     expenses_total: 1_200_000,
+    payroll_hidden: false,
     total: 1_250_000,
     cost_per_hectare: 5_165,
     cost_per_alqueire_paulista: 12_500,
@@ -241,6 +242,10 @@ export function aComparison(overrides: Partial<HarvestComparisonData> = {}): Har
       cost_per_alqueire_paulista: 652_314,
       cost_per_alqueire_mineiro: 1_304_628,
     },
+    applications_total: 50_000,
+    used_outside_fields: 7_000,
+    general_expenses: 23_000,
+    payroll_hidden: false,
     ...overrides,
   };
 }

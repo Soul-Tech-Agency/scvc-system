@@ -51,6 +51,14 @@ jobs:
       - name: Typecheck
         working-directory: frontend
         run: pnpm typecheck
+      - name: Install the packages
+        if: always()
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck with the committed types
+        if: always()
+        working-directory: frontend
+        run: pnpm typecheck
       - name: Lint
         if: always()
         working-directory: frontend
@@ -66,4 +74,4 @@ jobs:
       - name: Clippy with the tests
         if: always()
         working-directory: backend
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings

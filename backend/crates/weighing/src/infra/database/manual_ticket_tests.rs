@@ -296,7 +296,7 @@ async fn the_manual_tickets_table_refuses_rows_out_of_shape(pool: PgPool) {
         "manual_tickets_reason_text_check"
     );
     assert_eq!(
-        insert(9, "other", Some("a".repeat(201)), None, None).await,
+        insert(9, "other", Some("a".repeat(10_001)), None, None).await,
         "manual_tickets_reason_text_length_check"
     );
     assert_eq!(

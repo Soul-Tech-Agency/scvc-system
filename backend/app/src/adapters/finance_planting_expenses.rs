@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use shared_kernel::UseCaseError;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -32,9 +33,19 @@ impl farming::FinanceDirectory for FinancePlantingExpenses {
                     category_name: expense.category_name,
                     date: expense.date,
                     amount: expense.amount,
+                    payroll: expense.payroll,
                 })
                 .collect(),
         )
+    }
+
+    async fn general_expenses(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<i64, UseCaseError> {
+        Ok(finance::find_general_expenses(&self.pool, company_id, from, to).await?)
     }
 }
 

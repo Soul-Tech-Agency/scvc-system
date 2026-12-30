@@ -1,4 +1,4 @@
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use shared_kernel::DomainError;
 use shared_kernel::value_objects::PartnerType;
 use uuid::Uuid;
@@ -14,7 +14,8 @@ use crate::enterprise::value_objects::weights::moment;
 
 /// How long a change may stay `open` before it is counted and listed with the ones in review.
 /// `ticket_repository.rs` says the same in SQL.
-pub const OPEN_LIMIT: Duration = Duration::minutes(10);
+#[cfg(test)]
+pub const OPEN_LIMIT: chrono::Duration = chrono::Duration::minutes(10);
 
 const NOT_IN_REVIEW: &str = "Este ticket não tem alteração da balança para revisar.";
 
@@ -271,6 +272,7 @@ impl ScaleChange {
 
     /// In review, or `open` for longer than the job needs: a person must see it, even if it can
     /// only be decided once in review.
+    #[cfg(test)]
     pub fn shows_in_review(&self, now: DateTime<Utc>) -> bool {
         match self.status {
             ScaleChangeStatus::InReview => true,
@@ -545,6 +547,7 @@ impl ScaleChange {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Duration;
 
     fn weight(before: i32, after: i32) -> FieldChange {
         FieldChange::new(

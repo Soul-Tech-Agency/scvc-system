@@ -26,7 +26,7 @@ describe("CloseContractDialog", () => {
     const dialog = await openDialog(target);
 
     expect(dialog).toHaveTextContent("Faltaram 300,00 sc.");
-    expect(dialog).toHaveTextContent("Esta ação não pode ser desfeita.");
+    expect(dialog).toHaveTextContent("O dono pode reabrir o contrato depois, com motivo.");
     expect(dialog).toHaveAccessibleDescription(/Faltaram 300,00/);
     expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual([
       "Cancelar",

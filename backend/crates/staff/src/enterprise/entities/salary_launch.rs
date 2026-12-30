@@ -119,6 +119,9 @@ pub struct SalaryLaunch {
     /// The days of the reference month it pays; `None` on a month launched before the
     /// proportional admission month, which keeps the full amount (FOL F2).
     worked_days: Option<i16>,
+    /// The recounted days, which become `worked_days` only with the amount that pays them
+    /// (FOL F2).
+    pending_worked_days: Option<i16>,
     /// What the salary gives for a month whose amount was edited by hand; a raise updates it
     /// and leaves the amount. `None`: not edited (FOL F2).
     scheduled_amount: Option<i64>,
@@ -145,6 +148,7 @@ pub struct SalaryLaunchRecord {
     pub pending_amount: Option<i64>,
     pub amount_change_id: Option<Uuid>,
     pub worked_days: Option<i16>,
+    pub pending_worked_days: Option<i16>,
     pub scheduled_amount: Option<i64>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
@@ -198,6 +202,7 @@ impl SalaryLaunch {
             pending_amount: None,
             amount_change_id: None,
             worked_days: None,
+            pending_worked_days: None,
             scheduled_amount: None,
             version: 1,
             created_at: now,
@@ -246,6 +251,7 @@ impl SalaryLaunch {
             pending_amount: record.pending_amount,
             amount_change_id: record.amount_change_id,
             worked_days: record.worked_days,
+            pending_worked_days: record.pending_worked_days,
             scheduled_amount: record.scheduled_amount,
             version: record.version,
             created_at: record.created_at,
@@ -328,14 +334,41 @@ impl SalaryLaunch {
         }
     }
 
-    /// The admission was corrected: `false` when the days are the same, or on a month
-    /// launched before they were kept.
+    pub fn pending_worked_days(&self) -> Option<i16> {
+        self.pending_worked_days
+    }
+
+    /// The days the next amount of the month pays: the recounted ones, else the current.
+    pub fn days_to_pay(&self) -> Option<i16> {
+        self.pending_worked_days.or(self.worked_days)
+    }
+
+    /// The admission or the termination changed the days: they wait for the new amount.
+    /// `false` when they are the same, on a month launched before they were kept, or on one
+    /// whose amount can't change anymore.
     pub fn recount_days(&mut self, days: i16) -> bool {
-        if self.worked_days.is_none_or(|current| current == days) {
+        if !matches!(
+            self.status,
+            SalaryLaunchStatus::Requested
+                | SalaryLaunchStatus::Launched
+                | SalaryLaunchStatus::Rejected
+        ) || self.days_to_pay().is_none_or(|current| current == days)
+        {
             return false;
         }
-        self.worked_days = Some(days);
+        self.pending_worked_days = Some(days);
         true
+    }
+
+    fn take_pending_days(&mut self) {
+        self.worked_days = self.days_to_pay();
+        self.pending_worked_days = None;
+    }
+
+    /// A month launched before the days were kept.
+    #[cfg(test)]
+    pub fn without_days(&mut self) {
+        self.worked_days = None;
     }
 
     pub fn scheduled_amount(&self) -> Option<i64> {
@@ -373,6 +406,7 @@ impl SalaryLaunch {
             return false;
         }
         self.scheduled_amount = Some(amount);
+        self.take_pending_days();
         if self.pending_amount.is_none() {
             self.forget_matching_edit();
         }
@@ -454,6 +488,7 @@ impl SalaryLaunch {
             SalaryLaunchStatus::Rejected => {
                 self.status = SalaryLaunchStatus::Requested;
                 self.amount = terms.amount();
+                self.take_pending_days();
                 self.category_id = terms.category_id();
                 self.due_on = due_on;
             }
@@ -520,9 +555,11 @@ impl SalaryLaunch {
     /// and payable to `amount`. Only a `launched` row changes; a second request replaces the
     /// first (its answer is then ignored by `change_id`). `false` when nothing needs asking.
     pub fn request_amount_change(&mut self, amount: i64, change_id: Uuid) -> bool {
-        if self.status != SalaryLaunchStatus::Launched
-            || (self.amount == amount && self.pending_amount.is_none())
-        {
+        if self.status != SalaryLaunchStatus::Launched {
+            return false;
+        }
+        if self.amount == amount && self.pending_amount.is_none() {
+            self.take_pending_days();
             return false;
         }
         self.pending_amount = Some(amount);
@@ -536,6 +573,7 @@ impl SalaryLaunch {
         match (self.amount_change_id, self.pending_amount) {
             (Some(id), Some(amount)) if id == change_id => {
                 self.amount = amount;
+                self.take_pending_days();
                 self.pending_amount = None;
                 self.amount_change_id = None;
                 self.forget_matching_edit();
@@ -561,10 +599,11 @@ impl SalaryLaunch {
         Some(target)
     }
 
-    /// Finance refused the change: the amount stays, the pending change goes.
+    /// Finance refused the change: the amount and the days stay, the pending change goes.
     pub fn amount_change_refused(&mut self, change_id: Uuid) -> bool {
         if self.amount_change_id == Some(change_id) {
             self.pending_amount = None;
+            self.pending_worked_days = None;
             self.amount_change_id = None;
             self.forget_matching_edit();
             true
@@ -588,6 +627,7 @@ impl SalaryLaunch {
                 self.status = SalaryLaunchStatus::Withdrawn;
                 self.withdrawal_requested_at = None;
                 self.pending_amount = None;
+                self.pending_worked_days = None;
                 self.amount_change_id = None;
                 true
             }
@@ -698,6 +738,73 @@ mod tests {
         assert!(row.amount_changed(back));
         assert_eq!((row.amount(), row.scheduled_amount()), (270_000, None));
         assert!(!row.reschedule(300_000));
+    }
+
+    #[test]
+    fn recounted_days_wait_for_the_amount_that_pays_them() {
+        let days = |row: &SalaryLaunch| (row.worked_days(), row.pending_worked_days());
+        let recounted = || {
+            let mut row = launched().paying_days(11);
+            let change = Uuid::now_v7();
+            assert!(row.recount_days(15));
+            assert!(row.request_amount_change(150_000, change));
+            assert_eq!(days(&row), (Some(11), Some(15)));
+            (row, change)
+        };
+
+        let (mut accepted, change) = recounted();
+        assert!(!accepted.recount_days(15));
+        assert!(accepted.amount_changed(change));
+        assert_eq!(
+            (accepted.amount(), days(&accepted)),
+            (150_000, (Some(15), None))
+        );
+
+        let (mut refused, change) = recounted();
+        assert!(refused.amount_change_refused(change));
+        assert_eq!(
+            (refused.amount(), days(&refused)),
+            (250_000, (Some(11), None))
+        );
+        assert!(refused.recount_days(15), "asked again by a later save");
+
+        let mut same_amount = launched().paying_days(11);
+        same_amount.recount_days(15);
+        assert!(!same_amount.request_amount_change(250_000, Uuid::now_v7()));
+        assert_eq!(days(&same_amount), (Some(15), None));
+    }
+
+    #[test]
+    fn an_edited_month_takes_the_recounted_days_with_what_the_salary_gives() {
+        let mut row = launched().paying_days(11);
+        let change = Uuid::now_v7();
+        row.edit_amount(200_000, 250_000, change).unwrap();
+        row.amount_changed(change);
+
+        row.recount_days(15);
+        assert!(row.reschedule(340_000));
+
+        assert_eq!(
+            (row.worked_days(), row.pending_worked_days()),
+            (Some(15), None)
+        );
+        assert_eq!(
+            (row.amount(), row.scheduled_amount()),
+            (200_000, Some(340_000))
+        );
+    }
+
+    #[test]
+    fn a_month_whose_amount_cannot_change_is_not_recounted() {
+        let mut kept = launched().paying_days(11);
+        kept.withdraw(Utc::now());
+        assert!(!kept.recount_days(15));
+        kept.cancel_refused();
+        assert!(!kept.recount_days(15));
+        assert!(
+            !launched().recount_days(15),
+            "launched before the days were kept"
+        );
     }
 
     #[test]

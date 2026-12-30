@@ -337,13 +337,12 @@ describe("TicketCorrectionPage fields and messages", () => {
     await waitFor(() => expect(bodies).toEqual([{ second_weighing_at: "2026-10-14T09:20:00-03:00", reason: "Hora errada" }]));
   });
 
-  it("counts the reason without the spaces at the ends and shows the counter", async () => {
+  it("shows no counter under the reason", async () => {
     open(free());
     await ready();
 
-    expect(screen.getByText("0/500")).toBeInTheDocument();
     await typeReason("  abc  ");
-    expect(screen.getByText("3/500")).toBeInTheDocument();
+    expect(screen.queryByText(/\/500/)).not.toBeInTheDocument();
   });
 
   it("refuses a reason over 500 characters", async () => {
@@ -357,7 +356,6 @@ describe("TicketCorrectionPage fields and messages", () => {
     await save();
 
     expect(await screen.findByText("Use no máximo 500 caracteres.")).toBeInTheDocument();
-    expect(screen.getByText("501/500")).toBeInTheDocument();
   });
 
   it("does not send the plate when only its case or hyphens differ, and clears it with null", async () => {

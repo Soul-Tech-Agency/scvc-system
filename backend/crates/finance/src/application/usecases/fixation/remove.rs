@@ -10,10 +10,13 @@ use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::reopen_reason::ReopenReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct RemoveFixationRequest {
     pub id: Uuid,
+    /// Why, 10 to 200 characters; the screen always sends it.
+    pub reason: Option<String>,
 }
 
 pub struct RemoveFixationResponse {
@@ -35,6 +38,11 @@ impl RemoveFixationUseCase {
         request: RemoveFixationRequest,
     ) -> Result<RemoveFixationResponse, UseCaseError> {
         actor.require("fixation:delete")?;
+        let reason = request
+            .reason
+            .as_deref()
+            .map(ReopenReason::parse)
+            .transpose()?;
 
         let fixation = self
             .repositories
@@ -94,6 +102,8 @@ impl RemoveFixationUseCase {
                     "fixation": fixation_json(&fixation),
                     "title_id": title.as_ref().map(|title| title.id()),
                 }))
+                .after(json!({ "reason": reason.as_ref().map(ReopenReason::as_str) }))
+                .personal_fields(["/reason"])
                 .subject_ids(contract.as_ref().map(Contract::partner_id)),
         );
         if let Some(title) = &title {
@@ -156,7 +166,10 @@ mod tests {
         RemoveFixationUseCase::new(kit.repositories.clone())
             .handle(
                 &kit.member(&["fixation:delete"]),
-                RemoveFixationRequest { id: fixation.id() },
+                RemoveFixationRequest {
+                    id: fixation.id(),
+                    reason: None,
+                },
             )
             .await
             .unwrap();
@@ -171,7 +184,13 @@ mod tests {
         let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
 
         RemoveFixationUseCase::new(kit.repositories.clone())
-            .handle(&kit.owner(), RemoveFixationRequest { id: fixation.id() })
+            .handle(
+                &kit.owner(),
+                RemoveFixationRequest {
+                    id: fixation.id(),
+                    reason: None,
+                },
+            )
             .await
             .unwrap();
 
@@ -205,13 +224,48 @@ mod tests {
 
         assert!(matches!(
             RemoveFixationUseCase::new(kit.repositories.clone())
-                .handle(&kit.owner(), RemoveFixationRequest { id: fixation.id() })
+                .handle(
+                    &kit.owner(),
+                    RemoveFixationRequest {
+                        id: fixation.id(),
+                        reason: None,
+                    }
+                )
                 .await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "fixation_in_use",
                 ..
             }))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_removal_keeps_why_as_personal_data() {
+        let kit = Kit::new();
+        let contract = contract(&kit);
+        let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+
+        RemoveFixationUseCase::new(kit.repositories.clone())
+            .handle(
+                &kit.owner(),
+                RemoveFixationRequest {
+                    id: fixation.id(),
+                    reason: Some("Preço digitado errado.".to_string()),
+                },
+            )
+            .await
+            .unwrap();
+
+        let actions = kit.store.actions();
+        let removal = actions
+            .iter()
+            .find(|action| action.action == "finance.fixation.remove")
+            .unwrap();
+        assert_eq!(
+            removal.after,
+            Some(serde_json::json!({ "reason": "Preço digitado errado." }))
+        );
+        assert_eq!(removal.personal_fields, ["/reason"]);
     }
 
     #[tokio::test]
@@ -222,7 +276,10 @@ mod tests {
             RemoveFixationUseCase::new(kit.repositories.clone())
                 .handle(
                     &kit.member(&["fixation:create"]),
-                    RemoveFixationRequest { id: Uuid::now_v7() }
+                    RemoveFixationRequest {
+                        id: Uuid::now_v7(),
+                        reason: None,
+                    }
                 )
                 .await,
             Err(UseCaseError::Forbidden("fixation:delete"))

@@ -364,6 +364,7 @@ export function movementBody(values: MovementFormValues): RegisterMovementBody {
     if (values.transferType === "correction" || values.transferType === "free") {
       body.transfer_purpose = "correction";
     }
+    if (values.transferType === "free") body.without_charge = true;
     if (values.salePrice !== null) body.price_per_sack = values.salePrice;
     return body;
   }

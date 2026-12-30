@@ -1243,9 +1243,10 @@ async fn a_refund_lowers_the_planting_the_category_and_the_shareholders_bill(poo
             .collect();
         plantings.sort();
         let mut conn = pool.acquire().await.unwrap();
-        let of_planting = crate::find_totals_of_plantings(&mut conn, api.company_id, &[planting])
-            .await
-            .unwrap();
+        let of_planting =
+            crate::find_totals_of_plantings(&mut conn, api.company_id, &[planting], true)
+                .await
+                .unwrap();
         assert_eq!(of_planting, [(planting, plantings.iter().sum())]);
         let category = find_category_expenses(&pool, api.company_id, &[category], from, to)
             .await

@@ -17,6 +17,7 @@ const HELD: &str = "0190a8a8-7b1c-7c3e-8f00-000000000151";
 const MARKED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000152";
 const POSTED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000153";
 const LONELY: &str = "0190a8a8-7b1c-7c3e-8f00-000000000154";
+const WEIGHED: &str = "0190a8a8-7b1c-7c3e-8f00-000000000155";
 const EXIT: &str = "0190a8a8-7b1c-7c3e-8f00-000000000161";
 const MANUAL: &str = "0190a8a8-7b1c-7c3e-8f00-000000000162";
 const HIDDEN: &str = "0190a8a8-7b1c-7c3e-8f00-000000000163";
@@ -36,10 +37,10 @@ fn ticket(id: &str) -> Value {
         "id": id, "scale_code": "1234", "second_weighing_at": "2026-10-14T02:30:00Z",
         "final_weight_kg": "30000", "stock_status": status,
         "product": { "name": "SOJA", "product_name": "Soja" },
-        "possible_duplicates": if id == HELD {
-            json!([{ "ticket_id": MARKED, "scale_code": "1200", "do_not_post": true, "removed_at_scale": true }])
-        } else {
-            json!([])
+        "possible_duplicates": match id {
+            HELD => json!([{ "ticket_id": MARKED, "scale_code": "1200", "do_not_post": true, "removed_at_scale": true }]),
+            WEIGHED => json!([{ "ticket_id": MANUAL, "scale_code": "M-12", "do_not_post": false, "removed_at_scale": false }]),
+            _ => json!([]),
         },
         "do_not_post": if id == MARKED {
             json!({ "covered_by": "movement", "covered_by_id": EXIT, "exit": {
@@ -86,11 +87,19 @@ async fn server() -> (super::Server, Sent) {
         })
     };
     let (mark, undo, repost) = (record("mark"), record("undo"), record("repost"));
+    let removed = sent.clone();
+    let remove = move |Json(body): Json<Value>| {
+        let sent = removed.clone();
+        async move {
+            sent.lock().unwrap().push(("remove".to_owned(), body));
+            Json(json!({ "data": { "id": TICKET } }))
+        }
+    };
     let server = server_with(move |resource| {
         write_api(resource, Shared::default())
             .route(
                 "/tickets/{id}",
-                get(|Path(id): Path<String>| async move { Json(ticket(&id)) }),
+                get(|Path(id): Path<String>| async move { Json(ticket(&id)) }).delete(remove),
             )
             .route(
                 "/tickets/{id}/covering-exits",
@@ -314,6 +323,55 @@ async fn a_possible_duplicate_is_posted_only_after_the_person_says_it_is_another
             ("repost".to_owned(), json!({ "post_anyway": true })),
             ("repost".to_owned(), json!({})),
         ]
+    );
+}
+
+#[tokio::test]
+async fn a_weighed_ticket_beside_a_typed_one_asks_before_it_is_posted() {
+    let (server, sent) = server().await;
+    let repost = crate::do_not_post::REPOST;
+    let warning = "Possível duplicado do ticket M-12, do mesmo caminhão e dia, já no estoque.";
+
+    let asked = preview(&server, repost, WEIGHED, json!({})).await;
+    let answered = preview(&server, repost, WEIGHED, json!({ "post_anyway": true })).await;
+    call(&server, "apply_confirmed", answered["apply"].clone()).await;
+
+    assert_waits(&asked, "possible_duplicate");
+    assert_eq!(asked["items"][0]["check"]["message"], warning);
+    assert!(lines(&answered).contains(&warning), "{answered}");
+    assert_eq!(
+        *sent.lock().unwrap(),
+        [("repost".to_owned(), json!({ "post_anyway": true }))]
+    );
+}
+
+#[tokio::test]
+async fn a_ticket_is_removed_only_with_a_reason() {
+    let (server, sent) = server().await;
+    let remove = "weighing_ticket_remove";
+
+    let (refused, text) = server
+        .call_as(
+            FULL,
+            "preview_write",
+            json!({ "company_id": COMPANY, "items": [
+                { "operation_id": remove, "path_params": { "id": TICKET } },
+            ] }),
+        )
+        .await;
+    let shown = preview(
+        &server,
+        remove,
+        TICKET,
+        json!({ "reason": "Pesagem repetida" }),
+    )
+    .await;
+    call(&server, "apply_confirmed", shown["apply"].clone()).await;
+
+    assert!(refused, "{text}");
+    assert_eq!(
+        *sent.lock().unwrap(),
+        [("remove".to_owned(), json!({ "reason": "Pesagem repetida" }))]
     );
 }
 

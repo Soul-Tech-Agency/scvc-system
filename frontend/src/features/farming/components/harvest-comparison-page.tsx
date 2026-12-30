@@ -29,7 +29,12 @@ import { formatHundredths, type AreaUnit } from "@/lib/units";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { fieldQueryOptions } from "../api/fields";
-import { useHarvestComparison, type HarvestComparisonRow, type PlantingFigures } from "../api/harvest-comparison";
+import {
+  useHarvestComparison,
+  type HarvestComparison,
+  type HarvestComparisonRow,
+  type PlantingFigures,
+} from "../api/harvest-comparison";
 import { newApplicationPath, newHarvestRecordPath, plantingPath } from "../lib/paths";
 import { PlantingDialog } from "@/components/shared/planting-dialog";
 
@@ -46,6 +51,13 @@ export const HARVEST_COMPARISON_TEXTS = {
   noPlantingTitle: "Nenhum talhão nesta safra",
   noPlantingText: "Adicione o plantio de cada talhão nesta safra para ver o que cada um custou e produziu.",
   total: "Total da safra",
+  outside: "Fora dos talhões",
+  outsideNote:
+    "Estes valores não entram no custo por área nem no custo por saca. As despesas gerais são as contas a pagar e as saídas sem talhão, com data dentro da safra. Outra safra no mesmo período mostra as mesmas despesas.",
+  applicationsTotal: "Produtos aplicados nos talhões",
+  usedOutsideFields: "Usado na safra, fora dos talhões",
+  generalExpenses: "Despesas gerais do período",
+  payrollHidden: "Sem os gastos com pessoal: você não tem permissão para ver.",
   withoutProperty: "Sem propriedade",
   noRecord: "sem colheita",
   seeCosts: "Ver custos e aplicações",
@@ -118,6 +130,28 @@ function SacksPer({ hundredths, unit }: { hundredths: number | null; unit: UnitI
 function CostPerSack({ cents }: { cents: number | null }) {
   if (cents === null) return <NoRecord />;
   return <Money value={cents} />;
+}
+
+function OutsideFields({ comparison }: { comparison: HarvestComparison }) {
+  return (
+    <section aria-labelledby="fora-dos-talhoes" className="mt-6 flex flex-col gap-3">
+      <h2 id="fora-dos-talhoes" className="text-lg font-semibold">
+        {HARVEST_COMPARISON_TEXTS.outside}
+      </h2>
+      <dl className="grid grid-cols-1 gap-3 surface p-3 md:grid-cols-3">
+        <Pair label={HARVEST_COMPARISON_TEXTS.applicationsTotal}>
+          <Money value={comparison.applications_total} />
+        </Pair>
+        <Pair label={HARVEST_COMPARISON_TEXTS.usedOutsideFields}>
+          <Money value={comparison.used_outside_fields} />
+        </Pair>
+        <Pair label={HARVEST_COMPARISON_TEXTS.generalExpenses}>
+          <Money value={comparison.general_expenses} />
+        </Pair>
+      </dl>
+      <p className="text-sm text-muted-foreground">{HARVEST_COMPARISON_TEXTS.outsideNote}</p>
+    </section>
+  );
 }
 
 function useRowActions(onEdit: (row: HarvestComparisonRow) => void) {
@@ -476,6 +510,10 @@ function ComparisonList() {
           <p className="mt-3 text-sm text-muted-foreground">{HARVEST_COMPARISON_TEXTS.totalNote}</p>
         ) : null}
         <p className="mt-3 text-sm text-muted-foreground">{HARVEST_COMPARISON_TEXTS.note}</p>
+        {data.payroll_hidden ? (
+          <p className="mt-3 text-sm text-muted-foreground">{HARVEST_COMPARISON_TEXTS.payrollHidden}</p>
+        ) : null}
+        <OutsideFields comparison={data} />
       </div>
     );
   }

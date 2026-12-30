@@ -416,6 +416,14 @@ mod tests {
             self.store.find_open(company_id, employee_id, month).await
         }
 
+        async fn own_closings(
+            &self,
+            company_id: Uuid,
+            since: chrono::DateTime<chrono::Utc>,
+        ) -> Result<Vec<TimeSheetClosing>, RepositoryError> {
+            self.store.own_closings(company_id, since).await
+        }
+
         async fn punches_read(
             &self,
             company_id: Uuid,

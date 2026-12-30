@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::StaffState;
 use super::employee::EmploymentKindData;
+use super::time_punch::AdjustmentKindData;
 use crate::application::usecases::time_sheet::TimeSheetView;
 use crate::application::usecases::time_sheet::close::{CloseTimeSheetRequest, LongNight};
 use crate::application::usecases::time_sheet::day::{
@@ -18,6 +19,7 @@ use crate::application::usecases::time_sheet::day::{
 };
 use crate::application::usecases::time_sheet::get::GetTimeSheetRequest;
 use crate::application::usecases::time_sheet::get_own::GetOwnTimeSheetRequest;
+use crate::application::usecases::time_sheet::notices::TimeSheetNotices;
 use crate::application::usecases::time_sheet::reopen::ReopenTimeSheetRequest;
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
 use crate::enterprise::value_objects::pairing::{Pair, PunchMark};
@@ -307,6 +309,98 @@ pub struct TimeSheetDayBody {
     meta: ServerMeta,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IncompleteDayData {
+    employee_id: Uuid,
+    #[schema(required = true, example = "José da Silva")]
+    employee_name: Option<String>,
+    date: NaiveDate,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OwnAdjustmentData {
+    id: Uuid,
+    #[schema(required = true, example = "José da Silva")]
+    user_name: Option<String>,
+    kind: AdjustmentKindData,
+    /// The time before; the time disregarded; `null` when the punch was added
+    #[schema(required = true)]
+    before: Option<DateTime<Utc>>,
+    /// The time after; `null` when the punch was disregarded
+    #[schema(required = true)]
+    after: Option<DateTime<Utc>>,
+    reason: String,
+    adjusted_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OwnClosingData {
+    id: Uuid,
+    #[schema(required = true, example = "José da Silva")]
+    user_name: Option<String>,
+    #[schema(example = "2026-10")]
+    month: String,
+    closed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TimeSheetNoticesData {
+    incomplete: Vec<IncompleteDayData>,
+    own_adjustments: Vec<OwnAdjustmentData>,
+    own_closings: Vec<OwnClosingData>,
+}
+
+impl TimeSheetNoticesData {
+    fn new(notices: &TimeSheetNotices) -> Self {
+        let name = |user: Uuid| notices.names.get(&user).cloned();
+        Self {
+            incomplete: notices
+                .incomplete
+                .iter()
+                .map(|day| IncompleteDayData {
+                    employee_id: day.employee_id,
+                    employee_name: day.employee_name.clone(),
+                    date: day.date,
+                })
+                .collect(),
+            own_adjustments: notices
+                .own_adjustments
+                .iter()
+                .map(|own| {
+                    let adjustment = &own.adjustment;
+                    let disregarded = adjustment.after().is_none();
+                    OwnAdjustmentData {
+                        id: adjustment.id(),
+                        user_name: name(adjustment.adjusted_by()),
+                        kind: adjustment.kind().into(),
+                        before: adjustment
+                            .before()
+                            .or_else(|| disregarded.then_some(own.punched_at)),
+                        after: adjustment.after(),
+                        reason: adjustment.reason().to_string(),
+                        adjusted_at: adjustment.created_at(),
+                    }
+                })
+                .collect(),
+            own_closings: notices
+                .own_closings
+                .iter()
+                .map(|closing| OwnClosingData {
+                    id: closing.id(),
+                    user_name: name(closing.closed_by()),
+                    month: closing.month().label(),
+                    closed_at: closing.created_at(),
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TimeSheetNoticesBody {
+    data: TimeSheetNoticesData,
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct TimeSheetDayQuery {
@@ -437,6 +531,30 @@ pub async fn day(
         meta: ServerMeta {
             server_time: response.server_time,
         },
+    }))
+}
+
+#[utoipa::path(
+    get,
+    path = "/time-sheets/notices",
+    operation_id = "staff_time_sheet_notices",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    responses(
+        (status = 200, description = "What the bell tells who edits the Ponto: the incomplete days of the last 30 days in months not closed (an Entrada open for more than 24 hours), one per employee and day; and the adjustments and month closings that someone made on his own punches in the last 7 days, newest first, at most 100 of each, without the caller's own; not paginated", body = TimeSheetNoticesBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `time_punch:update` or `time_punch:read` (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn notices(
+    State(usecases): StaffState,
+    actor: Actor,
+) -> Result<Json<TimeSheetNoticesBody>, UseCaseError> {
+    let response = usecases.list_time_sheet_notices.handle(&actor).await?;
+    Ok(Json(TimeSheetNoticesBody {
+        data: TimeSheetNoticesData::new(&response.data),
     }))
 }
 

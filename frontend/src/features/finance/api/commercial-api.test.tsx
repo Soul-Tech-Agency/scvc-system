@@ -229,7 +229,7 @@ describe("commercial mutations", () => {
       expect.arrayContaining([fixationKeys.all, contractKeys.all, saleKeys.all, titleKeys.all]),
     );
     spy.mockClear();
-    await result.current.remove.mutateAsync("f1");
+    await result.current.remove.mutateAsync({ id: "f1", reason: "Preço digitado errado." });
     await waitFor(() => expect(invalidatedKeys(spy)).toContainEqual(fixationKeys.all));
   });
 

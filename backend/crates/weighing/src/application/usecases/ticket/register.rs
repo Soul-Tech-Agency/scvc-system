@@ -944,6 +944,7 @@ mod tests {
     };
     use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
     use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, TicketLinks};
+    use crate::enterprise::entities::ticket_change::FieldValue;
     use crate::enterprise::value_objects::participant_link::ParticipantLink;
     use crate::enterprise::value_objects::scale_review::{ReviewReason, ScaleChangeStatus};
     use crate::enterprise::value_objects::stock_status::StockStatus;
@@ -1664,15 +1665,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_scale_wins_over_a_hand_correction_which_stays_in_the_history() {
+    async fn a_scale_change_to_a_ticket_corrected_by_hand_waits_and_the_correction_stays() {
         let world = World::new().linked();
         let ticket = world.ticket_in(StockStatus::Rejected).await;
         UpdateTicketUseCase::new(world.store.clone(), world.sources())
             .handle(
                 &member(world.company_id, &["ticket:update"]),
                 UpdateTicketRequest {
-                    tractor_plate: Some(Some("XYZ9A87".to_string())),
-                    ..UpdateTicketRequest::new(ticket.id(), "Placa digitada errada")
+                    gross_weight_kg: Some(32_000),
+                    ..UpdateTicketRequest::new(ticket.id(), "Peso conferido no papel")
                 },
             )
             .await
@@ -1680,24 +1681,28 @@ mod tests {
         let mut third = world.request();
         third.gross_weight_kg = 33_100;
 
-        let updated = usecase(&world)
-            .handle(&scale_key(&world), third)
-            .await
-            .unwrap()
-            .data;
+        assert_in_stock(usecase(&world).handle(&scale_key(&world), third).await);
 
-        assert_eq!(updated.tractor_plate().unwrap().as_str(), "ABC1D23");
-        assert_eq!(updated.gross_weight_kg(), 33_100);
-        let corrections = updated.corrections();
+        let held = world.store.ticket(ticket.id()).unwrap();
+        assert_eq!(held.gross_weight_kg(), 32_000);
+        assert_eq!(held.corrections().len(), 1);
+        let change = held.pending_scale_change().unwrap();
+        assert_eq!(change.changes()[0].before, FieldValue::Kilograms(32_000));
+        assert_eq!(change.changes()[0].after, FieldValue::Kilograms(33_100));
+
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket
+                .send_scale_change_to_review(&[], Vec::new(), Utc::now())
+                .unwrap();
+        });
+        let accepted = accept_change(&world, &ticket).await;
+
+        assert_eq!(accepted.gross_weight_kg(), 33_100);
+        let corrections = accepted.corrections();
         assert_eq!(corrections.len(), 2);
-        assert_eq!(corrections[0].reason(), "Placa digitada errada");
+        assert_eq!(corrections[0].reason(), "Peso conferido no papel");
         assert!(corrections[0].user_id().is_some());
-        assert_eq!(corrections[1].reason(), "Corrigido pela balança");
-        assert_eq!(corrections[1].user_id(), None);
-        assert_eq!(
-            corrections[1].fields(),
-            ["gross_weight_kg", "tractor_plate"]
-        );
+        assert_eq!(corrections[1].fields(), ["gross_weight_kg"]);
     }
 
     #[tokio::test]
@@ -2448,19 +2453,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_new_event_with_other_data_wins_over_a_hand_correction() {
+    async fn a_new_event_that_moves_the_stock_waits_after_a_hand_correction() {
         let world = World::new().linked();
         let ticket = rejected_with_event(&world, "e-1").await;
         correct_plate_by_hand(&world, ticket.id()).await;
         let mut other = event(&world, "e-4");
         other.gross_weight_kg = 33_100;
 
-        let updated = send(&world, other).await.unwrap().data;
+        assert_in_stock(send(&world, other).await);
 
-        assert_eq!(updated.gross_weight_kg(), 33_100);
-        assert_eq!(updated.tractor_plate().unwrap().as_str(), "ABC1D23");
-        assert_eq!(updated.corrections().len(), 2);
-        assert_eq!(updated.corrections()[1].reason(), "Corrigido pela balança");
+        let held = world.store.ticket(ticket.id()).unwrap();
+        assert_eq!(held.gross_weight_kg(), 33_000);
+        assert_eq!(held.tractor_plate().unwrap().as_str(), "ABC1D23");
+        assert!(held.pending_scale_change().is_some());
+        assert_eq!(event_ids(&world), ["e-1"]);
     }
 
     #[tokio::test]

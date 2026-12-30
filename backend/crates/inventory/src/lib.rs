@@ -12,6 +12,9 @@ pub use application::ports::membership_directory::MembershipDirectory;
 pub use application::ports::partner_directory::PartnerDirectory;
 pub use application::ports::sale_directory::SaleDirectory;
 pub use application::ports::shareholder_directory::ShareholderDirectory;
+pub use application::ports::stock_change_directory::{
+    STOCK_CHANGE_ACTIONS, StockChange, StockChangeDirectory,
+};
 pub use application::ports::undo_check::{UndoAccounts, UndoCheck, UndoneOperations};
 pub use application::ports::user_directory::UserDirectory;
 pub use application::queries::balance::{BalanceKey, GrainBalanceSummary, PartnerBalanceSummary};
@@ -25,8 +28,8 @@ pub use infra::database::export::export_company;
 pub use infra::database::queries::{
     find_balances, find_entry_harvest_at, find_grain_balances, find_harvests, find_harvests_on,
     find_manual_exits, find_manual_exits_by_ids, find_negative_grain_balances,
-    find_negative_partner_balances, find_products, has_partner_balance, hold_manual_exit,
-    search_product_ids,
+    find_negative_partner_balances, find_products, find_used_outside_fields, has_partner_balance,
+    hold_manual_exit, search_product_ids,
 };
 pub use infra::database::undo_guard::UndoGuard;
 pub use infra::database::write_idempotency::sweep_write_idempotency;
@@ -52,6 +55,7 @@ pub const PERMISSIONS: &[&str] = &[
     "harvest:delete",
     "movement:create",
     "movement:read",
+    "stock_entry_exit:create",
     "stock_balance:read",
 ];
 
@@ -85,6 +89,7 @@ mod tests {
                 "harvest:delete",
                 "movement:create",
                 "movement:read",
+                "stock_entry_exit:create",
                 "stock_balance:read",
             ]
         );

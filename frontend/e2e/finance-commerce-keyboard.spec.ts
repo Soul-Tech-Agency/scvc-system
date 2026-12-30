@@ -213,6 +213,7 @@ test.describe("Comercial with the keyboard only", () => {
     await open(page, `/comercial/contratos/${SALE_CONTRACT_ID}`, SHORT);
     await page.getByRole("button", { name: /^Remover a fixação de /, disabled: false }).click();
     const confirm = page.getByRole("alertdialog");
+    await confirm.getByRole("textbox", { name: /Motivo da remoção/ }).fill("Preço digitado errado.");
     await confirm.getByRole("button", { name: "Remover" }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByText("Fixação removida.")).toBeVisible();
