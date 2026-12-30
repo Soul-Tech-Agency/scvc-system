@@ -26,17 +26,18 @@ import {
 } from "@/components/ui/dialog";
 import { useCan } from "@/lib/account/active-company-context";
 import { ApiError, isApiError } from "@/lib/api/api-error";
-import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { formatCalendarDate, formatDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
 import { partnerKeys } from "@/lib/records/partners";
 import { useReturnFocus } from "@/lib/use-return-focus";
 import { isCalendarDate } from "@/lib/validators";
 
-import { useBoardPricesOfDay } from "../api/board-prices";
+import { useBoardPrices, type BoardPrice } from "../api/board-prices";
 import { useContractCandidates, type Contract } from "../api/contracts";
 import { contractKeys, saleKeys } from "../api/keys";
 import { saleQueryOptions, useUpdateSale, type Sale, type UpdateSaleBody } from "../api/sales";
+import { useFinanceSettings } from "../api/settings";
 import { contractDueSentence, productAndHarvest, sacksText, spotDueSentence } from "../lib/commercial";
 import { termsOf } from "../lib/contracts";
 import { loadPriceText } from "../lib/contracts-by-value";
@@ -93,15 +94,20 @@ export const SALE_PRICE_TEXTS = {
 
 const FAR_FROM_BOARD_PERCENT = 10;
 
-export function farFromBoardText(price: number, board: number): string | null {
-  const percent = (Math.abs(price - board) * 100) / board;
+export function farFromBoardText(price: number, board: number, markup: number): string | null {
+  const reference = board + markup;
+  const percent = (Math.abs(price - reference) * 100) / reference;
   if (percent <= FAR_FROM_BOARD_PERCENT) return null;
-  const side = price < board ? "abaixo" : "acima";
-  return `Preço ${Math.round(percent)}% ${side} da lousa (${formatMoney(board)} por saca). Confira antes de salvar.`;
+  const side = price < reference ? "abaixo" : "acima";
+  const name = markup > 0 ? "lousa mais o acréscimo" : "lousa";
+  return `Preço ${Math.round(percent)}% ${side} da ${name} (${formatMoney(reference)} por saca). Confira antes de salvar.`;
 }
 
-export function boardOfDayText(soldOn: string, board: number): string {
-  return `Lousa de ${formatCalendarDate(soldOn)}: ${formatMoney(board)} por saca.`;
+export function boardPriceText(board: Pick<BoardPrice, "price_per_sack" | "effective_at">, markup: number): string {
+  const date = formatDate(board.effective_at);
+  const price = formatMoney(board.price_per_sack);
+  if (markup === 0) return `Lousa de ${date}: ${price} por saca.`;
+  return `Lousa de ${date} (${price}) mais o acréscimo da retirada (${formatMoney(markup)}): ${formatMoney(board.price_per_sack + markup)} por saca.`;
 }
 
 export function noContractText(buyer: string | null, harvest: string | null): string {
@@ -226,13 +232,19 @@ function SalePriceForm({
   const noCandidates = candidates.data !== undefined && selectableContracts(candidates.data.data).length === 0;
   const chosen = useChosenContract(mode === "contract" ? contract : null).data ?? null;
   const canReadBoardPrices = useCan("board_price:read");
-  const boardPrices = useBoardPricesOfDay(canReadBoardPrices ? sale.product_id : null, sale.sold_on);
-  const board = boardPrices.data?.data.find((each) => each.product_id === sale.product_id)?.price_per_sack ?? null;
+  const boardPrices = useBoardPrices({ product_id: sale.product_id, per_page: 1 }, { enabled: canReadBoardPrices });
+  const board = boardPrices.data?.data.find((each) => each.product_id === sale.product_id) ?? null;
+  const toProducer = sale.movement_kind === "transfer";
+  const settings = useFinanceSettings({ enabled: toProducer && board !== null });
+  const markup = toProducer ? (settings.data?.withdrawal_markup_per_sack ?? null) : 0;
+  const reference = board !== null && markup !== null ? board.price_per_sack + markup : null;
   const farText = (typed: unknown) =>
-    board !== null && typeof typed === "number" && typed > 0 ? farFromBoardText(typed, board) : null;
+    board !== null && markup !== null && typeof typed === "number" && typed > 0
+      ? farFromBoardText(typed, board.price_per_sack, markup)
+      : null;
   const farFromBoard = mode === "typed" ? farText(price) : null;
   const [confirmedPrice, setConfirmedPrice] = useState<number | null>(null);
-  const suggestedPrice = useRef<number | null>(null);
+  const holdsSuggestion = useRef(isSplitSale(sale) || sale.price_per_sack === null);
   const terms = chosen ? termsOf(chosen) : null;
 
   const current = reread ?? sale;
@@ -250,12 +262,10 @@ function SalePriceForm({
   }, [form]);
 
   useEffect(() => {
-    if (mode !== "typed" || board === null || suggestedPrice.current !== null) return;
-    if (form.getValues("price") !== null) return;
-    suggestedPrice.current = board;
-    form.setValue("price", board);
+    if (mode !== "typed" || !holdsSuggestion.current || form.getValues("price") === reference) return;
+    form.setValue("price", reference);
     form.clearErrors("price");
-  }, [mode, board, form]);
+  }, [mode, reference, form]);
 
   const takeReread = useCallback(
     (fresh: Sale) => {
@@ -270,7 +280,7 @@ function SalePriceForm({
         return;
       }
       const values = form.getValues();
-      const isSuggested = suggestedPrice.current !== null && values.price === suggestedPrice.current;
+      const isSuggested = holdsSuggestion.current;
       const next = rereadSaleValues(isSuggested ? { ...values, price: null } : values, before, fresh);
       seen.current = fresh;
       setReread(fresh);
@@ -279,7 +289,10 @@ function SalePriceForm({
         setBuyerName(fresh.buyer_name);
       }
       if (next.mode !== values.mode) form.setValue("mode", next.mode);
-      if (next.price !== values.price && !(isSuggested && next.price === null)) form.setValue("price", next.price);
+      if (isSuggested ? next.price !== null : next.price !== values.price) {
+        holdsSuggestion.current = false;
+        form.setValue("price", next.price);
+      }
       if (next.contract !== values.contract) form.setValue("contract", next.contract);
     },
     [form],
@@ -479,14 +492,17 @@ function SalePriceForm({
           control={form.control}
           name="price"
           label={SALE_PRICE_TEXTS.price}
-          description={board === null ? undefined : boardOfDayText(sale.sold_on, board)}
+          description={board !== null && markup !== null ? boardPriceText(board, markup) : undefined}
           render={({ field, controlProps }) => (
             <MoneyInput
               {...controlProps}
               ref={field.ref}
               name={field.name}
               value={field.value}
-              onChange={field.onChange}
+              onChange={(next) => {
+                if (next !== field.value) holdsSuggestion.current = false;
+                field.onChange(next);
+              }}
               onBlur={field.onBlur}
               suffix={SALE_PRICE_TEXTS.perSack}
               className="sm:max-w-60"
