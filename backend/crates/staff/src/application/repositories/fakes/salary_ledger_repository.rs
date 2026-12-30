@@ -21,6 +21,7 @@ fn open_for_retry(launch: &SalaryLaunch) -> bool {
         launch.status(),
         crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Requested
             | crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Rejected
+            | crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Withdrawing
     ) || launch.is_held()
 }
 
@@ -57,6 +58,17 @@ impl FakeStore {
             .collect()
     }
 
+    fn other_records(&self, employee: &Employee) -> Vec<Employee> {
+        self.employees()
+            .into_iter()
+            .filter(|stored| {
+                stored.id() != employee.id()
+                    && stored.company_id() == employee.company_id()
+                    && stored.partner_id() == employee.partner_id()
+            })
+            .collect()
+    }
+
     pub(super) fn run(
         &self,
         employee: &Employee,
@@ -66,9 +78,13 @@ impl FakeStore {
         now: DateTime<Utc>,
     ) -> Result<LedgerEffects, UseCaseError> {
         let history = self.history_of(employee.id());
+        let mut rows = self.rows_of(employee.id());
+        for other in self.other_records(employee) {
+            rows.extend(self.rows_of(other.id()));
+        }
         let effects = decide(
             employee,
-            &self.rows_of(employee.id()),
+            &rows,
             &history,
             &self.stops_of(employee.id()),
             command,
@@ -275,10 +291,14 @@ impl SalaryLedgerRepository for FakeStore {
         else {
             return Ok(false);
         };
-        Ok(!self
+        let effects = self
             .run(&employee, &[], command, origin, now)
-            .map_err(into_repository)?
-            .is_empty())
+            .map_err(into_repository)?;
+        for other in self.other_records(&employee) {
+            self.run(&other, &[], &LedgerCommand::AskWaiting, origin, now)
+                .map_err(into_repository)?;
+        }
+        Ok(!effects.is_empty())
     }
 
     async fn find_launch(

@@ -1246,7 +1246,7 @@ mod tests {
             .await;
 
         assert_eq!(owner, StatusCode::OK, "{shown}");
-        assert_eq!(shown, json!({ "data": [] }));
+        assert_eq!(shown, json!({ "data": [], "total": 0 }));
         assert_eq!(member, StatusCode::FORBIDDEN);
     }
 
@@ -1774,7 +1774,8 @@ mod tests {
                     "harvest_name": "Soja 2025/26",
                     "open_quantity": 600_000,
                     "status": "open",
-                    "actions": { "charge": true, "offset": true, "waive": true }
+                    "actions": { "charge": true, "offset": true, "waive": true },
+                    "offset_sources": []
                 }],
                 "meta": { "page": 1, "per_page": 20, "total": 1 }
             })

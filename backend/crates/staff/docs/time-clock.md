@@ -159,7 +159,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 `GET /time-sheets/day?date=` answers, for the manager's screen:
 
 - **The day:** each employee current on that date (admitted on or before it, not terminated before it, not removed), with his name, kind, the day's pairs, its disregarded punches, and its minutes. Who punched that day always appears. Who didn't appears according to the choice made for the person (`expected_to_punch`, see `docs/employees.md`), so a missing one shows; without a choice, registered employees appear, and a PJ or a diarista doesn't, because a diarista who didn't come isn't missing. Ordered by name in pt-BR collation (case and accents ignored: "Álvaro" before "Bruno"), then by id.
-- **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, or a picked role not checked, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete" | "chosen_role"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore. A picked role not checked is the exception: it stays listed, closed month or older than 30 days, until someone checks it.
+- **The days to check:** across the employees, every day of the last 30 days up to the server's today (Brasília) with a pair marked `long` or `incomplete`, or a picked role not checked, as `{ employee_id, employee_name, date, reasons: ["long_pair" | "incomplete" | "chosen_role"] }`, newest first. Days in a closed month are left out: they can't be adjusted anymore. A picked role not checked is the exception: it stays listed, closed month or older than 30 days, until someone checks it or the employee is removed.
 - Not paginated: a company's employees fit one answer. `meta.server_time` as above.
 
 ## The notices
@@ -181,7 +181,7 @@ Adding, changing, disregarding, closing, and reopening are never the employee's 
 | `month_incomplete` | 422 | Falta marcação de {nome} em: {dias}. Corrija antes de fechar o mês. | `close` of a month with an Entrada without Saída |
 | `long_nights_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas que passa da meia-noite em: {dias}. Corrija ou confirme cada uma com o motivo. | `close` with such a pair and no reason for it |
 | `long_days_unconfirmed` | 422 | Jornada de {nome} com mais de 12 horas em: {dias}. Confira e confirme para fechar o mês. | `close` with such a pair and without `confirm_long_days` |
-| `roles_to_check_unconfirmed` | 422 | {nome} tem {n} marcações com Entrada ou Saída escolhida no ponto e ainda sem conferir. Confira ou confirme para fechar o mês. | `close` with a picked role not checked and without `confirm_roles_to_check` |
+| `roles_to_check_unconfirmed` | 422 | {nome} tem {n} marcações com Entrada ou Saída escolhida no ponto e ainda sem conferir. Confira ou confirme para fechar o mês. | `close` with a picked role not checked and without `confirm_roles_to_check`. When the server refuses it even confirmed (`ROLES_TO_CHECK_REFUSE`, `roles_to_check_refuse` in the sheet) the message ends in "Confira antes de fechar o mês." |
 | `invalid` (`reason`) | 422 | Informe o motivo da jornada. | `close` with a reason in `long_nights` empty or under 3 characters |
 | `month_already_closed` | 409 | Este mês já foi fechado. | `close` of a month already closed and not reopened |
 | `role_not_to_check` | 422 | Esta marcação não tem escolha para conferir. | `check_role` of a punch without a picked role, or already checked |

@@ -77,6 +77,15 @@ impl WithdrawalReason {
     }
 }
 
+/// The month waits for finance to cancel the salary of another record of the same person.
+pub const WAITING_CANCELLATION: &str = "waiting_cancellation";
+/// Another salary of the person in the month has a payment: launching this one would pay twice.
+pub const ANOTHER_SALARY_PAID: &str = "another_salary_paid";
+/// Finance has the month's salary of another record of the person, open or paid, and nobody asked
+/// to cancel it: this one is never asked by itself while it is there. Finance refuses with the
+/// same code when both were asked.
+pub const OTHER_RECORD_SALARY: &str = "other_record_salary";
+
 /// What a withdrawal did to a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Withdrawal {
@@ -456,6 +465,33 @@ impl SalaryLaunch {
         self.status == SalaryLaunchStatus::Requested && self.withdrawal_requested_at.is_some()
     }
 
+    /// Asked to be withdrawn, and finance hasn't confirmed: it may still be paid.
+    pub fn withdrawal_unanswered(&self) -> bool {
+        self.status == SalaryLaunchStatus::Withdrawing || self.awaits_withdrawal()
+    }
+
+    /// Held by a salary of another record that finance may still cancel.
+    pub fn waits_for_cancellation(&self) -> bool {
+        self.status == SalaryLaunchStatus::Rejected
+            && matches!(
+                self.rejection_code.as_deref(),
+                Some(WAITING_CANCELLATION | OTHER_RECORD_SALARY)
+            )
+    }
+
+    /// Finance isn't asked for this month because of another record of the person; `code` says
+    /// why. `false` when it already says so.
+    pub fn hold(&mut self, code: &str) -> bool {
+        if self.status == SalaryLaunchStatus::Rejected
+            && self.rejection_code.as_deref() == Some(code)
+        {
+            return false;
+        }
+        self.status = SalaryLaunchStatus::Rejected;
+        self.rejection_code = Some(code.to_string());
+        true
+    }
+
     /// Stop this month (termination after it, or removal).
     pub fn withdraw(&mut self, now: DateTime<Utc>) -> Withdrawal {
         match self.status {
@@ -533,9 +569,13 @@ impl SalaryLaunch {
     }
 
     /// Re-send a month still `requested` with the same content (E1-L4), whatever the
-    /// employee's state: removed, terminated, without terms. Never a withdrawal (E2-3).
+    /// employee's state: removed, terminated, without terms. A month `withdrawing` has its
+    /// withdrawal sent again instead.
     pub fn resend(&mut self, now: DateTime<Utc>) -> bool {
-        if self.status != SalaryLaunchStatus::Requested {
+        if !matches!(
+            self.status,
+            SalaryLaunchStatus::Requested | SalaryLaunchStatus::Withdrawing
+        ) {
             return false;
         }
         self.attempts += 1;

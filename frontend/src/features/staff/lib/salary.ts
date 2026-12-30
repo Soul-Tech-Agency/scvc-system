@@ -31,6 +31,17 @@ export function monthsListText(months: readonly string[]): string {
   return labels.length <= 1 ? (labels[0] ?? "") : `${labels.slice(0, -1).join(", ")} e ${labels[labels.length - 1]}`;
 }
 
+export function launchNoteText(months: readonly string[]): string {
+  const turn = "A cada virada de mês, entra mais um.";
+  if (months.length === 0) return `Nenhum salário entra em Contas a pagar ao cadastrar. ${turn}`;
+  const names = months.map(monthText).join(" e o de ");
+  return `Ao cadastrar, o salário de ${names} ${months.length === 1 ? "entra" : "entram"} em Contas a pagar. ${turn}`;
+}
+
+export function alreadyInFinanceText(months: readonly string[]): string {
+  return `O salário de ${monthsListText(months)} não entra em Contas a pagar por este cadastro: já há salário desta pessoa nesse período no financeiro. Se este cadastro também tem valor a receber, registre em Pagamentos a funcionários, depois de pagar o outro.`;
+}
+
 export function previewDatesText(months: readonly { due_on: string }[]): string {
   const dates = months.map((month) => formatCalendarDate(month.due_on));
   return dates.length <= 1 ? (dates[0] ?? "") : `${dates.slice(0, -1).join(", ")} e ${dates[dates.length - 1]}`;
@@ -79,6 +90,7 @@ export function amountCanChange(launch: SalaryLaunch): boolean {
 
 export type LaunchSituation =
   | { kind: "pending" }
+  | { kind: "waiting"; message: string }
   | { kind: "failed"; message: string }
   | { kind: "open" }
   | { kind: "overdue" }
@@ -113,7 +125,10 @@ export function situationOf(launch: SalaryLaunch, today: string): LaunchSituatio
   }
   if (launch.status === "pending") return { kind: "pending" };
   if (launch.status === "failed") {
-    return { kind: "failed", message: launch.failure_message ?? "Não foi possível lançar este mês." };
+    return {
+      kind: launch.failure_code === "waiting_cancellation" ? "waiting" : "failed",
+      message: launch.failure_message ?? "Não foi possível lançar este mês.",
+    };
   }
   if (launch.title_status === "settled") return { kind: "paid" };
   if (launch.title_status === "partial") return { kind: "partial" };

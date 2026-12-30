@@ -36,8 +36,8 @@ pub struct ScheduledSalaryRegistered {
 /// `code`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`,
 /// `salary_deductions_exceed`, `period_closed` (the reference month is closed in finance; staff
 /// asks again every day), `another_salary_paid` (another automatic Salário of that month has a
-/// payment) or `paid_by_hand` (a registered manual Salário of that month exists; staff withdraws
-/// the month).
+/// payment), `other_record_salary` (another one is registered, still open) or `paid_by_hand` (a
+/// registered manual Salário of that month exists; staff withdraws the month).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledSalaryRejected {
     pub company_id: Uuid,

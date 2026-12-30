@@ -23,14 +23,17 @@ import type { Employee } from "../api/employees";
 import type { SalaryLaunch } from "../api/salary";
 import { editEmployeeHref, nameOf, paymentsHref } from "../lib/labels";
 import { useSalaryAccess } from "../lib/salary-access";
-import { pendingAmountSpoken, pendingAmountText, paymentsOfMonthHref, repeatingLinesHref } from "../lib/salary-change";
+import { NEW_PAYMENT_PATH, pendingAmountSpoken, pendingAmountText, paymentsOfMonthHref, repeatingLinesHref } from "../lib/salary-change";
 import { amountCanChange, dueRuleText, editedText, monthText, orderLaunches, overdueSummary, salaryIsSet, situationOf, workedDaysText, type LaunchSituation } from "../lib/salary";
 import { canResume, isStoppedOnwards, stopText } from "../lib/salary-stops";
 import { LaunchAmountDialog } from "./launch-amount-dialog";
 import { ResumeSalaryDialog, StopSalaryDialog } from "./salary-stop-dialogs";
 
+const PAY_BY_HAND_CODES = new Set(["another_salary_paid", "other_record_salary"]);
+
 const BADGES: Record<LaunchSituation["kind"], { label: string; variant: StatusBadgeVariant; icon: LucideIcon }> = {
   pending: { label: "Lançando", variant: "info", icon: Clock },
+  waiting: { label: "Aguardando", variant: "warning", icon: Clock },
   failed: { label: "Não lançado", variant: "destructive", icon: TriangleAlert },
   open: { label: "Em aberto", variant: "outline", icon: CircleDashed },
   overdue: { label: "Vencida", variant: "destructive", icon: AlertCircle },
@@ -51,13 +54,18 @@ function Situation({ launch, today, partnerId }: { launch: SalaryLaunch; today: 
       {situation.kind === "canceled" && situation.reason ? (
         <span className="text-sm text-muted-foreground">{situation.reason}</span>
       ) : null}
-      {situation.kind === "failed" ? <span className="text-sm text-muted-foreground">{situation.message}</span> : null}
+      {situation.kind === "failed" || situation.kind === "waiting" ? <span className="text-sm text-muted-foreground">{situation.message}</span> : null}
       {situation.kind === "failed" && launch.failure_code === "salary_deductions_exceed" && canRead && canWrite ? (
         <TextLink
           href={repeatingLinesHref(partnerId, launch.reference_month)}
           aria-label={`Ajustar os descontos de todo mês a partir de ${monthText(launch.reference_month)}`}
         >
           Ajustar os descontos
+        </TextLink>
+      ) : null}
+      {situation.kind === "failed" && PAY_BY_HAND_CODES.has(launch.failure_code ?? "") && canWrite ? (
+        <TextLink href={NEW_PAYMENT_PATH} aria-label={`Registrar pagamento à mão de ${monthText(launch.reference_month)}`}>
+          Registrar pagamento
         </TextLink>
       ) : null}
     </span>

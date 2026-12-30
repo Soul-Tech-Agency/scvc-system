@@ -3443,6 +3443,7 @@ mod tests {
                 }
                 let changes_a_record = method != "get"
                     && path != "/manual-tickets/duplicate-check"
+                    && path != "/scales/{id}/open-tickets"
                     && !(method == "post" && (path == "/tickets" || path == "/scales"));
                 if changes_a_record {
                     assert!(documented("409"), "{method} {path} lacks 409");

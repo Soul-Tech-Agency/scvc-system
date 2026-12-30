@@ -876,6 +876,7 @@ async fn the_employee_punches_and_reads_his_punches_and_sheet(pool: PgPool) {
     assert_eq!(sheet["data"]["company_name"], "Cerealista Magno");
     assert_eq!(sheet["data"]["employee_document"], "52998224725");
     assert_eq!(sheet["data"]["days_with_punches"], 1);
+    assert_eq!(sheet["data"]["roles_to_check_refuse"], json!(false));
     assert_eq!(manager_status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(forbidden, StatusCode::NOT_FOUND);
     assert_eq!(actions(&pool, "staff.time_punch.register").await.len(), 2);
@@ -1521,7 +1522,7 @@ async fn a_punch_refuses_any_time_the_phone_sends_and_takes_the_servers(pool: Pg
 
     for sent in [
         json!({ "punched_at": "2020-01-01T07:30:00-03:00" }),
-        json!({ "last_punch_id": null, "role": "saida" }),
+        json!({ "last_punch_id": null, "role": "saida", "time": "07:30" }),
     ] {
         assert_eq!(api.tap(Some(sent)).await.0, StatusCode::BAD_REQUEST);
     }
@@ -1591,7 +1592,7 @@ fn every_operation_has_a_unique_staff_id_and_the_company_header() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 25);
+    assert_eq!(ids.len(), 27);
 }
 
 #[test]

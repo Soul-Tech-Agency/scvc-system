@@ -3460,8 +3460,8 @@ async fn lock_repeating_lines(
 
 /// ADR 0015 Delta A.1: first statement after the inbox. Takes the month's lock, re-reads what the
 /// use case decided on and locks the scheduled payments, then their payables (O1). A payment this
-/// commit cancels must still have no settlement at all (O2), nor any other automatic salary of the
-/// month when it launches one.
+/// commit cancels must still have no settlement at all (O2), and a launch is refused while another
+/// automatic salary of the month is registered, paid or not.
 async fn lock_salary_month(
     conn: &mut PgConnection,
     guard: &SalaryMonthGuard,
@@ -3524,6 +3524,9 @@ async fn lock_salary_month(
     if ids.is_empty() {
         return Ok(());
     }
+    if launches_salary(changes) {
+        return Err(RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string()));
+    }
     sqlx::query(
         "SELECT id FROM finance.titles
          WHERE company_id = $1 AND origin = 'employee_payment' AND origin_id = ANY($2)
@@ -3534,22 +3537,16 @@ async fn lock_salary_month(
     .bind(&ids)
     .execute(&mut *conn)
     .await?;
-    let unpaid: Vec<Uuid> = if launches_salary(changes) {
-        ids
-    } else {
-        changes
-            .employee_payments
-            .iter()
-            .filter_map(|change| match change {
-                Stored::Changed(payment)
-                    if payment.is_canceled() && ids.contains(&payment.id()) =>
-                {
-                    Some(payment.id())
-                }
-                _ => None,
-            })
-            .collect()
-    };
+    let unpaid: Vec<Uuid> = changes
+        .employee_payments
+        .iter()
+        .filter_map(|change| match change {
+            Stored::Changed(payment) if payment.is_canceled() && ids.contains(&payment.id()) => {
+                Some(payment.id())
+            }
+            _ => None,
+        })
+        .collect();
     if unpaid.is_empty() {
         return Ok(());
     }

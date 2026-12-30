@@ -719,7 +719,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_audit_names_the_partner_of_the_title_and_marks_nothing_as_personal() {
+    async fn the_audit_names_the_partner_of_the_title_and_marks_only_the_reason_as_personal() {
         let kit = Kit::new();
         let account = kit.account("Caixa", 0);
         let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
@@ -730,7 +730,7 @@ mod tests {
             .unwrap();
 
         let action = &kit.store.actions()[0];
-        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.personal_fields, ["/settlement/adjustment_reason"]);
         assert_eq!(action.subject_ids, [kit.supplier]);
     }
 

@@ -139,6 +139,7 @@ impl TimePunchRepository for FakeStore {
             .iter()
             .filter(|punch| punch.company_id() == company_id && !punch.disregarded())
             .filter(|punch| punch.role_to_check())
+            .filter(|punch| self.employee_is_live(company_id, punch.employee_id()))
             .map(TimePunch::punched_at)
             .min())
     }

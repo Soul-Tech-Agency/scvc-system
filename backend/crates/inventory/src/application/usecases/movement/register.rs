@@ -2581,8 +2581,8 @@ mod tests {
             Uuid::now_v7(),
             world.company_id,
             false,
-            [EVERY_MOVEMENT.to_string()].into(),
-            AssistantReach::Only([EVERY_MOVEMENT.to_string()].into()),
+            [ENTRY_EXIT, EVERY_MOVEMENT].map(str::to_string).into(),
+            AssistantReach::Only([ENTRY_EXIT, EVERY_MOVEMENT].map(str::to_string).into()),
             Uuid::now_v7(),
         );
         for refused in [members_assistant, key, owners_limited_assistant] {
@@ -3224,8 +3224,7 @@ mod tests {
         let world = world();
         joao_below_zero(&world, 1_000).await;
         let batch_id = Uuid::now_v7();
-        let assistant = member(world.company_id, &["movement:create", "stock_balance:read"])
-            .with_assistant_connection(Uuid::now_v7());
+        let assistant = owner(world.company_id).with_assistant_connection(Uuid::now_v7());
 
         world
             .usecase

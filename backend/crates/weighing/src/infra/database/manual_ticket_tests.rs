@@ -167,7 +167,7 @@ const SNAPSHOT: [&str; 10] = [
     "SELECT to_jsonb(r)::text FROM weighing.ticket_corrections r ORDER BY ticket_id",
     "SELECT to_jsonb(a)::text FROM weighing.participant_aliases a ORDER BY id",
     "SELECT to_jsonb(a)::text FROM weighing.product_aliases a ORDER BY id",
-    "SELECT to_jsonb(a)::text FROM weighing.discount_aliases a ORDER BY id",
+    "SELECT (to_jsonb(a) - 'impurity')::text FROM weighing.discount_aliases a ORDER BY id",
 ];
 
 async fn snapshot(pool: &PgPool) -> Vec<Vec<String>> {
@@ -1245,13 +1245,13 @@ async fn the_export_carries_the_origin_and_keeps_the_manual_scale_out_of_the_sca
         .unwrap();
     assert!(manual_line.contains(&format!("{};;", ticket.id())));
     assert!(manual_line.ends_with(&format!(
-        "Manual;M-1;Outro: Balança da filial parada;NF 000.123/A;{};;;;;;;",
+        "Manual;M-1;Outro: Balança da filial parada;NF 000.123/A;{};;;;;;;;;;;;",
         ticket.manual().unwrap().created_by_user_id
     )));
     assert!(
         lines
             .iter()
-            .any(|line| line.ends_with("Balança;;;;;;;;;;;"))
+            .any(|line| line.ends_with("Balança;;;;;;;;;;;;;;;;"))
     );
     let codes = file(&files, "balanca/codigos_da_balanca.csv");
     assert!(codes.contains(";Ticket manual;"));
