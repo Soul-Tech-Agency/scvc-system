@@ -1088,6 +1088,57 @@ fn float_noise_never_holds_a_ticket_weighed_after_the_update() {
 }
 
 #[test]
+fn a_difference_below_a_gram_goes_with_the_scale_final_weight() {
+    let mut raw = inbound();
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "13"), discount(2, "1")];
+    // 32000 x 86% = 27520
+    for (value, sent) in [
+        ("27520.0009", "27520.001"),
+        ("27519.9991", "27519.999"),
+        ("27520.0004", "27520"),
+    ] {
+        raw.final_total = Some(dec(value));
+        let kg = discounts_kg(&raw, &rel, &exact());
+        let final_kg = Decimal::from(raw.net) - kg.iter().sum::<Decimal>();
+        assert_eq!(final_kg, dec(sent), "{value}");
+    }
+    for value in ["27520.001", "27519.999"] {
+        raw.final_total = Some(dec(value));
+        assert!(held(map_ticket(&raw, &rel, &exact())).starts_with("o peso final não bate"));
+    }
+}
+
+#[test]
+fn a_percentage_with_more_than_three_places_is_applied_whole_after_the_update() {
+    let mut raw = inbound();
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "2.34567")];
+    // 32000 x 2.34567% = 750.6144; with 3 places it would be 750.72, 105 g away
+    raw.final_total = Some(dec("31249.3856"));
+    let (t, notes) = finished(map_ticket(&raw, &rel, &exact()));
+    assert_eq!(t.discounts[0].discount_percentage, Some(dec("2.346")));
+    assert_eq!(t.discounts[0].weight_kg, dec("750.614"));
+    assert_eq!(notes.len(), 1);
+    assert_eq!(discounts_kg(&raw, &rel, &options()), [dec("750.72")]);
+}
+
+#[test]
+fn a_noisy_percentage_leaves_no_note_after_the_update() {
+    let mut raw = inbound();
+    let mut rel = related();
+    rel.discounts = vec![discount(1, "13.000000000000002")];
+    raw.final_total = Some(dec("27839.9999999999"));
+    let (t, notes) = finished(map_ticket(&raw, &rel, &exact()));
+    assert_eq!(t.discounts[0].weight_kg, dec("4160"));
+    assert!(notes.is_empty());
+    rel.discounts = vec![discount(1, "100")];
+    raw.final_total = Some(dec("-0.0000001"));
+    let (t, _) = finished(map_ticket(&raw, &rel, &exact()));
+    assert_eq!(t.discounts[0].weight_kg, dec("32000"));
+}
+
+#[test]
 fn a_negative_zero_final_total_is_zero_not_negative() {
     let mut rel = related();
     rel.discounts = vec![discount(1, "100")];

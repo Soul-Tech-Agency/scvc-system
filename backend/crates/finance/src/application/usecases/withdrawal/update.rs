@@ -4,7 +4,7 @@ use shared_kernel::value_objects::capped_money;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{label_ids, withdrawal_json};
+use super::{label_ids, of_the_same_ticket, withdrawal_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::commercial::{title_of, withdrawal_title};
 use crate::application::usecases::{
@@ -77,7 +77,8 @@ impl UpdateWithdrawalUseCase {
             );
         }
         let mut withdrawal = stored.clone();
-        withdrawal.charge_fee(fee)?;
+        let others = of_the_same_ticket(&self.repositories, &withdrawal).await?;
+        withdrawal.charge_load_fee(fee, &others)?;
         if withdrawal == stored {
             return self.respond(actor, withdrawal).await;
         }

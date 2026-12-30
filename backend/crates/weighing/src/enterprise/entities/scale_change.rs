@@ -518,6 +518,12 @@ impl ScaleChange {
                 ("discounts", FieldValue::Discounts(discounts)) => {
                     changes.discounts = Some(discounts.clone())
                 }
+                ("tractor_plate", FieldValue::Plate(plate)) => {
+                    changes.tractor_plate = Some(plate.clone())
+                }
+                ("trailer_plates", FieldValue::Plates(plates)) => {
+                    changes.trailer_plates = Some(plates.clone())
+                }
                 (_, FieldValue::Participant(participant)) => {
                     let partner_type = change
                         .participant_type()
@@ -547,6 +553,7 @@ impl ScaleChange {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::enterprise::value_objects::plate::Plate;
     use chrono::Duration;
 
     fn weight(before: i32, after: i32) -> FieldChange {
@@ -738,6 +745,38 @@ mod tests {
         let producer = changes.participants[0].participant.as_ref().unwrap();
         assert_eq!(producer.name(), Some("Produtor Exemplo"));
         assert_eq!(producer.alias_id(), alias_id);
+    }
+
+    #[test]
+    fn the_stored_plates_are_applied_and_a_cleared_one_stays_cleared() {
+        let plate = |text| Plate::parse("tractor_plate", text).unwrap();
+        let changes = |after: Option<Plate>, trailers: Vec<Plate>| {
+            detected(vec![
+                FieldChange::new(
+                    "tractor_plate",
+                    FieldValue::Plate(plate("XYZ9A87")),
+                    FieldValue::Plate(after),
+                ),
+                FieldChange::new(
+                    "trailer_plates",
+                    FieldValue::Plates(plate("AAA1A11").into_iter().collect()),
+                    FieldValue::Plates(trailers),
+                ),
+                weight(30_000, 30_100),
+            ])
+            .ticket_changes(|_| None)
+            .unwrap()
+        };
+
+        let trailers: Vec<Plate> = plate("BBB2B22").into_iter().collect();
+        let set = changes(plate("DEF4G56"), trailers.clone());
+        assert_eq!(set.tractor_plate, Some(plate("DEF4G56")));
+        assert_eq!(set.trailer_plates, Some(trailers));
+        assert_eq!(set.gross_weight_kg, Some(30_100));
+
+        let cleared = changes(None, Vec::new());
+        assert_eq!(cleared.tractor_plate, Some(None));
+        assert_eq!(cleared.trailer_plates, Some(Vec::new()));
     }
 
     #[test]

@@ -5,10 +5,38 @@ pub mod partner_contract_link;
 pub mod update;
 
 use serde_json::json;
+use shared_kernel::{PageRequest, UseCaseError};
 
-use crate::application::usecases::LabelIds;
+use crate::application::repositories::traits::withdrawal_repository::WithdrawalFilter;
+use crate::application::usecases::{LabelIds, Repositories};
 use crate::enterprise::entities::withdrawal::Withdrawal;
+use crate::enterprise::value_objects::commercial_status::CommercialStatus;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+/// The withdrawals of the same ticket, `withdrawal` included when it is stored; none without a
+/// ticket.
+pub async fn of_the_same_ticket(
+    repositories: &Repositories,
+    withdrawal: &Withdrawal,
+) -> Result<Vec<Withdrawal>, UseCaseError> {
+    let Some(ticket_id) = withdrawal.ticket_id() else {
+        return Ok(Vec::new());
+    };
+    let filter = WithdrawalFilter {
+        ticket_id: Some(ticket_id),
+        status: Some(CommercialStatus::Priced),
+        ..WithdrawalFilter::default()
+    };
+    Ok(repositories
+        .withdrawals
+        .list(
+            withdrawal.company_id(),
+            &filter,
+            &PageRequest::new(None, Some(100))?,
+        )
+        .await?
+        .items)
+}
 
 pub fn withdrawal_json(withdrawal: &Withdrawal) -> serde_json::Value {
     json!({
