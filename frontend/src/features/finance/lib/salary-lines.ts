@@ -20,7 +20,6 @@ export function salaryLineLabel(line: SalaryLine, gross: number): string {
   return `${line.name}${rate}${line.notes ? ` (${line.notes})` : ""}`;
 }
 
-/** The lines that repeat in a month; both are `yyyy-mm`, which sorts as text. */
 export function repeatingLinesOf(periods: RepeatingSalaryLines["periods"], month: string): RepeatingLine[] {
   const period = periods.filter((item) => item.first_month <= month).at(-1);
   return period?.lines.filter((line) => line.last_month === null || line.last_month >= month) ?? [];

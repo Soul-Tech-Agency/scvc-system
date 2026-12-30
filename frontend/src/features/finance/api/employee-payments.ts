@@ -230,7 +230,6 @@ export function useDeductEmployeeAdvances() {
   });
 }
 
-/** Never refetched while a person types over it, only after a save. */
 export function useRepeatingSalaryLines(employeeId: string) {
   return useQuery({
     queryKey: [...employeePaymentKeys.all, "repeating-salary-lines", employeeId] as const,
