@@ -824,7 +824,9 @@ impl RegisterTicketUseCase {
         }
         let fingerprint = import.fingerprint();
         let sent = match event_id {
-            Some(_) => ticket.was_last_sent_as(&fingerprint),
+            Some(_) => {
+                ticket.pending_scale_change().is_none() && ticket.was_last_sent_as(&fingerprint)
+            }
             None => ticket.was_sent_as(&fingerprint),
         };
         if sent {
