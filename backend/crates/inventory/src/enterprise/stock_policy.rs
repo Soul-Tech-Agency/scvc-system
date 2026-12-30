@@ -1,4 +1,4 @@
-use shared_kernel::value_objects::{MovementKind, TransferPurpose};
+use shared_kernel::value_objects::{CompanyKind, MovementKind, TicketStockKind, TransferPurpose};
 
 use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::value_objects::movement::origin::OriginKind;
@@ -26,6 +26,21 @@ fn company_negative_active() -> bool {
 /// Whether a ticket may take this owner's grain below zero.
 pub fn grain_ticket_may_go_negative(owner_id: Option<uuid::Uuid>) -> bool {
     owner_id.is_some() || company_negative_active()
+}
+
+/// The kind of company that refuses this load of a ticket with `application_required`: a farm's own
+/// agrochemical or fertilizer leaving without a buyer goes to the field, which `farming` records.
+pub fn application_required_in(
+    kind: TicketStockKind,
+    category: &str,
+    owner_id: Option<uuid::Uuid>,
+    counterparty_id: Option<uuid::Uuid>,
+) -> Option<CompanyKind> {
+    (kind == TicketStockKind::Exit
+        && owner_id.is_none()
+        && counterparty_id.is_none()
+        && matches!(category, "agrochemical" | "fertilizer"))
+    .then_some(CompanyKind::Farm)
 }
 
 fn within_company(movement: &Movement) -> bool {

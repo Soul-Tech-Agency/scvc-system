@@ -478,6 +478,7 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         ticket::UpdateTicketBody,
         ticket::RepostTicketBody,
         ticket::TicketPossibleDuplicateData,
+        ticket::OldTicketInReviewData,
         ticket::TicketDoNotPostData,
         ticket::TicketDoNotPostExitData,
         ticket::CoveringExitKindData,
@@ -3853,6 +3854,79 @@ mod tests {
         ] {
             assert_eq!(listed(&api, query).await, expected, "{query}");
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_held_ticket_names_the_deleted_one_until_a_person_decides_it(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (_, created) = api.send(&scale["id"], api.ticket()).await;
+        api.link(&created).await;
+        let old = created["data"]["id"].as_str().unwrap();
+        let redo = send_ticket(&api, &scale, "9002").await;
+        for (id, status, rejection) in [
+            (old, "posted", None),
+            (redo.as_str(), "rejected", Some("period_closed")),
+        ] {
+            sqlx::query(
+                "UPDATE weighing.ticket_stock
+                 SET stock_status = $2, stock_rejection = $3,
+                     stock_movement_id = CASE WHEN $3 IS NULL THEN gen_random_uuid() END
+                 WHERE ticket_id = $1::uuid",
+            )
+            .bind(id)
+            .bind(status)
+            .bind(rejection)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        put_presence(&api, &scale, "9001", presence(false, 30)).await;
+        let read = async || {
+            let (_, one) = api
+                .owner(Method::GET, &format!("/tickets/{redo}"), None)
+                .await;
+            let (_, list) = api
+                .owner(Method::GET, "/tickets?stock_status=rejected", None)
+                .await;
+            let (_, refused) = api.owner(Method::GET, "/tickets/refused", None).await;
+            let line = &refused["data"][0];
+            let named = [&one["data"], &list["data"][0], &line["ticket"]]
+                .map(|ticket| ticket["old_ticket_in_review"].clone());
+            (named, line["repost_blocker"].clone())
+        };
+
+        let (named, blocker) = read().await;
+        let (status, refusal) = api
+            .owner(
+                Method::POST,
+                &format!("/tickets/{redo}/repost"),
+                Some(json!({})),
+            )
+            .await;
+        let (kept, answer) = api
+            .owner(
+                Method::POST,
+                &format!("/tickets/{old}/scale-removal/keep"),
+                Some(json!({ "reason": "duplicate" })),
+            )
+            .await;
+        let (named_after, blocker_after) = read().await;
+
+        for ticket in named {
+            assert_eq!(ticket, json!({ "ticket_id": old, "scale_code": "48213" }));
+        }
+        assert_eq!(blocker, "old_ticket_in_review");
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refusal}");
+        assert_eq!(refusal["error"]["code"], "old_ticket_in_review");
+        let message = refusal["error"]["message"].as_str().unwrap();
+        assert!(
+            message.contains("Revise o ticket 48213 em «Para revisar», na aba «Exclusões»"),
+            "{message}"
+        );
+        assert_eq!(kept, StatusCode::OK, "{answer}");
+        assert!(named_after.iter().all(Value::is_null), "{named_after:?}");
+        assert!(blocker_after.is_null(), "{blocker_after}");
     }
 
     #[sqlx::test(migrations = false)]

@@ -5,7 +5,7 @@ use shared_kernel::events::{
     EventEnvelope, InboxEntry, ResidueSkipped, TicketNegativeBalance, TicketStockPosted,
     TicketStockRejected, TicketStockResidue,
 };
-use shared_kernel::value_objects::{CompanyKind, MovementKind, TicketStockKind};
+use shared_kernel::value_objects::{MovementKind, TicketStockKind};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -130,11 +130,12 @@ impl PostTicketStockUseCase {
         {
             return self.reject(actor, &request, OWNER_NOT_FOUND).await;
         }
-        if request.kind == TicketStockKind::Exit
-            && request.owner_id.is_none()
-            && request.counterparty_id.is_none()
-            && matches!(product.category().category(), "agrochemical" | "fertilizer")
-            && self.company_directory.kind(company_id).await? == Some(CompanyKind::Farm)
+        if let Some(refusing) = stock_policy::application_required_in(
+            request.kind,
+            product.category().category(),
+            request.owner_id,
+            request.counterparty_id,
+        ) && self.company_directory.kind(company_id).await? == Some(refusing)
         {
             let code = if self.month_is_closed(company_id, &product, &request).await? {
                 PERIOD_CLOSED

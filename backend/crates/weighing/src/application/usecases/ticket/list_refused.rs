@@ -1,4 +1,3 @@
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use shared_kernel::value_objects::TicketStockKind;
@@ -9,7 +8,7 @@ use super::{TicketLabels, TicketSources, sees_balance_quantity};
 use crate::application::ports::closed_harvests::HarvestRef;
 use crate::application::ports::harvest_catalog::{LoadBalance, TicketLoad};
 use crate::application::repositories::traits::ticket_repository::{
-    ApprovalFilter, PossibleDuplicate, TicketFilter, TicketRepository,
+    ApprovalFilter, HeldTicket, PossibleDuplicate, TicketFilter, TicketRepository,
 };
 use crate::enterprise::entities::ticket::{POSSIBLE_DUPLICATE, StockRequest, Ticket};
 use crate::enterprise::value_objects::stock_status::StockStatus;
@@ -30,12 +29,11 @@ pub struct BalanceChange {
 pub struct RefusedTicket {
     pub ticket: Ticket,
     pub balance: Option<BalanceChange>,
-    /// Why it would be refused if sent again now, as a code; `None` when it can be posted.
+    /// Why sending it again now would not post it, as a code; `None` when it can be posted.
     pub repost_blocker: Option<&'static str>,
 }
 
-/// What posting a ticket alone would do to the balance, and the code of the stock's refusal.
-#[derive(Default)]
+/// What posting a ticket alone would do to the balance, and why it would not be posted, as a code.
 struct Posting {
     balance: Option<BalanceChange>,
     refusal: Option<&'static str>,
@@ -45,6 +43,7 @@ pub struct ListRefusedTicketsResponse {
     pub data: Vec<RefusedTicket>,
     pub labels: TicketLabels,
     pub possible_duplicates: Vec<PossibleDuplicate>,
+    pub held: Vec<HeldTicket>,
     pub meta: PageMeta,
 }
 
@@ -85,25 +84,23 @@ impl ListRefusedTicketsUseCase {
         let references: Vec<&Ticket> = tickets.items.iter().collect();
         let labels = TicketLabels::load(&self.sources, company_id, &references).await?;
         let ids: Vec<Uuid> = references.iter().map(|ticket| ticket.id()).collect();
-        let held: HashSet<Uuid> = self
+        let held = self
             .ticket_repository
             .old_ones_in_review(company_id, &ids)
-            .await?
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect();
+            .await?;
         let possible_duplicates = self
             .ticket_repository
             .possible_duplicates(company_id, &ids)
             .await?;
-        let mut postings = self.postings(company_id, &references, &labels).await?;
+        let postings = self.postings(company_id, &references, &labels).await?;
         let shows_balance = sees_balance_quantity(actor);
 
         let data = tickets
             .items
             .into_iter()
-            .map(|ticket| {
-                let posting = postings.remove(&ticket.id()).unwrap_or_default();
+            .zip(postings)
+            .map(|(ticket, posting)| {
+                let waits = held.iter().any(|held| held.ticket_id == ticket.id());
                 let duplicate = possible_duplicates
                     .iter()
                     .any(|found| found.ticket_id == ticket.id());
@@ -111,7 +108,7 @@ impl ListRefusedTicketsUseCase {
                     balance: posting.balance.filter(|_| shows_balance),
                     repost_blocker: match ticket.ensure_repostable() {
                         Err(DomainError::Rule { code, .. }) => Some(code),
-                        _ if held.contains(&ticket.id()) => Some("old_ticket_in_review"),
+                        _ if waits => Some("old_ticket_in_review"),
                         _ if duplicate => Some(POSSIBLE_DUPLICATE),
                         _ => posting.refusal,
                     },
@@ -123,41 +120,58 @@ impl ListRefusedTicketsUseCase {
             data,
             labels,
             possible_duplicates,
+            held,
             meta: PageMeta::new(&page, tickets.total),
         })
     }
 
+    /// By ticket, in the order given.
     async fn postings(
         &self,
         company_id: Uuid,
         tickets: &[&Ticket],
         labels: &TicketLabels,
-    ) -> Result<HashMap<Uuid, Posting>, UseCaseError> {
-        let requests: Vec<(&Ticket, StockRequest)> = tickets
+    ) -> Result<Vec<Posting>, UseCaseError> {
+        let requests: Vec<Result<StockRequest, StockStatus>> = tickets
             .iter()
-            .filter_map(|ticket| {
-                let request = ticket.stock_request(&labels.aliases().links(ticket))?;
-                Some((*ticket, request))
-            })
+            .map(|ticket| ticket.stock_request(&labels.aliases().links(ticket)))
             .collect();
-        let loads: Vec<TicketLoad> = requests
+        let loads: Vec<TicketLoad> = tickets
             .iter()
-            .map(|(ticket, request)| TicketLoad {
-                ticket_id: ticket.id(),
-                kind: request.kind,
-                product_id: request.product_id,
-                owner_id: request.owner_id,
-                harvest_id: request.harvest_id,
-                without_harvest: ticket.stock().without_harvest(),
-                occurred_at: request.occurred_at,
+            .zip(&requests)
+            .filter_map(|(ticket, request)| {
+                let request = request.as_ref().ok()?;
+                Some(TicketLoad {
+                    ticket_id: ticket.id(),
+                    kind: request.kind,
+                    product_id: request.product_id,
+                    owner_id: request.owner_id,
+                    counterparty_id: request.counterparty_id,
+                    harvest_id: request.harvest_id,
+                    without_harvest: ticket.stock().without_harvest(),
+                    occurred_at: request.occurred_at,
+                })
             })
             .collect();
         let mut balances = self.sources.harvests.balances(company_id, &loads).await?;
-        Ok(requests
+        Ok(tickets
             .iter()
+            .zip(&requests)
             .map(|(ticket, request)| {
+                let request = match request {
+                    Ok(request) => request,
+                    Err(status) => {
+                        return Posting {
+                            balance: None,
+                            refusal: Some(match status {
+                                StockStatus::AwaitingLinks => "awaiting_links",
+                                _ => "ticket_not_for_stock",
+                            }),
+                        };
+                    }
+                };
                 let found = balances.remove(&ticket.id());
-                let posting = Posting {
+                Posting {
                     refusal: stock_refusal(request, labels, found.as_ref()),
                     balance: found.map(|found| BalanceChange {
                         today: found.quantity_grams,
@@ -167,8 +181,7 @@ impl ListRefusedTicketsUseCase {
                         },
                         harvests: found.harvests,
                     }),
-                };
-                (ticket.id(), posting)
+                }
             })
             .collect())
     }
@@ -196,6 +209,9 @@ fn stock_refusal(
     let Some(balance) = balance else {
         return Some("harvest_not_found");
     };
+    if balance.application_required {
+        return Some("application_required");
+    }
     (request.kind == TicketStockKind::Exit
         && !balance.may_go_negative
         && balance.quantity_grams < request.quantity_grams)
@@ -212,7 +228,9 @@ mod tests {
     use crate::application::ports::fakes::product_catalog::FakeProductCatalog;
     use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::usecases::fixtures::{World, member, owner};
-    use crate::application::usecases::ticket::register::RegisterTicketRequest;
+    use crate::application::usecases::ticket::register::{
+        ImportedParticipantRequest, RegisterTicketRequest,
+    };
     use crate::application::usecases::ticket::repost::{RepostTicketRequest, RepostTicketUseCase};
     use crate::application::usecases::ticket::revert_scale_removal::{
         RevertScaleRemovalRequest, RevertScaleRemovalUseCase,
@@ -252,6 +270,15 @@ mod tests {
             .iter()
             .find(|refused| refused.ticket.id() == id)
             .unwrap()
+    }
+
+    fn own_stock(world: &World) {
+        let producer = world.alias_of(PartnerType::Producer, "15");
+        world
+            .store
+            .update_participant_alias(producer.id(), |alias| {
+                alias.relink(ParticipantLink::OwnStock).unwrap()
+            });
     }
 
     async fn repost_refusal(world: &World, id: Uuid) -> Option<&'static str> {
@@ -463,6 +490,14 @@ mod tests {
         assert_eq!(listed.meta.total, 4);
         assert_eq!(listed.possible_duplicates.len(), 1);
         assert_eq!(listed.possible_duplicates[0].other_id, marked);
+        assert_eq!(
+            listed.held,
+            [HeldTicket {
+                ticket_id: redo,
+                old_id: old,
+                old_code: "48213".to_string(),
+            }]
+        );
         for (id, blocker) in [
             (redo, Some("old_ticket_in_review")),
             (deleted, Some("ticket_removed_at_scale")),
@@ -478,12 +513,7 @@ mod tests {
     async fn an_own_exit_is_blocked_only_while_the_balance_does_not_cover_it() {
         for (grams, blocker) in [(17_459_999, Some("insufficient_stock")), (17_460_000, None)] {
             let world = World::new().linked();
-            let producer = world.alias_of(PartnerType::Producer, "15");
-            world
-                .store
-                .update_participant_alias(producer.id(), |alias| {
-                    alias.relink(ParticipantLink::OwnStock).unwrap()
-                });
+            own_stock(&world);
             let exit = refused(
                 &world,
                 weighed(&world, "9001", "outbound"),
@@ -512,6 +542,83 @@ mod tests {
             assert_eq!(of(&listed, exit).repost_blocker, blocker, "{grams}");
             assert!(of(&listed, exit).balance.is_none());
             assert_eq!(of(&listed, entry).repost_blocker, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn what_leaves_only_by_a_field_application_is_blocked_unless_it_has_a_buyer() {
+        let world = World::new().linked();
+        own_stock(&world);
+        let applied = refused(
+            &world,
+            weighed(&world, "9001", "outbound"),
+            "application_required",
+        )
+        .await;
+        let mut to_a_buyer = weighed(&world, "9002", "outbound");
+        to_a_buyer.participants.push(ImportedParticipantRequest {
+            partner_type: "customer".to_string(),
+            external_id: "30".to_string(),
+            name: "João".to_string(),
+        });
+        let sold = refused(&world, to_a_buyer, "application_required").await;
+        let buyer = world.alias_of(PartnerType::Customer, "30");
+        world.store.update_participant_alias(buyer.id(), |alias| {
+            alias.relink(ParticipantLink::Partner(world.joao)).unwrap()
+        });
+        let harvests = world
+            .harvests()
+            .holding(world.company_id, world.soybean, None, 17_460_000)
+            .applying(world.soybean);
+        let sources = TicketSources {
+            harvests: Arc::new(harvests),
+            ..world.sources()
+        };
+
+        let listed = ListRefusedTicketsUseCase::new(world.store.clone(), sources)
+            .handle(&owner(world.company_id), page())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            of(&listed, applied).repost_blocker,
+            Some("application_required")
+        );
+        assert_eq!(of(&listed, sold).repost_blocker, None);
+    }
+
+    #[tokio::test]
+    async fn a_ticket_that_would_not_be_sent_to_the_stock_says_why() {
+        for (no_stock, blocker, left_in) in [
+            (false, "awaiting_links", StockStatus::AwaitingLinks),
+            (true, "ticket_not_for_stock", StockStatus::Skipped),
+        ] {
+            let world = World::new().linked();
+            let id = refused(
+                &world,
+                weighed(&world, "9001", "inbound"),
+                "harvest_not_found",
+            )
+            .await;
+            let product = world.product_alias_of("3");
+            world.store.update_product_alias(product.id(), |alias| {
+                alias.relink(None).unwrap();
+                alias.mark_no_stock(no_stock).unwrap();
+            });
+
+            let listed = usecase(&world)
+                .handle(&owner(world.company_id), page())
+                .await
+                .unwrap();
+
+            assert_eq!(of(&listed, id).repost_blocker, Some(blocker));
+            assert!(of(&listed, id).balance.is_none());
+            assert_eq!(repost_refusal(&world, id).await, None);
+            assert_eq!(
+                world.store.ticket(id).unwrap().stock().status(),
+                left_in,
+                "{blocker}"
+            );
         }
     }
 

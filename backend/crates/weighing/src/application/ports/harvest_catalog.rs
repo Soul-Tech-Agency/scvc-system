@@ -15,6 +15,7 @@ pub struct TicketLoad {
     pub kind: TicketStockKind,
     pub product_id: Uuid,
     pub owner_id: Option<Uuid>,
+    pub counterparty_id: Option<Uuid>,
     pub harvest_id: Option<Uuid>,
     pub without_harvest: bool,
     pub occurred_at: DateTime<Utc>,
@@ -26,6 +27,8 @@ pub struct LoadBalance {
     pub quantity_grams: i64,
     /// Whether the load may take more than that.
     pub may_go_negative: bool,
+    /// Whether the company takes this load out only by a field application.
+    pub application_required: bool,
     /// Where it is, in the order an exit takes it: sem safra (`None`), then the oldest harvest.
     /// Empty when the product isn't grain.
     pub harvests: Vec<Option<HarvestRef>>,

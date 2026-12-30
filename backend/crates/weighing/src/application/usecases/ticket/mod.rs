@@ -67,7 +67,8 @@ use crate::application::repositories::traits::participant_alias_repository::Part
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    CoveringExit, PossibleDuplicate, Recorded, RedoView, TicketAliases, TicketRepository,
+    CoveringExit, HeldTicket, PossibleDuplicate, Recorded, RedoView, TicketAliases,
+    TicketRepository,
 };
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
@@ -123,10 +124,10 @@ pub async fn ensure_old_one_reviewed(
         .await?
         .first()
     {
-        Some((_, old_code)) => Err(rule(
+        Some(HeldTicket { old_code, .. }) => Err(rule(
             "old_ticket_in_review",
             &format!(
-                "Este ticket pode ser o refeito do ticket {old_code}, excluído na balança e ainda no estoque. Revise o ticket {old_code} antes de relançar, para a carga não contar duas vezes."
+                "Este ticket pode ser o refeito do ticket {old_code}, excluído na balança e ainda no estoque. Revise o ticket {old_code} em «Para revisar», na aba «Exclusões», antes de relançar, para a carga não contar duas vezes."
             ),
         )),
         None => Ok(()),

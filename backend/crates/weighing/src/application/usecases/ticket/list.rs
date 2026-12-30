@@ -8,8 +8,8 @@ use uuid::Uuid;
 use super::{TicketLabels, TicketSources};
 use crate::application::ports::product_catalog::CatalogProduct;
 use crate::application::repositories::traits::ticket_repository::{
-    ApprovalFilter, OriginFilter, PartnerFilter, PossibleDuplicate, RedoView, TicketFilter,
-    TicketRepository, TicketSearch,
+    ApprovalFilter, HeldTicket, OriginFilter, PartnerFilter, PossibleDuplicate, RedoView,
+    TicketFilter, TicketRepository, TicketSearch,
 };
 use crate::enterprise::entities::ticket::Ticket;
 use crate::enterprise::value_objects::direction::Direction;
@@ -57,6 +57,7 @@ pub struct ListTicketsResponse {
     pub meta: PageMeta,
     pub redos: Vec<RedoView>,
     pub possible_duplicates: Vec<PossibleDuplicate>,
+    pub held: Vec<HeldTicket>,
 }
 
 pub struct ListTicketsUseCase {
@@ -205,6 +206,10 @@ impl ListTicketsUseCase {
             .ticket_repository
             .possible_duplicates(actor.company_id(), &ids)
             .await?;
+        let held = self
+            .ticket_repository
+            .old_ones_in_review(actor.company_id(), &ids)
+            .await?;
 
         Ok(ListTicketsResponse {
             data: tickets.items,
@@ -212,6 +217,7 @@ impl ListTicketsUseCase {
             meta: PageMeta::new(&page, tickets.total),
             redos,
             possible_duplicates,
+            held,
         })
     }
 

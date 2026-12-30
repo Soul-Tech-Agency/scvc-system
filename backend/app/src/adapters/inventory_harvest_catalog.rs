@@ -2,10 +2,12 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use shared_kernel::value_objects::TicketStockKind;
+use shared_kernel::value_objects::{CompanyKind, TicketStockKind};
 use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+use super::PartyCompanyDirectory;
 
 pub struct InventoryHarvestCatalog {
     pool: PgPool,
@@ -14,25 +16,36 @@ pub struct InventoryHarvestCatalog {
 #[derive(sqlx::FromRow)]
 struct LoadBalanceRow {
     ticket_id: Uuid,
-    owner_id: Option<Uuid>,
-    grain: bool,
+    category: String,
     quantity: i64,
     harvest_ids: Vec<Option<Uuid>>,
     harvest_names: Vec<Option<String>>,
 }
 
 impl LoadBalanceRow {
-    fn into_balance(self) -> weighing::LoadBalance {
+    fn into_balance(
+        self,
+        load: &weighing::TicketLoad,
+        company: Option<CompanyKind>,
+    ) -> weighing::LoadBalance {
+        let grain = self.category == "grain";
+        let refusing = inventory::application_required_in(
+            load.kind,
+            &self.category,
+            load.owner_id,
+            load.counterparty_id,
+        );
         let harvests = self.harvest_ids.into_iter().zip(self.harvest_names);
         weighing::LoadBalance {
             quantity_grams: self.quantity,
-            may_go_negative: if self.grain {
-                inventory::grain_ticket_may_go_negative(self.owner_id)
+            may_go_negative: if grain {
+                inventory::grain_ticket_may_go_negative(load.owner_id)
             } else {
-                self.owner_id.is_some()
+                load.owner_id.is_some()
             },
+            application_required: refusing.is_some() && refusing == company,
             harvests: harvests
-                .filter(|_| self.grain)
+                .filter(|_| grain)
                 .map(|(id, name)| {
                     Some(weighing::HarvestRef {
                         id: id?,
@@ -81,9 +94,9 @@ impl weighing::HarvestCatalog for InventoryHarvestCatalog {
         Ok(inventory::find_entry_harvest_at(&self.pool, company_id, product_id, at).await?)
     }
 
-    /// The balances `inventory`'s `PostTicketStockUseCase` would take from or add to, and whether it
-    /// lets them go below zero: an exit left to the stock may be split over the grain sem safra and
-    /// every harvest started by its date.
+    /// The balances `inventory`'s `PostTicketStockUseCase` would take from or add to, whether it lets
+    /// them go below zero, and whether it only lets the load out by a field application: an exit left
+    /// to the stock may be split over the grain sem safra and every harvest started by its date.
     async fn balances(
         &self,
         company_id: Uuid,
@@ -100,7 +113,7 @@ impl weighing::HarvestCatalog for InventoryHarvestCatalog {
             .collect();
         let moments: Vec<DateTime<Utc>> = loads.iter().map(|load| load.occurred_at).collect();
         let rows: Vec<LoadBalanceRow> = sqlx::query_as(
-            "SELECT l.ticket_id, l.owner_id, w.grain,
+            "SELECT l.ticket_id, p.category,
                     COALESCE(sum(b.quantity), 0)::bigint AS quantity,
                     array_agg(place.id ORDER BY place.starts_on NULLS FIRST, place.id)
                       AS harvest_ids,
@@ -145,7 +158,7 @@ impl weighing::HarvestCatalog for InventoryHarvestCatalog {
                ON b.company_id = $1 AND b.product_id = l.product_id
               AND b.owner_id IS NOT DISTINCT FROM l.owner_id
               AND b.harvest_id IS NOT DISTINCT FROM place.id
-             GROUP BY l.ticket_id, l.owner_id, w.grain",
+             GROUP BY l.ticket_id, p.category",
         )
         .bind(company_id)
         .bind(&tickets)
@@ -158,9 +171,16 @@ impl weighing::HarvestCatalog for InventoryHarvestCatalog {
         .fetch_all(&self.pool)
         .await
         .map_err(RepositoryError::from)?;
+        let companies = PartyCompanyDirectory::new(self.pool.clone());
+        let company = inventory::CompanyDirectory::kind(&companies, company_id).await?;
+        let loads: HashMap<Uuid, &weighing::TicketLoad> =
+            loads.iter().map(|load| (load.ticket_id, load)).collect();
         Ok(rows
             .into_iter()
-            .map(|row| (row.ticket_id, row.into_balance()))
+            .filter_map(|row| {
+                let load = loads.get(&row.ticket_id)?;
+                Some((row.ticket_id, row.into_balance(load, company)))
+            })
             .collect())
     }
 }
@@ -317,8 +337,17 @@ mod tests {
 
     #[sqlx::test]
     async fn weighing_gets_the_balance_where_each_ticket_would_be_posted(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
         inventory::migrate(&pool).await.unwrap();
-        let company_id = Uuid::now_v7();
+        let company_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO party.companies (id, name, document, kind, version, created_at)
+             VALUES ($1, 'Fazenda Boa Vista', '11222333000181', 'farm', 1, now())
+             RETURNING id",
+        )
+        .bind(Uuid::now_v7())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         let old = harvest_of(&pool, company_id, "Soja 2025/26", "soybean").await;
         let new: Uuid = sqlx::query_scalar(
             "INSERT INTO inventory.harvests
@@ -343,6 +372,15 @@ mod tests {
         let corn = harvest_of(&pool, company_id, "Milho 2025/26", "corn").await;
         let residue = product_of(&pool, company_id, "Quirera", "other", None, "kilogram").await;
         let bags = product_of(&pool, company_id, "Sacaria", "other", None, "unit").await;
+        let urea = product_of(
+            &pool,
+            company_id,
+            "Ureia",
+            "fertilizer",
+            Some("urea"),
+            "kilogram",
+        )
+        .await;
         let magno = Uuid::now_v7();
         hold(&pool, company_id, soybean, None, None, 1).await;
         hold(&pool, company_id, soybean, None, Some(old), 20).await;
@@ -356,6 +394,7 @@ mod tests {
             kind,
             product_id: soybean,
             owner_id: None,
+            counterparty_id: None,
             harvest_id: None,
             without_harvest: false,
             occurred_at,
@@ -429,6 +468,21 @@ mod tests {
                 },
                 None,
             ),
+            (
+                weighing::TicketLoad {
+                    product_id: urea,
+                    ..exit(may)
+                },
+                Some((0, Vec::new())),
+            ),
+            (
+                weighing::TicketLoad {
+                    product_id: urea,
+                    counterparty_id: Some(magno),
+                    ..exit(may)
+                },
+                Some((0, Vec::new())),
+            ),
         ];
         let loads: Vec<_> = expected.iter().map(|(load, _)| load.clone()).collect();
 
@@ -452,6 +506,11 @@ mod tests {
                 balance.is_none_or(|balance| balance.may_go_negative
                     == (load.owner_id.is_some()
                         || grain && inventory::grain_ticket_may_go_negative(None))),
+                "{load:?}"
+            );
+            let applied = load.product_id == urea && load.counterparty_id.is_none();
+            assert!(
+                balance.is_none_or(|balance| balance.application_required == applied),
                 "{load:?}"
             );
         }

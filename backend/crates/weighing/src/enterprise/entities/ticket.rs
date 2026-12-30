@@ -1888,8 +1888,9 @@ impl Ticket {
     }
 
     /// What the ticket would ask of the stock if it were sent now. It changes nothing.
-    pub fn stock_request(&self, links: &TicketLinks) -> Option<StockRequest> {
-        self.clone().send_to_stock(links)
+    pub fn stock_request(&self, links: &TicketLinks) -> Result<StockRequest, StockStatus> {
+        let mut sent = self.clone();
+        sent.send_to_stock(links).ok_or(sent.stock.status)
     }
 
     fn send_to_stock(&mut self, links: &TicketLinks) -> Option<StockRequest> {

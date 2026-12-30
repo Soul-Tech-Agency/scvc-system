@@ -316,6 +316,15 @@ pub struct PossibleDuplicate {
     pub other_removed_at_scale: bool,
 }
 
+/// A ticket kept out of the stock by the one it may redo: `old_*`, deleted at the scale, still in
+/// the stock and waiting for a person's review.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldTicket {
+    pub ticket_id: Uuid,
+    pub old_id: Uuid,
+    pub old_code: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DuplicateMatch {
     pub id: Uuid,
@@ -751,12 +760,12 @@ pub trait TicketRepository: Send + Sync {
     ) -> Result<Vec<TicketKey>, RepositoryError>;
 
     /// Which of these tickets, refused with `period_closed` or marked "Não lançar" (the mark
-    /// forgets the refusal), may redo one deleted at the scale, still in the stock and waiting for a person's review, each with the old ticket's code.
+    /// forgets the refusal), are held by an old one in review.
     async fn old_ones_in_review(
         &self,
         company_id: Uuid,
         ids: &[Uuid],
-    ) -> Result<Vec<(Uuid, String)>, RepositoryError>;
+    ) -> Result<Vec<HeldTicket>, RepositoryError>;
 
     async fn awaiting_alerts(
         &self,
