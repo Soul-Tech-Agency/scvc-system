@@ -120,6 +120,7 @@ impl Repriced {
                         created_by: None,
                         sale_id: Some(sale_id),
                         amount: None,
+                        due_on: None,
                     })
                     .unwrap();
                 changes.titles.push(Stored::Changed(last));

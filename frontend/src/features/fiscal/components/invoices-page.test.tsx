@@ -129,7 +129,7 @@ describe("InvoicesPage", () => {
 
     const title = await screen.findByRole("heading", { name: "Notas que precisam de você" });
     const alert = title.closest("[data-slot=alert]") as HTMLElement;
-    expect(alert).toHaveTextContent("2 notas foram rejeitadas pela SEFAZ e esperam correção.");
+    expect(alert).toHaveTextContent("2 notas foram rejeitadas e esperam correção.");
     expect(alert).toHaveTextContent("1 nota ainda espera a resposta da SEFAZ.");
 
     await userEvent.click(within(alert).getAllByRole("button", { name: "Ver notas" })[0]);
@@ -142,7 +142,7 @@ describe("InvoicesPage", () => {
     expect(url.get("sentido")).toBe("issued");
     expect(url.get("periodo")).toBe("todos");
     await waitFor(() =>
-      expect(alert).not.toHaveTextContent("2 notas foram rejeitadas pela SEFAZ e esperam correção."),
+      expect(alert).not.toHaveTextContent("2 notas foram rejeitadas e esperam correção."),
     );
   });
 

@@ -195,6 +195,55 @@ describe("IssueInvoiceDialog", () => {
     );
   });
 
+  it("says a note was not sent when its sale changed after the numbering", async () => {
+    environment("production");
+    answerIssue(201, {
+      data: anInvoice({
+        issue: anIssue({
+          status: "rejected",
+          answers: [
+            {
+              step: "transmission",
+              result: "rejected",
+              code: "sale_changed",
+              message: "A venda mudou antes do envio, e a nota não foi enviada à SEFAZ.",
+              reference: null,
+              answered_at: "2026-12-28T14:31:07Z",
+            },
+          ],
+        }),
+      }),
+    });
+    renderInCompany(<Host />);
+
+    const dialog = await open();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    const result = await screen.findByRole("dialog", { name: "A nota não foi enviada" });
+    expect(result).toHaveTextContent("Confira a venda e envie a nota de novo: o número continua reservado para ela.");
+    expect(result).not.toHaveTextContent("sale_changed");
+    expect(result).not.toHaveTextContent("a SEFAZ apontou");
+  });
+
+  it("reads the sale again and keeps the text when the sale changed before the numbering", async () => {
+    environment("production");
+    const message = "A venda mudou enquanto a nota era montada. Monte a nota de novo.";
+    server.use(http.post("/invoices/issue", ({ response }) => response(409).json(errorBody("sale_changed", message))));
+    const onSaleOutdated = vi.fn();
+    renderInCompany(<Host onSaleOutdated={onSaleOutdated} />);
+
+    const dialog = await open();
+    await userEvent.type(within(dialog).getByRole("textbox"), "Pedido 123");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Emitir nota" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveTextContent("Confira a venda e emita de novo. O que você digitou foi mantido.");
+    expect(onSaleOutdated).toHaveBeenCalledOnce();
+    expect(within(dialog).getByRole("textbox")).toHaveValue("Pedido 123");
+    expect(within(dialog).getByRole("button", { name: "Emitir nota" })).toBeEnabled();
+  });
+
   it("says a denied note does not come back", async () => {
     environment("production");
     answerIssue(201, { data: anInvoice({ issue: anIssue({ status: "denied", answers: [] }) }) });

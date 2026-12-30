@@ -16,14 +16,13 @@ pub async fn settled_refusal(
     title_ids: &[Uuid],
     refusal: impl Into<UseCaseError>,
 ) -> UseCaseError {
-    let refusal = refusal.into();
-    if !matches!(
-        &refusal,
-        UseCaseError::Domain(DomainError::Rule {
-            code: TITLE_HAS_SETTLEMENTS,
-            ..
-        })
-    ) {
+    let mut refusal = refusal.into();
+    let settled = match &refusal {
+        UseCaseError::Domain(DomainError::Rule { code, .. }) => *code == TITLE_HAS_SETTLEMENTS,
+        UseCaseError::Detailed(detailed) => detailed.code == TITLE_HAS_SETTLEMENTS,
+        _ => false,
+    };
+    if !settled {
         return refusal;
     }
     match repositories
@@ -31,10 +30,18 @@ pub async fn settled_refusal(
         .has_live_not_charged(company_id, title_ids)
         .await
     {
-        Ok(true) => UseCaseError::Domain(DomainError::Rule {
-            code: TITLE_HAS_SETTLEMENTS,
-            message: NOT_CHARGED_LIVE.to_string(),
-        }),
+        Ok(true) => {
+            match &mut refusal {
+                UseCaseError::Domain(DomainError::Rule { message, .. }) => {
+                    *message = NOT_CHARGED_LIVE.to_string();
+                }
+                UseCaseError::Detailed(detailed) => {
+                    detailed.message = NOT_CHARGED_LIVE.to_string();
+                }
+                _ => {}
+            }
+            refusal
+        }
         Ok(false) => refusal,
         Err(error) => error.into(),
     }
@@ -104,13 +111,13 @@ pub mod testing {
 
     /// The path refused with its `title_has_settlements` and the NC-19 text.
     pub fn assert_refused_for_not_charged<T: std::fmt::Debug>(result: Result<T, UseCaseError>) {
-        match result {
-            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
-                assert_eq!(code, "title_has_settlements");
-                assert_eq!(message, NOT_CHARGED_LIVE);
-                assert_eq!(message, "Estorne o Não cobrado antes.");
-            }
+        let (code, message) = match result {
+            Err(UseCaseError::Domain(DomainError::Rule { code, message })) => (code, message),
+            Err(UseCaseError::Detailed(detailed)) => (detailed.code, detailed.message),
             other => panic!("expected the Não cobrar refusal, got {other:?}"),
-        }
+        };
+        assert_eq!(code, "title_has_settlements");
+        assert_eq!(message, NOT_CHARGED_LIVE);
+        assert_eq!(message, "Estorne o Não cobrado antes.");
     }
 }

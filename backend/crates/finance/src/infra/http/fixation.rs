@@ -63,7 +63,8 @@ impl FixationData {
             used_quantity: view.used_quantity,
             free_quantity: fixation.quantity() - view.used_quantity,
             receivable_id: receivable.map(|title| title.id()),
-            receivable_amount: receivable.map(|title| title.amount()),
+            receivable_amount: receivable
+                .map(|title| title.amount() - labels.reversed_share(title.id(), None)),
             receivable_status: receivable
                 .map(|title| fixation_title_status(title, labels).to_string()),
             created_at: fixation.created_at(),
@@ -244,7 +245,7 @@ pub async fn get(
         (status = 403, description = "Missing `fixation:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such fixation in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A sale took it at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A sale item uses it (`fixation_in_use`), its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or its receivable has a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`)", body = ErrorBody),
+        (status = 422, description = "Its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or its receivable has a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`, only when no load uses it); a paid percentage commission of a load it priced refuses with `title_has_settlements`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -255,7 +256,7 @@ pub async fn remove(
     body: Option<ApiJson<RemoveFixationBody>>,
 ) -> Result<Json<FixationBody>, UseCaseError> {
     let reason = body.map(|ApiJson(body)| body.reason);
-    let response = RemoveFixationUseCase::new(finance.repositories.clone())
+    let response = RemoveFixationUseCase::new(finance.repositories.clone(), finance.ports.clone())
         .handle(&actor, RemoveFixationRequest { id, reason })
         .await?;
     Ok(Json(FixationBody {
