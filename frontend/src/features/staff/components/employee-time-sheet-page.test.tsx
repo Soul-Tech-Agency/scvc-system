@@ -106,10 +106,10 @@ describe("EmployeeTimeSheetPage", () => {
     expect(notify.success).toHaveBeenCalledWith("Mês fechado.");
   });
 
-  it("warns how many picked roles are still to check and closes only once confirmed", async () => {
+  it("asks for the confirmation of the picked roles when the server doesn't refuse them", async () => {
     const [first, ...others] = OCT_16_PAIRS;
     const picked = { ...first, entrada: { ...first.entrada, to_check: true } };
-    serveSheet(aSheet({ days: [aDay("2026-10-16", [picked, ...others])] }), NOVEMBER);
+    serveSheet(aSheet({ roles_to_check_refuse: false, days: [aDay("2026-10-16", [picked, ...others])] }), NOVEMBER);
     const closes: Record<string, unknown>[] = [];
     server.use(
       http.post("/employees/{id}/time-sheets/{month}/close", async ({ request, response }) => {
@@ -132,7 +132,7 @@ describe("EmployeeTimeSheetPage", () => {
   it("lists the days to check and offers no confirmation when the server refuses them", async () => {
     const [first, ...others] = OCT_16_PAIRS;
     const picked = { ...first, entrada: { ...first.entrada, to_check: true } };
-    serveSheet(aSheet({ roles_to_check_refuse: true, days: [aDay("2026-10-16", [picked, ...others])] }), NOVEMBER);
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [picked, ...others])] }), NOVEMBER);
     renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
     const dialog = await openClosing(userEvent.setup());
     expect(within(dialog).getByText("Falta conferir a Entrada ou Saída escolhida nestes dias. Confira e feche o mês de novo:")).toBeInTheDocument();
