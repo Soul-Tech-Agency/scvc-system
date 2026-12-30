@@ -16,6 +16,14 @@ pub struct PartnerSearch {
     pub phone: Option<String>,
 }
 
+/// A partner's name, removed or not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartnerName {
+    pub id: Uuid,
+    pub name: String,
+    pub removed: bool,
+}
+
 const MIN_PHONE_DIGITS: usize = 4;
 
 impl PartnerSearch {
@@ -69,6 +77,13 @@ pub trait PartnerRepository: Send + Sync {
         company_id: Uuid,
         id: Uuid,
     ) -> Result<Option<Partner>, RepositoryError>;
+
+    /// The names of the company's partners among `ids`, the removed ones included.
+    async fn names(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<PartnerName>, RepositoryError>;
 
     async fn list(
         &self,

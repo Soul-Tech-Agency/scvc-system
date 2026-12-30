@@ -493,6 +493,7 @@ party_partner_purge                        purge      physical Excluir parceiro 
 party_partner_register                     write_pt   -        Cadastrar parceiro
 party_partner_remove                       write      soft     Remover parceiro
 party_partner_update                       write_pt   -        Atualizar parceiro
+party_payment_account_change_list          closed     -        -
 party_user_get                             read       -        Consultar minha conta
 party_user_purge                           purge      physical -
 party_user_register                        closed     -        -

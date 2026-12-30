@@ -47,6 +47,8 @@ Every audit record of an account (`party.partner_payment_account.register`, `.up
 
 Every `register`, and every `update` that changes anything (the primary included), publishes `PartnerPaymentAccountChanged`, so `notification` tells the company's owners by e-mail and by WhatsApp: changing where the money goes is a fraud risk. The message names the method, never the key or the account (see `notification`'s templates).
 
+**In the bell (user, 2026-12-29).** `GET /payment-account-changes` answers an owner every account registered or changed in the last 7 days, by anyone, at most the 20 newest, and how many there are: the partner, the method, whether it is new, who did it, and when, never the key, the account, or the holder. The owner's own changes come too (`by_you`), so he notices one made with his access; they make no sound. An account that only stopped being the primary because another became it isn't told, nor is a removal. It is read from the audit, through `PaymentAccountChangeDirectory`, so there is no table of its own.
+
 ## Usecases
 
 | Usecase | Who can | Rules |
@@ -55,10 +57,11 @@ Every `register`, and every `update` that changes anything (the primary included
 | get / list | owner or `partner_payment_account:read` | a partner's accounts not removed, the primary first, then by `created_at`, `id` |
 | update | owner or `partner_payment_account:update` | everything but `method`; publishes `PartnerPaymentAccountChanged` when anything changes |
 | remove | owner or `partner_payment_account:delete` | see The primary |
+| changes | owner, signed in (no assistant, no integration key) | `ListPaymentAccountChangesUseCase`: what the bell tells the owner, see The owners are told |
 
 ## Routes
 
-`GET` and `POST /partners/{id}/payment-accounts`; `GET`, `PATCH`, and `DELETE /partners/{id}/payment-accounts/{account_id}`. A partner removed, or an account of another partner, answers 404 `not_found`. Their operation ids are `party_partner_payment_account_*`.
+`GET` and `POST /partners/{id}/payment-accounts`; `GET`, `PATCH`, and `DELETE /partners/{id}/payment-accounts/{account_id}`. A partner removed, or an account of another partner, answers 404 `not_found`. Their operation ids are `party_partner_payment_account_*`. `GET /payment-account-changes` (`party_payment_account_change_list`) is the bell's.
 
 - `POST` takes `method`, `pix: { key_type, key }`, `bank_account: { bank_code, branch, number, kind }`, `holder: { name, document }`, `notes`, and `primary`. Only the chosen method's object is sent (`pix` for `pix`, `bank_account` for `bank_account`, neither for `boleto`, `check`, and `cash`); another method's object is `invalid` on `method` ("Envie só os dados da forma de pagamento escolhida."). `holder`, `notes`, and `primary` are optional.
 - `PATCH` takes `pix`, `bank_account`, `holder` (`null` clears it), `notes` (`null` clears them), and `primary`, each only when it changes, and only the account's own method's object; `method`, or another method's object, is `invalid` on `method` ("A forma de pagamento não muda. Cadastre outra conta.").

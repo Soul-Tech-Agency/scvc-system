@@ -8,11 +8,12 @@
 
 ## Ports
 
-Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`). `PartnerPurgeGuard` holds both, for the partner `purge` (ADR 0058).
+Reads this module needs from other modules (see Queries between modules in `backend/docs/events-and-queries.md`). `PartnerPurgeGuard` holds the first and the last, for the partner `purge` (ADR 0058).
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
 | `StockDirectory` | `has_partner_balance(company_id, partner_id)`: the partner has a balance other than 0, of any product and harvest | `inventory::has_partner_balance` |
+| `PaymentAccountChangeDirectory` | `changed_since(company_id, since, limit)`: the payment accounts registered or changed, newest first, who did each, and how many there are; never the key, the account, or the holder | `AuditPaymentAccountChanges`, over `audit::changes_by_others` |
 | `FinanceDirectory` | `partner_open_items(company_id, partner_id)`: `title` and `contract`, whether he has an open one | `finance::find_partner_open_items` |
 
 ## Public queries

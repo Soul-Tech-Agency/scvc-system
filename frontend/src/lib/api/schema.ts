@@ -4533,6 +4533,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/payment-account-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["party_payment_account_change_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/payroll/allocations": {
         parameters: {
             query?: never;
@@ -16888,6 +16904,40 @@ export interface components {
         };
         PaymentAccountBody: {
             data: components["schemas"]["PaymentAccountData"];
+        };
+        PaymentAccountChangeData: {
+            /** Format: uuid */
+            account_id: string;
+            /** @description A new account; false for a change of one already registered */
+            added: boolean;
+            /** @description Changed by an integration key */
+            by_integration: boolean;
+            /** @description Changed by who is asking */
+            by_you: boolean;
+            /** Format: date-time */
+            changed_at: string;
+            /** @description Null for an integration key and for who left the company */
+            changed_by_name: string | null;
+            method: components["schemas"]["PartnerPaymentMethod"];
+            /** Format: uuid */
+            partner_id: string;
+            /**
+             * @description Null when the partner was purged
+             * @example João da Silva
+             */
+            partner_name: string | null;
+            /** @description Removed or purged */
+            partner_removed: boolean;
+        };
+        PaymentAccountChangeListBody: {
+            /** @description Newest first */
+            data: components["schemas"]["PaymentAccountChangeData"][];
+            /**
+             * Format: int64
+             * @description How many there are in the period, shown here or not
+             * @example 23
+             */
+            total: number;
         };
         PaymentAccountData: {
             bank_account: components["schemas"]["PartnerBankAccountData"] | null;
@@ -58801,6 +58851,75 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    party_payment_account_change_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The partners' payment accounts added or changed in the last 7 days, by anyone, at most the 20 newest, and how many there are, without the key or the account. Not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAccountChangeListBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only an owner, signed in (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The audit could not be read (`gateway_error`) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
