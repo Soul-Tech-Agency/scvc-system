@@ -36,6 +36,7 @@ pub const PRICED: &str = "priced";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaleInfo {
     pub id: Uuid,
+    pub version: i64,
     pub buyer_id: Option<Uuid>,
     pub product_id: Uuid,
     pub quantity: i64,
@@ -121,6 +122,15 @@ pub struct TitleRef {
 #[async_trait]
 pub trait FinanceDirectory: Send + Sync {
     async fn sales(&self, company_id: Uuid, ids: &[Uuid]) -> Result<Vec<SaleInfo>, UseCaseError>;
+
+    /// Takes the sale at the `version` read, so that a change begun before this is refused; false
+    /// when the sale already changed.
+    async fn claim_sale(
+        &self,
+        company_id: Uuid,
+        sale_id: Uuid,
+        version: i64,
+    ) -> Result<bool, UseCaseError>;
 
     async fn operation_ids(
         &self,

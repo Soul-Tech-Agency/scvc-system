@@ -7,6 +7,9 @@ pub mod lousa;
 #[cfg(test)]
 mod lousa_tests;
 pub mod price_waiting;
+pub mod reallocation;
+pub mod set_allocations;
+pub mod suggestion;
 pub mod update;
 
 use serde_json::json;
@@ -93,3 +96,6 @@ pub fn label_ids<'a>(actor: &Actor, sales: impl Iterator<Item = &'a Sale>) -> La
     }
     ids
 }
+
+#[cfg(test)]
+mod split_cases;

@@ -95,6 +95,7 @@ import { TextLink } from "@/components/shared/text-link";
 import { isSigned } from "../api/contract-attachments-contract";
 import { SignedBadgeLink } from "./signed-badge";
 import { SignedCopiesSection } from "./signed-copies-section";
+import { SplitTicketDialog } from "./split-ticket-dialog";
 
 export const CONTRACT_PAGE_TEXTS = {
   list: "Contratos",
@@ -587,7 +588,8 @@ type Opened =
   | { kind: "remove-link"; link: ContractLink }
   | { kind: "number" }
   | { kind: "buyers" }
-  | { kind: "broker-date" };
+  | { kind: "broker-date" }
+  | { kind: "split-ticket" };
 
 function ContractView({ contract }: { contract: Contract }) {
   const router = useRouter();
@@ -607,6 +609,7 @@ function ContractView({ contract }: { contract: Contract }) {
     buy: useCan("purchase:create"),
     readPurchases: useCan("purchase:read"),
     readSales: useCan("sale:read"),
+    updateSale: useCan("sale:update"),
     link: useCan("contract_link:create") && !isFarm && !byValue,
     updateLink: useCan("contract_link:update"),
     removeLink: useCan("contract_link:delete"),
@@ -758,6 +761,11 @@ function ContractView({ contract }: { contract: Contract }) {
       }}
       canRead={canReadDeliveries}
       canRegister={open && kind === "purchase" && can.buy}
+      onSplitTicket={
+        open && kind === "sale" && contract.agreed_value == null && can.readSales && can.updateSale
+          ? () => show({ kind: "split-ticket" })
+          : undefined
+      }
     />
   );
   const removingLink = opened?.kind === "remove-link" ? opened.link : null;
@@ -901,6 +909,11 @@ function ContractView({ contract }: { contract: Contract }) {
           if (buyersButton.current) buyersButton.current.focus();
           else focusPageHeading();
         }}
+      />
+      <SplitTicketDialog
+        open={visible && opened?.kind === "split-ticket"}
+        onOpenChange={changeVisible}
+        contract={opened?.kind === "split-ticket" ? contract : null}
       />
       <BrokerDueDateDialog
         open={visible && opened?.kind === "broker-date"}

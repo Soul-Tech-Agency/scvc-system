@@ -10,7 +10,7 @@ use super::figures::{ContractView, view};
 use super::{contract_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    books_json, brokers, remove_brokerages, write_books,
+    books_json, brokers, linked_refusal, remove_brokerages, write_books,
 };
 use crate::application::usecases::contract_attachment::{delete_objects, removal_action, remover};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
@@ -136,7 +136,11 @@ impl RemoveContractUseCase {
             }
         }
         changes.removed_attachments = removed.clone();
-        self.repositories.unit_of_work.commit(changes).await?;
+        self.repositories
+            .unit_of_work
+            .commit(changes)
+            .await
+            .map_err(linked_refusal)?;
         for attachment in &removed {
             delete_objects(&*self.file_storage, attachment).await;
         }

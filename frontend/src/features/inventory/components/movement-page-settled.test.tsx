@@ -174,7 +174,7 @@ describe("MovementPage estorno, the warning about a baixa", () => {
 
     const warning = await within(dialog).findByRole("note");
     expect(warning).toHaveTextContent(
-      "A conta a receber desta venda tem baixa de R$ 109.800,00. Estorne a baixa antes, para a conta sair junto.",
+      "A conta a receber desta venda tem baixa de R$ 109.800,00. Estorne a baixa antes, para a conta ser estornada junto.",
     );
     expect(within(warning).getByRole("link", { name: "Ver a conta a receber" })).toHaveAttribute(
       "href",
