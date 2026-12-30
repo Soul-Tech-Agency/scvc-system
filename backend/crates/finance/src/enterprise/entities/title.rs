@@ -472,10 +472,6 @@ impl Title {
         self.reversed_by_offset_id.is_some()
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "R2 1-0c2 writes the first re-issue")
-    )]
     pub fn number_after(&mut self, last: i16) -> Result<(), DomainError> {
         self.origin_seq = last.checked_add(1).ok_or_else(|| DomainError::Invalid {
             field: "origin_seq",
@@ -820,32 +816,6 @@ impl Title {
         Ok(())
     }
 
-    /// Takes `value` off what is not settled: untouched installments before paid ones, those due
-    /// on `due_on` first, then from the last. One left with nothing goes.
-    pub fn release(&mut self, due_on: NaiveDate, value: i64) -> Result<(), DomainError> {
-        if self.is_reimbursed() {
-            return Err(title_has_reimbursement());
-        }
-        if value > self.amount() - self.settled() {
-            return Err(title_has_settlements());
-        }
-        let mut order: Vec<usize> = (0..self.installments.len()).rev().collect();
-        order.sort_by_key(|&index| {
-            let installment = &self.installments[index];
-            (installment.settled > 0, installment.due_on != due_on)
-        });
-        let mut left = value;
-        for index in order {
-            let installment = &mut self.installments[index];
-            let take = (installment.amount - installment.settled).min(left);
-            installment.amount -= take;
-            left -= take;
-        }
-        self.installments
-            .retain(|installment| installment.amount > 0);
-        Ok(())
-    }
-
     pub fn can_shrink(&self, value: i64) -> bool {
         if self.is_reimbursed() {
             return false;
@@ -947,10 +917,6 @@ impl Title {
         }
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "R2 1-0c2 writes the first reversal")
-    )]
     pub fn reverse(&mut self, draft: ReversalDraft) -> Result<PlannedOffset, DomainError> {
         if self.is_reversed() {
             return Err(title_reversed());
@@ -1934,6 +1900,7 @@ mod tests {
             created_by: None,
             sale_id: None,
             amount,
+            due_on: None,
         }
     }
 

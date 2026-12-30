@@ -26,7 +26,7 @@ import { useRemoveFixation, type Fixation } from "../api/fixations";
 import { contractInSentence } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
-import { contractDeliveriesPath, titleHref } from "../lib/paths";
+import { titleHref } from "../lib/paths";
 import { SackAbbr, sacks } from "./contract-parts";
 import { TextLink } from "@/components/shared/text-link";
 
@@ -46,10 +46,9 @@ export const CONTRACT_DIALOG_TEXTS = {
   seePayable: "Ver a conta a pagar",
   fixationReason: "Motivo da remoção",
   fixationReasonRequired: "Informe o motivo, com pelo menos 10 caracteres.",
-  fixationText:
-    "Ela sai do contrato, e a conta a receber dela também. Só é possível enquanto nenhuma venda usa esta fixação. Esta ação não pode ser desfeita.",
-  fixationInUse: "Uma venda já usa esta fixação. Para removê-la, desfaça antes essa venda.",
-  fixationSales: "Ver as vendas deste contrato",
+  fixationText: "Ela sai do contrato, e a conta a receber dela também. Esta ação não pode ser desfeita.",
+  fixationUsedText:
+    "As cargas que ela precificou voltam a aguardar preço, e o que a conta a receber dela tem em aberto é estornado. Com algum valor já recebido, estorne a baixa antes. Esta ação não pode ser desfeita.",
   fixationRemoved: "Fixação removida.",
   linkText:
     "Os dois contratos deixam de contar essa quantidade como coberta. Estoque, compras, vendas e contas não mudam. Esta ação não pode ser desfeita.",
@@ -276,20 +275,6 @@ export function RemoveContractDialog({
   );
 }
 
-function FixationInUseHint({ contractId }: { contractId: string }) {
-  const canSeeSales = useCan("sale:read");
-  return (
-    <>
-      <span className="block">{CONTRACT_DIALOG_TEXTS.fixationInUse}</span>
-      {canSeeSales ? (
-        <TextLink href={contractDeliveriesPath("sale", contractId)} className="mt-1 inline-block">
-          {CONTRACT_DIALOG_TEXTS.fixationSales}
-        </TextLink>
-      ) : null}
-    </>
-  );
-}
-
 export function RemoveFixationDialog({
   target,
   open,
@@ -304,12 +289,13 @@ export function RemoveFixationDialog({
       open={open && target !== null}
       onOpenChange={onOpenChange}
       title={target ? removeFixationTitle(target) : ""}
-      description={CONTRACT_DIALOG_TEXTS.fixationText}
+      description={
+        target && target.used_quantity > 0 ? CONTRACT_DIALOG_TEXTS.fixationUsedText : CONTRACT_DIALOG_TEXTS.fixationText
+      }
       confirmLabel="Remover"
       pendingLabel="Removendo…"
       reason={{ label: CONTRACT_DIALOG_TEXTS.fixationReason, required: CONTRACT_DIALOG_TEXTS.fixationReasonRequired }}
-      codes={["fixation_in_use", "title_has_offset_history"]}
-      codeHints={{ fixation_in_use: target ? <FixationInUseHint contractId={target.contract_id} /> : null }}
+      codes={["title_has_settlements", "title_has_offset_history"]}
       onConfirm={async (reason) => {
         if (!target) return;
         try {

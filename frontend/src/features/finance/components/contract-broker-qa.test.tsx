@@ -283,6 +283,27 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     await waitFor(() => expect(patches).toEqual([{ brokerage: { due_on: null } }]));
   });
 
+  it("asks about a percentage not priced yet and, without a date, the current broker's", async () => {
+    const patches = editSetup(
+      aSaleContract({ brokerage: aBrokerage({ ...noDate, rate: { kind: "percentage", value: "0.50" }, commissions_total: 0 }) }),
+    );
+    servePartners([
+      aPartner({ id: BROKER_ID, name: "Valdemar", types: ["broker"] }),
+      aPartner({ id: "01960000-0000-7000-8000-0000000000ba", name: "Marcos", types: ["broker"] }),
+    ]);
+    renderPage(<ContractEditPage id={SALE_CONTRACT_ID} />);
+    await screen.findByRole("textbox", { name: /Percentual da comissão/ });
+    await userEvent.click(screen.getByRole("combobox", { name: /^Corretor/ }));
+    await userEvent.click(await screen.findByRole("option", { name: /^Marcos/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(await screen.findByRole("radio", { name: /^Troca: / }));
+    expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Data de pagamento a Valdemar" }), "30062026");
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ brokerage: { applies_to: "new_loads", previous_due_on: "2026-06-30" } });
+  });
+
   it("sends the new broker with the rate and the date on screen", async () => {
     const patches = editSetup(aSaleContract({ brokerage: aBrokerage() }));
     servePartners([
@@ -294,6 +315,8 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     await userEvent.click(screen.getByRole("combobox", { name: /^Corretor/ }));
     await userEvent.click(await screen.findByRole("option", { name: /^Marcos/ }));
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await userEvent.click(await screen.findByRole("radio", { name: /^Troca: / }));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     await waitFor(() =>
       expect(patches).toEqual([
         {
@@ -301,6 +324,7 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
             broker_id: "01960000-0000-7000-8000-0000000000ba",
             rate: { kind: "per_sack", value: 10 },
             due_on: "2026-06-30",
+            applies_to: "new_loads",
           },
         },
       ]),
@@ -316,7 +340,11 @@ describe("Editing the broker (AC-8, AC-9, AC-15)", () => {
     expect(await screen.findByText("Informe a comissão do corretor.")).toBeInTheDocument();
     await userEvent.type(screen.getByRole("textbox", { name: /Percentual da comissão/ }), "0,5");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await waitFor(() => expect(patches).toEqual([{ brokerage: { rate: { kind: "percentage", value: "0.50" } } }]));
+    await userEvent.click(await screen.findByRole("radio", { name: "Também para as antigas ainda não pagas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await waitFor(() =>
+      expect(patches).toEqual([{ brokerage: { rate: { kind: "percentage", value: "0.50" }, applies_to: "unpaid" } }]),
+    );
   });
 
   it("asks the commission above 100 percent and with three decimals in the words of the API", async () => {

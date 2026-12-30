@@ -55,6 +55,26 @@ pub const HOMOLOGATION_RECIPIENT: &str =
 
 const ALREADY_INVOICED: &str = "Esta venda já tem uma nota emitida em processamento ou autorizada.";
 
+const SALE_CHANGED: &str = "A venda mudou enquanto a nota era montada. Monte a nota de novo.";
+
+const SALE_CHANGED_UNSENT: &str = "A venda mudou antes do envio, e a nota não foi enviada à SEFAZ. Confira a venda e envie a nota de novo.";
+
+/// The sale as the note being sent was built from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadSale {
+    id: Uuid,
+    version: i64,
+}
+
+impl From<&SaleInfo> for ReadSale {
+    fn from(sale: &SaleInfo) -> Self {
+        Self {
+            id: sale.id,
+            version: sale.version,
+        }
+    }
+}
+
 pub struct IssuingDeps {
     pub profiles: Arc<dyn FiscalProfileRepository>,
     pub invoices: Arc<dyn InvoiceRepository>,
@@ -180,6 +200,26 @@ pub async fn priced_sale(
         ));
     }
     Ok(sale)
+}
+
+/// Reads the sale again just before its note becomes `processing`: a priced sale can be split
+/// meanwhile (ADR 0037 D11). Sending a note moves the sale's version too, always after that note was
+/// saved, so a sale that moved is first checked for a live note: a second request at the same time
+/// hears that the note exists, not that the sale changed.
+pub async fn sale_unchanged(
+    deps: &IssuingDeps,
+    company_id: Uuid,
+    read: &SaleInfo,
+) -> Result<(), UseCaseError> {
+    let sales = deps.finance.sales(company_id, &[read.id]).await?;
+    if sales.first() == Some(read) {
+        return Ok(());
+    }
+    already_invoiced(deps, company_id, read.id, None).await?;
+    Err(UseCaseError::Conflict {
+        code: "sale_changed",
+        message: SALE_CHANGED.to_string(),
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -685,11 +725,17 @@ pub async fn transmit(
     }
 }
 
+/// Signs and sends a `processing` note. The sale is claimed at the version the note was built from
+/// just before: a split that didn't see the note then loses to it, and a sale already changed
+/// leaves the note `rejected` here, unsent, to be sent again with its own number (ADR 0037 D11).
+/// Both saves are refused when the note is no longer as read here, and nothing is sent: the check
+/// and a stalled sender may hold the same note.
 pub async fn sign_and_send(
     deps: &IssuingDeps,
     actor: &Actor,
     action_name: &str,
-    mut invoice: Invoice,
+    read: Invoice,
+    sale: ReadSale,
     profile: &FiscalProfile,
     document: &NfeDocument,
 ) -> Result<Invoice, UseCaseError> {
@@ -698,21 +744,35 @@ pub async fn sign_and_send(
         .gateway
         .sign(&certificate, document.environment, document)
         .await?;
-    let previous = invoice.status();
-    let before = invoice_json(&invoice);
-    invoice.sign(signed.access_key)?;
-    let action = action(actor, action_name, Some(before), &invoice);
-    deps.invoices
-        .save(
-            &invoice,
-            previous,
-            &[NewFile {
-                kind: FileKind::SignedXml,
-                bytes: signed.xml.clone().into_bytes(),
-            }],
-            &action,
-        )
+    let claimed = deps
+        .finance
+        .claim_sale(read.company_id(), sale.id, sale.version)
         .await?;
+    let mut invoice = read.clone();
+    let mut files = Vec::new();
+    if claimed {
+        invoice.sign(signed.access_key)?;
+        files.push(NewFile {
+            kind: FileKind::SignedXml,
+            bytes: signed.xml.clone().into_bytes(),
+        });
+    } else {
+        invoice.record_answer(SefazAnswer {
+            step: SefazStep::Transmission,
+            result: IssueStatus::Rejected,
+            code: "sale_changed".to_string(),
+            message: SALE_CHANGED_UNSENT.to_string(),
+            reference: None,
+            answered_at: Utc::now(),
+        })?;
+    }
+    let action = action(actor, action_name, Some(invoice_json(&read)), &invoice);
+    deps.invoices
+        .save_unsent(&read, &invoice, &files, &action)
+        .await?;
+    if !claimed {
+        return Ok(invoice);
+    }
     transmit(deps, actor, action_name, invoice, &certificate, &signed.xml).await
 }
 
@@ -732,12 +792,22 @@ pub async fn sign_and_send_detached(
     actor: &Actor,
     action_name: &'static str,
     invoice: Invoice,
+    sale: ReadSale,
     profile: FiscalProfile,
     document: NfeDocument,
 ) -> Result<Invoice, UseCaseError> {
     let (deps, actor) = (Arc::clone(deps), actor.clone());
     detached(async move {
-        sign_and_send(&deps, &actor, action_name, invoice, &profile, &document).await
+        sign_and_send(
+            &deps,
+            &actor,
+            action_name,
+            invoice,
+            sale,
+            &profile,
+            &document,
+        )
+        .await
     })
     .await
 }

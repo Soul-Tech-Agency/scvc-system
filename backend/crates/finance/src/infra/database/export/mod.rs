@@ -653,6 +653,7 @@ struct InstallmentRow {
     due_on: NaiveDate,
     amount: i64,
     settled: i64,
+    reversed: i64,
 }
 
 async fn installments(
@@ -665,11 +666,20 @@ async fn installments(
         "Vencimento",
         "Valor",
         "Valor baixado",
+        "Valor estornado",
     ]);
     each_row(
         conn,
-        "SELECT i.title_id, i.number, i.due_on, i.amount, i.settled
+        "SELECT i.title_id, i.number, i.due_on, i.amount, i.settled - r.amount AS settled,
+                r.amount AS reversed
          FROM finance.installments i
+         CROSS JOIN LATERAL (
+           SELECT COALESCE(SUM(s.amount), 0)::bigint AS amount
+           FROM finance.settlements s
+           JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
+           WHERE s.company_id = $1 AND s.title_id = i.title_id
+             AND s.installment_number = i.number AND s.deleted_at IS NULL
+             AND o.purpose = 'reversal' AND o.deleted_at IS NULL) r
          JOIN finance.titles t ON t.id = i.title_id
          WHERE t.company_id = $1 AND (i.title_id, i.number) > ($2, $3)
          ORDER BY i.title_id, i.number
@@ -684,6 +694,7 @@ async fn installments(
                 CsvField::date(row.due_on),
                 CsvField::money(row.amount),
                 CsvField::money(row.settled),
+                CsvField::money(row.reversed),
             ]);
             Ok(())
         },

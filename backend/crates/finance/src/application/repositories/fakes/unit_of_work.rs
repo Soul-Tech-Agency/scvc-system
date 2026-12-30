@@ -35,6 +35,7 @@ use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
+use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_number::ContractNumber;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
@@ -920,6 +921,18 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     check_service(state, changes)?;
     check_versions!(state.purchases, &changes.purchases, "purchases");
     check_versions!(state.sales, &changes.sales, "sales");
+    if let Some(guard) = &changes.unsettled_titles
+        && state.settlements.iter().any(|settlement| {
+            settlement.company_id() == guard.company_id
+                && guard.title_ids.contains(&settlement.title_id())
+                && settlement.deleted_at().is_none()
+                && !state.offsets.iter().any(|offset| {
+                    offset.is_reversal() && Some(offset.id()) == settlement.offset_id()
+                })
+        })
+    {
+        return Err(conflict("titles"));
+    }
     check_versions!(state.withdrawals, &changes.withdrawals, "withdrawals");
     check_versions!(
         state.input_purchases,
@@ -1109,8 +1122,23 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
             return Err(conflict("brokerages_current_key"));
         }
     }
+    for deleted in &changes.deleted_commissions {
+        if state.commissions.iter().any(|stored| {
+            stored.id() == deleted.id() && stored.status() == CommissionStatus::Reversed
+        }) {
+            return Err(conflict("commissions_reversed_one_way"));
+        }
+    }
     for change in &changes.commissions {
         let commission = change.entity();
+        let known = state
+            .commission_reversals
+            .iter()
+            .chain(&changes.commission_reversals)
+            .any(|reversal| reversal.commission_id() == commission.id());
+        if (commission.status() == CommissionStatus::Reversed) != known {
+            return Err(conflict("commissions_reversed_has_reversal"));
+        }
         if commission.origin().id().is_some()
             && commission.status().is_active()
             && state.commissions.iter().any(|stored| {
@@ -1122,7 +1150,7 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
                     })
             })
         {
-            return Err(conflict("commissions_origin_key"));
+            return Err(conflict("commissions_origin_active_key"));
         }
     }
     for board_price in &changes.board_prices {
@@ -1379,6 +1407,7 @@ impl UnitOfWork for FakeFinance {
             deleted_links,
             purchases,
             sales,
+            unsettled_titles: _,
             withdrawals,
             input_purchases,
             employee_payments,
@@ -1394,6 +1423,8 @@ impl UnitOfWork for FakeFinance {
             deleted_brokerages,
             commissions,
             deleted_commissions,
+            commission_reversals,
+            broker_debit_proposals,
             commission_marks,
             quality_standards,
             contract_qualities,
@@ -1406,6 +1437,7 @@ impl UnitOfWork for FakeFinance {
             events,
             inbox,
             salary_month: _,
+            closed_months_confirmed: _,
             repeating_lines,
         } = changes;
         if let Some(change) = repeating_lines.and_then(|guard| guard.change) {
@@ -1708,6 +1740,8 @@ impl UnitOfWork for FakeFinance {
                 .iter()
                 .any(|deleted| deleted.id() == stored.id())
         });
+        state.commission_reversals.extend(commission_reversals);
+        state.broker_debit_proposals.extend(broker_debit_proposals);
         for removed in removed_partner_attachments {
             if let Some(stored) = state
                 .partner_contract_attachments

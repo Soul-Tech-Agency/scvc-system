@@ -24,6 +24,9 @@ pub trait FiscalNoteDirectory: Send + Sync {
         company_id: Uuid,
         access_key: &str,
     ) -> Result<Option<FiscalNoteRef>, UseCaseError>;
+
+    /// Whether the sale has an NF-e `processing` or `authorized` (ADR 0037 D11).
+    async fn sale_has_note(&self, company_id: Uuid, sale_id: Uuid) -> Result<bool, UseCaseError>;
 }
 
 /// No fiscal note is ever found: the default until `app` hands in the fiscal adapter.
@@ -37,5 +40,9 @@ impl FiscalNoteDirectory for NoFiscalNotes {
         _access_key: &str,
     ) -> Result<Option<FiscalNoteRef>, UseCaseError> {
         Ok(None)
+    }
+
+    async fn sale_has_note(&self, _company_id: Uuid, _sale_id: Uuid) -> Result<bool, UseCaseError> {
+        Ok(false)
     }
 }
