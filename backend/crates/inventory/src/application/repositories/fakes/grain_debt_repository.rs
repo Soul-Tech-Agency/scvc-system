@@ -12,10 +12,12 @@ use crate::application::repositories::traits::grain_debt_repository::{
     PartnerBalance, ProductDebtTotals,
 };
 use crate::application::repositories::traits::movement_repository::{
-    MovementRecords, RecordMovements, Shortfall,
+    MovementRecords, NegativeBalance, RecordMovements, Shortfall,
 };
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::entities::movement::Movement;
+use crate::enterprise::stock_policy::{NegativePolicy, negative_policy};
+use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 
 type Balance = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, i64);
 
@@ -162,7 +164,8 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
         records: RecordMovements<'_>,
     ) -> Result<ChargeOutcome, RepositoryError> {
         let company_id = movement.company_id();
-        if self.residues.contains(&(company_id, action.product_id())) {
+        let residue = self.residues.contains(&(company_id, action.product_id()));
+        if residue && action.kind() == GrainDebtActionKind::Charge {
             return Ok(ChargeOutcome::Residue);
         }
         let partner = self.quantity_of((
@@ -186,7 +189,10 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
         let own = self
             .quantity_of((company_id, action.product_id(), None, action.harvest_id()))
             .unwrap_or_default();
-        if own < action.quantity() {
+        let own_after = own - action.quantity();
+        if own_after < 0
+            && (residue || negative_policy(movement, 0, true) != NegativePolicy::Always)
+        {
             return Ok(ChargeOutcome::InsufficientStock(Shortfall {
                 index: 0,
                 line: 0,
@@ -195,9 +201,17 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
                 owner_id: None,
                 harvest_id: action.harvest_id(),
                 current: own,
-                resulting: own - action.quantity(),
+                resulting: own_after,
             }));
         }
+        let negative = (own_after < 0).then(|| NegativeBalance {
+            movement_id: movement.id(),
+            company_id,
+            product_id: action.product_id(),
+            owner_id: None,
+            harvest_id: action.harvest_id(),
+            quantity: own_after,
+        });
         let settled = movement
             .clone()
             .settle(&vec![0; movement.lines().len()])
@@ -205,12 +219,12 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
         self.records
             .lock()
             .unwrap()
-            .push(records(std::slice::from_ref(&settled), &[]));
+            .push(records(std::slice::from_ref(&settled), negative.as_slice()));
         self.charges
             .lock()
             .unwrap()
             .push((action.clone(), settled.clone()));
-        Ok(ChargeOutcome::Charged(settled))
+        Ok(ChargeOutcome::Charged(settled, negative.map(Box::new)))
     }
 
     async fn positive_balances(
@@ -288,7 +302,7 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
             .lock()
             .unwrap()
             .push((action.clone(), settled.clone()));
-        Ok(ChargeOutcome::Charged(settled))
+        Ok(ChargeOutcome::Charged(settled, None))
     }
 
     /// The keys are tested with Postgres (`grain_debt_retry_tests`).

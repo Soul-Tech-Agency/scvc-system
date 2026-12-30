@@ -894,7 +894,8 @@ async fn record_grain_debt_reversals(
         };
         let updated = sqlx::query(
             "UPDATE inventory.grain_debt_actions
-             SET reversal_movement_id = $3, reversed_by = $4, reversed_at = $5
+             SET reversal_movement_id = $3, reversed_by = $4, reversed_at = $5,
+                 reversal_reason = $6
              WHERE company_id = $1 AND movement_id = $2 AND reversed_at IS NULL",
         )
         .bind(line.company_id())
@@ -902,6 +903,7 @@ async fn record_grain_debt_reversals(
         .bind(reversal.id())
         .bind(user_id)
         .bind(reversal.created_at())
+        .bind(reversal.waiver_reversal_reason())
         .execute(&mut *conn)
         .await?;
         if updated.rows_affected() != 1 {

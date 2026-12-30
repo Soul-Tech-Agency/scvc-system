@@ -7,6 +7,7 @@ import { server } from "@/test/msw/server";
 import type {
   ChargeGrainDebtBody,
   OffsetGrainDebtBody,
+  WaiveGrainDebtBody,
   GrainDebt,
   GrainDebtAction,
   GrainDebtHistoryEntry,
@@ -152,7 +153,10 @@ export function serveHistory(
   return served;
 }
 
-export function serveCharge(answer: (body: ChargeGrainDebtBody) => Response | GrainDebtAction) {
+export function serveCharge(
+  answer: (body: ChargeGrainDebtBody) => Response | GrainDebtAction,
+  ownStockLeft: number | null = null,
+) {
   const bodies: ChargeGrainDebtBody[] = [];
   server.use(
     http.post("/grain-debts/charge", async ({ request, response }) => {
@@ -160,7 +164,21 @@ export function serveCharge(answer: (body: ChargeGrainDebtBody) => Response | Gr
       bodies.push(body);
       const result = answer(body);
       if (result instanceof Response) return response.untyped(result);
-      return response(201).json({ data: asContract(result) });
+      return response(201).json({
+        data: asContract(result),
+        ...(ownStockLeft === null
+          ? {}
+          : {
+              negative_balances: [
+                {
+                  product_id: body.product_id,
+                  owner_id: null,
+                  harvest_id: body.harvest_id,
+                  quantity: ownStockLeft,
+                },
+              ],
+            }),
+      });
     }),
   );
   return bodies;
@@ -177,6 +195,31 @@ export function serveOffset() {
     }),
   );
   return bodies;
+}
+
+export function serveWaive(answer: () => Response | GrainDebtAction = () => anAction({ action: "waived" })) {
+  const bodies: WaiveGrainDebtBody[] = [];
+  server.use(
+    http.post("/grain-debts/waive", async ({ request, response }) => {
+      bodies.push(await request.json());
+      const result = answer();
+      if (result instanceof Response) return response.untyped(result);
+      return response(201).json({ data: asContract(result) });
+    }),
+  );
+  return bodies;
+}
+
+export function serveWaiverReversal() {
+  const reasons: { id: string; reason: string }[] = [];
+  server.use(
+    http.post("/grain-debts/waivers/{action_id}/reverse", async ({ request, params, response }) => {
+      const { reason } = await request.json();
+      reasons.push({ id: String(params.action_id), reason });
+      return response(200).json({ data: asContract(anAction({ action: "waived" })) });
+    }),
+  );
+  return reasons;
 }
 
 export function serveBoardPrice(pricePerSack: number | null, productId = MILHO_ID) {

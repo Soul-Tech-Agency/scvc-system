@@ -32,6 +32,7 @@ import {
   type GrainDebtHistoryEntry,
   type GrainDebtHistoryParams,
   useReverseGrainDebtOffset,
+  useReverseGrainDebtWaiver,
 } from "../api/grain-debts";
 import {
   GRAIN_DEBT_TEXTS,
@@ -43,6 +44,7 @@ import {
   debtUnit,
   productHarvestText,
   OFFSET_TEXTS,
+  WAIVE_TEXTS,
 } from "../lib/grain-debts";
 import { formatQuantity } from "@/lib/units";
 import { isForbidden } from "../lib/page-errors";
@@ -175,6 +177,40 @@ function UndoOffset({ entry }: { entry: GrainDebtHistoryEntry }) {
         onConfirm={async () => {
           await reverse.mutateAsync(movementId);
           notify.success(OFFSET_TEXTS.undoDone);
+        }}
+      />
+    </>
+  );
+}
+
+function UndoWaiver({ entry }: { entry: GrainDebtHistoryEntry }) {
+  const canUndo = useIsOwner();
+  const reverse = useReverseGrainDebtWaiver();
+  const [open, setOpen] = useState(false);
+  const actionId = entry.action_id;
+  if (!canUndo || entry.action !== "waived" || entry.reversed || !actionId) return null;
+  const quantity = formatQuantity(entry.quantity, debtUnit(entry) ?? "un");
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        aria-label={`${WAIVE_TEXTS.undoTitle}: ${partnerName(entry.owner_name)}, ${productHarvestText(entry)}`}
+        onClick={() => setOpen(true)}
+      >
+        {WAIVE_TEXTS.undo}
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={WAIVE_TEXTS.undoTitle}
+        description={`${quantity} voltam ao estoque da companhia e a dívida de ${partnerName(entry.owner_name)} em ${harvestName(entry)} reabre.`}
+        confirmLabel={WAIVE_TEXTS.undo}
+        reason={{ label: WAIVE_TEXTS.reason, required: WAIVE_TEXTS.undoReasonRequired }}
+        codes={["movement_not_reversible", "conflict", "period_closed", "forbidden"]}
+        onConfirm={async (reason) => {
+          await reverse.mutateAsync({ actionId, reason });
+          notify.success(WAIVE_TEXTS.undoDone);
         }}
       />
     </>
@@ -314,6 +350,7 @@ export function GrainDebtHistory() {
         <span className="flex justify-end">
           <ReversedBadge entry={info.row.original} />
           <UndoOffset entry={info.row.original} />
+          <UndoWaiver entry={info.row.original} />
         </span>
       ),
     }),
@@ -404,6 +441,7 @@ export function GrainDebtHistory() {
             </span>
             {byLine(entry) ? <span className="text-sm text-muted-foreground">{byLine(entry)}</span> : null}
             <ReversedBadge entry={entry} />
+            <UndoWaiver entry={entry} />
           </div>
         )}
       />

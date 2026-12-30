@@ -119,8 +119,14 @@ export function insufficientStockText(debt: GrainDebt, quantity: number): string
   return `O estoque da companhia não tem ${sacks(quantity)} de ${debt.product_name} em ${harvestName(debt)} para cobrir esta dívida. Registre as entradas que faltam ou compre o grão antes de cobrar.`;
 }
 
-export function chargedToast(action: Pick<GrainDebtAction, "quantity" | "price_per_sack">, price: number): string {
-  return `Dívida cobrada. Conta a receber de ${formatMoney(valueOf(action.quantity, action.price_per_sack ?? price))} criada.`;
+export function chargedToast(
+  action: Pick<GrainDebtAction, "quantity" | "price_per_sack">,
+  price: number,
+  ownStockLeft: number | null,
+): string {
+  const done = `Dívida cobrada. Conta a receber de ${formatMoney(valueOf(action.quantity, action.price_per_sack ?? price))} criada.`;
+  if (ownStockLeft === null) return done;
+  return `${done} O estoque da companhia ficou em ${sacks(ownStockLeft)}: registre a entrada ou a transferência que falta.`;
 }
 
 type Blocking =
@@ -139,7 +145,6 @@ const FIELD_OF: Readonly<Record<string, keyof ChargeFormInput>> = {
 };
 
 const REREAD_CODES = new Set([
-  "shareholder_debt_in_account",
   "residue_debt_grain_only",
   "grain_debt_charge_not_grain",
 ]);
@@ -552,7 +557,7 @@ function ChargeFlow({
   const confirm = async (values: ChargeFormValues) => {
     setBlocking(null);
     try {
-      const { action, alreadySaved } = await charge.mutateAsync({
+      const { action, ownStockLeft, alreadySaved } = await charge.mutateAsync({
         answerLost: answerLost.current,
         owner_id: debt.owner_id,
         product_id: debt.product_id,
@@ -563,7 +568,7 @@ function ChargeFlow({
         due_on: values.due_on,
         confirmed: true,
       });
-      outcome.saved(alreadySaved, chargedToast(action, values.price_per_sack));
+      outcome.saved(alreadySaved, chargedToast(action, values.price_per_sack, ownStockLeft));
       if (!outcome.hasLeft()) onCharged(action);
     } catch (error) {
       if (outcome.refusedAfterLeaving(error)) return;

@@ -33,9 +33,6 @@ export const GRAIN_DEBT_TEXTS = {
   charge: "Cobrar",
   chargedInGrain: "Cobrada em grão",
   residueNote: "A quirera é cobrada em grão, nunca em dinheiro.",
-  shareholderAccount: "Ver na conta do sócio",
-  shareholderTooltip: "A dívida de sócio é cobrada pela conta do sócio.",
-  shareholderUnavailable: "Disponível com a conta do sócio.",
   seeBalance: "Ver saldo",
   seeMovements: "Ver movimentos",
   negativeHidden: "negativo",
@@ -71,6 +68,20 @@ export const OFFSET_TEXTS = {
   undo: "Estornar",
   undoTitle: "Estornar o abatimento",
   undoDone: "Abatimento estornado. O grão voltou ao saldo e a dívida reabriu.",
+};
+
+export const WAIVE_TEXTS = {
+  action: "Não cobrar",
+  explain:
+    "O estoque da companhia assume a perda, nenhuma conta é criada e dá para estornar pelo Histórico.",
+  quantity: "Quantidade a não cobrar",
+  reason: "Motivo",
+  reasonRequired: "Escreva o motivo para não cobrar (pelo menos 10 caracteres).",
+  pending: "Registrando...",
+  undo: "Estornar",
+  undoTitle: "Estornar o «Não cobrar»",
+  undoReasonRequired: "Escreva o motivo do estorno (pelo menos 10 caracteres).",
+  undoDone: "«Não cobrar» estornado. A dívida reabriu.",
 };
 
 export const HISTORY_ACTION_OPTIONS: readonly { value: GrainDebtHistoryAction; label: string }[] = [
@@ -148,7 +159,7 @@ export function sacks(grams: number): string {
 }
 
 export function debtLine(debt: GrainDebt): string {
-  return `${partnerName(debt.owner_name)} · ${debt.product_name} · ${harvestName(debt)} · deve ${sacks(debt.open_quantity)}`;
+  return `${partnerName(debt.owner_name)} · ${debt.product_name} · ${harvestName(debt)} · deve ${formatQuantity(debt.open_quantity, debtUnit(debt) ?? "un")}`;
 }
 
 export function openCountText(total: number): string {
@@ -171,6 +182,15 @@ export function offsetDoneText(debt: GrainDebt, from: string, quantity: number):
   const left = debt.open_quantity - quantity;
   const rest = left === 0 ? "A dívida foi quitada." : `Ficam ${sacks(left)} em aberto.`;
   return `Abatidas ${sacks(quantity)} do saldo de ${from} na dívida de ${harvestName(debt)}. ${rest}`;
+}
+
+export function waivedDoneText(debt: GrainDebt, quantity: number, ownStockLeft: number | null): string {
+  const amount = (value: number) => formatQuantity(value, debtUnit(debt) ?? "un");
+  const left = debt.open_quantity - quantity;
+  const rest = left === 0 ? "A dívida foi encerrada." : `Ficam ${amount(left)} em aberto.`;
+  const done = `${amount(quantity)} de ${partnerName(debt.owner_name)} não serão cobrados. ${rest}`;
+  if (ownStockLeft === null) return done;
+  return `${done} O estoque da companhia ficou em ${amount(ownStockLeft)}: registre a entrada ou a transferência que falta.`;
 }
 
 export type PartialCharge = { left: number; unit: QuantityUnit };
