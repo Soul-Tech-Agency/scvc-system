@@ -174,6 +174,7 @@ Above "O contrato", only the ones that apply (each an `Alert`, `role="status"`):
 | Preço | "R$ 65,00 / sc"; or the badge "A fixar" and, for a purchase contract, "Última lousa lançada mais R$ 1,00 / sc" | `pricing`, `price_per_sack`, `premium` |
 | Pagamento | the sentence of `contract-form.md`, "How the payment is told" | `payment_modality`, `payment_term_days`, `payment_due_on` |
 | Entrega | "{de} a {até}" and, when the period is over and the contract is open, "O prazo de entrega passou." | `delivery_from`, `delivery_until` |
+| Cobrança da diferença | only on a contract closed with a charge (#148): the amount and the link "Ver a conta a receber" | `shortfall.amount`, `shortfall.title_id` |
 | Observações | the text; "—" when none | `notes` |
 
 ### Padrão de classificação (a sale contract)
@@ -302,7 +303,7 @@ Under the table: "A ligação é só de planejamento: não muda estoque, compras
 | Remover a ligação | the confirmation above | `DELETE /contract-links/{id}` (finance, contract link remove) |
 | Remover a fixação | the confirmation above | `DELETE /fixations/{id}` (finance, fixation remove) |
 | Registrar adiantamento, Estornar (an advance) | opens the dialog | see `contract-advances.md` |
-| Encerrar contrato | `simple` `ConfirmDialog` as in `contracts.md` (pending "Encerrando…"); success: toast "Contrato encerrado." and the page reloads as closed | `POST /contracts/{id}/close` |
+| Encerrar contrato | `simple` `ConfirmDialog` as in `contracts.md`, with "Cobrar a diferença" on a purchase contract closed short (pending "Encerrando…"); success: toast "Contrato encerrado." or "Contrato encerrado. Cobrança de {valor} criada." and the page reloads as closed | `POST /contracts/{id}/close` |
 | Remover | `simple` `ConfirmDialog` as in `contracts.md`; success: toast "Contrato removido." and back to the list. When the contract has a broker, the text adds "O corretor, as comissões e a conta a pagar dele também saem." If the API refuses with `title_has_settlements` (the broker's conta already has a baixa, AC-13), its message shows in an `Alert` inside the dialog, with the line "A conta a pagar do corretor já tem pagamento. Estorne a baixa dela antes de remover o contrato." and the link "Ver a conta a pagar" | `DELETE /contracts/{id}` |
 | Definir ou mudar a data de pagamento ao corretor | opens the dialog | see `broker-due-date-dialog.md` |
 | Ver as comissões deste contrato | navigates | none |

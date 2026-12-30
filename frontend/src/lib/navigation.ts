@@ -353,7 +353,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     label: "Retiradas",
     href: "/comercial/retiradas",
     icon: PackageOpen,
-    kinds: ["grain_merchant"],
+    kinds: EVERY_KIND,
     requires: "withdrawal:read",
   },
   {

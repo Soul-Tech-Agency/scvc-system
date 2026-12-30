@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | Lousa (`BoardPrice`) | `docs/board-price-and-settings.md` | no | yes | the price the warehouse posts to buy producers' grain and to sell grain to a producer who withdraws |
 | Grain purchases (`Purchase`) | `docs/purchases-sales-withdrawals.md` | no | yes | a purchase is a producer's grain already in the company's warehouse, priced by the lousa or a purchase contract |
-| Withdrawals (`Withdrawal`) | `docs/purchases-sales-withdrawals.md` | no | yes | a producer taking his stored grain and paying the drying and cleaning fee |
+| Withdrawals (`Withdrawal`) | `docs/purchases-sales-withdrawals.md` | read-only, without the fee | yes | a producer taking his stored grain and paying the drying and cleaning fee; on a farm, see A farm's withdrawals |
 | Finance settings (`Settings`): every field | `docs/board-price-and-settings.md` | no | yes | the withdrawal markup and the drying and cleaning fee serve withdrawals; the sócios and the payment terms serve only the receiving capacity and the harvest position |
 | Taxes withheld (Funrural and others) | `docs/withholdings.md` | no | yes | the buyer of a producer's grain withholds them; a farm selling its grain is withheld from, it doesn't withhold; enforced in the API too (user, 2026-12-29): `app` mounts `finance::withholdings_router` with `finance::WITHHOLDING_COMPANY_KINDS = [GrainMerchant]`, so every route of `docs/withholdings.md` answers a farm 404 (see A farm's withheld taxes) |
 | Purchase contracts | `docs/contracts.md` | no | yes | a contract with a producer for grain he stores and sells to the company |
@@ -24,6 +24,12 @@
 
 - **A farm buying third parties' grain is out of scope** (decided by the user): in this system, a company that buys and stores grain of others is a grain merchant.
 - Grain purchase requests (`procurement`) serve both kinds: hiding the grain purchases from a farm never hides its purchase requests.
+
+## A farm's withdrawals
+
+When grain of another owner leaves a farm's stock, a withdrawal is created, as in a cerealista (user, 2026-12-29: "O certo era ser criado uma retirada"). The farm's screens show it read-only: whose grain left, how much passed his balance, and how to undo it (reversing the movement cancels the withdrawal). "Definir taxa", "Não cobrar", the link to a sócio's contract, and the permission `withdrawal:update` stay a cerealista's. A withdrawal that has a bill still shows the way to it.
+
+The usecase doesn't check the kind: a farm with a `drying_cleaning_fee_per_sack` stored from before its Settings page was hidden still charges it on each new withdrawal. **[pending, the user]** whether a farm ever charges this fee.
 
 ## A farm's withheld taxes
 

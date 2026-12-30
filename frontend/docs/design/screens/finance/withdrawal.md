@@ -1,6 +1,6 @@
 # Uma retirada
 
-**Route:** `/comercial/retiradas/{id}` · **Layout:** App · **Users:** the office clerk and the grain buyer (set the fee, say a retirada is not charged), the owner or manager · **Permission to open:** owner or `withdrawal:read`; the actions need `withdrawal:update` · **Company kinds:** grain merchant only (on a farm the page shows the "not available" state, 6.7, without calling the API; company-kinds.md)
+**Route:** `/comercial/retiradas/{id}` · **Layout:** App · **Users:** the office clerk and the grain buyer (set the fee, say a retirada is not charged), the owner or manager · **Permission to open:** owner or `withdrawal:read`; the actions need `withdrawal:update` · **Company kinds:** both; a farm sees it read-only, without the fee ("On a farm" below; company-kinds.md)
 
 Rules: `backend/crates/finance/docs/purchases-sales-withdrawals.md` (Withdrawal, Purchase and Sale usecases, The stock and the money), `backend/crates/finance/docs/board-price-and-settings.md` (Settings), `backend/crates/finance/docs/stock-and-pricing.md` (Applying a movement step 4 and 5, Titles), `backend/crates/inventory/docs/transfers-and-reversals.md` (Reversing a movement). Contract: `src/infra/http/withdrawal.rs` (`finance_withdrawal_get`, `finance_withdrawal_update`, `finance_withdrawal_cancel`). Patterns: `design-system.md` 3.5 (Detail), 6.5, 6.7, 6.9 (finance), 6.15 (operations that follow the stock), 7.1, 7.2, 8, 9.
 
@@ -56,6 +56,16 @@ Desktop, a retirada with the fee defined:
 **Sócios sem taxa (#123):** the sócio badge in the header, the status block "Sócio · sem taxa", the second sentence of a fee set by hand, the rows, "Como corrigir" and the audit note of "Definir taxa" on a sócio's withdrawal are in `shareholder-withdrawal-exemption.md`, section 4.
 
 **Contrato de sócio (#75):** the row "Contrato de sócio" in "A retirada", the menu items "Ligar a contrato de sócio", "Trocar" and "Desligar", and their dialog are in `partner-contract-link.md`.
+
+**On a farm** (user, 2026-12-29): the same page, read-only, with nothing about the fee.
+
+| Part | What a farm sees |
+|---|---|
+| Badge and status block | **Registrada** (`success`, `CircleCheck`): "O grão deste produtor saiu do estoque da fazenda." and, when `uncovered_quantity` is above 0, "Na hora da saída, {x} sc passaram do saldo do produtor. Se ele ainda dever, a dívida está em Dívidas de grão." **Cancelada** (`default`, `Ban`): "Esta retirada foi cancelada. O movimento dela mostra se o grão voltou ao estoque." and the link "Ver o movimento". **Desfeita**: as below |
+| A retirada | without "Cobrada", "Taxa" and "Valor", and without the actions of "Contrato de sócio" |
+| No financeiro e no estoque | only when the retirada has a conta (`title_id`) |
+| Como corrigir | only the row of its origin (the way to the movement), "Nada a corrigir." or the one of Desfeita |
+| Actions | none; the menu has only the links |
 
 ## Components
 

@@ -71,6 +71,7 @@ import {
   inputPurchasePath,
   partnerPath,
   productPath,
+  titleHref,
 } from "../lib/paths";
 import { BlocksSkeleton, TitleSkeleton } from "./detail-parts";
 import { PrintContractButton } from "./print-contract-button";
@@ -127,6 +128,8 @@ export const CONTRACT_PAGE_TEXTS = {
   defineItems: "Definir os itens",
   changeItems: "Mudar os itens",
   commissions: "Ver as comissões deste contrato",
+  charge: "Cobrança da diferença",
+  seeCharge: "Ver a conta a receber",
   barter: "Troca por insumos",
   barterPurchases: "Compras de insumos da troca",
   barterExplained:
@@ -412,6 +415,21 @@ function AboutSection({
             </span>
           }
         />
+        {contract.shortfall ? (
+          <LabeledValue
+            label={CONTRACT_PAGE_TEXTS.charge}
+            value={
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <Money value={contract.shortfall.amount} />
+                {contract.shortfall.title_id ? (
+                  <TextLink href={titleHref(contract.shortfall.title_id, "receivable")}>
+                    {CONTRACT_PAGE_TEXTS.seeCharge}
+                  </TextLink>
+                ) : null}
+              </span>
+            }
+          />
+        ) : null}
         <LabeledValue
           label="Observações"
           value={contract.notes ? <span className="whitespace-pre-line wrap-anywhere">{contract.notes}</span> : null}

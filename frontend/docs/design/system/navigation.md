@@ -4,7 +4,7 @@
 
 `CompanyKind`: `farm` (Fazenda) and `grain_merchant` (Cerealista). The kind decides the menu (see Company kinds in `backend/docs/authorization.md`); modules that do not serve the kind are absent from the sidebar, and a direct link to them shows the "not available" state (6.7). The permissions matrix (6.10) hides the resources of those modules the same way (Q66).
 
-A row may be narrower than its group: a group serves the kinds in the table below, but a row sets its own `kinds`, and the narrower one wins (3.2). A group with no visible row is not drawn. A page of a row that a company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address, **without calling the API** when the API itself answers both kinds (the receiving capacity, Lousa, Retiradas, the grain purchases, Impostos retidos, Configurações (Financeiro), and the closing pages: `finance` serves farms and cerealistas, but these are a cerealista's; decided by the user, 2026-10-26, `backend/crates/finance/docs/company-kinds.md`). The same rule covers every page of the rows marked `grain_merchant` only in the Kinds column.
+A row may be narrower than its group: a group serves the kinds in the table below, but a row sets its own `kinds`, and the narrower one wins (3.2). A group with no visible row is not drawn. A page of a row that a company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address, **without calling the API** when the API itself answers both kinds (the receiving capacity, Lousa, the grain purchases, Impostos retidos, Configurações (Financeiro), and the closing pages: `finance` serves farms and cerealistas, but these are a cerealista's; decided by the user, 2026-10-26, `backend/crates/finance/docs/company-kinds.md`). The same rule covers every page of the rows marked `grain_merchant` only in the Kinds column.
 
 Group order in the sidebar, top to bottom (Q142). A group is added by the spec of the module that owns it.
 
@@ -68,7 +68,7 @@ Entries defined by the finance and contract specs (backlog #9 and #10). `finance
 | Comercial | Lousa | `/comercial/lousa` | `TrendingUp` | `board_price:read` | `grain_merchant` only |
 | Comercial | Compras | `/comercial/compras` (opens the first of the tabs "Grão (produtores)" and "Pedidos de compra" that the member may read, as Códigos da balança does; see "The entry Compras" below) | `ShoppingCart` | any of `purchase:read`, `purchase_request:read` | both (a farm: purchase requests only, see "The entry Compras") |
 | Comercial | Vendas | `/comercial/vendas` | `BadgeDollarSign` | `sale:read` | both |
-| Comercial | Retiradas | `/comercial/retiradas` | `PackageOpen` | `withdrawal:read` | `grain_merchant` only |
+| Comercial | Retiradas | `/comercial/retiradas` | `PackageOpen` | `withdrawal:read` | both (a farm: read-only, without the fee, `screens/finance/withdrawals.md`) |
 | Financeiro | Contas a pagar | `/financeiro/contas-a-pagar` | `HandCoins` | `title:read` | both |
 | Financeiro | Contas a receber | `/financeiro/contas-a-receber` | `Coins` | `title:read` | both |
 | Financeiro | Contas e caixa | `/financeiro/contas` | `Landmark` | `account:read` | both |

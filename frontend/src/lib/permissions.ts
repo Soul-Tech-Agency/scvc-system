@@ -450,7 +450,6 @@ export const RESOURCE_KINDS: Readonly<Record<string, readonly CompanyKind[]>> = 
   receiving_capacity: ["grain_merchant"],
   board_price: ["grain_merchant"],
   purchase: ["grain_merchant"],
-  withdrawal: ["grain_merchant"],
   withholding_tax: ["grain_merchant"],
   harvest_closing: ["grain_merchant"],
   shareholder_account: ["grain_merchant"],
@@ -474,6 +473,8 @@ export const HIDDEN_RESOURCES: ReadonlySet<string> = new Set([
   "quality_standard",
 ]);
 
+const MERCHANT_ONLY_CODES: ReadonlySet<string> = new Set(["withdrawal:update"]);
+
 export function permissionsForKind(
   catalog: readonly string[],
   kind: CompanyKind,
@@ -483,6 +484,10 @@ export function permissionsForKind(
     const separator = code.lastIndexOf(":");
     if (separator <= 0) return true;
     const resource = code.slice(0, separator);
-    return (!HIDDEN_RESOURCES.has(resource) || held.includes(code)) && servesKind(resource, kind);
+    return (
+      (!HIDDEN_RESOURCES.has(resource) || held.includes(code)) &&
+      servesKind(resource, kind) &&
+      (kind === "grain_merchant" || !MERCHANT_ONLY_CODES.has(code))
+    );
   });
 }

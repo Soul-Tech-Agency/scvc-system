@@ -13,7 +13,7 @@ import { NotFoundState } from "@/components/shared/not-found-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { useCan, useIsOwner } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { errorMessage } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { usePageError } from "@/lib/page-hold";
@@ -48,7 +48,7 @@ import {
 import { NotChargeDialog } from "./commercial-dialogs";
 import { useTicketLinks } from "./commercial-filters";
 import { TitleSkeleton } from "./detail-parts";
-import { CommercialStatusBadge, GrainToBuyBadge, ShareholderBadge, commercialStatusLabel } from "./finance-badges";
+import { GrainToBuyBadge, ShareholderBadge, WithdrawalStatusBadge, commercialStatusLabel } from "./finance-badges";
 import {
   DetailSection,
   HarvestValue,
@@ -88,6 +88,10 @@ export const WITHDRAWAL_TEXTS = {
   canceledText: "Esta retirada não é cobrada. A conta a receber foi desfeita.",
   revertedText:
     "O estoque desfez o movimento desta retirada, mas a conta a receber já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la.",
+  farmRegistered: "Registrada",
+  farmRegisteredText: "O grão deste produtor saiu do estoque da fazenda.",
+  farmCanceled: "Cancelada",
+  farmCanceledText: "Esta retirada foi cancelada. O movimento dela mostra se o grão voltou ao estoque.",
   seeTitle: "Ver a conta a receber",
   about: "A retirada",
   money: "No financeiro e no estoque",
@@ -117,8 +121,36 @@ export function withdrawalPricedSentence(withdrawal: Withdrawal): string {
   return `A retirada está registrada: ${formatMoney(charge?.value ?? 0)} a receber de ${producerName(withdrawal)}, com a taxa de ${formatMoney(charge?.fee_per_sack ?? 0)} por saca${charged}.${waived}`;
 }
 
-function GrainToBuyNote({ withdrawal }: { withdrawal: Withdrawal }) {
-  return grainToBuy(withdrawal) > 0 ? <p>{grainToBuySentence(withdrawal)}</p> : null;
+function GrainToBuyNote({ withdrawal, isFarm }: { withdrawal: Withdrawal; isFarm?: boolean }) {
+  return grainToBuy(withdrawal) > 0 ? <p>{grainToBuySentence(withdrawal, { isFarm })}</p> : null;
+}
+
+function FarmWithdrawalStatus({
+  withdrawal,
+  headingRef,
+}: {
+  withdrawal: Withdrawal;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
+  const canSeeMovements = useCan("movement:read");
+  if (withdrawal.status === "canceled") {
+    return (
+      <StatusBlock variant="default" icon={Ban} title={WITHDRAWAL_TEXTS.farmCanceled} headingRef={headingRef}>
+        <p>{WITHDRAWAL_TEXTS.farmCanceledText}</p>
+        <StatusLinks
+          links={
+            canSeeMovements ? [{ href: movementPath(withdrawal.movement_id), label: WITHDRAWAL_TEXTS.seeMovement }] : []
+          }
+        />
+      </StatusBlock>
+    );
+  }
+  return (
+    <StatusBlock variant="success" icon={CircleCheck} title={WITHDRAWAL_TEXTS.farmRegistered} headingRef={headingRef}>
+      <p>{WITHDRAWAL_TEXTS.farmRegisteredText}</p>
+      <GrainToBuyNote withdrawal={withdrawal} isFarm />
+    </StatusBlock>
+  );
 }
 
 function WaivedValue({ withdrawal }: { withdrawal: Withdrawal }) {
@@ -334,6 +366,7 @@ function FixSection({
   onDefine: () => void;
   onNotCharge: () => void;
 }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   const canUpdate = useCan("withdrawal:update");
   const canSeeMovements = useCan("movement:read");
   const canSeeTitles = useCan("title:read");
@@ -374,7 +407,7 @@ function FixSection({
     </div>
   );
   let body: ReactNode;
-  if (isOpen(withdrawal) && !canCharge(withdrawal)) {
+  if (isOpen(withdrawal) && (isFarm || !canCharge(withdrawal))) {
     body = origin;
   } else if (shareholderCase(withdrawal) === "fee-free" && withdrawal.status === "priced") {
     body = (
@@ -439,7 +472,8 @@ function FixSection({
 type WithdrawalDialog = "fee" | "not-charge" | null;
 
 function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
-  const canUpdate = useCan("withdrawal:update");
+  const isFarm = useActiveCompany()?.company.kind === "farm";
+  const canUpdate = useCan("withdrawal:update") && !isFarm;
   const canSeeTitles = useCan("title:read");
   const canSeeMovements = useCan("movement:read");
   const canSeeHistory = useCan("change_record:read");
@@ -505,7 +539,7 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
         title={title}
         badges={
           <>
-            <CommercialStatusBadge status={withdrawal.status} record="withdrawal" />
+            <WithdrawalStatusBadge status={withdrawal.status} />
             <ShareholderBadge withdrawal={withdrawal} />
             <GrainToBuyBadge withdrawal={withdrawal} />
           </>
@@ -516,7 +550,11 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
         }
         actions={<RowActions label={WITHDRAWAL_TEXTS.more} actions={menu} visibleLabel />}
       />
-      <WithdrawalStatus withdrawal={withdrawal} onDefine={() => setDialog("fee")} headingRef={statusHeading} />
+      {isFarm && withdrawal.status !== "reverted" ? (
+        <FarmWithdrawalStatus withdrawal={withdrawal} headingRef={statusHeading} />
+      ) : (
+        <WithdrawalStatus withdrawal={withdrawal} onDefine={() => setDialog("fee")} headingRef={statusHeading} />
+      )}
       <DetailSection id="a-retirada" title={WITHDRAWAL_TEXTS.about}>
         <LabeledValueList>
           <LabeledValue
@@ -534,17 +572,21 @@ function WithdrawalView({ withdrawal }: { withdrawal: Withdrawal }) {
           {grainToBuy(withdrawal) > 0 ? (
             <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.toBuy} value={<SackQuantity value={withdrawal.uncovered_quantity} abbr />} />
           ) : null}
-          {isWaived(withdrawal) || grainToBuy(withdrawal) > 0 ? (
+          {!isFarm && (isWaived(withdrawal) || grainToBuy(withdrawal) > 0) ? (
             <LabeledValue label={WITHDRAWAL_WAIVER_TEXTS.charged} value={<SackQuantity value={withdrawal.charged_quantity} abbr />} />
           ) : null}
           <LabeledValue label="Data" value={<DateTime value={withdrawal.withdrawn_on} format="date" />} />
-          <LabeledValue label="Taxa" value={<FeeValue withdrawal={withdrawal} />} />
-          <LabeledValue label="Valor" value={<Money value={withdrawal.charge?.value ?? null} />} />
+          {isFarm ? null : (
+            <>
+              <LabeledValue label="Taxa" value={<FeeValue withdrawal={withdrawal} />} />
+              <LabeledValue label="Valor" value={<Money value={withdrawal.charge?.value ?? null} />} />
+            </>
+          )}
           <LabeledValue label="Origem" value={<OriginValue withdrawal={withdrawal} />} />
           <PartnerContractLinkRow withdrawal={withdrawal} />
         </LabeledValueList>
       </DetailSection>
-      <MoneyAndStock withdrawal={withdrawal} />
+      {isFarm && withdrawal.title_id === null ? null : <MoneyAndStock withdrawal={withdrawal} />}
       <FixSection
         withdrawal={withdrawal}
         onDefine={() => setDialog("fee")}
