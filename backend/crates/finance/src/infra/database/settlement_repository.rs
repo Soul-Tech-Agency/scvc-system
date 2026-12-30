@@ -241,6 +241,28 @@ impl SettlementRepository for PgSettlementRepository {
         has_offset_history(&mut conn, company_id, title_id).await
     }
 
+    async fn encontros_of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError> {
+        sqlx::query_as::<_, SettlementRow>(concat!(
+            select_settlements!(),
+            " WHERE company_id = $1 AND offset_id IN (
+                SELECT o.id FROM finance.settlements m
+                JOIN finance.offsets o ON o.id = m.offset_id AND o.company_id = m.company_id
+                WHERE m.company_id = $1 AND m.title_id = $2 AND o.purpose = 'encontro')
+              ORDER BY settled_on, created_at, id"
+        ))
+        .bind(company_id)
+        .bind(title_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(SettlementRow::into_settlement)
+        .collect()
+    }
+
     async fn has_live_encontro(
         &self,
         company_id: Uuid,

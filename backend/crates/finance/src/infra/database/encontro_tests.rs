@@ -299,3 +299,45 @@ async fn a_purged_partner_loses_the_typed_reason_of_his_encontros_only(pool: PgP
     assert_eq!(other, "Acordo com o parceiro");
     assert_eq!(reason().await, "Removido a pedido do titular");
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_month_closed_between_the_check_and_the_lock_refuses_the_reversal(pool: PgPool) {
+    let kit = Kit::new();
+    let (mut repositories, payable, receivable) = seeded(&pool, &kit).await;
+    let saved = register(&repositories, &kit, &payable, &receivable)
+        .await
+        .unwrap();
+    let version = repositories
+        .titles
+        .find(kit.company_id, payable.id())
+        .await
+        .unwrap()
+        .unwrap()
+        .version();
+    repositories.unit_of_work = Arc::new(ClosesTheMonthFirst {
+        inner: repositories.unit_of_work.clone(),
+        pool: pool.clone(),
+        company_id: kit.company_id,
+        month: today().with_day(1).unwrap(),
+    });
+
+    let result = ReverseOffsetUseCase::new(repositories.clone(), kit.ports.clone())
+        .for_title(Some(payable.id()))
+        .handle(
+            &kit.owner(),
+            ReverseOffsetRequest {
+                id: saved.offset.id(),
+                reason: "Acordo desfeito pelo parceiro".to_string(),
+                version,
+            },
+        )
+        .await;
+
+    assert!(result.is_err());
+    let reversed: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM finance.offsets WHERE deleted_at IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(reversed, 0);
+}

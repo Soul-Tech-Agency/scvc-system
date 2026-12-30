@@ -29,6 +29,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import type { Settlement } from "../api/settlements";
+import { ENCONTRO_LABEL } from "../lib/encontro-texts";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
@@ -94,6 +95,7 @@ import { counterpartCompanyOf } from "../shared-accounts/intercompany";
 import { BOTH_SIDES_TEXTS, alsoSettledIn } from "../shared-accounts/texts";
 import { BrokerageContractLink, OriginLink, TitleOrigin, useOriginHref } from "./title-origin";
 import { TitleSalaryLines } from "./salary-advances";
+import { useTitleEncontros } from "./title-encontros";
 import { useTitleNotCharged } from "./title-not-charged";
 import {
   installmentMoney,
@@ -556,6 +558,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
     );
   }
   if (settlement.card_label) return <>{paidWithLabelText(settlement.card_label.name)}</>;
+  if (settlement.offset_purpose === "encontro") return <>{ENCONTRO_LABEL}</>;
   if (offset) {
     return (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -594,7 +597,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
 }
 
 function MovedValue({ settlement }: { settlement: Settlement }) {
-  if (!settlement.offset && !settlement.card_label && settlement.offset_purpose !== REFUND_SETTLEMENT) return <Money value={settlement.net} />;
+  if (!settlement.offset && !settlement.card_label && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro") return <Money value={settlement.net} />;
   return (
     <>
       <span aria-hidden="true">—</span>
@@ -633,9 +636,9 @@ function SettlementsSection({
   const canRefund = useCan("settlement:create") && canUseShared;
   const canReadPayments = useCan("settlement:read");
   const showsReceiptLine = (settlement: Settlement) =>
-    !restrictedDocuments && settlement.offset === null && settlement.offset_purpose !== REFUND_SETTLEMENT && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
+    !restrictedDocuments && settlement.offset === null && settlement.offset_purpose !== "encontro" && settlement.offset_purpose !== REFUND_SETTLEMENT && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
   const reverseButton = (settlement: Settlement, wide: boolean) =>
-    canReverse && settlement.offset_purpose !== REFUND_SETTLEMENT && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
+    canReverse && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro" && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
         type="button"
         variant="outline"
@@ -947,6 +950,7 @@ function TitleView({
   const listPath = titleListPath(kind);
   const shareholderMark = useTitleShareholderMark(title);
   const notCharged = useTitleNotCharged(title, kind, companyId);
+  const encontros = useTitleEncontros(title, kind, settlementsHeading);
   const [markingOther, setMarkingOther] = useState(false);
   const [undoing, setUndoing] = useState<UndoTarget | null>(null);
   const [confirmingUndo, setConfirmingUndo] = useState(false);
@@ -973,7 +977,7 @@ function TitleView({
   };
   const listedSettlements = title.settlements.filter((settlement) => !isNotChargedSettlement(settlement));
 
-  const removeHint = title.has_settlements ? (notCharged.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements) : null;
+  const removeHint = title.has_settlements ? (notCharged.removeHint ?? encontros.removeHint ?? TITLE_PAGE_TEXTS.hasSettlements) : null;
 
   const menu: RowAction[] = [
     ...(canSettle && installmentsForOther(title).length > 0 && (CREDIT_CARDS_OFFERED || !NOT_REIMBURSED_ORIGINS.includes(title.origin))
@@ -1024,6 +1028,7 @@ function TitleView({
                 {TITLE_PAGE_TEXTS.settle}
               </Button>
             ) : null}
+            {encontros.button}
             {title.can_settle_both_sides ? (
               <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setSettlingBoth(true)}>
                 {BOTH_SIDES_TEXTS.action}
@@ -1121,6 +1126,7 @@ function TitleView({
           setReverseRefundOpen(true);
         }}
       />
+      {encontros.section}
       {notCharged.section}
       <DocumentsSection title={title} />
       {canSeeHistory ? (
@@ -1128,6 +1134,7 @@ function TitleView({
           {TITLE_PAGE_TEXTS.history}
         </TextLink>
       ) : null}
+      {encontros.dialogs}
       <SettlementDialog
         open={settling !== null && !stillListed}
         onOpenChange={(open) => {
