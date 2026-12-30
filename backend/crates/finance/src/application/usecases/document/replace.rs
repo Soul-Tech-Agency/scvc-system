@@ -16,6 +16,7 @@ use super::{
 use crate::application::repositories::traits::document_repository::{
     DocumentView, Idempotency, IdempotencyCaller, Saved,
 };
+use crate::application::usecases::refund_proof;
 use crate::enterprise::entities::document::{DocumentVersion, Satellite, VersionUpload};
 use crate::enterprise::value_objects::doc_type::DocType;
 use crate::enterprise::value_objects::document_media::DocumentMedia;
@@ -131,6 +132,7 @@ impl ReplaceDocumentUseCase {
         let caller = super::idempotency_caller(actor)?;
         require_manage(actor)?;
         let view = seen_view(&self.documents, actor, document_id).await?;
+        refund_proof::refuse_kept(&view, None)?;
         let targets: Vec<_> = view.visible_links().map(|link| link.link.target).collect();
         let payroll = view.restricted
             || self

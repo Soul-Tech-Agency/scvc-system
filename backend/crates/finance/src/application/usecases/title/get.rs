@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use super::{TitleView, label_ids};
 use crate::application::ports::partner_directory::PartnerPaymentAccount;
+use crate::application::repositories::traits::document_repository::RefundProof;
 use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::document::summary::{
@@ -12,6 +13,7 @@ use crate::application::usecases::document::summary::{
 };
 use crate::application::usecases::encontro::{self, TitleEncontro};
 use crate::application::usecases::paid_by_other::is_payroll;
+use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::shareholder;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
@@ -30,6 +32,8 @@ pub struct GetTitleResponse {
     pub partner_payment_account: Option<PartnerPaymentAccount>,
     pub documents: Option<TitleDocumentsSummary>,
     pub settlement_documents: HashMap<Uuid, Option<SettlementBlock>>,
+    /// The settlements whose reversal still asks for the proof that the money came back.
+    pub refund_proofs_missing: Vec<Uuid>,
     pub shareholder_mark: Option<TitleShareholderMark>,
     /// `None` on a payroll title for who lacks `payroll:read`.
     pub author: Option<NamedAuthor>,
@@ -58,6 +62,7 @@ pub struct NamedAuthor {
 pub struct GetTitleUseCase {
     repositories: Repositories,
     ports: Ports,
+    refund_proof: bool,
 }
 
 impl GetTitleUseCase {
@@ -65,7 +70,15 @@ impl GetTitleUseCase {
         Self {
             repositories,
             ports,
+            refund_proof: REFUND_PROOF_ACTIVE,
         }
+    }
+
+    /// Lets the tests ask for the proof while a release has it off.
+    #[cfg(test)]
+    pub fn asking_refund_proof(mut self) -> Self {
+        self.refund_proof = true;
+        self
     }
 
     pub async fn handle(
@@ -125,6 +138,23 @@ impl GetTitleUseCase {
         )
         .await?;
 
+        let mut refund_proofs_missing = Vec::new();
+        if self.refund_proof {
+            for settlement in settlements
+                .iter()
+                .filter(|settlement| asks_proof(title.origin(), settlement))
+            {
+                let proof = self
+                    .repositories
+                    .documents
+                    .refund_proof(actor.company_id(), settlement.id())
+                    .await?;
+                if !matches!(proof, RefundProof::Attached(_)) {
+                    refund_proofs_missing.push(settlement.id());
+                }
+            }
+        }
+
         let shareholder_mark = if actor.has(shareholder::READ) {
             match self
                 .repositories
@@ -183,6 +213,7 @@ impl GetTitleUseCase {
             partner_payment_account,
             documents,
             settlement_documents,
+            refund_proofs_missing,
             shareholder_mark,
             author,
         })

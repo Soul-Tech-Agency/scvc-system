@@ -99,6 +99,7 @@ import {
   receiptSignature,
   type ReceiptFailure,
 } from "../documents/components/receipt-part";
+import { REFUND_PROOF_CODES, useRefundProof } from "../documents/components/refund-proof";
 import {
   OFFERED_KEY,
   useIntercompanyPayment,
@@ -1038,13 +1039,13 @@ export function ReverseSettlementDialog({
   again = false,
   companyId,
   open,
-  onOpenChange,
+  onOpenChange: changeOpen,
   undone,
   onReversed,
   onRefresh,
   onCloseAutoFocus,
 }: {
-  settlement: Settlement | null;
+  settlement: (Settlement & { refund_proof_required?: boolean | null }) | null;
   receivable?: boolean;
   again?: boolean;
   companyId?: string;
@@ -1056,6 +1057,11 @@ export function ReverseSettlementDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const remove = useRemoveSettlement(companyId);
+  const proof = useRefundProof(settlement?.refund_proof_required ? settlement.id : null, companyId);
+  const onOpenChange = (next: boolean) => {
+    if (!next) proof.reset();
+    changeOpen(next);
+  };
   const offset = settlement?.offset != null;
   const intercompany = settlement ? intercompanySettlementOf(settlement) : null;
   const canReadPayment = useCan("settlement:read") && CREDIT_CARDS_OFFERED;
@@ -1089,8 +1095,9 @@ export function ReverseSettlementDialog({
               ? REVERSE_TEXTS.loading
               : describe(intercompany.account_name, intercompany.company_name, settlement.installment_number)
         }
-        notice={failed ? <ErrorAlert message={REVERSE_TEXTS.loadError} onRetry={() => void payment.refetch()} /> : null}
-        confirmDisabled={unread}
+        notice={failed ? <ErrorAlert message={REVERSE_TEXTS.loadError} onRetry={() => void payment.refetch()} /> : proof.field}
+        confirmDisabled={unread || proof.preparing}
+        beforeReverse={proof.send}
         open={open}
         onOpenChange={onOpenChange}
         onReversed={onReversed}
@@ -1115,7 +1122,9 @@ export function ReverseSettlementDialog({
         again ? REDO_TEXTS.confirm : offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm
       }
       pendingLabel={SETTLEMENT_TEXTS.reversePending}
-      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", PERIOD_CLOSED]}
+      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", PERIOD_CLOSED, ...REFUND_PROOF_CODES]}
+      notice={proof.field}
+      confirmDisabled={proof.preparing}
       codeHints={{
         conflict: (
           <Button
@@ -1134,6 +1143,7 @@ export function ReverseSettlementDialog({
       reason={REVERSAL_REASON}
       onConfirm={async (reason) => {
         if (!settlement) return;
+        await proof.send();
         try {
           await remove.mutateAsync({ id: settlement.id, reason });
         } catch (error) {

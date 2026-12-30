@@ -821,3 +821,45 @@ async fn another_month_closed_in_both_companies_leaves_the_payment_free() {
 
     assert_eq!(kit.store.state().intercompany_payments.len(), 1);
 }
+
+#[tokio::test]
+async fn neither_side_reverses_the_payment_of_a_purchase_without_the_proof() {
+    let kit = Kit::new().await;
+    let title = kit.title(kit.grain, TitleKind::Payable);
+    let purchase = Title::new(TitleDraft {
+        company_id: kit.grain,
+        kind: TitleKind::Payable,
+        partner_id: Some(Uuid::now_v7()),
+        description: "Compra de soja",
+        category_id: title.category_id(),
+        origin: TitleOrigin::Purchase(Uuid::now_v7()),
+        installments: vec![InstallmentDraft {
+            due_on: date("2026-11-20"),
+            amount: 1_000,
+        }],
+    })
+    .unwrap();
+    kit.store.seed(|state| state.titles.push(purchase.clone()));
+    let view = kit
+        .register(
+            &kit.owner_in(kit.grain),
+            kit.request(purchase.id(), kit.card),
+        )
+        .await
+        .unwrap();
+
+    for company in [kit.grain, kit.farm] {
+        let refused = RemoveIntercompanyPaymentUseCase::new(kit.sharing.clone())
+            .asking_refund_proof()
+            .handle(
+                &kit.owner_in(company),
+                RemoveIntercompanyPaymentRequest {
+                    id: view.id,
+                    reason: "Compra desfeita.".to_string(),
+                },
+            )
+            .await;
+        assert_eq!(rule_code(&refused), "refund_proof_required");
+    }
+    assert!(!kit.store.state().intercompany_payments[0].is_reversed());
+}

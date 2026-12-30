@@ -166,7 +166,13 @@ export async function uploadReceipt(
   settlementId: string,
   snapshot: ReceiptSnapshot,
   idempotencyKey: string,
-  { signal, companyId, onUpload, confirmDuplicate = false }: Pick<UploadOptions, "signal" | "companyId" | "onUpload"> & { confirmDuplicate?: boolean } = {},
+  {
+    signal,
+    companyId,
+    onUpload,
+    confirmDuplicate = false,
+    refund = false,
+  }: Pick<UploadOptions, "signal" | "companyId" | "onUpload"> & { confirmDuplicate?: boolean; refund?: boolean } = {},
 ) {
   if (!snapshot.file) throw new Error("no file");
   return createDocument(
@@ -177,6 +183,7 @@ export async function uploadReceipt(
       file: snapshot.file,
       capturedAt: snapshot.capturedAt,
       confirmDuplicate,
+      refund,
       idempotencyKey,
     },
     { signal, companyId, onUpload },

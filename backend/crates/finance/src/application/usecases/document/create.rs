@@ -19,6 +19,7 @@ use crate::application::repositories::traits::document_repository::{
     DuplicateQuery, Idempotency, IdempotencyCaller, KeyHolder, NewDocument, Saved,
     StoredIdempotency, TargetInfo,
 };
+use crate::application::usecases::refund_proof;
 use crate::application::usecases::staged_upload::document_key;
 use crate::application::usecases::{conflict, rule};
 use crate::enterprise::entities::document::{
@@ -45,6 +46,8 @@ pub struct CreateForm {
     pub confirm_unverified_signature: bool,
     pub link_existing: bool,
     pub upgrade_existing: bool,
+    /// The proof that the money of the linked settlements came back.
+    pub refund: bool,
 }
 
 /// Checked before the body is read: permissions, targets alive, limits (Decision 4).
@@ -70,13 +73,17 @@ impl CreatePermit {
             .map(|target| json!([target.kind().as_str(), target.id()]))
             .collect();
         sorted_links.sort_by_key(|value| value.to_string());
-        request_hash(&json!({
+        let mut request = json!({
             "type": form.doc_type.as_str(),
             "links": sorted_links,
             "fields": form.fields,
             "description": self.description,
             "sha256": sha256,
-        }))
+        });
+        if form.refund {
+            request["refund"] = json!(true);
+        }
+        request_hash(&request)
     }
 }
 
@@ -134,10 +141,15 @@ pub async fn checked_targets(
     actor: &Actor,
     doc_type: DocType,
     links: &[LinkTarget],
+    refund: bool,
 ) -> Result<Vec<TargetInfo>, UseCaseError> {
     check_targets(doc_type, links)?;
-    for target in links {
-        require_attach(actor, target.kind())?;
+    if refund {
+        actor.require("settlement:delete")?;
+    } else {
+        for target in links {
+            require_attach(actor, target.kind())?;
+        }
     }
     let targets = documents
         .repositories
@@ -164,6 +176,9 @@ pub async fn checked_targets(
         if target.visible_links >= LIMIT_PER_TARGET {
             return Err(limit_reached().into());
         }
+    }
+    if refund {
+        refund_proof::check_targets(&documents.repositories, actor, doc_type, links).await?;
     }
     Ok(targets)
 }
@@ -215,7 +230,14 @@ impl CreateDocumentUseCase {
     ) -> Result<CreatePermit, UseCaseError> {
         let user_id = acting_user(actor)?;
         let caller = idempotency_caller(actor)?;
-        let targets = checked_targets(&self.documents, actor, form.doc_type, &form.links).await?;
+        let targets = checked_targets(
+            &self.documents,
+            actor,
+            form.doc_type,
+            &form.links,
+            form.refund,
+        )
+        .await?;
         let description = description(form.doc_type, form.description.as_deref())?;
         let satellite = Satellite::typed(form.doc_type, &form.fields, None, today())?;
         Ok(CreatePermit {
@@ -256,6 +278,31 @@ impl CreateDocumentUseCase {
             created,
             linked_existing,
         })
+    }
+
+    /// The same bytes on every target already: the same document, unless one proves the payment and
+    /// the other its refund.
+    async fn already_there(
+        &self,
+        actor: &Actor,
+        permit: &CreatePermit,
+        document_id: Uuid,
+    ) -> Result<CreateOutcome, UseCaseError> {
+        let views = self
+            .documents
+            .repositories
+            .documents
+            .views(actor.company_id(), &[document_id])
+            .await?;
+        let refund = permit.form.refund;
+        if views.iter().any(|view| view.document.is_refund() != refund) {
+            return Err(if refund {
+                refund_proof::proof_of_the_payment()
+            } else {
+                refund_proof::proof_of_the_refund()
+            });
+        }
+        self.answer(actor, document_id, false, false).await
     }
 
     async fn replayed(
@@ -597,7 +644,7 @@ impl CreateDocumentUseCase {
             )
             .await?
         {
-            return self.answer(actor, existing, false, false).await;
+            return self.already_there(actor, permit, existing).await;
         }
 
         for _ in 0..2 {
@@ -675,7 +722,8 @@ impl CreateDocumentUseCase {
                 form.doc_type,
                 permit.description.clone(),
                 permit.user_id,
-            );
+            )
+            .as_refund(form.refund);
             let version = upload.stored(
                 document.id(),
                 1,
@@ -737,7 +785,7 @@ impl CreateDocumentUseCase {
                     return self.replayed(actor, found, &hash).await;
                 }
                 Saved::SameBytes(existing) => {
-                    return self.answer(actor, existing, false, false).await;
+                    return self.already_there(actor, permit, existing).await;
                 }
                 Saved::KeyTaken => continue,
                 other => return Err(saved_error(&other)),

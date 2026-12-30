@@ -218,6 +218,7 @@ pub fn csvs(exported: &ExportedDocuments) -> Result<Vec<ExportEntry>, Repository
         "Criado em",
         "Eliminado em",
         "Caminho no arquivo",
+        "Comprovante da devolução",
     ]);
     for view in &exported.views {
         let document = &view.document;
@@ -290,6 +291,7 @@ pub fn csvs(exported: &ExportedDocuments) -> Result<Vec<ExportEntry>, Repository
                 .map(CsvField::date_time)
                 .unwrap_or_default(),
             text(exported.paths.get(&current.id).map(String::as_str)),
+            CsvField::boolean(document.is_refund()),
         ]);
     }
     let mut links = CsvWriter::new([

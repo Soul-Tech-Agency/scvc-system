@@ -53,6 +53,8 @@ No refusal carries A's balance, kind, ids or other entries.
 
 One commit: B's settlement removed (its installment opens again), A's transaction removed, both inter-company titles removed, the payment row `deleted_at`/`deleted_by`. Allowed after the offer was withdrawn or the link removed. Audited `finance.intercompany_payment.remove` in both companies, each copy with its own ids and `side` = the side that reversed.
 
+When B's title comes from a purchase, sale, withdrawal or fixation, either side reverses only with the proof that the money came back, attached to B's settlement (`docs/titles-and-settlements.md`, `remove`): 422 `refund_proof_required` after every other check. A cannot attach it: its message names B. Off with `REFUND_PROOF_ACTIVE`.
+
 While A's account is removed, neither side reverses the payment: 422 `invalid` on `account_id`, checked last. A reads "A conta {nome} foi removida. Para desfazer este lançamento, restaure a conta antes."; B reads "A conta usada neste pagamento, da companhia {A}, foi removida. Para desfazer, a {A} precisa restaurar a conta antes.", without the account's name. Restoring the account allows it again. A removed credit card keeps its own refusal (below).
 
 ## With a credit card of the other company (ADR 0053 D10)

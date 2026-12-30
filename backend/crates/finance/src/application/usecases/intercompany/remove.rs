@@ -8,9 +8,11 @@ use super::{
     Counterparties, OnTheirCard, account_not_offered, audit_readers, side_purged,
     title_has_settlements,
 };
+use crate::application::repositories::traits::document_repository::RefundProof;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{bill_touches, purchase_has_refund, purchase_to_undo};
 use crate::application::usecases::paid_by_other::installment_marked;
+use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof, require};
 use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
@@ -24,6 +26,7 @@ pub struct RemoveIntercompanyPaymentRequest {
 
 pub struct RemoveIntercompanyPaymentUseCase {
     sharing: Sharing,
+    refund_proof: bool,
 }
 
 fn may_reverse_as_expense(actor: &Actor) -> Result<(), UseCaseError> {
@@ -33,7 +36,17 @@ fn may_reverse_as_expense(actor: &Actor) -> Result<(), UseCaseError> {
 
 impl RemoveIntercompanyPaymentUseCase {
     pub fn new(sharing: Sharing) -> Self {
-        Self { sharing }
+        Self {
+            sharing,
+            refund_proof: REFUND_PROOF_ACTIVE,
+        }
+    }
+
+    /// Lets the tests ask for the proof while a release has it off.
+    #[cfg(test)]
+    pub fn asking_refund_proof(mut self) -> Self {
+        self.refund_proof = true;
+        self
     }
 
     /// The estorno (ADR 0025 Delta 2 D2.2), answered by the active company's side. B: 403
@@ -140,6 +153,16 @@ impl RemoveIntercompanyPaymentUseCase {
                 PaymentSide::Account => " na outra empresa",
             }));
         }
+        let proof = if self.refund_proof && asks_proof(expense_title.origin(), &settlement) {
+            Some(
+                repositories
+                    .documents
+                    .refund_proof(expense.company_id, settlement.id())
+                    .await?,
+            )
+        } else {
+            None
+        };
         expense_title.unsettle(settlement.installment_number(), settlement.amount())?;
         settlement.remove(&reason);
         transaction.remove();
@@ -170,11 +193,19 @@ impl RemoveIntercompanyPaymentUseCase {
         };
         let expense_copy = copy(
             PaymentSide::Expense,
-            json!({
-                "settlement_id": expense.settlement_id,
-                "title_id": expense_title.id(),
-                "payable_title_id": expense.payable_title_id,
-            }),
+            match &proof {
+                Some(RefundProof::Attached(ids)) => json!({
+                    "settlement_id": expense.settlement_id,
+                    "title_id": expense_title.id(),
+                    "payable_title_id": expense.payable_title_id,
+                    "refund_document_ids": ids,
+                }),
+                _ => json!({
+                    "settlement_id": expense.settlement_id,
+                    "title_id": expense_title.id(),
+                    "payable_title_id": expense.payable_title_id,
+                }),
+            },
         )
         .subject_ids(expense_title.partner_id());
         let account_copy = copy(
@@ -219,6 +250,16 @@ impl RemoveIntercompanyPaymentUseCase {
         }
         retire_undone(repositories, actor, &mut changes).await?;
         counterparties.check(repositories, &changes).await?;
+        if let Some(proof) = proof {
+            let there = match side {
+                PaymentSide::Expense => None,
+                PaymentSide::Account => Some(snapshots.expense_company_name.as_str()),
+            };
+            require(proof, there)?;
+            changes
+                .refund_proofs
+                .push((expense.company_id, expense.settlement_id));
+        }
         counterparties.commit(repositories, changes).await?;
         Ok(())
     }

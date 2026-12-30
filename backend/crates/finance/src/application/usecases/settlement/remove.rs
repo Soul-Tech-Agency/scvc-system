@@ -4,6 +4,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::settlement_json;
+use crate::application::repositories::traits::document_repository::RefundProof;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::barter::reverse_offset;
 use crate::application::usecases::card::{bill_touches, purchase_to_undo};
@@ -12,6 +13,7 @@ use crate::application::usecases::intercompany::settlement_of_refund;
 use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::period_lock;
+use crate::application::usecases::refund_proof::{self, REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::{Labels, Ports, Repositories, rule};
 use crate::enterprise::entities::offset::reversal_is_final;
@@ -36,6 +38,7 @@ pub struct RemoveSettlementResponse {
 pub struct RemoveSettlementUseCase {
     repositories: Repositories,
     ports: Ports,
+    refund_proof: bool,
 }
 
 impl RemoveSettlementUseCase {
@@ -43,7 +46,15 @@ impl RemoveSettlementUseCase {
         Self {
             repositories,
             ports,
+            refund_proof: REFUND_PROOF_ACTIVE,
         }
+    }
+
+    /// Lets the tests ask for the proof while a release has it off.
+    #[cfg(test)]
+    pub fn asking_refund_proof(mut self) -> Self {
+        self.refund_proof = true;
+        self
     }
 
     pub async fn handle(
@@ -138,6 +149,24 @@ impl RemoveSettlementUseCase {
             None => None,
         };
 
+        let proof = if self.refund_proof && asks_proof(title.origin(), &stored) {
+            Some(
+                self.repositories
+                    .documents
+                    .refund_proof(actor.company_id(), stored.id())
+                    .await?,
+            )
+        } else {
+            None
+        };
+        let mut after = json!({
+            "settlement": settlement_json(&settlement),
+            "transaction_id": transaction.as_ref().map(|transaction| transaction.id()),
+            "reversal_reason": reason,
+        });
+        if let Some(RefundProof::Attached(ids)) = &proof {
+            after["refund_document_ids"] = json!(ids);
+        }
         let action = ActionPerformed::new(
             actor,
             "finance.settlement.remove",
@@ -145,11 +174,7 @@ impl RemoveSettlementUseCase {
             settlement.id(),
         )
         .before(settlement_json(&stored))
-        .after(json!({
-            "settlement": settlement_json(&settlement),
-            "transaction_id": transaction.as_ref().map(|transaction| transaction.id()),
-            "reversal_reason": reason,
-        }))
+        .after(after)
         .personal_fields(["/reversal_reason"])
         .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
@@ -171,6 +196,13 @@ impl RemoveSettlementUseCase {
             changes.credit.entries.push(Stored::Changed(entry));
         }
         retire_undone(&self.repositories, actor, &mut changes).await?;
+        if let Some(proof) = proof {
+            period_lock::check(&self.repositories, &changes).await?;
+            refund_proof::require(proof, None)?;
+            changes
+                .refund_proofs
+                .push((actor.company_id(), settlement.id()));
+        }
         period_lock::commit(&self.repositories, changes).await?;
 
         Ok(RemoveSettlementResponse {

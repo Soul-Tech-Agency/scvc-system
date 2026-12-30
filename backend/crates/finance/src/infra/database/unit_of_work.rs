@@ -3204,6 +3204,10 @@ impl PgUnitOfWork {
         if let Some(guard) = &changes.unsettled_titles {
             check_unsettled_titles(&mut tx, guard).await?;
         }
+        for (company_id, settlement_id) in &changes.refund_proofs {
+            super::document_repository::hold_refund_proof(&mut tx, *company_id, *settlement_id)
+                .await?;
+        }
         for change in &changes.withdrawals {
             write_withdrawal(&mut tx, change).await?;
         }

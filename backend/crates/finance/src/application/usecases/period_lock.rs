@@ -409,16 +409,21 @@ pub async fn refusal(
 ///
 /// A transaction written on a card with bills without its entry is refused here too (ADR 0053 D4).
 pub async fn commit(repositories: &Repositories, changes: Changes) -> Result<bool, UseCaseError> {
-    let saved = saved_transactions(repositories, &changes).await?;
-    check_bills(repositories, &changes, &saved).await?;
-    if let Some((company_id, closed)) = first_closed_of(repositories, &changes, &saved).await? {
+    check(repositories, &changes).await?;
+    Ok(repositories.unit_of_work.commit(changes).await?)
+}
+
+/// What `commit` refuses before it writes.
+pub async fn check(repositories: &Repositories, changes: &Changes) -> Result<(), UseCaseError> {
+    let saved = saved_transactions(repositories, changes).await?;
+    check_bills(repositories, changes, &saved).await?;
+    if let Some((company_id, closed)) = first_closed_of(repositories, changes, &saved).await? {
         return Err(refusal(repositories, company_id, closed).await?);
     }
-    if let Some(month) = first_closed_month(repositories, &changes).await? {
+    if let Some(month) = first_closed_month(repositories, changes).await? {
         return Err(refusal_of(ClosedPeriod::Month { month }, None, false).into());
     }
-    check_undone_accounts(repositories, &changes).await?;
-    Ok(repositories.unit_of_work.commit(changes).await?)
+    check_undone_accounts(repositories, changes).await
 }
 
 /// ADR 0045 R9.4: commits an account write whose opening falls on `from`. Refused while a live
