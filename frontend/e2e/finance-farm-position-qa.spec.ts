@@ -49,6 +49,7 @@ function report(rows: Report["rows"]): Report {
     crop: "soybean",
     harvest_id: HARVEST,
     harvest_name: "Soja 2025/26",
+    interest_total: 0,
     rows,
     season: null,
     applications_total: 0,
