@@ -405,7 +405,7 @@ impl TitleDraftFromFiscalNoteUseCase {
         })
     }
 
-    async fn from_producer(
+    async fn is_from_producer(
         &self,
         company_id: Uuid,
         draft: &NoteTitleDraft,
