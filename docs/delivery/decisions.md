@@ -1729,5 +1729,5 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 ## 2026-12-29: the impurity mark, and the owner's own assistant in a correction
 
 - **Impurity mark (EST E12a).** A discount code of the scale can be marked "É impureza", never together with "É umidade". No ticket changes, and the mark moves no stock yet: the residue entry waits for the answer about undoing a ticket whose residue was already sold.
-- **The owner's own assistant** may register a correction between a partner and the company, with a reason, after the preview and the owner's confirmation. A member's assistant and an integration key may not.
+- **The owner's own assistant, on a connection with full access,** may register a correction between a partner and the company, with a reason, after the preview and the owner's confirmation. This is our reading of EST-P8, not yet confirmed by the user. On a limited connection it may not, nor may a member's assistant or an integration key.
 - Canonical docs: `backend/crates/weighing/docs/linking.md` and `backend/crates/inventory/docs/movements.md` (Who registers what).

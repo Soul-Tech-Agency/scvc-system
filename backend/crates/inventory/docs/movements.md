@@ -87,10 +87,10 @@ Loss, adjustment and correction need their own permission, apart from the one of
 |---|---|
 | `Entry`, `Exit`, `Sale` transfer, transfer to another company | owner or `stock_entry_exit:create` |
 | `Loss`, `Adjustment`, `Correction` (the transfer without charge too), and undoing any movement | owner or `movement:create` |
-| `Correction` between a partner and the company's own stock | owner only, with a `reason` (EST-P8, user, 2026-12-29); the owner's own assistant too, see below |
+| `Correction` between a partner and the company's own stock | owner only, with a `reason` (EST-P8, user, 2026-12-29); the owner's own assistant with full access too, see below |
 
 - The same rule on the single route, the batch, its preview, the assistant and the integration keys.
-- **The owner's own assistant** may register the correction between a partner and the company: the rule says who and with a reason, not through which channel, it goes through the preview and the owner's confirmation, and refusing it would take away something they already do. A member's assistant and an integration key never may.
+- **The owner's own assistant, on a connection with full access,** may register the correction between a partner and the company (our reading of EST-P8, not yet confirmed by the user): the rule says who and with a reason, not through which channel, it goes through the preview and the owner's confirmation, and refusing it would take away something they already do. The owner's assistant on a limited connection, a member's assistant and an integration key never may.
 - **Nobody lost access on the day of the release, and no saved permission changed:** `movement:create` kept its code and its reach, and implies `stock_entry_exit:create` (`IMPLIED_PERMISSIONS`, derived on each check). To keep someone from losses, adjustments and corrections, the owner takes `movement:create` away and gives `stock_entry_exit:create`. The one thing members stopped doing is the correction between a partner and the company.
 - **The bell:** `GET /movements/changes` answers an owner the losses, adjustments and corrections someone else registered by hand in the last 7 days, at most the 20 newest, with the product, the reason and who did it, and `total`, how many there are, for the bell to say "E mais {n}". `by_integration` tells a key from someone who left the company: both come without a name. They come from the audit (`StockChangeDirectory` port): the movement doesn't say who registered it.
 
