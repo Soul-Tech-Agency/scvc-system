@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Page, PageRequest, RepositoryError, outbox};
+use shared_kernel::{Page, PageRequest, RepositoryError, UseCaseError, outbox};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -12,8 +12,8 @@ use super::{conflict, corrupt};
 use crate::application::repositories::traits::employee_repository::{
     EmployeeFilter, EmployeeRepository, StatusFilter,
 };
-use crate::enterprise::entities::employee::{Employee, EmployeeRecord};
-use crate::enterprise::value_objects::calendar::end_of;
+use crate::enterprise::entities::employee::{Employee, EmployeeRecord, punched_after};
+use crate::enterprise::value_objects::calendar::{date_of, end_of};
 use crate::enterprise::value_objects::employment_kind::EmploymentKind;
 use crate::enterprise::value_objects::salary::{SalaryTerms, SalaryTermsRecord};
 
@@ -365,7 +365,9 @@ impl EmployeeRepository for PgEmployeeRepository {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError> {
         let mut tx = self.pool.begin().await?;
-        update_employee(&mut tx, employee).await?;
+        update_employee(&mut tx, employee)
+            .await
+            .map_err(super::salary_ledger_repository::into_repository)?;
         outbox::enqueue(&mut tx, action, &[]).await?;
         tx.commit().await?;
         Ok(())
@@ -457,12 +459,11 @@ pub(super) async fn insert_employee(
 
 /// The `UPDATE` with the version read; it also takes the employee row's lock. A changed or undone
 /// `terminated_on` clears `termination_published_at`, so the date in force is published again.
-/// Under the row's lock, a punch after his last day, made since the dismissal was decided, is a
-/// conflict.
+/// Under the row's lock, a punch that counts after his last day is refused with its date.
 pub(super) async fn update_employee(
     conn: &mut PgConnection,
     employee: &Employee,
-) -> Result<(), RepositoryError> {
+) -> Result<(), UseCaseError> {
     let updated = sqlx::query(
         "UPDATE staff.employees
          SET user_id = $3, job_title = $4, admitted_on = $5, terminated_on = $6, notes = $7,
@@ -482,27 +483,28 @@ pub(super) async fn update_employee(
     .bind(employee.version())
     .bind(employee.expected_to_punch())
     .execute(&mut *conn)
-    .await?;
+    .await
+    .map_err(RepositoryError::from)?;
     if updated.rows_affected() != 1 {
-        return Err(conflict("staff.employees"));
+        return Err(conflict("staff.employees").into());
     }
     if let Some(last_day) = employee
         .terminated_on()
         .filter(|_| employee.deleted_at().is_none())
     {
-        let punched_after: bool = sqlx::query_scalar(
-            "SELECT EXISTS (
-               SELECT 1 FROM staff.time_punches
-               WHERE company_id = $1 AND employee_id = $2 AND NOT disregarded
-                 AND punched_at >= $3)",
+        let latest: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT max(punched_at) FROM staff.time_punches
+             WHERE company_id = $1 AND employee_id = $2 AND NOT disregarded
+               AND punched_at >= $3",
         )
         .bind(employee.company_id())
         .bind(employee.id())
         .bind(end_of(last_day))
         .fetch_one(&mut *conn)
-        .await?;
-        if punched_after {
-            return Err(conflict("staff.employees"));
+        .await
+        .map_err(RepositoryError::from)?;
+        if let Some(moment) = latest {
+            return Err(punched_after(last_day, date_of(moment)).into());
         }
     }
     Ok(())

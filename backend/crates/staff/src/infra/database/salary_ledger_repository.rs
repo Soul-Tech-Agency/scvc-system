@@ -147,9 +147,9 @@ pub(super) async fn lock_partner_employees(
     Ok(employees)
 }
 
-/// The months the person's other records are withdrawing, or kept because they were paid. Read
+/// The months the person's other records launched, are withdrawing, or kept as paid. Read
 /// without a lock: the answer that changes one asks the waiting months again (`answer_in`).
-async fn withdrawals_elsewhere(
+async fn held_elsewhere(
     conn: &mut PgConnection,
     employee: &Employee,
 ) -> Result<Vec<SalaryLaunch>, RepositoryError> {
@@ -159,7 +159,7 @@ async fn withdrawals_elsewhere(
             " WHERE company_id = $1 AND employee_id <> $2
                 AND employee_id IN (SELECT id FROM staff.employees
                                     WHERE company_id = $1 AND partner_id = $3)
-                AND (status IN ('withdrawing', 'kept')
+                AND (status IN ('launched', 'withdrawing', 'kept')
                      OR (status = 'requested' AND withdrawal_requested_at IS NOT NULL))
               ORDER BY due_month, created_at, id"
         ))
@@ -369,7 +369,7 @@ pub(super) async fn run(
     now: DateTime<Utc>,
 ) -> Result<LedgerEffects, UseCaseError> {
     let mut rows = lock_rows(conn, employee.company_id(), employee.id()).await?;
-    rows.extend(withdrawals_elsewhere(conn, employee).await?);
+    rows.extend(held_elsewhere(conn, employee).await?);
     let history = load_history(conn, employee.company_id(), employee.id()).await?;
     let stops = load_stops(conn, employee.company_id(), employee.id()).await?;
     let effects = decide(employee, &rows, &history, &stops, command, origin, now)?;

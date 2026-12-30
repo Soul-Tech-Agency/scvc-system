@@ -112,7 +112,8 @@ The standard routes (`/employees`), plus `GET /employees/me` (`get_own`) and `PO
 | `employee_has_salary_launches` | 422 | Remova o funcionário antes: isso cancela os salários lançados ainda não pagos. | `purge` while a salary month is `requested`, `launched` or `withdrawing` |
 | `category_kind_mismatch` | 422 | Escolha uma categoria de despesa. | a salary category of kind `income` |
 | `invalid` (`salary`, `pay_day`, `salary_category_id`) | 422 | see `docs/salary.md` | the salary fields |
-| `invalid` (`terminated_on`) | 422 | O desligamento não pode ser antes da admissão nem da última marcação de ponto. | `terminate` or `update` with such a date |
+| `invalid` (`terminated_on`) | 422 | O desligamento não pode ser antes da admissão nem da última marcação de ponto. | `terminate` or `update` with a date before the admission |
+| `invalid` (`terminated_on`) | 422 | Há marcação de ponto em {dd/mm/yyyy}, depois do último dia ({dd/mm/yyyy}). … | any change of a record with a punch that counts after its last day; the message names the punch and says to disregard it or move the dismissal. `docs/ops/staff-punches-after-last-day.sql` counts the old ones |
 | `invalid` (`terminated_on`) | 422 | O desligamento não pode passar da admissão do vínculo seguinte desta pessoa. | `terminate` or `update` that would overlap the partner's next record (see No overlap in Employee) |
 | `invalid` (`admitted_on`) | 422 | A admissão não pode ser depois da primeira marcação de ponto. | `update` with such a date |
 | `invalid` (`admitted_on`) | 422 | A admissão deve ser depois do último desligamento desta pessoa. | `register`: any overlap with the partner's records; `update`: an earlier record (see Rehire and No overlap in Employee) |

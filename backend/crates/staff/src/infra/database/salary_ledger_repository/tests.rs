@@ -384,6 +384,61 @@ async fn a_month_waits_for_the_cancellation_of_the_persons_other_record(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_rehire_in_the_month_of_the_old_salary_writes_it_as_not_launched(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let carlos = pg.carlos().await;
+    let december = pg.launch(&carlos, "2026-12").await;
+    pg.deliver(&pg.registered(&december)).await;
+    sqlx::query("UPDATE staff.employees SET terminated_on = '2026-11-10' WHERE id = $1")
+        .bind(carlos.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let finance = pg.world.finance().salary_paid(
+        pg.world.company_id,
+        pg.world.carlos_partner,
+        date("2026-11-01"),
+    );
+
+    let rehired = RegisterEmployeeUseCase::new(
+        pg.employees(),
+        Arc::new(pg.world.partners()),
+        Arc::new(pg.world.memberships()),
+        SalaryPorts {
+            finance: Arc::new(finance),
+            ..pg.ports("2026-11-20")
+        },
+    )
+    .handle(
+        &owner(pg.world.company_id),
+        RegisterEmployeeRequest {
+            partner_id: pg.world.carlos_partner,
+            kind: Some("registered".to_string()),
+            user_id: None,
+            job_title: Some("Operador".to_string()),
+            admitted_on: Some(date("2026-11-20")),
+            notes: None,
+            salary: Some(300_000),
+            pay_day: None,
+            salary_category_id: Some(pg.world.salary_category),
+            previous_month_paid: None,
+            expected_to_punch: None,
+        },
+    )
+    .await
+    .unwrap()
+    .data;
+
+    let held = pg.launch(&rehired, "2026-12").await;
+    assert_eq!(held.status(), SalaryLaunchStatus::Rejected);
+    assert_eq!(held.rejection_code(), Some("other_record_salary"));
+    assert_eq!(
+        pg.launch(&carlos, "2026-12").await.status(),
+        SalaryLaunchStatus::Launched
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_daily_job_asks_a_waiting_month_whose_answer_was_missed(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let (carlos, contractor) = contractor_waiting(&pg).await;

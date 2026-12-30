@@ -14,6 +14,18 @@ pub const REHIRE_MESSAGE: &str = "A admissão deve ser depois do último desliga
 pub const OVERLAP_MESSAGE: &str =
     "O desligamento não pode passar da admissão do vínculo seguinte desta pessoa.";
 
+/// A punch that counts after the last day, new or left from before the dismissals were checked:
+/// which date, and the two ways out.
+pub fn punched_after(last_day: NaiveDate, punched_on: NaiveDate) -> DomainError {
+    let (last_day, punched_on) = (last_day.format("%d/%m/%Y"), punched_on.format("%d/%m/%Y"));
+    invalid(
+        "terminated_on",
+        &format!(
+            "Há marcação de ponto em {punched_on}, depois do último dia ({last_day}). No ponto do funcionário, desconsidere as marcações depois do último dia, ou mude o desligamento para {punched_on} ou depois."
+        ),
+    )
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Employee {
     id: Uuid,
@@ -280,13 +292,16 @@ impl Employee {
         {
             return Err(invalid("admitted_on", ADMISSION_AFTER_PUNCH_MESSAGE));
         }
-        if let Some(last_day) = self.terminated_on
-            && (last_day < self.admitted_on
-                || valid_punches.is_some_and(|span| last_day < span.last))
-        {
+        let Some(last_day) = self.terminated_on else {
+            return Ok(());
+        };
+        if last_day < self.admitted_on {
             return Err(invalid("terminated_on", TERMINATION_MESSAGE));
         }
-        Ok(())
+        match valid_punches {
+            Some(span) if last_day < span.last => Err(punched_after(last_day, span.last)),
+            _ => Ok(()),
+        }
     }
 
     fn overlaps(&self, other: &Employee) -> bool {
@@ -474,8 +489,11 @@ mod tests {
             "terminated_on"
         );
         assert_eq!(
-            field_of(employee.terminate(Some(date("2026-09-29")), Some(span))),
-            "terminated_on"
+            employee.terminate(Some(date("2026-09-29")), Some(span)),
+            Err(DomainError::Invalid {
+                field: "terminated_on",
+                message: "Há marcação de ponto em 30/09/2026, depois do último dia (29/09/2026). No ponto do funcionário, desconsidere as marcações depois do último dia, ou mude o desligamento para 30/09/2026 ou depois.".to_string(),
+            })
         );
         assert_eq!(
             field_of(employee.terminate(None, Some(span))),

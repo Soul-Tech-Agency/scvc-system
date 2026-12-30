@@ -34,7 +34,7 @@ The form now has 10 questions, so a third step is added, shown **only when the t
 |---|---|---|---|---|
 | 3 | O salário | Salário mensal · Dia do pagamento (PJ) · Categoria do salário | tipo is Registrado or PJ | `salary`, `pay_day`, `salary_category_id` |
 
-The primary button moves from step 2 to step 3 ("Continuar" in step 2, "Cadastrar funcionário" in step 3). The info line above the buttons in step 3: "Ao cadastrar, o salário de {mês anterior} e o de {mês atual} entram em Contas a pagar. A cada virada de mês, entra mais um." `formId` stays `funcionario`; `draftVersion` becomes 2; the salary is **not** `sensitive` per 6.20's list but is kept out of the draft by decision of this spec (money about a person): the draft holds no `salary`.
+The primary button moves from step 2 to step 3 ("Continuar" in step 2, "Cadastrar funcionário" in step 3). The info line above the buttons in step 3: "Ao cadastrar, o salário de {mês anterior} e o de {mês atual} entram em Contas a pagar. A cada virada de mês, entra mais um." It names only the months the preview launches; for the ones in `already_in_finance` a second line says "O salário de {mês} não entra em Contas a pagar por este cadastro: já há salário desta pessoa nesse período no financeiro. …" `formId` stays `funcionario`; `draftVersion` becomes 2; the salary is **not** `sensitive` per 6.20's list but is kept out of the draft by decision of this spec (money about a person): the draft holds no `salary`.
 
 Fields:
 

@@ -29,6 +29,8 @@ import { canResume, isStoppedOnwards, stopText } from "../lib/salary-stops";
 import { LaunchAmountDialog } from "./launch-amount-dialog";
 import { ResumeSalaryDialog, StopSalaryDialog } from "./salary-stop-dialogs";
 
+const PAY_BY_HAND_CODES = new Set(["another_salary_paid", "other_record_salary"]);
+
 const BADGES: Record<LaunchSituation["kind"], { label: string; variant: StatusBadgeVariant; icon: LucideIcon }> = {
   pending: { label: "Lançando", variant: "info", icon: Clock },
   waiting: { label: "Aguardando", variant: "warning", icon: Clock },
@@ -60,7 +62,7 @@ function Situation({ launch, today, partnerId }: { launch: SalaryLaunch; today: 
           Ajustar os descontos
         </TextLink>
       ) : null}
-      {situation.kind === "failed" && launch.failure_code === "another_salary_paid" && canWrite ? (
+      {situation.kind === "failed" && PAY_BY_HAND_CODES.has(launch.failure_code ?? "") && canWrite ? (
         <TextLink href={NEW_PAYMENT_PATH} aria-label={`Registrar pagamento à mão de ${monthText(launch.reference_month)}`}>
           Registrar pagamento
         </TextLink>
