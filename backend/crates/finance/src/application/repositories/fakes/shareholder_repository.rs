@@ -60,6 +60,21 @@ fn title_line(state: &State, title: &Title, partner_id: Uuid) -> TitleLine {
             .map(|installment| i128::from(figure(installment)))
             .sum()
     };
+    let reversed: i128 = state
+        .settlements
+        .iter()
+        .filter(|settlement| {
+            settlement.title_id() == title.id()
+                && !settlement.is_removed()
+                && owed
+                    .iter()
+                    .any(|installment| installment.number() == settlement.installment_number())
+                && state.offsets.iter().any(|offset| {
+                    settlement.offset_id() == Some(offset.id()) && offset.is_reversal()
+                })
+        })
+        .map(|settlement| i128::from(settlement.amount()))
+        .sum();
     let purchase = match title.origin() {
         TitleOrigin::Purchase(id) if title.partner_id() == Some(partner_id) => state
             .purchases
@@ -96,7 +111,8 @@ fn title_line(state: &State, title: &Title, partner_id: Uuid) -> TitleLine {
             .map(|installment| installment.due_on())
             .min(),
         amount: sum(Installment::amount),
-        settled_amount: sum(Installment::settled),
+        settled_amount: sum(Installment::settled) - reversed,
+        reversed_amount: reversed,
         open_amount: sum(Installment::open),
         purchase,
     }

@@ -82,6 +82,18 @@ describe("TitlesPage: the filters", () => {
     expect(screen.queryByRole("option", { name: "Pagas" })).not.toBeInTheDocument();
   });
 
+  it("filters a receber by Estornadas, apart from Recebidas", async () => {
+    const titles = setup([OPEN_RECEIVABLE]);
+    renderPage(<TitlesPage kind="receivable" />);
+    await screen.findByRole("table");
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Situação: Em aberto" }));
+    await userEvent.click(screen.getByRole("option", { name: "Estornadas" }));
+
+    await waitFor(() => expect(lastQuery(titles).get("status")).toBe("reversed"));
+    expect(screen.queryByText(/^Em aberto R\$/)).not.toBeInTheDocument();
+  });
+
   it("sends the due-date period as dates and explains it in the period popover", async () => {
     const titles = setup();
     renderPage(<TitlesPage kind="payable" />);

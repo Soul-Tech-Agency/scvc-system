@@ -102,7 +102,9 @@ impl Commission {
         }
         let valued = match record.status {
             CommissionStatus::Pending => record.value.is_none(),
-            CommissionStatus::Earned | CommissionStatus::Reverted => record.value.is_some(),
+            CommissionStatus::Earned | CommissionStatus::Reverted | CommissionStatus::Reversed => {
+                record.value.is_some()
+            }
             CommissionStatus::Canceled => true,
         };
         if !valued || (record.origin == CommissionOrigin::Fixed) != record.rate.is_fixed() {
@@ -184,7 +186,7 @@ impl Commission {
         rate: CommissionRate,
         delivery: &Delivery,
     ) -> Result<(), DomainError> {
-        if self.status == CommissionStatus::Canceled || rate.is_fixed() != self.rate.is_fixed() {
+        if !self.status.is_active() || rate.is_fixed() != self.rate.is_fixed() {
             return Ok(());
         }
         let value = match rate {
@@ -200,14 +202,16 @@ impl Commission {
     }
 
     pub fn cancel(&mut self) {
-        self.status = CommissionStatus::Canceled;
+        if self.status != CommissionStatus::Reversed {
+            self.status = CommissionStatus::Canceled;
+        }
     }
 
     pub fn revert(&mut self) {
         if self.status.counts() {
             self.status = CommissionStatus::Reverted;
         } else {
-            self.status = CommissionStatus::Canceled;
+            self.cancel();
         }
     }
 }
@@ -328,6 +332,39 @@ mod tests {
 
         assert_eq!(commission.status(), CommissionStatus::Reverted);
         assert_eq!(commission.counted(), 5_000);
+    }
+
+    #[test]
+    fn a_reversed_commission_counts_nothing_and_never_changes() {
+        let delivery = sale(30_000_000, Some(3_250_000));
+        let earned = Commission::on_delivery(&brokerage(CommissionRate::PerSack(10)), &delivery)
+            .unwrap()
+            .unwrap();
+        let record = |value| CommissionRecord {
+            id: earned.id(),
+            company_id: earned.company_id(),
+            brokerage_id: earned.brokerage_id(),
+            origin: earned.origin(),
+            earned_on: earned.earned_on(),
+            rate: earned.rate(),
+            value,
+            status: CommissionStatus::Reversed,
+            created_at: earned.created_at(),
+        };
+        assert!(Commission::restore(record(None)).is_err());
+        let reversed = Commission::restore(record(Some(5_000))).unwrap();
+        let mut touched = reversed.clone();
+
+        touched
+            .revalue(CommissionRate::PerSack(12), &delivery)
+            .unwrap();
+        touched.price(9_999_999).unwrap();
+        touched.revert();
+        touched.cancel();
+
+        assert_eq!(touched, reversed);
+        assert_eq!(touched.value(), Some(5_000));
+        assert_eq!(touched.counted(), 0);
     }
 
     #[test]

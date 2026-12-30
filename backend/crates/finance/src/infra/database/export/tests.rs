@@ -1807,6 +1807,8 @@ const SALES_HEADER: &str = "Id;Id do movimento;Tipo do movimento;Id do ticket;Id
                             Id da safra;Preço por saca;Id do contrato;Situação;Criada em";
 const SALE_ITEMS_HEADER: &str = "Id da venda;Linha;Quantidade (kg);Preço por saca;Id da fixação;\
                                  Id da lousa;Valor;Id da alocação";
+const LEGACY_LINKS_HEADER: &str =
+    "Id;Id da alocação;Id da venda;Id da conta;Id da comissão;Criado em";
 const SALE_ALLOCATIONS_HEADER: &str = "Id;Id da venda;Id do contrato;Quantidade (kg);Posição;\
                                        Criada em;Criada por;Encerrada em;Encerrada por;\
                                        Motivo do encerramento;Nota da correção";
@@ -1879,7 +1881,12 @@ const MONTHLY_WITHHOLDINGS_HEADER: &str = "Id;Id do imposto;Mês;Id do favorecid
 const BROKERAGES_HEADER: &str = "Id;Id do contrato;Id do corretor;Tipo de comissão;Comissão;\
                                  Data de pagamento;Encerrada em;Criada em";
 const COMMISSIONS_HEADER: &str = "Id;Id da corretagem;Origem;Id da origem;Ganha em;\
-                                  Tipo de comissão;Comissão;Valor;Situação";
+                                  Tipo de comissão;Comissão;Valor;Situação;Estornada em;\
+                                  Motivo do estorno";
+const COMMISSION_REVERSALS_HEADER: &str = "Id;Id da comissão;Valor estornado;Código do motivo;\
+                                           Motivo;Estornada em;Criado por;Criado em";
+const BROKER_DEBITS_HEADER: &str = "Id;Id do corretor;Id da corretagem;Id da comissão;\
+                                    Id do estorno;Valor já pago;Criado em";
 const QUALITY_STANDARDS_HEADER: &str =
     "Id do produto;Posição;Item;Tipo;Valor máximo;Unidade;Permitido;Texto";
 const CONTRACT_QUALITY_ITEMS_HEADER: &str =
@@ -1905,7 +1912,7 @@ const HARVEST_CLOSING_TICKETS_HEADER: &str = "Id do fechamento;Id do ticket;Id d
                                               Quantidade (kg);Data da 2ª pesagem;Id do comprador";
 const BARTER_PURCHASES_HEADER: &str = "Id do contrato;Id da compra de insumos;Criada em";
 const OFFSETS_HEADER: &str = "Id;Id do contrato;Id da venda;Valor;Data;Criada em;Estornada em;\
-                              Finalidade;Motivo;Criada por;Estornada por;Motivo do estorno";
+                              Finalidade;Motivo;Criada por;Estornada por;Motivo do estorno;Código do motivo";
 const CONTRACT_BUYERS_HEADER: &str = "Id do contrato;Id do comprador;Adicionado em";
 const PARTNER_CONTRACTS_HEADER: &str = "Id;Número;Id do vendedor;Id do comprador;Id do produto;Id da safra;Quantidade (kg);Preço por saca;Entrega de;Entrega até;Observações;Encerrado em;Encerrado por;Removido em;Removido por;Criado em;Criado por";
 const PARTNER_ATTACHMENTS_HEADER: &str = "Id;Id do contrato;Tipo do contrato;Número do contrato;Id da carga;Caminho no arquivo;Tipo;Formato;Tamanho em bytes;SHA-256;Enviado por;Enviado em;Removido por;Removido em";
@@ -1921,7 +1928,7 @@ const STATEMENT_MATCHES_HEADER: &str = "Id da conciliação;Id do extrato;Id da 
 const ACCOUNT_CLOSES_HEADER: &str = "Id;Id da conta;Mês;Fechada por;Fechada em;Saldo do sistema;Saldo comparado;Origem do saldo comparado;Id do extrato;SHA-256 do extrato;Linhas conciliadas;Reaberta por;Reaberta em;Motivo da reabertura;Causa da reabertura";
 const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fechamento;Reaberto por;Reaberto em;Motivo da reabertura;Causa da reabertura";
 
-fn headers() -> [(&'static str, &'static str); 69] {
+fn headers() -> [(&'static str, &'static str); 72] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
@@ -1940,6 +1947,10 @@ fn headers() -> [(&'static str, &'static str); 69] {
         (
             "financeiro/alocacoes_das_vendas.csv",
             SALE_ALLOCATIONS_HEADER,
+        ),
+        (
+            "financeiro/vinculos_legados_alocacoes_das_vendas.csv",
+            LEGACY_LINKS_HEADER,
         ),
         ("financeiro/retiradas.csv", WITHDRAWALS_HEADER),
         ("financeiro/compras_de_insumos.csv", INPUT_PURCHASES_HEADER),
@@ -1965,6 +1976,14 @@ fn headers() -> [(&'static str, &'static str); 69] {
         ),
         ("financeiro/corretagens.csv", BROKERAGES_HEADER),
         ("financeiro/comissoes.csv", COMMISSIONS_HEADER),
+        (
+            "financeiro/estornos_das_comissoes.csv",
+            COMMISSION_REVERSALS_HEADER,
+        ),
+        (
+            "financeiro/debitos_dos_corretores.csv",
+            BROKER_DEBITS_HEADER,
+        ),
         (
             "financeiro/padroes_de_classificacao.csv",
             QUALITY_STANDARDS_HEADER,
@@ -2098,7 +2117,7 @@ fn with_header(header: &str, rows: Vec<String>) -> String {
 }
 
 fn expected(s: &Ids) -> Vec<(String, String)> {
-    let rows: [Vec<String>; 69] = [
+    let rows: [Vec<String>; 72] = [
         vec![
             format!(
                 "{};Banco do Brasil;Banco;001;1234-5;98765-0;10000,00;01/03/2026;\
@@ -2283,6 +2302,7 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
             "{};{};{};6000;1;11/03/2026 19:32;;;;;",
             s.sale_allocation, s.contract_sale, s.sale_contract
         )],
+        Vec::new(),
         vec![
             format!(
                 "{};{};{};{};{};3000;14/03/2026;{};2,50;125,00;Taxa definida;14/03/2026 09:00;{};14/03/2026 10:00;{};;0;3000;Sócio",
@@ -2383,14 +2403,16 @@ fn expected(s: &Ids) -> Vec<(String, String)> {
         ],
         vec![
             format!(
-                "{};{};Venda;{};11/03/2026;Por saca;0,10;10,00;Ganha",
+                "{};{};Venda;{};11/03/2026;Por saca;0,10;10,00;Ganha;;",
                 s.commission, s.brokerage, s.contract_sale
             ),
             format!(
-                "{};{};Venda;{};11/03/2026;Percentual;0,5;;Cancelada",
+                "{};{};Venda;{};11/03/2026;Percentual;0,5;;Cancelada;;",
                 s.canceled_commission, s.ended_brokerage, s.canceled_sale
             ),
         ],
+        vec![],
+        vec![],
         vec![
             format!("{};1;Umidade;Máximo;14;%;;", s.soy),
             format!("{};2;Insetos vivos;Sim/não;;;Não;", s.soy),

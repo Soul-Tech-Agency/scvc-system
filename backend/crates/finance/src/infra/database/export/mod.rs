@@ -1,3 +1,4 @@
+mod commission_reversals;
 mod contract_attachments;
 mod credit_cards;
 mod documents;
@@ -124,6 +125,7 @@ pub async fn export_company(
         sales(&mut tx, company_id).await?,
         sale_items(&mut tx, company_id).await?,
         sale_allocations::allocations(&mut tx, company_id).await?,
+        sale_allocations::legacy_links(&mut tx, company_id).await?,
         withdrawals(&mut tx, company_id).await?,
         input_purchases(&mut tx, company_id).await?,
         input_purchase_items(&mut tx, company_id).await?,
@@ -136,6 +138,8 @@ pub async fn export_company(
         monthly_withholdings(&mut tx, company_id).await?,
         brokerages(&mut tx, company_id).await?,
         commissions(&mut tx, company_id).await?,
+        commission_reversals::reversals(&mut tx, company_id).await?,
+        commission_reversals::broker_debits(&mut tx, company_id).await?,
         quality_items(&mut tx, company_id, QualityTable::Standards).await?,
         quality_items(&mut tx, company_id, QualityTable::Contracts).await?,
         employee_payments(&mut tx, company_id).await?,
@@ -2357,6 +2361,8 @@ struct CommissionRow {
     rate_value: i64,
     value: Option<i64>,
     status: String,
+    reversed_on: Option<NaiveDate>,
+    reversal_reason: Option<String>,
 }
 
 async fn commissions(
@@ -2373,14 +2379,18 @@ async fn commissions(
         "Comissão",
         "Valor",
         "Situação",
+        "Estornada em",
+        "Motivo do estorno",
     ]);
     each_row(
         conn,
-        "SELECT id, brokerage_id, origin, origin_id, earned_on, rate_kind, rate_value, value,
-                status
-         FROM finance.commissions
-         WHERE company_id = $1 AND id > $2
-         ORDER BY id
+        "SELECT c.id, c.brokerage_id, c.origin, c.origin_id, c.earned_on, c.rate_kind,
+                c.rate_value, c.value, c.status, r.reversed_on, r.reason AS reversal_reason
+         FROM finance.commissions c
+         LEFT JOIN finance.commission_reversals r
+           ON r.commission_id = c.id AND r.company_id = c.company_id
+         WHERE c.company_id = $1 AND c.id > $2
+         ORDER BY c.id
          LIMIT $3",
         company_id,
         Uuid::nil(),
@@ -2399,6 +2409,8 @@ async fn commissions(
                 rate_value,
                 row.value.map(CsvField::money).unwrap_or_default(),
                 CsvField::text(labels::commission_status(status)),
+                row.reversed_on.map(CsvField::date).unwrap_or_default(),
+                row.reversal_reason.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -2661,6 +2673,7 @@ struct OffsetRow {
     created_by: Option<Uuid>,
     reversed_by: Option<Uuid>,
     reversal_reason: Option<String>,
+    reason_code: Option<String>,
 }
 
 async fn offsets(
@@ -2680,11 +2693,12 @@ async fn offsets(
         "Criada por",
         "Estornada por",
         "Motivo do estorno",
+        "Código do motivo",
     ]);
     each_row(
         conn,
         "SELECT id, contract_id, sale_id, amount, settled_on, created_at, deleted_at, purpose,
-                reason, created_by, reversed_by, reversal_reason
+                reason, created_by, reversed_by, reversal_reason, reason_code
          FROM finance.offsets
          WHERE company_id = $1 AND id > $2
          ORDER BY id
@@ -2706,6 +2720,7 @@ async fn offsets(
                 row.created_by.map(CsvField::uuid).unwrap_or_default(),
                 row.reversed_by.map(CsvField::uuid).unwrap_or_default(),
                 row.reversal_reason.map(CsvField::text).unwrap_or_default(),
+                row.reason_code.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },

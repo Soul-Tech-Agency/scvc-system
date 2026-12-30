@@ -120,6 +120,7 @@ describe("textos e caminhos", () => {
   it("names the origin of a conta in words", () => {
     expect(titleOriginLabel("input_purchase")).toBe("Compra de insumos");
     expect(titleOriginLabel("other")).toBe("other");
+    expect(titleOriginLabel("broker_debit")).toBe("Débito do corretor");
     expect(generatedTitleHint("purchase")).toBe("Vem de uma compra: desfaça a compra.");
     expect(generatedTitleHint("freight")).toBe("Vem de um frete: desfaça o frete.");
     expect(originWords("sale")).toEqual({ indefinite: "uma venda", definite: "a venda" });

@@ -18,6 +18,7 @@ use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 const BEFORE_POINTER: &str = "20270108130100";
+const BEFORE_LINKS: &str = "20270109120100";
 const POINTER_UP: &str =
     include_str!("../../../migrations/20270108140000_add_titles_reversal_pointer.up.sql");
 const POINTER_DOWN: &str =
@@ -236,7 +237,7 @@ async fn a_full_reversal_retires_the_title_in_one_commit(pool: PgPool) {
 
     assert_eq!(title.reversed_by_offset_id(), Some(offset.id()));
     assert_eq!(title.open_amount(), 0);
-    assert_eq!(title_status(&title, 0), "reversed");
+    assert_eq!(title_status(&title, 0, 0), "reversed");
     let stored = repositories
         .settlements
         .offset(kit.company_id, offset.id())
@@ -426,6 +427,7 @@ async fn the_view_never_lists_a_reversed_title_and_keeps_an_active_one(pool: PgP
 #[sqlx::test(migrations = false)]
 async fn an_unknown_view_text_stops_the_up_and_the_down(pool: PgPool) {
     migrate(&pool).await;
+    revert_after(&pool, BEFORE_LINKS).await;
     let changed = b3_view().replace(
         "WHERE t.deleted_at IS NULL",
         "WHERE t.deleted_at IS NULL AND t.version >= 0",
@@ -494,6 +496,7 @@ async fn the_downs_refuse_while_a_title_is_reversed_or_reissued(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_up_refuses_two_live_titles_of_one_origin(pool: PgPool) {
     migrate(&pool).await;
+    revert_after(&pool, BEFORE_LINKS).await;
     let mut tx = pool.begin().await.unwrap();
     run(&mut tx, DROP_KEY_DOWN).await.unwrap();
     run(&mut tx, POINTER_DOWN).await.unwrap();

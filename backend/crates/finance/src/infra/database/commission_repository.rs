@@ -143,12 +143,13 @@ impl CommissionRepository for PgCommissionRepository {
                 select_commissions!(),
                 " JOIN unnest($2::text[], $3::uuid[]) AS d (origin, origin_id)
                     ON c.origin = d.origin AND c.origin_id = d.origin_id
-                  WHERE c.status <> 'canceled' AND c.origin_id IS NOT NULL AND c.company_id = $1
+                  WHERE c.status NOT IN ('canceled', 'reversed') AND c.origin_id IS NOT NULL
+                    AND c.company_id = $1
                   UNION ALL ",
                 select_commissions!(),
                 " JOIN unnest($2::text[], $3::uuid[]) AS d (origin, origin_id)
                     ON c.origin = d.origin AND c.origin_id = d.origin_id
-                  WHERE c.status = 'canceled' AND c.company_id = $1
+                  WHERE c.status IN ('canceled', 'reversed') AND c.company_id = $1
                 ) found ORDER BY created_at, id"
             ))
             .bind(company_id)

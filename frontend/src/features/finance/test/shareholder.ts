@@ -35,6 +35,7 @@ export function aPayable(overrides: Partial<ShareholderPayableLine> = {}): Share
     next_due_on: "2026-09-30",
     amount: 15000000,
     settled_amount: 0,
+    reversed_amount: 0,
     open_amount: 15000000,
     purchase: {
       purchase_id: "0c000000-0000-4000-8000-000000000011",

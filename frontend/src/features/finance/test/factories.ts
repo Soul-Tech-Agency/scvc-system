@@ -391,6 +391,7 @@ export function anInstallment(overrides: Partial<InstallmentData> = {}): Install
     overdue: false,
     settled_money: 0,
     not_charged: 0,
+    reversed: 0,
     ...overrides,
   };
 }
@@ -432,6 +433,7 @@ export function aTitle(overrides: Partial<TitleDetailData> = {}): TitleDetailDat
     counterpart_company_name: null,
     intercompany_payment_id: null,
     not_charged_amount: 0,
+    reversed_amount: 0,
     not_charged: [],
     purchase_request_id: null,
     purchase_request_number: null,

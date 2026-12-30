@@ -98,6 +98,7 @@ impl CommissionData {
                 crate::enterprise::entities::title::title_status(
                     title,
                     labels.not_charged_share(title.id(), None),
+                    labels.reversed_share(title.id(), None),
                 )
                 .to_string()
             }),
@@ -173,7 +174,7 @@ pub struct CommissionListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(CommissionListQuery),
     responses(
-        (status = 200, description = "The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, or `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`: `purchase` or `sale` with its id, `sale_allocation` with the id of the sale's allocation to the contract, `null` for the `fixed` amount; `origin_sale_id` the sale of a `sale_allocation` commission, `null` otherwise), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date (\"a pagar, sem data\"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first)", body = CommissionListBody),
+        (status = 200, description = "The brokers' commissions, latest `earned_on` first, then `created_at` and `id`; `from` and `to` are dates on `earned_on`; `status` is `pending` (a percentage waiting for its delivery's price), `earned`, `canceled`, `reverted` (its delivery was undone after the broker's payable was paid, kept for the user to settle by hand), or `reversed` (\"Estornada\": taken back by a reversal, counted in no total). Each one carries its contract, its broker, its delivery (`origin` and `origin_id`: `purchase` or `sale` with its id, `sale_allocation` with the id of the sale's allocation to the contract, `null` for the `fixed` amount; `origin_sale_id` the sale of a `sale_allocation` commission, `null` otherwise), and its brokerage's `due_on` and payable (`title_id`, `title_status`), all three `null` while the brokerage has no date (\"a pagar, sem data\"). `meta.totals` sums the whole filtered set: `earned` (earned and reverted commissions), `without_due_date` (those of brokerages without a date), `open` and `settled` (those of brokerages with a date, the payable's payments counted against the oldest commissions first)", body = CommissionListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `commission:read` (`forbidden`)", body = ErrorBody),

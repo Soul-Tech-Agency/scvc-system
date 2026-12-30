@@ -109,6 +109,7 @@ export const TITLE_ORIGINS = [
   "intercompany_receivable",
   "intercompany_refund_payable",
   "intercompany_refund_receivable",
+  "broker_debit",
 ] as const;
 export type TitleOrigin = (typeof TITLE_ORIGINS)[number];
 
@@ -132,6 +133,7 @@ export const TITLE_ORIGIN_LABELS: Readonly<Record<TitleOrigin, string>> = {
   intercompany_receivable: "Acerto entre companhias",
   intercompany_refund_payable: "Reembolso entre companhias",
   intercompany_refund_receivable: "Reembolso entre companhias",
+  broker_debit: "Débito do corretor",
 };
 
 export function titleOriginLabel(origin: string): string {
@@ -182,6 +184,7 @@ const ORIGIN_WORDS: Readonly<Record<OperationOrigin, OriginWords>> = {
   freight: { indefinite: "um frete", definite: "o frete" },
   input_purchase: { indefinite: "uma compra de insumos", definite: "a compra de insumos" },
   employee_payment: { indefinite: "um pagamento a funcionário", definite: "o pagamento a funcionário" },
+  broker_debit: { indefinite: "um estorno de comissão", definite: "o estorno da comissão" },
 };
 
 export function originWords(origin: string): OriginWords {

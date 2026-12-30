@@ -271,6 +271,7 @@ impl ContractBrokerageData {
                 crate::enterprise::entities::title::title_status(
                     title,
                     owed.map_or(0, |owed| owed.payable_not_charged),
+                    0,
                 )
                 .to_string()
             }),

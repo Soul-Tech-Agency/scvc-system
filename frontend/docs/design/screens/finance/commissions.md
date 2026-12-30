@@ -74,7 +74,7 @@ The default view is **every period**, ordered by `earned_on`, newest first, 20 p
 |---|---|---|---|---|
 | Período | "Período: Todo o período" | the presets of 6.2 plus "Todo o período" (default); on `earned_on` | `periodo`, `de`, `ate` | `from`, `to`: **dates** (`yyyy-MM-dd`, both included), not times |
 | Corretor | "Corretor: Todos" | `PartnerCombobox` with the brokers first (6.12), first option "Todos os corretores" | `corretor` (the id) | `broker_id` |
-| Situação | "Situação: Todas" | Todas; Aguardando preço (`pending`); Ganhas (`earned`); Canceladas (`canceled`); Revertidas (`reverted`) | `situacao` | `status` |
+| Situação | "Situação: Todas" | Todas; Aguardando preço (`pending`); Ganhas (`earned`); Canceladas (`canceled`); Revertidas (`reverted`); Estornadas (`reversed`: taken back by a reversal, outside every total and without a payment line) | `situacao` | `status` |
 | (chip) Um contrato | "Só deste contrato: {número}" ("{parceiro}" when it has no number: the short form of `contract.md`, "How a contract is named") with an `X`, when opened from a contract | none | `contrato` (the id) | `contract_id` |
 | (chip) Uma corretagem | "Só desta corretagem" with an `X`, when opened from the broker's conta a pagar | none | `corretagem` (the id) | `brokerage_id` |
 

@@ -46,7 +46,7 @@ const PAYMENT_PAYROLL_KEPT: &str = "UPDATE finance.intercompany_payments pay SET
      WHERE pay.expense_company_id = $1 AND s.company_id = $1 AND s.id = pay.settlement_id
        AND pay.payroll IS FALSE";
 
-const PURGE_ORDER: [&str; 105] = [
+const PURGE_ORDER: [&str; 108] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -107,6 +107,9 @@ const PURGE_ORDER: [&str; 105] = [
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charge_reductions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charges WHERE company_id = $1",
+    "DELETE FROM finance.broker_debit_proposals WHERE company_id = $1",
+    "DELETE FROM finance.commission_reversals WHERE company_id = $1",
+    "DELETE FROM finance.sale_allocation_legacy_links WHERE company_id = $1",
     // installments_title_company_fkey (composite, NO ACTION): children before the titles.
     "DELETE FROM finance.installments WHERE company_id = $1",
     "DELETE FROM finance.shareholder_bill_marks WHERE company_id = $1",

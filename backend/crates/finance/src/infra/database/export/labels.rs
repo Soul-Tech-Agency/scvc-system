@@ -101,6 +101,7 @@ pub fn title_origin(origin: TitleOriginKind) -> &'static str {
         TitleOriginKind::WaiverShortfallCharge => "Cobrança de isenção excedida",
         TitleOriginKind::ContractShortfall => "Diferença de contrato",
         TitleOriginKind::SaleAllocation => "Alocação de venda",
+        TitleOriginKind::BrokerDebit => "Débito do corretor",
     }
 }
 
@@ -135,6 +136,7 @@ pub fn commission_status(status: CommissionStatus) -> &'static str {
         CommissionStatus::Earned => "Ganha",
         CommissionStatus::Canceled => CANCELED,
         CommissionStatus::Reverted => "Revertida",
+        CommissionStatus::Reversed => "Estornada",
     }
 }
 pub fn quality_limit_kind(kind: QualityLimitKind) -> &'static str {
@@ -378,6 +380,7 @@ mod tests {
                 "Cobrança de isenção excedida",
                 "Diferença de contrato",
                 "Alocação de venda",
+                "Débito do corretor",
             ]
         );
     }
@@ -407,7 +410,13 @@ mod tests {
         );
         assert_eq!(
             words(CommissionStatus::ALL, commission_status),
-            ["Aguardando preço", "Ganha", "Cancelada", "Revertida"]
+            [
+                "Aguardando preço",
+                "Ganha",
+                "Cancelada",
+                "Revertida",
+                "Estornada"
+            ]
         );
     }
 
