@@ -241,6 +241,28 @@ impl SettlementRepository for PgSettlementRepository {
         has_offset_history(&mut conn, company_id, title_id).await
     }
 
+    async fn encontros_of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError> {
+        sqlx::query_as::<_, SettlementRow>(concat!(
+            select_settlements!(),
+            " WHERE company_id = $1 AND offset_id IN (
+                SELECT o.id FROM finance.settlements m
+                JOIN finance.offsets o ON o.id = m.offset_id AND o.company_id = m.company_id
+                WHERE m.company_id = $1 AND m.title_id = $2 AND o.purpose = 'encontro')
+              ORDER BY settled_on, created_at, id"
+        ))
+        .bind(company_id)
+        .bind(title_id)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(SettlementRow::into_settlement)
+        .collect()
+    }
+
     async fn has_live_encontro(
         &self,
         company_id: Uuid,
@@ -287,16 +309,17 @@ impl SettlementRepository for PgSettlementRepository {
         if title_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let rows: Vec<(Uuid, i16, i64, i64)> = sqlx::query_as(
+        let rows: Vec<(Uuid, i16, i64, i64, i64)> = sqlx::query_as(
             "SELECT s.title_id, s.installment_number,
-                    COALESCE(SUM(s.amount) FILTER (WHERE o.purpose <> 'reversal'), 0)::bigint,
-                    COALESCE(SUM(s.amount) FILTER (WHERE o.purpose = 'reversal'), 0)::bigint
+                    COALESCE(SUM(s.amount) FILTER (WHERE o.purpose NOT IN ('reversal', 'encontro')), 0)::bigint,
+                    COALESCE(SUM(s.amount) FILTER (WHERE o.purpose = 'reversal'), 0)::bigint,
+                    COALESCE(SUM(s.amount) FILTER (WHERE o.purpose = 'encontro'), 0)::bigint
              FROM finance.settlements s
              JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
              WHERE s.company_id = $1 AND s.title_id = ANY($2)
                AND s.deleted_at IS NULL AND o.deleted_at IS NULL
                AND o.purpose IN ('not_charged', 'creditor_forgave', 'intercompany_not_charged',
-                                 'reversal')
+                                 'reversal', 'encontro')
              GROUP BY s.title_id, s.installment_number",
         )
         .bind(company_id)
@@ -306,11 +329,12 @@ impl SettlementRepository for PgSettlementRepository {
         Ok(rows
             .into_iter()
             .map(
-                |(title_id, installment_number, amount, reversed)| NotChargedShare {
+                |(title_id, installment_number, amount, reversed, encontro)| NotChargedShare {
                     title_id,
                     installment_number,
                     amount,
                     reversed,
+                    encontro,
                 },
             )
             .collect())

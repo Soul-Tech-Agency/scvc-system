@@ -5,14 +5,16 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use shared_kernel::Actor;
+use shared_kernel::http::{ApiPath, ApiQuery};
 use shared_kernel::http::{ErrorBody, IdempotentJson};
-use utoipa::ToSchema;
+use shared_kernel::{PageMeta, PageRequest, UseCaseError};
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::FinanceState;
 use crate::application::usecases::encontro::{
-    EncontroSide, EncontroSideInput, RegisterEncontroRequest, RegisterEncontroResponse,
-    RegisterEncontroUseCase, authorize,
+    EncontroCandidate, EncontroCandidatesUseCase, EncontroSide, EncontroSideInput,
+    RegisterEncontroRequest, RegisterEncontroResponse, RegisterEncontroUseCase, authorize,
 };
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
@@ -178,4 +180,90 @@ pub async fn register(
         }
         Err(error) => error.into_response(),
     }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EncontroCandidateData {
+    title_id: Uuid,
+    #[schema(example = "receivable")]
+    kind: &'static str,
+    description: String,
+    installment_number: i16,
+    due_on: NaiveDate,
+    open_amount: i64,
+    version: i64,
+    /// The earliest `settled_on` with this candidate
+    earliest_on: NaiveDate,
+    /// `own`, `unknown` or `integration` when only an owner may record the pair
+    #[schema(required = true)]
+    owner_reason: Option<&'static str>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct EncontroCandidateListBody {
+    data: Vec<EncontroCandidateData>,
+    /// Counts accounts, not installments
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct EncontroCandidateQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+}
+
+impl From<EncontroCandidate> for EncontroCandidateData {
+    fn from(candidate: EncontroCandidate) -> Self {
+        Self {
+            title_id: candidate.title_id,
+            kind: candidate.kind.as_str(),
+            description: candidate.description,
+            installment_number: candidate.installment_number,
+            due_on: candidate.due_on,
+            open_amount: candidate.open_amount,
+            version: candidate.version,
+            earliest_on: candidate.earliest_on,
+            owner_reason: candidate.owner_reason.map(|reason| reason.as_str()),
+        }
+    }
+}
+
+#[utoipa::path(
+    get,
+    path = "/titles/{id}/encontro-candidates",
+    operation_id = "finance_offset_encontro_candidates",
+    tag = "finance",
+    security(("session" = [])),
+    params(("id" = Uuid, Path, description = "The title's id"), EncontroCandidateQuery),
+    responses(
+        (status = 200, description = "The open installments of the other kind, of the same partner, that can be offset with the title, paged by account", body = EncontroCandidateListBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:create` or `title:read`, an integration key, or a sócio's title for who isn't an owner (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such title in the company, it was removed, or it is a payroll title the caller can't see (`not_found`)", body = ErrorBody),
+        (status = 422, description = "The title can't be offset, or invalid page (`invalid`): `encontro_title_excluded`, `offset_title_intercompany`, `encontro_partner_mismatch` (no partner), `encontro_partner_purged`, `encontro_shareholder_mark`, `title_has_reimbursement`", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn candidates(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<EncontroCandidateQuery>,
+) -> Result<Json<EncontroCandidateListBody>, UseCaseError> {
+    let request = PageRequest::new(query.page, query.per_page)?;
+    let found = EncontroCandidatesUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(&actor, id, request)
+        .await?;
+    Ok(Json(EncontroCandidateListBody {
+        meta: PageMeta::new(&request, found.total),
+        data: found
+            .candidates
+            .into_iter()
+            .map(EncontroCandidateData::from)
+            .collect(),
+    }))
 }

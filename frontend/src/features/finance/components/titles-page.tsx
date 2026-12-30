@@ -526,6 +526,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
               overdue={title.overdue}
               reverted={title.origin_status === "reverted"}
               notChargedAmount={listNotChargedAmount(title)}
+              offsetOnly={title.encontro_amount === title.settled_amount}
               origin={title.origin}
             />
           ),
@@ -875,6 +876,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                 overdue={title.overdue}
                 reverted={title.origin_status === "reverted"}
                 notChargedAmount={listNotChargedAmount(title)}
+                offsetOnly={title.encontro_amount === title.settled_amount}
                 origin={title.origin}
               />
               <TitleDocumentMarkers info={documentInfoOf(title)} />

@@ -1,14 +1,16 @@
 //! "Encontro de contas" (ADR 0048 D2): a payable and a receivable of one partner of one company
 //! settle each other, with no account and no transaction.
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
 use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::value_objects::capped_money;
-use shared_kernel::{Actor, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, PageRequest, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::repositories::traits::title_repository::TitleAuthor;
+use crate::application::repositories::traits::title_repository::{
+    TitleAuthor, TitleFilter, TitleStatusFilter,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::document::sees_payroll;
 use crate::application::usecases::not_charged::{issued_on, offset_summary, title_summary};
@@ -19,6 +21,7 @@ use crate::application::usecases::{
     Ports, Repositories, attempt_of, invalid, record_removed, require_system, rule,
 };
 use crate::enterprise::entities::offset::{EncontroDraft, Offset};
+use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{Title, title_has_reimbursement};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::offset_reason::check_encontro_reason;
@@ -40,6 +43,28 @@ pub const AFTER_TODAY: &str = "A data do acordo não pode ser depois de hoje.";
 pub const OWN_PAYABLE: &str = "Você criou esta conta a pagar depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia.";
 pub const UNKNOWN_AUTHOR: &str = "Não se sabe quem lançou esta conta a pagar (ela é anterior a este controle). Este encontro de contas precisa ser feito por um dono da companhia.";
 pub const INTEGRATION_PAYABLE: &str = "Esta conta a pagar foi lançada por uma integração depois da dívida do parceiro. Este encontro de contas precisa ser feito por um dono da companhia.";
+
+/// ADR 0048 D4.2: who isn't an owner doesn't offset a payable he, an integration or nobody known
+/// created at or after the partner's debt.
+fn owner_reason(
+    actor: &Actor,
+    user_id: Uuid,
+    payable: &Title,
+    receivable: &Title,
+    author: Option<TitleAuthor>,
+) -> Option<OwnerReason> {
+    if actor.is_owner() || payable.created_at() < receivable.created_at() {
+        return None;
+    }
+    match author {
+        None => Some(OwnerReason::Unknown),
+        Some(TitleAuthor::Integration) => Some(OwnerReason::Integration),
+        Some(TitleAuthor::User(id) | TitleAuthor::Assistant(id)) if id == user_id => {
+            Some(OwnerReason::Own)
+        }
+        Some(_) => None,
+    }
+}
 
 /// The caller: a person who is an owner or holds `settlement:create`.
 pub fn authorize(actor: &Actor) -> Result<Uuid, UseCaseError> {
@@ -191,31 +216,19 @@ impl RegisterEncontroUseCase {
         Ok(())
     }
 
-    /// ADR 0048 D4.2: who isn't an owner doesn't offset a payable he, an integration or nobody
-    /// known created at or after the partner's debt.
-    async fn check_author(
-        &self,
-        actor: &Actor,
-        user_id: Uuid,
-        payable: &Title,
-        receivable: &Title,
-    ) -> Result<(), UseCaseError> {
-        if actor.is_owner() || payable.created_at() < receivable.created_at() {
-            return Ok(());
+    /// Every refusal of D2.2 that depends on one title alone; answers its partner.
+    async fn refusal(&self, actor: &Actor, title: &Title) -> Result<Uuid, UseCaseError> {
+        self.check_allowed(actor, title).await?;
+        let company_id = actor.company_id();
+        let partner_id = title
+            .partner_id()
+            .ok_or_else(|| rule("encontro_partner_mismatch", PARTNER_MISMATCH))?;
+        if !self.ports.partners.exists(company_id, partner_id).await? {
+            return Err(rule("encontro_partner_purged", PARTNER_PURGED));
         }
-        let author = self
-            .repositories
-            .titles
-            .author(actor.company_id(), payable.id())
-            .await?;
-        match author {
-            None => Err(owner_because(UNKNOWN_AUTHOR)),
-            Some(TitleAuthor::Integration) => Err(owner_because(INTEGRATION_PAYABLE)),
-            Some(TitleAuthor::User(id) | TitleAuthor::Assistant(id)) if id == user_id => {
-                Err(owner_because(OWN_PAYABLE))
-            }
-            Some(_) => Ok(()),
-        }
+        let settings = self.repositories.settings.get(company_id).await?;
+        check_shareholder(actor, settings.shareholder_ids().contains(&partner_id))?;
+        Ok(partner_id)
     }
 
     async fn save(
@@ -254,8 +267,17 @@ impl RegisterEncontroUseCase {
         }
         let settings = self.repositories.settings.get(company_id).await?;
         check_shareholder(actor, settings.shareholder_ids().contains(&partner_id))?;
-        self.check_author(actor, user_id, &payable, &receivable)
+        let author = self
+            .repositories
+            .titles
+            .author(company_id, payable.id())
             .await?;
+        match owner_reason(actor, user_id, &payable, &receivable, author) {
+            Some(OwnerReason::Own) => return Err(owner_because(OWN_PAYABLE)),
+            Some(OwnerReason::Unknown) => return Err(owner_because(UNKNOWN_AUTHOR)),
+            Some(OwnerReason::Integration) => return Err(owner_because(INTEGRATION_PAYABLE)),
+            None => {}
+        }
         check_month(&self.repositories, company_id, request.settled_on).await?;
         if payable.version() != request.payable.version
             || receivable.version() != request.receivable.version
@@ -384,6 +406,274 @@ impl RegisterEncontroUseCase {
     }
 }
 
+/// Why only an owner may record the pair (D4.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerReason {
+    Own,
+    Unknown,
+    Integration,
+}
+
+impl OwnerReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Own => "own",
+            Self::Unknown => "unknown",
+            Self::Integration => "integration",
+        }
+    }
+}
+
+/// An open installment of the other kind that can be offset with the title (ADR 0048 D10.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncontroCandidate {
+    pub title_id: Uuid,
+    pub kind: TitleKind,
+    pub description: String,
+    pub installment_number: i16,
+    pub due_on: NaiveDate,
+    pub open_amount: i64,
+    pub version: i64,
+    /// The earliest date the agreement with this candidate may have.
+    pub earliest_on: NaiveDate,
+    pub owner_reason: Option<OwnerReason>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncontroCandidatePage {
+    pub candidates: Vec<EncontroCandidate>,
+    /// Accounts, not installments.
+    pub total: i64,
+}
+
+pub struct EncontroCandidatesUseCase {
+    register: RegisterEncontroUseCase,
+}
+
+impl EncontroCandidatesUseCase {
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            register: RegisterEncontroUseCase::new(repositories, ports),
+        }
+    }
+
+    /// Paged by account, in the list's order; the number of queries doesn't grow with the page.
+    pub async fn handle(
+        &self,
+        actor: &Actor,
+        title_id: Uuid,
+        page: PageRequest,
+    ) -> Result<EncontroCandidatePage, UseCaseError> {
+        let user_id = authorize(actor)?;
+        actor.require("title:read")?;
+        let company_id = actor.company_id();
+        let repositories = &self.register.repositories;
+        let title = repositories
+            .titles
+            .find(company_id, title_id)
+            .await?
+            .filter(|title| !title.is_removed())
+            .ok_or(UseCaseError::NotFound("title"))?;
+        if !sees_payroll(actor) && is_payroll(repositories, actor, &title).await? {
+            return Err(UseCaseError::NotFound("title"));
+        }
+        let partner_id = self.register.refusal(actor, &title).await?;
+        let filter = TitleFilter {
+            kind: Some(match title.kind() {
+                TitleKind::Payable => TitleKind::Receivable,
+                TitleKind::Receivable => TitleKind::Payable,
+            }),
+            partner_id: Some(partner_id),
+            status: Some(TitleStatusFilter::Open),
+            offsettable: true,
+            ..TitleFilter::default()
+        };
+        let found = repositories
+            .titles
+            .list(company_id, &filter, today(), &page)
+            .await?;
+        let payable_ids: Vec<Uuid> = found
+            .items
+            .iter()
+            .chain(std::iter::once(&title))
+            .filter(|each| each.kind() == TitleKind::Payable)
+            .map(Title::id)
+            .collect();
+        let authors = repositories
+            .titles
+            .authors(company_id, &payable_ids)
+            .await?;
+        let mut candidates = Vec::new();
+        for other in &found.items {
+            let (payable, receivable) = match title.kind() {
+                TitleKind::Payable => (&title, other),
+                TitleKind::Receivable => (other, &title),
+            };
+            let author = authors.get(&payable.id()).copied();
+            let owner_reason = owner_reason(actor, user_id, payable, receivable, author);
+            candidates.extend(
+                other
+                    .installments()
+                    .iter()
+                    .filter(|installment| installment.open() > 0)
+                    .map(|installment| EncontroCandidate {
+                        title_id: other.id(),
+                        kind: other.kind(),
+                        description: other.description().to_string(),
+                        installment_number: installment.number(),
+                        due_on: installment.due_on(),
+                        open_amount: installment.open(),
+                        version: other.version(),
+                        earliest_on: issued_on(&title).max(issued_on(other)),
+                        owner_reason,
+                    }),
+            );
+        }
+        Ok(EncontroCandidatePage {
+            candidates,
+            total: found.total,
+        })
+    }
+}
+
+/// Whether the caller may record an encontro from this title now; the register still checks.
+pub async fn can_encontro(
+    repositories: &Repositories,
+    ports: &Ports,
+    actor: &Actor,
+    title: &Title,
+) -> Result<bool, UseCaseError> {
+    if authorize(actor).is_err() || !actor.has("title:read") || title.open_amount() <= 0 {
+        return Ok(false);
+    }
+    let register = RegisterEncontroUseCase::new(repositories.clone(), ports.clone());
+    match register.refusal(actor, title).await {
+        Ok(_) => Ok(true),
+        Err(error @ UseCaseError::Repository(_)) => Err(error),
+        Err(_) => Ok(false),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncontroCounterpart {
+    pub title_id: Uuid,
+    pub kind: TitleKind,
+    /// `None` on a payroll title for who can't see it.
+    pub description: Option<String>,
+    pub installment_number: i16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncontroReversal {
+    pub by_name: Option<String>,
+    pub at: DateTime<Utc>,
+    pub reason: Option<String>,
+}
+
+/// One encontro of a title, live or reversed (ADR 0048 D10.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleEncontro {
+    pub offset_id: Uuid,
+    pub installment_number: i16,
+    pub amount: i64,
+    pub settled_on: NaiveDate,
+    pub reason: Option<String>,
+    pub counterpart: Option<EncontroCounterpart>,
+    pub reversed: Option<EncontroReversal>,
+    /// The reversal's typed reason won't be kept.
+    pub partner_purged: bool,
+}
+
+pub async fn title_encontros(
+    repositories: &Repositories,
+    ports: &Ports,
+    actor: &Actor,
+    title: &Title,
+) -> Result<Vec<TitleEncontro>, UseCaseError> {
+    let company_id = actor.company_id();
+    let settlements = repositories
+        .settlements
+        .encontros_of_title(company_id, title.id())
+        .await?;
+    if settlements.is_empty() {
+        return Ok(Vec::new());
+    }
+    let partner_purged = match title.partner_id() {
+        Some(partner_id) => !ports.partners.exists(company_id, partner_id).await?,
+        None => false,
+    };
+    let offset_ids: Vec<Uuid> = settlements
+        .iter()
+        .filter_map(Settlement::offset_id)
+        .collect();
+    let offsets = repositories
+        .settlements
+        .offsets(company_id, &offset_ids)
+        .await?;
+    let mut encontros = Vec::new();
+    for mine in settlements
+        .iter()
+        .filter(|each| each.title_id() == title.id())
+    {
+        let Some(offset_id) = mine.offset_id() else {
+            continue;
+        };
+        let offset = offsets
+            .iter()
+            .find(|offset| offset.id() == offset_id)
+            .ok_or(UseCaseError::NotFound("offset"))?;
+        let other = settlements
+            .iter()
+            .find(|each| each.offset_id() == Some(offset_id) && each.title_id() != title.id());
+        let counterpart = match other {
+            Some(other) => match repositories
+                .titles
+                .find_any(company_id, other.title_id())
+                .await?
+            {
+                Some(found) => {
+                    let hidden =
+                        !sees_payroll(actor) && is_payroll(repositories, actor, &found).await?;
+                    Some(EncontroCounterpart {
+                        title_id: found.id(),
+                        kind: found.kind(),
+                        description: (!hidden).then(|| found.description().to_string()),
+                        installment_number: other.installment_number(),
+                    })
+                }
+                None => None,
+            },
+            None => None,
+        };
+        let reversed = match (offset.deleted_at(), offset.reversed_by()) {
+            (Some(at), by) => Some(EncontroReversal {
+                by_name: match by {
+                    Some(id) => ports
+                        .members
+                        .company_names(company_id, &[id])
+                        .await?
+                        .remove(&id),
+                    None => None,
+                },
+                at,
+                reason: offset.reversal_reason().map(str::to_string),
+            }),
+            (None, _) => None,
+        };
+        encontros.push(TitleEncontro {
+            offset_id,
+            installment_number: mine.installment_number(),
+            amount: mine.amount(),
+            settled_on: mine.settled_on(),
+            reason: offset.reason().map(str::to_string),
+            counterpart,
+            reversed,
+            partner_purged,
+        });
+    }
+    Ok(encontros)
+}
+
 /// ADR 0048 D9.1: a partner who asks to be forgotten keeps his encontros, without the texts.
 pub struct ForgetEncontroReasonsUseCase {
     repositories: Repositories,
@@ -425,6 +715,7 @@ mod tests {
     use crate::application::usecases::not_charged::reverse::{
         ReverseOffsetRequest, ReverseOffsetUseCase,
     };
+    use crate::application::usecases::undo_check::{UndoTargets, check_undo};
     use crate::enterprise::entities::category::Category;
     use crate::enterprise::entities::offset::FORGOTTEN_REASON;
     use crate::enterprise::entities::settings::Settings;
@@ -892,5 +1183,141 @@ mod tests {
         assert_eq!(state.offsets[0].reason(), Some(FORGOTTEN_REASON));
         assert_eq!(state.offsets[0].reversal_reason(), Some(FORGOTTEN_REASON));
         assert_eq!(state.offsets[0].amount(), 100_000);
+    }
+
+    async fn candidates(
+        kit: &Kit,
+        actor: &Actor,
+        title: &Title,
+    ) -> Result<Vec<EncontroCandidate>, UseCaseError> {
+        EncontroCandidatesUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(actor, title.id(), PageRequest::new(None, None).unwrap())
+            .await
+            .map(|page| page.candidates)
+    }
+
+    #[tokio::test]
+    async fn offers_only_the_open_accounts_of_the_other_kind_of_the_same_partner() {
+        let kit = Kit::new();
+        let (payable, receivable) = pair(&kit);
+        title(&kit, TitleKind::Payable, kit.producer, 5_000);
+        title(&kit, TitleKind::Receivable, kit.buyer, 5_000);
+
+        let found = candidates(&kit, &kit.owner(), &payable).await.unwrap();
+        let unpermitted = candidates(&kit, &kit.member(&["title:read"]), &payable).await;
+
+        assert_eq!(
+            found.iter().map(|each| each.title_id).collect::<Vec<_>>(),
+            vec![receivable.id()]
+        );
+        assert_eq!(found[0].open_amount, 100_000);
+        assert!(matches!(
+            unpermitted,
+            Err(UseCaseError::Forbidden(PERMISSION))
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_title_lists_its_encontro_before_and_after_the_reversal() {
+        let kit = Kit::new();
+        let (payable, receivable, offset_id) = registered(&kit).await;
+        let listed = async || {
+            title_encontros(&kit.repositories, &kit.ports, &kit.owner(), &payable)
+                .await
+                .unwrap()
+        };
+
+        let live = listed().await;
+        reverse(&kit, &kit.owner(), offset_id, &payable)
+            .await
+            .unwrap();
+        let reversed = listed().await;
+
+        assert_eq!(
+            live[0].counterpart.as_ref().map(|other| other.title_id),
+            Some(receivable.id())
+        );
+        assert!(live[0].reversed.is_none());
+        assert_eq!(reversed.len(), 1);
+        assert!(reversed[0].reversed.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_purchase_and_a_sale_under_a_live_encontro_are_not_undone() {
+        let sale_kit = Kit::new();
+        let purchase_kit = Kit::new();
+        let sale = sale_kit.sale(sale_kit.producer, 100, "2026-03-10T15:00:00Z");
+        let purchase_id = Uuid::now_v7();
+        let of = |kit: &Kit, kind, origin| {
+            let category = match kind {
+                TitleKind::Payable => kit.expense(),
+                TitleKind::Receivable => kit.income(),
+            };
+            let linked = Title::new(TitleDraft {
+                company_id: kit.company_id,
+                kind,
+                partner_id: Some(kit.producer),
+                description: "Conta da operação",
+                category_id: category.id(),
+                origin,
+                installments: vec![InstallmentDraft {
+                    due_on: today(),
+                    amount: 100_000,
+                }],
+            })
+            .unwrap();
+            kit.store_title(&linked);
+            linked
+        };
+        let sold = of(
+            &sale_kit,
+            TitleKind::Receivable,
+            TitleOrigin::Sale(sale.id()),
+        );
+        let owed = title(&sale_kit, TitleKind::Payable, sale_kit.producer, 100_000);
+        let due = title(
+            &purchase_kit,
+            TitleKind::Receivable,
+            purchase_kit.producer,
+            100_000,
+        );
+        let bought = of(
+            &purchase_kit,
+            TitleKind::Payable,
+            TitleOrigin::Purchase(purchase_id),
+        );
+
+        for (kit, payable, receivable, targets) in [
+            (
+                &sale_kit,
+                &owed,
+                &sold,
+                UndoTargets {
+                    movement_ids: vec![sale.movement_id()],
+                    ..UndoTargets::default()
+                },
+            ),
+            (
+                &purchase_kit,
+                &bought,
+                &due,
+                UndoTargets {
+                    purchase_ids: vec![purchase_id],
+                    ..UndoTargets::default()
+                },
+            ),
+        ] {
+            register(kit, &kit.owner(), request(payable, receivable, 1_000))
+                .await
+                .unwrap();
+
+            let refused = check_undo(&kit.repositories, &kit.owner(), &targets).await;
+
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::Detailed(refusal))
+                    if refusal.message.ends_with(ENCONTRO_LIVE)
+            ));
+        }
     }
 }

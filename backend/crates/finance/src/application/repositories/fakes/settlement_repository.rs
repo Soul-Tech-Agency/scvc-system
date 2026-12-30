@@ -112,6 +112,38 @@ impl SettlementRepository for FakeFinance {
         Ok(has_offset_history(&self.state(), company_id, title_id))
     }
 
+    async fn encontros_of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError> {
+        let state = self.state();
+        let mine: Vec<Uuid> = state
+            .settlements
+            .iter()
+            .filter(|settlement| {
+                settlement.company_id() == company_id && settlement.title_id() == title_id
+            })
+            .filter_map(Settlement::offset_id)
+            .filter(|id| {
+                state.offsets.iter().any(|offset| {
+                    offset.id() == *id
+                        && offset.purpose()
+                            == crate::enterprise::value_objects::offset_purpose::OffsetPurpose::Encontro
+                })
+            })
+            .collect();
+        Ok(state
+            .settlements
+            .iter()
+            .filter(|settlement| {
+                settlement.company_id() == company_id
+                    && settlement.offset_id().is_some_and(|id| mine.contains(&id))
+            })
+            .cloned()
+            .collect())
+    }
+
     async fn has_live_encontro(
         &self,
         company_id: Uuid,
@@ -149,7 +181,8 @@ impl SettlementRepository for FakeFinance {
         title_ids: &[Uuid],
     ) -> Result<Vec<NotChargedShare>, RepositoryError> {
         let state = self.state();
-        let mut shares: std::collections::BTreeMap<(Uuid, i16), (i64, i64)> = Default::default();
+        let mut shares: std::collections::BTreeMap<(Uuid, i16), (i64, i64, i64)> =
+            Default::default();
         for settlement in state.settlements.iter().filter(|settlement| {
             settlement.company_id() == company_id
                 && title_ids.contains(&settlement.title_id())
@@ -172,17 +205,21 @@ impl SettlementRepository for FakeFinance {
                 OffsetPurpose::Reversal => {
                     shares.entry(key).or_default().1 += settlement.amount();
                 }
+                OffsetPurpose::Encontro => {
+                    shares.entry(key).or_default().2 += settlement.amount();
+                }
                 _ => {}
             }
         }
         Ok(shares
             .into_iter()
             .map(
-                |((title_id, installment_number), (amount, reversed))| NotChargedShare {
+                |((title_id, installment_number), (amount, reversed, encontro))| NotChargedShare {
                     title_id,
                     installment_number,
                     amount,
                     reversed,
+                    encontro,
                 },
             )
             .collect())

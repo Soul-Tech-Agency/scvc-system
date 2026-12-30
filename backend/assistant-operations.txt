@@ -240,6 +240,7 @@ finance_intercompany_settlement_reverse    closed     soft     Estornar não cob
 finance_month_close                        closed     -        -
 finance_month_reopen                       closed     -        -
 finance_offered_account_list               full_read  -        Listar contas oferecidas por outras companhias
+finance_offset_encontro_candidates         closed     -        Ver contas para encontro de contas
 finance_offset_register                    closed     -        Registrar encontro de contas
 finance_offset_reverse                     closed     soft     Estornar compensação ou não cobrado
 finance_partner_contract_attachment_file    closed     -        -

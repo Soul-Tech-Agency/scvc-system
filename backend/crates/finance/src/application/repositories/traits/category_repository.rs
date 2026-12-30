@@ -18,6 +18,8 @@ pub struct CategoryTotals {
     pub not_charged: i64,
     /// ADR 0053 D9: the part of `done` paid with someone else's card and not paid back.
     pub paid_by_other: i64,
+    /// The part of `done` settled by an encontro de contas.
+    pub encontro_done: i64,
     /// "Estornado": what reversals took back in the period, whole titles included; `due` already
     /// leaves it out, so it is never deducted from it again.
     pub reversed: i64,

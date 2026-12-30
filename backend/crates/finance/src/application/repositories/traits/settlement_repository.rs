@@ -40,6 +40,8 @@ pub struct NotChargedShare {
     pub installment_number: i16,
     pub amount: i64,
     pub reversed: i64,
+    /// The live `encontro` share; never part of `amount`.
+    pub encontro: i64,
 }
 
 #[async_trait]
@@ -73,6 +75,13 @@ pub trait SettlementRepository: Send + Sync {
         company_id: Uuid,
         title_id: Uuid,
     ) -> Result<bool, RepositoryError>;
+
+    /// Every settlement, reversed ones included, of the `encontro` offsets that touch the title.
+    async fn encontros_of_title(
+        &self,
+        company_id: Uuid,
+        title_id: Uuid,
+    ) -> Result<Vec<Settlement>, RepositoryError>;
 
     /// Whether any of the titles has a live settlement of a live `encontro` offset.
     async fn has_live_encontro(

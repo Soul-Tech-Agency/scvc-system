@@ -221,6 +221,10 @@ pub fn router(
         .route("/titles/{id}/purge", post(title::purge))
         .route("/offsets", post(encontro::register))
         .route(
+            "/titles/{id}/encontro-candidates",
+            get(encontro::candidates),
+        )
+        .route(
             "/settlements",
             post(settlement::register).get(settlement::list),
         )
@@ -994,6 +998,7 @@ pub struct StatementsApiDoc;
         title::remove,
         title::purge,
         encontro::register,
+        encontro::candidates,
         settlement::register,
         settlement::list,
         settlement::get,
@@ -1300,6 +1305,8 @@ pub struct StatementsApiDoc;
         encontro::EncontroSideData,
         encontro::EncontroData,
         encontro::EncontroBody,
+        encontro::EncontroCandidateData,
+        encontro::EncontroCandidateListBody,
         settlement::RegisterSettlementBody,
         settlement::RemoveSettlementBody,
         settlement::SettlementBillData,

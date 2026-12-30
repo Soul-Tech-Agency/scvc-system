@@ -11,6 +11,7 @@ use crate::application::repositories::traits::title_repository::{
 };
 use crate::enterprise::entities::title::{Title, title_status};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 
 fn matches(
@@ -73,6 +74,23 @@ impl TitleRepository for FakeFinance {
             .any(|title| title.company_id() == company_id && title.id() == id)
             .then(|| state.title_authors.get(&id).copied())
             .flatten())
+    }
+
+    async fn authors(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, TitleAuthor>, RepositoryError> {
+        let state = self.state();
+        Ok(state
+            .titles
+            .iter()
+            .filter(|title| title.company_id() == company_id && ids.contains(&title.id()))
+            .filter_map(|title| {
+                let author = state.title_authors.get(&title.id())?;
+                Some((title.id(), *author))
+            })
+            .collect())
     }
 
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Title>, RepositoryError> {
@@ -191,6 +209,24 @@ impl TitleRepository for FakeFinance {
                 );
                 let reversed = settled_by(title, &[OffsetPurpose::Reversal]);
                 matches(title, filter, today, not_charged, reversed)
+            })
+            .filter(|title| {
+                !filter.offsettable
+                    || !(title.origin().is_intercompany()
+                        || title.is_reimbursed()
+                        || matches!(
+                            title.origin(),
+                            TitleOrigin::EmployeePayment(_) | TitleOrigin::MonthlyWithholding(_)
+                        )
+                        || state.categories.iter().any(|category| {
+                            category.id() == title.category_id()
+                                && (category.is_payroll()
+                                    || category.system_key() == Some(SystemCategory::WithheldTax))
+                        })
+                        || state
+                            .shareholder_marks
+                            .iter()
+                            .any(|mark| mark.title_id() == title.id() && mark.is_live()))
             })
             .cloned()
             .collect();
