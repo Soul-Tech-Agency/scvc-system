@@ -17,6 +17,7 @@ use crate::application::repositories::traits::movement_repository::{
 use crate::enterprise::entities::grain_debt_action::GrainDebtAction;
 use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::stock_policy::{NegativePolicy, negative_policy};
+use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 
 type Balance = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, i64);
 
@@ -163,7 +164,8 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
         records: RecordMovements<'_>,
     ) -> Result<ChargeOutcome, RepositoryError> {
         let company_id = movement.company_id();
-        if self.residues.contains(&(company_id, action.product_id())) {
+        let residue = self.residues.contains(&(company_id, action.product_id()));
+        if residue && action.kind() == GrainDebtActionKind::Charge {
             return Ok(ChargeOutcome::Residue);
         }
         let partner = self.quantity_of((
@@ -188,7 +190,9 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
             .quantity_of((company_id, action.product_id(), None, action.harvest_id()))
             .unwrap_or_default();
         let own_after = own - action.quantity();
-        if own_after < 0 && negative_policy(movement, 0, true) != NegativePolicy::Always {
+        if own_after < 0
+            && (residue || negative_policy(movement, 0, true) != NegativePolicy::Always)
+        {
             return Ok(ChargeOutcome::InsufficientStock(Shortfall {
                 index: 0,
                 line: 0,

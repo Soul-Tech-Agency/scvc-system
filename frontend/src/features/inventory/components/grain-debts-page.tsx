@@ -35,6 +35,7 @@ import {
   GRAIN_DEBTS_TITLE,
   GRAIN_DEBT_TEXTS,
   OFFSET_TEXTS,
+  WAIVE_TEXTS,
   chargedStatusText,
   debtKey,
   debtName,
@@ -51,6 +52,7 @@ import { balanceQuery } from "../lib/stock-params";
 import { GrainDebtChargeDialog } from "./grain-debt-charge-dialog";
 import { GrainDebtHistory } from "./grain-debt-history";
 import { GrainDebtOffsetDialog } from "./grain-debt-offset-dialog";
+import { GrainDebtWaiveDialog } from "./grain-debt-waive-dialog";
 import { OwnerName, PartnerFilter } from "./grain-debt-parts";
 import { GrainDebtSummary } from "./grain-debt-summary";
 import { HarvestFilter, ProductFilter } from "./stock-filters";
@@ -174,12 +176,15 @@ function OtherBalance({ debt }: { debt: GrainDebt }) {
   );
 }
 
-function useMenuEntries() {
+function useMenuEntries(onWaive: (debt: GrainDebt) => void) {
   const canSeeBalances = useCan("stock_balance:read");
   const canSeeMovements = useCan("movement:read");
   return (debt: GrainDebt): MenuEntry[] => {
     const query = balanceQuery(debt);
     return [
+      ...(debt.actions.waive
+        ? [{ kind: "action" as const, label: WAIVE_TEXTS.action, onSelect: () => onWaive(debt) }]
+        : []),
       ...(canSeeBalances
         ? [{ kind: "link" as const, label: GRAIN_DEBT_TEXTS.seeBalance, href: `/estoque/saldos?${query}` }]
         : []),
@@ -217,7 +222,8 @@ function OpenDebts({
   const debtsError = usePageError(debts);
   const ownerName = usePartnerChipName(filters.dono);
   const harvestName = useHarvestChipName(filters.safra);
-  const menuFor = useMenuEntries();
+  const [waiving, setWaiving] = useState<GrainDebt | null>(null);
+  const menuFor = useMenuEntries(setWaiving);
   const list = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
   const [charging, setCharging] = useState<{ debt: GrainDebt; index: number } | null>(null);
@@ -383,6 +389,7 @@ function OpenDebts({
           </div>
         )}
       />
+      {waiving ? <GrainDebtWaiveDialog debt={waiving} onClose={() => setWaiving(null)} /> : null}
       {offsetting ? <GrainDebtOffsetDialog debt={offsetting} onClose={() => setOffsetting(null)} /> : null}
       <GrainDebtChargeDialog
         open={open}

@@ -26,6 +26,7 @@ use crate::enterprise::entities::grain_debt_action::{
     GrainDebtAction, GrainDebtActionRecord, GrainDebtActionReversal,
 };
 use crate::enterprise::entities::movement::Movement;
+use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 
 macro_rules! select_actions {
     () => {
@@ -206,7 +207,8 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         if let Err(entity) = lock_references(&mut tx, movements).await? {
             return Ok(ChargeOutcome::Unavailable(entity));
         }
-        if is_residue(&mut tx, company_id, action.product_id()).await? {
+        let residue = is_residue(&mut tx, company_id, action.product_id()).await?;
+        if residue && action.kind() == GrainDebtActionKind::Charge {
             return Ok(ChargeOutcome::Residue);
         }
         let locked: Vec<(Option<Uuid>, i64)> = sqlx::query_as(
@@ -239,6 +241,19 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         }
         if action.quantity() > open_quantity {
             return Ok(ChargeOutcome::DebtExceeded { open_quantity });
+        }
+        let own = quantity_of(None).unwrap_or_default();
+        if residue && own < action.quantity() {
+            return Ok(ChargeOutcome::InsufficientStock(Shortfall {
+                index: 0,
+                line: 0,
+                company_id,
+                product_id: action.product_id(),
+                owner_id: None,
+                harvest_id: action.harvest_id(),
+                current: own,
+                resulting: own.saturating_sub(action.quantity()),
+            }));
         }
         let (settled, negatives, _) = match stage(
             &mut tx,
@@ -573,7 +588,6 @@ mod tests {
     use crate::enterprise::entities::harvest::Harvest;
     use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
     use crate::enterprise::entities::product::Product;
-    use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
     use crate::enterprise::value_objects::movement::line_cost::LineCost;
     use crate::enterprise::value_objects::movement::origin::MovementOrigin;
     use crate::enterprise::value_objects::period::Period;

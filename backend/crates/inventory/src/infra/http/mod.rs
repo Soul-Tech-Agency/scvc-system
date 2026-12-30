@@ -37,7 +37,9 @@ use crate::application::usecases::grain_debt::charge::ChargeGrainDebtUseCase;
 use crate::application::usecases::grain_debt::history::GrainDebtHistoryUseCase;
 use crate::application::usecases::grain_debt::list::ListGrainDebtsUseCase;
 use crate::application::usecases::grain_debt::offset::OffsetGrainDebtUseCase;
+use crate::application::usecases::grain_debt::reverse_waiver::ReverseGrainDebtWaiverUseCase;
 use crate::application::usecases::grain_debt::summary::GrainDebtSummaryUseCase;
+use crate::application::usecases::grain_debt::waive::{ActionNames, WaiveGrainDebtUseCase};
 use crate::application::usecases::harvest::costs::HarvestCostsUseCase;
 use crate::application::usecases::harvest::get::GetHarvestUseCase;
 use crate::application::usecases::harvest::list::ListHarvestsUseCase;
@@ -95,6 +97,8 @@ struct UseCases {
     grain_debt_history: GrainDebtHistoryUseCase,
     charge_grain_debt: ChargeGrainDebtUseCase,
     offset_grain_debt: OffsetGrainDebtUseCase,
+    waive_grain_debt: WaiveGrainDebtUseCase,
+    reverse_grain_debt_waiver: ReverseGrainDebtWaiverUseCase,
 }
 
 pub struct GrainDebtDirectories {
@@ -131,6 +135,13 @@ pub fn router(
         Arc::new(PgStockBalanceRepository::new(pool.clone()));
     let debts: Arc<dyn GrainDebtRepository> =
         Arc::new(PgGrainDebtRepository::new(pool, closed_months));
+
+    let names = ActionNames {
+        products: products.clone(),
+        harvests: harvests.clone(),
+        partners: partners.clone(),
+        users: grain_debts.users.clone(),
+    };
 
     let usecases = UseCases {
         register_product: RegisterProductUseCase::new(products.clone()),
@@ -176,6 +187,16 @@ pub fn router(
             stock_changes,
             products.clone(),
             grain_debts.users.clone(),
+        ),
+        waive_grain_debt: WaiveGrainDebtUseCase::new(
+            debts.clone(),
+            grain_debts.board_prices.clone(),
+            names.clone(),
+        ),
+        reverse_grain_debt_waiver: ReverseGrainDebtWaiverUseCase::new(
+            debts.clone(),
+            movements.clone(),
+            names,
         ),
         reverse_movement: ReverseMovementUseCase::new(
             movements,
@@ -264,6 +285,11 @@ pub fn router(
         .route("/grain-debts/history", get(grain_debt::history))
         .route("/grain-debts/charge", post(grain_debt::charge))
         .route("/grain-debts/offset", post(grain_debt::offset))
+        .route("/grain-debts/waive", post(grain_debt::waive))
+        .route(
+            "/grain-debts/waivers/{action_id}/reverse",
+            post(grain_debt::reverse_waiver),
+        )
         .with_state(Arc::new(usecases))
 }
 
@@ -312,6 +338,8 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         grain_debt::history,
         grain_debt::charge,
         grain_debt::offset,
+        grain_debt::waive,
+        grain_debt::reverse_waiver,
         residue_setting::get,
         residue_setting::update,
     ),
@@ -361,6 +389,8 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
         grain_debt::GrainDebtActionsData,
         grain_debt::GrainDebtOffsetSourceData,
         grain_debt::OffsetGrainDebtBody,
+        grain_debt::WaiveGrainDebtBody,
+        grain_debt::ReverseGrainDebtWaiverBody,
         grain_debt::GrainDebtData,
         grain_debt::GrainDebtListBody,
         grain_debt::GrainDebtSummaryData,
@@ -2277,6 +2307,277 @@ mod tests {
         .await
         .unwrap();
         (actions, movements, events)
+    }
+
+    fn waiver(api: &Api, product_id: Uuid, harvest_id: Uuid, quantity: i64, open: i64) -> Value {
+        json!({
+            "owner_id": api.joao, "product_id": product_id, "harvest_id": harvest_id,
+            "quantity": quantity, "reason": "  Sobra pequena, acertada na entrega ",
+            "expected_open_quantity": open
+        })
+    }
+
+    async fn balances(pool: &PgPool, product_id: Uuid) -> Vec<i64> {
+        sqlx::query_scalar(
+            "SELECT quantity FROM inventory.stock_balances
+             WHERE product_id = $1 ORDER BY owner_id NULLS FIRST",
+        )
+        .bind(product_id)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_debt_is_not_charged_with_a_reason_and_the_owner_undoes_it(pool: PgPool) {
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 6_000_000, 300_000).await;
+        let body = waiver(&api, product_id, harvest_id, 300_000, 300_000);
+
+        let (status, waived) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{waived}");
+        assert_eq!(waived["data"]["action"], "waived");
+        assert_eq!(
+            waived["data"]["reason"],
+            "Sobra pequena, acertada na entrega"
+        );
+        assert_eq!(waived["data"]["value"], Value::Null);
+        assert!(waived.get("negative_balances").is_none());
+        assert_eq!(balances(&pool, product_id).await, [5_700_000, 0]);
+        assert_eq!(counts(&pool).await, (1, 1, 1));
+        let (_, open) = api.owner(Method::GET, "/grain-debts", None).await;
+        assert_eq!(open["meta"]["total"], 0);
+        let (again, answer) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(body))
+            .await;
+        assert_eq!(again, StatusCode::NOT_FOUND);
+        assert_eq!(answer["error"]["code"], "grain_debt_not_found");
+
+        let movement_id = waived["data"]["movement_id"].as_str().unwrap();
+        let (status, _) = api
+            .owner(
+                Method::POST,
+                &format!("/movements/{movement_id}/reverse"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let undo = format!(
+            "/grain-debts/waivers/{}/reverse",
+            waived["data"]["action_id"].as_str().unwrap()
+        );
+        let (status, answer) = api
+            .owner(Method::POST, &undo, Some(json!({ "reason": "engano" })))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(answer["error"]["field"], "reason");
+        let why = json!({ "reason": "Lançado na dívida errada" });
+        let (status, undone) = api.owner(Method::POST, &undo, Some(why.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{undone}");
+        assert_eq!(
+            undone["data"]["reversed"]["reason"],
+            "Lançado na dívida errada"
+        );
+        assert_eq!(balances(&pool, product_id).await, [6_000_000, -300_000]);
+        let (status, answer) = api.owner(Method::POST, &undo, Some(why)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(answer["error"]["code"], "movement_not_reversible");
+        assert_eq!(answer["error"]["reason"], "already_reversed");
+
+        let (_, history) = api.owner(Method::GET, "/grain-debts/history", None).await;
+        assert_eq!(history["data"][0], undone["data"]);
+        let in_the_movements: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM inventory.movements WHERE reason IS NOT NULL")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(in_the_movements, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn only_the_owner_in_person_of_that_company_waives_or_undoes(pool: PgPool) {
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 6_000_000, 300_000).await;
+        let body = waiver(&api, product_id, harvest_id, 100_000, 300_000);
+        let (_, waived) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(body.clone()))
+            .await;
+        let undo = format!(
+            "/grain-debts/waivers/{}/reverse",
+            waived["data"]["action_id"].as_str().unwrap()
+        );
+        let why = json!({ "reason": "Lançado na dívida errada" });
+        let before = counts(&pool).await;
+        let everything = ["movement:create", "stock_balance:read", "title:create"];
+        let granted = || -> BTreeSet<String> { everything.map(String::from).into_iter().collect() };
+
+        for (uri, body) in [("/grain-debts/waive", &body), (undo.as_str(), &why)] {
+            for barred in [
+                Actor::user(None, api.user_id, api.company_id, false, granted()),
+                Actor::integration(None, Uuid::now_v7(), api.company_id, granted()),
+                Actor::user(None, api.user_id, api.company_id, true, BTreeSet::new())
+                    .with_assistant_connection(Uuid::now_v7()),
+            ] {
+                let (status, _) = api
+                    .call_as(barred, Method::POST, uri, Some(body.clone()))
+                    .await;
+                assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+            }
+            let elsewhere = Actor::user(None, api.user_id, Uuid::now_v7(), true, BTreeSet::new());
+            let (status, _) = api
+                .call_as(elsewhere, Method::POST, uri, Some(body.clone()))
+                .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        }
+        assert_eq!(counts(&pool).await, before);
+        assert_eq!(balances(&pool, product_id).await, [5_900_000, -200_000]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn every_refused_waiver_answers_its_rule_and_writes_nothing(pool: PgPool) {
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 60_000, 300_000).await;
+        let before = counts(&pool).await;
+
+        for (changes, status, code) in [
+            (json!({ "reason": "Acordo" }), 422, "invalid"),
+            (json!({ "quantity": 0 }), 422, "invalid"),
+            (json!({ "quantity": 300_001 }), 422, "grain_debt_exceeded"),
+            (json!({}), 422, "insufficient_stock"),
+            (
+                json!({ "expected_open_quantity": 299_999 }),
+                409,
+                "grain_debt_changed",
+            ),
+            (json!({ "owner_id": Uuid::now_v7() }), 404, "not_found"),
+            (json!({ "harvest_id": Uuid::now_v7() }), 404, "not_found"),
+        ] {
+            let mut body = waiver(&api, product_id, harvest_id, 300_000, 300_000);
+            for (key, value) in changes.as_object().unwrap() {
+                body[key] = value.clone();
+            }
+            let (answered, answer) = api
+                .owner(Method::POST, "/grain-debts/waive", Some(body))
+                .await;
+            assert_eq!(
+                (answered.as_u16(), answer["error"]["code"].as_str().unwrap()),
+                (status, code),
+                "{changes}"
+            );
+        }
+        assert_eq!(counts(&pool).await, before);
+        assert_eq!(balances(&pool, product_id).await, [60_000, -300_000]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn switched_on_grain_is_let_go_without_own_stock_but_residue_is_not(pool: PgPool) {
+        let _next_release = crate::enterprise::stock_policy::company_negative::switch_on();
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 60_000, 300_000).await;
+        let residue = |is_residue: bool| {
+            sqlx::query("UPDATE inventory.products SET is_residue = $2 WHERE id = $1")
+                .bind(product_id)
+                .bind(is_residue)
+                .execute(&pool)
+        };
+        let body = waiver(&api, product_id, harvest_id, 300_000, 300_000);
+
+        residue(true).await.unwrap();
+        let (status, answer) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(answer["error"]["code"], "insufficient_stock");
+        assert_eq!(balances(&pool, product_id).await, [60_000, -300_000]);
+        let within = waiver(&api, product_id, harvest_id, 60_000, 300_000);
+        let (status, answer) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(within))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+
+        residue(false).await.unwrap();
+        let rest = waiver(&api, product_id, harvest_id, 240_000, 240_000);
+        let (status, answer) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(rest))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        assert_eq!(answer["negative_balances"][0]["quantity"], -240_000);
+        assert_eq!(balances(&pool, product_id).await, [-240_000, 0]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn two_owners_at_once_let_the_same_debt_go_once_and_undo_it_once(pool: PgPool) {
+        let api = api(&pool).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 6_000_000, 300_000).await;
+        let ask = || {
+            let body = waiver(&api, product_id, harvest_id, 300_000, 300_000);
+            api.owner(Method::POST, "/grain-debts/waive", Some(body))
+        };
+
+        let (first, second) = tokio::join!(ask(), ask());
+
+        let (saved, refused): (Vec<_>, Vec<_>) = [first, second]
+            .into_iter()
+            .partition(|(status, _)| *status == StatusCode::CREATED);
+        assert_eq!((saved.len(), refused.len()), (1, 1));
+        assert_eq!(refused[0].0, StatusCode::NOT_FOUND);
+        assert_eq!(balances(&pool, product_id).await, [5_700_000, 0]);
+
+        let undo = format!(
+            "/grain-debts/waivers/{}/reverse",
+            saved[0].1["data"]["action_id"].as_str().unwrap()
+        );
+        let why = || Some(json!({ "reason": "Lançado na dívida errada" }));
+        let (first, second) = tokio::join!(
+            api.owner(Method::POST, &undo, why()),
+            api.owner(Method::POST, &undo, why())
+        );
+
+        let undone = [first.0, second.0]
+            .into_iter()
+            .filter(|status| *status == StatusCode::OK)
+            .count();
+        assert_eq!(undone, 1);
+        assert_eq!(balances(&pool, product_id).await, [6_000_000, -300_000]);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closed_month_refuses_a_waiver_and_its_undoing(pool: PgPool) {
+        use chrono::Datelike;
+        let months = Arc::new(FakeClosedMonths::default());
+        let api = api_with(&pool, months.clone()).await;
+        let (product_id, harvest_id) = api.seeded_debt(&pool, 6_000_000, 300_000).await;
+        let month = chrono::Utc::now()
+            .with_timezone(&chrono_tz::America::Sao_Paulo)
+            .date_naive()
+            .with_day(1)
+            .unwrap();
+        let body = waiver(&api, product_id, harvest_id, 300_000, 300_000);
+
+        months.close(api.company_id, month);
+        let (status, answer) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(answer["error"]["code"], "period_closed");
+        months.reopen(api.company_id, month);
+        let (_, waived) = api
+            .owner(Method::POST, "/grain-debts/waive", Some(body))
+            .await;
+        months.close(api.company_id, month);
+        let undo = format!(
+            "/grain-debts/waivers/{}/reverse",
+            waived["data"]["action_id"].as_str().unwrap()
+        );
+        let why = json!({ "reason": "Lançado na dívida errada" });
+        let (status, answer) = api.owner(Method::POST, &undo, Some(why)).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(answer["error"]["code"], "period_closed");
+        assert_eq!(balances(&pool, product_id).await, [5_700_000, 0]);
     }
 
     #[sqlx::test(migrations = false)]

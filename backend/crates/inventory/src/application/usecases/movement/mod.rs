@@ -190,7 +190,7 @@ fn movement_batch_action(
     .subject_ids(movement.partner_ids())
 }
 
-fn movement_registered(
+pub(super) fn movement_registered(
     actor: &Actor,
     movement: &Movement,
     category: &str,
@@ -291,7 +291,7 @@ pub(super) fn balance_overflow(line: usize) -> UseCaseError {
     })
 }
 
-fn registered(
+pub(super) fn registered(
     registration: Registration,
 ) -> Result<(Vec<Movement>, Vec<NegativeBalance>), UseCaseError> {
     match registration {

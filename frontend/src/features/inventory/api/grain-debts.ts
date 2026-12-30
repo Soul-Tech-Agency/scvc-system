@@ -61,6 +61,8 @@ export type ChargeGrainDebtBody = Schemas["ChargeGrainDebtBody"];
 
 export type OffsetGrainDebtBody = Schemas["OffsetGrainDebtBody"];
 
+export type WaiveGrainDebtBody = Schemas["WaiveGrainDebtBody"];
+
 export const grainDebtKeys = {
   all: ["grain-debts"] as const,
   lists: () => [...grainDebtKeys.all, "list"] as const,
@@ -219,6 +221,31 @@ export function useOffsetGrainDebt() {
   return useMutation({
     mutationFn: async (body: OffsetGrainDebtBody) =>
       dataOf(await api.POST("/grain-debts/offset", { body })).data as GrainDebtAction,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSuccess: () => refreshAfterCharge(queryClient),
+  });
+}
+
+export function useWaiveGrainDebt() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: WaiveGrainDebtBody) =>
+      dataOf(await api.POST("/grain-debts/waive", { body })).negative_balances?.[0]?.quantity ?? null,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSuccess: () => refreshAfterCharge(queryClient),
+  });
+}
+
+export function useReverseGrainDebtWaiver() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ actionId, reason }: { actionId: string; reason: string }) =>
+      dataOf(
+        await api.POST("/grain-debts/waivers/{action_id}/reverse", {
+          params: { path: { action_id: actionId } },
+          body: { reason },
+        }),
+      ),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSuccess: () => refreshAfterCharge(queryClient),
   });

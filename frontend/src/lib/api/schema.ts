@@ -2720,6 +2720,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/grain-debts/waive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inventory_grain_debt_waive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/grain-debts/waivers/{action_id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inventory_grain_debt_waive_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/harvest-closings": {
         parameters: {
             query?: never;
@@ -20252,6 +20284,10 @@ export interface components {
              */
             version: number;
         };
+        ReverseGrainDebtWaiverBody: {
+            /** @example Lançado na dívida errada */
+            reason: string;
+        };
         ReverseIntercompanySettlementBody: {
             /**
              * @description The reason of the reversal, 10 to 200 characters
@@ -25155,6 +25191,26 @@ export interface components {
          * @description Grams: the linked tickets' measured final weight, what the client's withdrawals took with the
          *     waiver, and the difference (signed: below 0 when more was waived than is measured now)
          */
+        WaiveGrainDebtBody: {
+            /**
+             * Format: int64
+             * @example 300000
+             */
+            expected_open_quantity: number;
+            /** Format: uuid */
+            harvest_id: string | null;
+            /** Format: uuid */
+            owner_id: string;
+            /** Format: uuid */
+            product_id: string;
+            /**
+             * Format: int64
+             * @example 300000
+             */
+            quantity: number;
+            /** @example Sobra pequena, acertada com o produtor */
+            reason: string;
+        };
         WaiverBalanceData: {
             /**
              * Format: int64
@@ -44995,6 +45051,192 @@ export interface operations {
             };
             /** @description Missing `stock_balance:read` (`forbidden`) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_waive: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Lets part or all of one open debt go with a reason ("Não cobrar"), of any product: the company's own stock takes the loss and no account is created. `quantity` in the product's smallest unit, at most the debt; `reason` has 10 to 200 characters once trimmed; `expected_open_quantity` is the open quantity the screen showed. Any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaiveGrainDebtBody"];
+            };
+        };
+        responses: {
+            /** @description The waiver, as a history entry with its `reason` and the board price of the moment: one `debt_waived` transfer from the company's own stock to the partner. Undone by the owner, by `POST /grain-debts/waivers/{action_id}/reverse` */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtActionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The partner, the product or the harvest (of the product's crop) is not in the company (`not_found`), or the balance is no longer below zero (`grain_debt_not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The open quantity is no longer `expected_open_quantity` (`grain_debt_changed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` (with `field`); `grain_debt_exceeded` (field `quantity`); `insufficient_stock` when the company's own stock of the product in the harvest is short (with `balance`); `period_closed`, with the month, when the current month is closed in the financeiro. Nothing is written */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_grain_debt_waive_reverse: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The waiver's `action_id` in the history */
+                action_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverseGrainDebtWaiverBody"];
+            };
+        };
+        responses: {
+            /** @description The waiver, now with `reversed`: the grain is back in the company's own stock and the debt is open again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainDebtActionBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Only the company's owner, in person: a member, an integration key or an assistant connection gets `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company has no waiver with this id (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The waiver was undone at the same time (`conflict`); nothing was written */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `invalid` on `reason` (10 to 200 characters); `movement_not_reversible` when it is already undone; `period_closed`, with the month, when the waiver's month is closed in the financeiro. Nothing is written */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

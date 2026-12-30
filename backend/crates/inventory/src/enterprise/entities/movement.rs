@@ -165,6 +165,9 @@ pub struct Movement {
     /// Who is reversing a grain-debt movement; the repository records it on the
     /// action. Never stored on the movement, so `None` on a restored one.
     reversed_by_user: Option<Uuid>,
+    /// Why a "Não cobrar" is being undone; the repository records it on the action, never on the
+    /// movement, so `None` on a restored one.
+    waiver_reversal_reason: Option<String>,
     /// AC-14a: typed by someone who is not the owner, so it may not add to a partner's balance
     /// below zero. Never stored, so `false` on a restored movement.
     keeps_partner_debt: bool,
@@ -205,6 +208,7 @@ impl Movement {
             reverses_manual: false,
             reversed_origin: None,
             reversed_by_user: None,
+            waiver_reversal_reason: None,
             keeps_partner_debt: false,
             within_balance: false,
             price_per_sack: None,
@@ -235,6 +239,7 @@ impl Movement {
             reverses_manual: false,
             reversed_origin: None,
             reversed_by_user: None,
+            waiver_reversal_reason: None,
             keeps_partner_debt: false,
             within_balance: false,
             price_per_sack: None,
@@ -412,6 +417,15 @@ impl Movement {
 
     pub fn reversed_by_user(&self) -> Option<Uuid> {
         self.reversed_by_user
+    }
+
+    pub fn with_waiver_reversal_reason(mut self, reason: String) -> Self {
+        self.waiver_reversal_reason = Some(reason);
+        self
+    }
+
+    pub fn waiver_reversal_reason(&self) -> Option<&str> {
+        self.waiver_reversal_reason.as_deref()
     }
 
     pub fn keeping_partner_debt(mut self, keep: bool) -> Self {

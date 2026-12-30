@@ -53,7 +53,7 @@ pub struct ReverseMovementUseCase {
     undo_check: Arc<dyn UndoCheck>,
 }
 
-fn not_reversible(why: NotReversible) -> UseCaseError {
+pub(in crate::application::usecases) fn not_reversible(why: NotReversible) -> UseCaseError {
     UseCaseError::Refused {
         code: MOVEMENT_NOT_REVERSIBLE,
         message: why.message().to_string(),

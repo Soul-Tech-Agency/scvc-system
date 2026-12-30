@@ -89,6 +89,8 @@ pub trait GrainDebtRepository: Send + Sync {
         page: &PageRequest,
     ) -> Result<Page<GrainDebtAction>, RepositoryError>;
 
+    /// Moves the company's own stock to the debt: a charge or a "Não cobrar". A residue product is
+    /// never charged, and is let go only while the company has it in stock.
     async fn charge(
         &self,
         action: &GrainDebtAction,

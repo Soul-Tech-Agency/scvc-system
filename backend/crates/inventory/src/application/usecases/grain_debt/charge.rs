@@ -82,7 +82,7 @@ pub fn sacks_text(grams: i64) -> String {
     format!("{grouped},{:02}", hundredths % 100)
 }
 
-fn harvest_label(harvest: Option<&Harvest>) -> String {
+pub(super) fn harvest_label(harvest: Option<&Harvest>) -> String {
     harvest.map_or_else(
         || "sem safra".to_string(),
         |harvest| harvest.name().to_string(),

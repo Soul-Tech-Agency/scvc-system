@@ -69,7 +69,10 @@ pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> Negat
             _ => NegativePolicy::Never,
         },
         MovementKind::Transfer if number == 0 => match (movement.transfer_purpose(), origin) {
-            (Some(TransferPurpose::Sale), OriginKind::GrainDebtAction) => NegativePolicy::Always,
+            (
+                Some(TransferPurpose::Sale | TransferPurpose::DebtWaived),
+                OriginKind::GrainDebtAction,
+            ) => NegativePolicy::Always,
             (_, OriginKind::GrainDebtAction) => NegativePolicy::Never,
             (Some(TransferPurpose::Purchase), _) => NegativePolicy::Always,
             (Some(TransferPurpose::Correction), OriginKind::Manual) if within_company(movement) => {
@@ -581,12 +584,14 @@ mod reversal_tests {
     }
 
     #[test]
-    fn switched_on_the_charge_of_a_debt_takes_the_company_grain_below_zero() {
+    fn switched_on_a_charge_or_a_waiver_takes_the_company_grain_below_zero() {
         let _next_release = company_negative::switch_on();
         let charge = grain_debt_transfer(TransferPurpose::Sale, None);
         let offset = grain_debt_transfer(TransferPurpose::Correction, Some(Uuid::now_v7()));
 
+        let waiver = grain_debt_transfer(TransferPurpose::DebtWaived, None);
         assert_eq!(negative_policy(&charge, 0, true), NegativePolicy::Always);
+        assert_eq!(negative_policy(&waiver, 0, true), NegativePolicy::Always);
         assert_eq!(negative_policy(&charge, 0, false), NegativePolicy::Never);
         assert_eq!(negative_policy(&offset, 0, true), NegativePolicy::Never);
     }
