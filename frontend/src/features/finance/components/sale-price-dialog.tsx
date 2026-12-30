@@ -25,7 +25,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useCan } from "@/lib/account/active-company-context";
-import { isApiError, type ApiError } from "@/lib/api/api-error";
+import { ApiError, isApiError } from "@/lib/api/api-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
 import { notify } from "@/lib/notify";
@@ -92,6 +92,7 @@ export const SALE_PRICE_TEXTS = {
 };
 
 const FAR_FROM_BOARD_PERCENT = 10;
+const PRICE_NOT_CONFIRMED = "price_not_confirmed";
 
 export function farFromBoardText(price: number, board: number): string | null {
   const percent = (Math.abs(price - board) * 100) / board;
@@ -155,6 +156,7 @@ function apiErrorsFor(shown: "price" | "contract" | null): ApiErrorOptions<SaleP
       allocation_over_contract: "alert",
       sale_split_confirmation_required: "alert",
       [UNCONFIRMED_CODE]: "none",
+      [PRICE_NOT_CONFIRMED]: "none",
       conflict: "none",
       not_found: "alert",
       forbidden: "alert",
@@ -318,7 +320,7 @@ function SalePriceForm({
     const sent = changed.price_per_sack ?? null;
     if (sent !== null && farText(sent) && sent !== confirmedPrice) {
       setConfirmedPrice(sent);
-      return;
+      throw new ApiError({ status: 0, code: PRICE_NOT_CONFIRMED, message: "" });
     }
     const saved = (updated: Sale) => {
       const priced = updated.buyer_id === body.buyer_id ? SALE_PRICE_TEXTS.priced : pricedForText(updated.buyer_name);

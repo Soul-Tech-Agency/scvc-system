@@ -13,7 +13,9 @@ use super::StaffState;
 use super::employee::EmploymentKindData;
 use super::time_punch::AdjustmentKindData;
 use crate::application::usecases::time_sheet::TimeSheetView;
-use crate::application::usecases::time_sheet::close::{CloseTimeSheetRequest, LongNight};
+use crate::application::usecases::time_sheet::close::{
+    CloseTimeSheetRequest, LongNight, ROLES_TO_CHECK_REFUSE,
+};
 use crate::application::usecases::time_sheet::day::{
     DayEmployee, DayToCheck, GetTimeSheetDayRequest, TimeSheetDay,
 };
@@ -189,6 +191,8 @@ pub struct TimeSheetData {
     days: Vec<SheetDayData>,
     total_minutes: i64,
     days_with_punches: usize,
+    /// Whether a picked role nobody checked refuses the closing; `false`: it only asks for `confirm_roles_to_check`.
+    roles_to_check_refuse: bool,
     #[schema(required = true)]
     closing: Option<ClosingData>,
 }
@@ -219,6 +223,7 @@ impl TimeSheetData {
                 .collect(),
             total_minutes: view.sheet.total_minutes(),
             days_with_punches: view.sheet.days_worked(),
+            roles_to_check_refuse: ROLES_TO_CHECK_REFUSE,
             closing: view
                 .closing
                 .as_ref()

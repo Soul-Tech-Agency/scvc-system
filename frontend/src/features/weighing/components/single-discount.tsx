@@ -44,11 +44,13 @@ function ApproveForm({
   ticket,
   approve,
   onClose,
+  onApproved,
   onRefresh,
 }: {
   ticket: Ticket;
   approve: ReturnType<typeof useApproveSingleDiscount>;
   onClose: () => void;
+  onApproved: () => void;
   onRefresh: () => void;
 }) {
   const id = useId();
@@ -65,7 +67,7 @@ function ApproveForm({
     try {
       await approve.mutateAsync({ id: ticket.id, reason });
       notify.success("Desconto conferido.");
-      onClose();
+      onApproved();
     } catch (error) {
       if (hasCode(error, "single_discount_not_waiting")) {
         setProblem({ message: errorMessage(error), refresh: "close" });
@@ -93,7 +95,7 @@ function ApproveForm({
             <RefreshButton
               onClick={() => {
                 setProblem(null);
-                if (problem.refresh === "close") onClose();
+                if (problem.refresh === "close") onApproved();
                 onRefresh();
               }}
             />
@@ -116,9 +118,11 @@ export function SingleDiscountNotice({ ticket, onRefresh }: { ticket: Ticket; on
   const canApprove = useCan("ticket:update");
   const approve = useApproveSingleDiscount();
   const notice = useRef<HTMLDivElement>(null);
+  const approved = useRef(false);
   const [open, setOpen] = useState(false);
   const returnFocus = useReturnFocus((event) => {
-    if (ticket.single_discount?.approval) {
+    if (approved.current) {
+      approved.current = false;
       event.preventDefault();
       notice.current?.focus();
     }
@@ -164,7 +168,16 @@ export function SingleDiscountNotice({ ticket, onRefresh }: { ticket: Ticket; on
               O motivo fica registrado com o seu nome e a data. O estoque não muda.
             </DialogDescription>
           </DialogHeader>
-          <ApproveForm ticket={ticket} approve={approve} onClose={() => setOpen(false)} onRefresh={onRefresh} />
+          <ApproveForm
+            ticket={ticket}
+            approve={approve}
+            onClose={() => setOpen(false)}
+            onApproved={() => {
+              approved.current = true;
+              setOpen(false);
+            }}
+            onRefresh={onRefresh}
+          />
         </DialogContent>
       </Dialog>
     </>

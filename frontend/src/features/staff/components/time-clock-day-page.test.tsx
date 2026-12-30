@@ -53,6 +53,26 @@ describe("TimeClockDayPage", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it("shows how many days there are to check and opens the ones past the fifth", async () => {
+    serveDay({
+      days_to_check: Array.from({ length: 7 }, (_, index) => ({
+        employee_id: jose.employee_id,
+        employee_name: "José da Silva",
+        date: `2026-10-${16 - index}`,
+        reasons: ["long_pair" as const],
+      })),
+    });
+    renderPage(<TimeClockDayPage />);
+    const user = userEvent.setup();
+
+    expect(await screen.findByText("Marcações para conferir (7)")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Ver o dia/ })).toHaveLength(5);
+    await user.click(screen.getByRole("button", { name: "Ver todas (7)" }));
+    expect(screen.getAllByRole("button", { name: /^Ver o dia/ })).toHaveLength(7);
+    await user.click(screen.getByRole("button", { name: "Ver menos" }));
+    expect(screen.getAllByRole("button", { name: /^Ver o dia/ })).toHaveLength(5);
+  });
+
   it("shows each employee's pairs, hours, and situation for today, with the days to check", async () => {
     const dates = serveDay({
       employees: [jose, maria, antonio],

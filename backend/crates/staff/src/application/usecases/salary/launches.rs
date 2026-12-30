@@ -13,9 +13,10 @@ use crate::enterprise::entities::salary_launch::SalaryLaunch;
 use crate::enterprise::value_objects::salary_stops::SalaryStops;
 
 /// The codes finance refuses a launch with (ADR 0015, Decision 10; Erratum 2 E2-1: a
-/// payment that already exists, canceled or not, is answered `Registered`, never refused).
+/// payment that already exists, canceled or not, is answered `Registered`, never refused), and
+/// `waiting_cancellation` and `other_record_salary`, the ledger's own.
 #[cfg(test)]
-pub const REJECTION_CODES: [&str; 7] = [
+pub const REJECTION_CODES: &[&str] = &[
     "partner_not_employee",
     "not_found",
     "category_kind_mismatch",
@@ -23,6 +24,8 @@ pub const REJECTION_CODES: [&str; 7] = [
     "period_closed",
     "salary_deductions_exceed",
     "another_salary_paid",
+    "waiting_cancellation",
+    "other_record_salary",
 ];
 
 /// The message the page shows for a launch finance refused (design 1.3).
@@ -44,7 +47,13 @@ pub fn failure_message(code: &str) -> &'static str {
             "O mês deste salário está fechado no financeiro. Depois que o dono reabrir o mês, ele é lançado na próxima rotina diária."
         }
         "another_salary_paid" => {
-            "Outro salário desta pessoa neste mês já tem pagamento, então este não foi lançado para não pagar duas vezes. Se ainda falta pagar algo, registre em Pagamentos a funcionários."
+            "Outro salário desta pessoa neste mês já tem pagamento, então este não foi lançado para não pagar duas vezes. Se a pessoa foi recontratada neste mês, o salário deste cadastro precisa ser registrado à mão, em Financeiro, Pagamentos a funcionários."
+        }
+        "waiting_cancellation" => {
+            "Este mês ainda não foi lançado: ele espera o financeiro cancelar o salário do cadastro anterior desta pessoa e entra sozinho depois disso. Se o mês estiver fechado no financeiro, o dono precisa reabrir."
+        }
+        "other_record_salary" => {
+            "O salário de outro cadastro desta pessoa neste mês já está no financeiro, em aberto ou pago, então este não foi lançado. Se falta pagar o valor deste cadastro, registre à mão em Financeiro, Pagamentos a funcionários, depois de pagar o outro: registrar antes cancela o que está em aberto."
         }
         "salary_deductions_exceed" => {
             "Os descontos de todo mês deste funcionário passam do salário deste mês. Ajuste-os; o salário é lançado de novo na próxima rotina diária."

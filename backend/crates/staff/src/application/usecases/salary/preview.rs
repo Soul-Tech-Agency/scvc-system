@@ -35,6 +35,9 @@ pub struct SalaryPreviewResponse {
     pub today: NaiveDate,
     pub admitted_on: NaiveDate,
     pub months: Vec<PlannedMonth>,
+    /// The reference months left out of `months` because finance already has a salary of the
+    /// person in them.
+    pub already_in_finance: Vec<Month>,
     /// The reference month finance already paid, which moved the start to next month.
     pub paid_reference_month: Option<Month>,
     /// The month to ask about before saving (FOL F2b).
@@ -158,6 +161,7 @@ impl SalaryPreviewUseCase {
                 today,
                 admitted_on,
                 months: Vec::new(),
+                already_in_finance: Vec::new(),
                 paid_reference_month: None,
                 previous_month: None,
             });
@@ -211,18 +215,20 @@ impl SalaryPreviewUseCase {
             }
             _ => std::collections::BTreeSet::new(),
         };
-        let months = planned
+        let (in_finance, months): (Vec<_>, Vec<_>) = planned
             .into_iter()
             .filter(|month| {
-                !held.contains(&month.due_month)
-                    && !stops.covers(month.reference_month)
-                    && !paid.contains(&month.reference_month.first_day())
+                !held.contains(&month.due_month) && !stops.covers(month.reference_month)
             })
-            .collect();
+            .partition(|month| paid.contains(&month.reference_month.first_day()));
         Ok(SalaryPreviewResponse {
             today,
             admitted_on,
             months,
+            already_in_finance: in_finance
+                .iter()
+                .map(|month| month.reference_month)
+                .collect(),
             paid_reference_month,
             previous_month,
         })
@@ -473,6 +479,39 @@ mod tests {
             in_finance.paid_reference_month,
             Some(Month::parse("2026-10").unwrap())
         );
+    }
+
+    #[tokio::test]
+    async fn a_month_with_a_salary_of_the_person_in_finance_is_said_apart() {
+        let world = World::new();
+        let paid =
+            world
+                .finance()
+                .salary_paid(world.company_id, world.carlos_partner, date("2026-11-01"));
+
+        let preview = usecase_with(&world, "2026-11-20", paid)
+            .handle(
+                &owner(world.company_id),
+                SalaryPreviewRequest {
+                    partner_id: Some(world.carlos_partner),
+                    ..request("registered", None, "2026-11-20")
+                },
+            )
+            .await
+            .unwrap();
+
+        let labels = |months: Vec<Month>| months.into_iter().map(Month::label).collect::<Vec<_>>();
+        assert_eq!(
+            labels(
+                preview
+                    .months
+                    .iter()
+                    .map(|month| month.reference_month)
+                    .collect()
+            ),
+            ["2026-12"]
+        );
+        assert_eq!(labels(preview.already_in_finance), ["2026-11"]);
     }
 
     #[tokio::test]

@@ -6,7 +6,7 @@ import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryState } from "nuqs";
 import { useMemo, useRef, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useController, useForm, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { DocumentTitle } from "@/components/shared/document-title";
@@ -295,7 +295,9 @@ function TicketLink({ form, record }: { form: HarvestRecordForm; record?: Harves
   const [remainder, setRemainder] = useState<TicketRemainder | null>(null);
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState("");
-  const ticket = useWatch({ control: form.control, name: "ticket" });
+  const {
+    field: { value: ticket },
+  } = useController({ control: form.control, name: "ticket" });
 
   const note = remainder ? remainderNote(remainder) : null;
 
