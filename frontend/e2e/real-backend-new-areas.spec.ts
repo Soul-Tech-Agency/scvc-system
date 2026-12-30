@@ -278,7 +278,7 @@ test.describe("The new areas against the real API", () => {
     await expect(page.getByRole("heading", { level: 2, name: "Dados cadastrados" })).toBeVisible();
     await expect(page.getByText("Parceiro da Auditoria").locator("visible=true").first()).toBeVisible();
 
-    await page.goto("/auditoria/requisicoes");
+    await page.goto("/auditoria/requisicoes?metodo=POST");
     await expect(page.getByRole("heading", { level: 1, name: "Registro de requisições" })).toBeVisible();
     const sent = page.getByRole("link", { name: "Envio" }).first();
     await expect(async () => {
