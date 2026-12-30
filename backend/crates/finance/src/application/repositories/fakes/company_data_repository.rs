@@ -111,6 +111,7 @@ impl CompanyDataRepository for FakeFinance {
                 .count() as i64,
             shareholder_reference_prices: count!(state.shareholder_prices, company_id),
             shareholder_bill_marks: count!(state.shareholder_marks, company_id),
+            repeating_salary_lines: count!(state.repeating_salary_lines, company_id),
             cards: count!(state.cards, company_id),
             transaction_cards: state
                 .card_marks

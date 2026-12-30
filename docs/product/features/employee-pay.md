@@ -59,6 +59,10 @@ Rules in [finance, employee payments](../../../backend/crates/finance/docs/emplo
 - **AC-22** (user, 2026-12-29) Given the automatic salary of R$ 3.000,00 with a vale of R$ 500,00, when "INSS" R$ 250,00 is typed as a discount and "Hora extra" R$ 100,00 as an addition in "Salários do mês", then the payable shows R$ 2.350,00 and the payment shows each line. No tax, rate or line is suggested.
 - **AC-23** Given discounts that leave less than one cent, then nothing is saved and the message says by how much they pass.
 - **AC-24** Given the month's salary with any payment, or one recorded by hand, then its row is only read. The screen opens with `employee_payment:read` and is changed with `employee_payment:create` too; the assistant has no access.
+- **AC-25** (user, 2026-12-29) Given "Todo mês" of an employee with 7,50% of the gross as a discount from 11/2026, then the automatic salary of R$ 3.000,00 of 11/2026 and later is launched with "7,50% de R$ 3.000,00", R$ 225,00 less; the percentage is always typed, none is suggested.
+- **AC-26** Given a change of what repeats from a chosen month, then the salaries launched already from that month on change, except one with any payment, and earlier months stay. A line may have a last month.
+
+- **AC-27** (user, 2026-12-29) Given an automatic salary of R$ 3.000,00 with no payment, when a manual Salário of R$ 1.000,00 of the same month is registered, then "O automático de R$ 3.000,00 será cancelado e R$ 2.000,00 deixam de aparecer em Contas a pagar." asks for a confirmation, and nothing is saved without it, by any client. The next months stay.
 
 ## Out of scope
 

@@ -5,7 +5,7 @@ use shared_kernel::events::{ActionPerformed, EventEnvelope};
 use shared_kernel::idempotency::CLAIMED;
 
 use super::contract_repository::highest_sequence;
-use super::employee_payment_repository::registered_salary_month;
+use super::employee_payment_repository::{registered_salary_month, stored_lines};
 use super::partner_contract_repository::highest_sequence as highest_partner_sequence;
 use super::service_contract_repository::{highest_service_sequence, waiver_amounts};
 use super::{FakeFinance, State};
@@ -22,8 +22,8 @@ use crate::application::repositories::traits::shareholder_repository::{
 use crate::application::repositories::traits::sharing_repository::OFFER_TARGET_GONE;
 use crate::application::repositories::traits::unit_of_work::{
     ACCOUNT_NAME_IN_USE, CARD_ACCOUNT_CHANGED, CARD_ACCOUNT_GONE, CARD_GONE, Changes,
-    PURCHASE_REQUEST_HAS_EXPENSE, SALARY_MONTH_CHANGED, SalaryMonthGuard, Stored,
-    TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
+    PURCHASE_REQUEST_HAS_EXPENSE, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard,
+    Stored, TITLE_HAS_OFFSET_HISTORY, UnitOfWork,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
     SettledPayable, settled_event, settled_payables,
@@ -31,6 +31,7 @@ use crate::application::usecases::employee_payment::salary_settled::{
 use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::employee_payment::EmployeePaymentOrigin;
 use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
+use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::account_kind::AccountKind;
@@ -1207,6 +1208,33 @@ fn check_salary_month(
     Ok(())
 }
 
+fn check_repeating_lines(
+    state: &State,
+    guard: &RepeatingLinesGuard,
+) -> Result<(), RepositoryError> {
+    let stored = stored_lines(state, guard.company_id, guard.employee_id);
+    let same_launches = guard.change.as_ref().is_none_or(|change| {
+        let mut launched: Vec<uuid::Uuid> = state
+            .employee_payments
+            .iter()
+            .filter(|payment| {
+                payment.company_id() == guard.company_id
+                    && payment.employee_id() == guard.employee_id
+                    && payment.reference_month() >= change.first_month
+                    && payment.is_scheduled_salary()
+                    && !payment.is_canceled()
+            })
+            .map(|payment| payment.id())
+            .collect();
+        launched.sort();
+        launched == change.launched
+    });
+    if stored.map(RepeatingSalaryLines::version) != guard.version || !same_launches {
+        return Err(RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string()));
+    }
+    Ok(())
+}
+
 fn settled_salary_events(
     state: &State,
     changes: &Changes,
@@ -1268,6 +1296,9 @@ impl UnitOfWork for FakeFinance {
         {
             let raced = std::mem::take(&mut state.service_contract_race);
             state.service_contracts.extend(raced);
+        }
+        if let Some(guard) = &changes.repeating_lines {
+            check_repeating_lines(&state, guard)?;
         }
         if let Some(guard) = &changes.salary_month {
             check_salary_month(&mut state, guard, &changes)?;
@@ -1407,7 +1438,15 @@ impl UnitOfWork for FakeFinance {
             inbox,
             salary_month: _,
             closed_months_confirmed: _,
+            repeating_lines,
         } = changes;
+        if let Some(change) = repeating_lines.and_then(|guard| guard.change) {
+            let lines = change.lines.next_version();
+            state.repeating_salary_lines.retain(|set| {
+                (set.company_id(), set.employee_id()) != (lines.company_id(), lines.employee_id())
+            });
+            state.repeating_salary_lines.push(lines);
+        }
         state.write_idempotency.extend(idempotency);
 
         state

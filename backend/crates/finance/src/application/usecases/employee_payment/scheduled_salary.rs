@@ -15,17 +15,20 @@ use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use super::employee_payment_json;
-use super::salary_advances::{Recompute, deducted_from, recompute, undeducted};
+use super::salary_advances::{Recompute, deducted_from, lines_json, recompute, undeducted};
 use super::salary_month::{ROUNDS, contention, month_changed};
-use crate::application::repositories::traits::unit_of_work::{Changes, SalaryMonthGuard, Stored};
+use crate::application::repositories::traits::unit_of_work::{
+    Changes, RepeatingLinesGuard, SalaryMonthGuard, Stored,
+};
 use crate::application::usecases::commercial::{GeneratedTitle, generated};
 use crate::application::usecases::{Ports, Repositories, require_system, rule};
 use crate::enterprise::entities::employee_payment::{
     EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
 };
+use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
-use crate::enterprise::value_objects::salary_line::SalaryLine;
+use crate::enterprise::value_objects::salary_line::DEDUCTIONS_EXCEED;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -154,9 +157,34 @@ impl RegisterScheduledSalaryUseCase {
                 } else {
                     deducted = undeducted(&registered);
                     let gross = payment.amount();
-                    payment.change_scheduled_salary_amount(gross, &mut deducted)?;
-                    title.change_scheduled_salary_amount(payment.amount())?;
-                    Prepared::New { payment, title }
+                    let repeating = self
+                        .repositories
+                        .employee_payments
+                        .repeating_salary_lines(company_id, payment.employee_id())
+                        .await?;
+                    changes.repeating_lines = Some(RepeatingLinesGuard {
+                        company_id,
+                        employee_id: payment.employee_id(),
+                        version: repeating.as_ref().map(RepeatingSalaryLines::version),
+                        change: None,
+                    });
+                    let lines = match &repeating {
+                        Some(set) => set.lines_of(payment.reference_month(), gross)?,
+                        None => Vec::new(),
+                    };
+                    let applied = payment
+                        .set_lines(lines, gross, &[])
+                        .and_then(|()| payment.change_scheduled_salary_amount(gross, &mut deducted))
+                        .and_then(|()| title.change_scheduled_salary_amount(payment.amount()));
+                    match applied {
+                        Ok(()) => Prepared::New { payment, title },
+                        Err(DomainError::Rule { code, .. }) if code == DEDUCTIONS_EXCEED => {
+                            Prepared::Rejected {
+                                code: code.to_string(),
+                            }
+                        }
+                        Err(error) => return Err(error.into()),
+                    }
                 }
             }
             other => other,
@@ -224,11 +252,12 @@ impl RegisterScheduledSalaryUseCase {
                         after["origin_id"] = json!(launch_id);
                         if payment.gross_amount().is_some() {
                             after["gross_amount"] = json!(payment.gross());
+                            after["lines"] = lines_json(payment.lines());
                         }
                         after
                     })
                     .personal_fields(if payment.gross_amount().is_some() {
-                        vec!["/amount", "/gross_amount"]
+                        vec!["/amount", "/gross_amount", "/lines"]
                     } else {
                         vec!["/amount"]
                     })
@@ -626,14 +655,14 @@ impl ChangeScheduledSalaryAmountUseCase {
                 .await;
         }
 
-        if request.amount + stored.lines().iter().map(SalaryLine::signed).sum::<i64>() < 1 {
+        if stored.with_lines(request.amount).is_err() {
             return self
                 .refused(
                     actor,
                     changes,
                     &request,
                     Some(stored.id()),
-                    "salary_deductions_exceed",
+                    DEDUCTIONS_EXCEED,
                 )
                 .await;
         }

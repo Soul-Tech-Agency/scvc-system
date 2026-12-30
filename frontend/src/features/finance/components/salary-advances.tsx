@@ -12,7 +12,7 @@ import { formatMoney } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 
 import { useDeductEmployeeAdvances, useEmployeePayment, type EmployeePayment } from "../api/employee-payments";
-import { salaryParts, signedAmount } from "../lib/salary-lines";
+import { salaryLineLabel, salaryParts, signedAmount } from "../lib/salary-lines";
 
 export const SALARY_ADVANCE_TEXTS = {
   gross: "Salário bruto",
@@ -36,14 +36,14 @@ export function excessText(excess: number): string {
 
 export function SalaryLines({ payment }: { payment: Pick<EmployeePayment, "amount" | "gross_amount" | "salary_lines"> }) {
   if (payment.gross_amount === null) return null;
-  const { advances } = salaryParts(payment);
+  const { gross, advances } = salaryParts(payment);
   return (
     <>
       <LabeledValue label={SALARY_ADVANCE_TEXTS.gross} value={<Money value={payment.gross_amount} />} />
       {payment.salary_lines.map((line, index) => (
         <LabeledValue
           key={index}
-          label={line.notes ? `${line.name} (${line.notes})` : line.name}
+          label={salaryLineLabel(line, gross)}
           value={<Money value={signedAmount(line)} />}
         />
       ))}

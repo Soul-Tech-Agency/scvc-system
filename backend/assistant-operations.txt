@@ -274,6 +274,8 @@ finance_quality_standard_update            write      -        Atualizar padrão
 finance_receiving_capacity                 read       -        Capacidade de recebimento
 finance_reconciliation_get                 closed     -        -
 finance_reopened_periods                   closed     -        -
+finance_repeating_salary_lines_get         closed     -        Consultar acréscimos e descontos que se repetem
+finance_repeating_salary_lines_set         closed     -        Acréscimos e descontos que se repetem
 finance_sale_allocation_suggestion         read       -        Sugerir divisão da venda entre contratos
 finance_sale_allocations_set               write      -        Dividir venda entre contratos
 finance_sale_cancel                        write      soft     Cancelar venda

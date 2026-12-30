@@ -40,8 +40,8 @@ use super::{INBOX, WRITE_IDEMPOTENCY, conflict, corrupt, write_error};
 use crate::application::repositories::traits::unit_of_work::ContractMark;
 use crate::application::repositories::traits::unit_of_work::{
     Changes, MonthlyWithholdingChange, PERIOD_CLOSED, PURCHASE_REQUEST_HAS_EXPENSE,
-    RecalculatedTax, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange, Stored,
-    TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
+    RecalculatedTax, RepeatingLinesGuard, SALARY_MONTH_CHANGED, SalaryMonthGuard, SettingsChange,
+    Stored, TITLE_HAS_CARD_HISTORY, TITLE_HAS_OFFSET_HISTORY, UnitOfWork, UnsettledTitles,
     closed_period_of, period_closed_conflict,
 };
 use crate::application::usecases::employee_payment::salary_settled::{
@@ -2991,6 +2991,9 @@ impl PgUnitOfWork {
         // Never combine the salary-month guard with the #78 prefixes in one commit (cycle on the
         // inter-company payment row and the payable); `check_salary_month_disjoint` above refuses
         // a commit that does.
+        if let Some(guard) = &changes.repeating_lines {
+            lock_repeating_lines(&mut tx, guard).await?;
+        }
         if let Some(guard) = &changes.salary_month {
             lock_salary_month(&mut tx, guard, &changes).await?;
         }
@@ -3384,6 +3387,66 @@ pub(crate) fn salary_month_key(company_id: Uuid, employee_id: Uuid, month: Naive
         "finance.salary_month:{company_id}:{employee_id}:{}",
         month.format("%Y-%m")
     )
+}
+
+/// Taken before the salary month's lock, by the launch of a salary and by a change of the lines:
+/// the one that waits finds what the other saved and decides again.
+async fn lock_repeating_lines(
+    conn: &mut PgConnection,
+    guard: &RepeatingLinesGuard,
+) -> Result<(), RepositoryError> {
+    let changed = || RepositoryError::Conflict(SALARY_MONTH_CHANGED.to_string());
+    sqlx::query("SET LOCAL lock_timeout = '10s'")
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "finance.repeating_salary_lines:{}:{}",
+            guard.company_id, guard.employee_id
+        ))
+        .execute(&mut *conn)
+        .await?;
+    let version: Option<i64> = sqlx::query_scalar(
+        "SELECT version FROM finance.repeating_salary_lines
+         WHERE company_id = $1 AND employee_id = $2",
+    )
+    .bind(guard.company_id)
+    .bind(guard.employee_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if version != guard.version {
+        return Err(changed());
+    }
+    let Some(change) = &guard.change else {
+        return Ok(());
+    };
+    let launched: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM finance.employee_payments
+         WHERE company_id = $1 AND employee_id = $2 AND reference_month >= $3
+           AND kind = 'salary' AND origin = 'scheduled_salary' AND status = 'registered'
+         ORDER BY id",
+    )
+    .bind(guard.company_id)
+    .bind(guard.employee_id)
+    .bind(change.first_month)
+    .fetch_all(&mut *conn)
+    .await?;
+    if launched != change.launched {
+        return Err(changed());
+    }
+    sqlx::query(
+        "INSERT INTO finance.repeating_salary_lines (company_id, employee_id, periods)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (company_id, employee_id)
+         DO UPDATE SET periods = EXCLUDED.periods,
+                       version = repeating_salary_lines.version + 1",
+    )
+    .bind(guard.company_id)
+    .bind(guard.employee_id)
+    .bind(salary_lines::periods_to_json(change.lines.periods()))
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// ADR 0015 Delta A.1: first statement after the inbox. Takes the month's lock, re-reads what the

@@ -28,6 +28,7 @@ pub struct CompanyFinanceCounts {
     pub quality_standard_items: i64,
     pub contract_quality_items: i64,
     pub employee_payments: i64,
+    pub repeating_salary_lines: i64,
     pub offsets: i64,
     pub barter_purchases: i64,
     pub contract_attachments: i64,

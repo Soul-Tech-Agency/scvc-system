@@ -207,6 +207,31 @@ describe("S1b: a restored draft keeps its month", () => {
 describe("S1b: a salary already launched for the month (AC-35)", () => {
   beforeEach(() => resetNavigation());
 
+  it("asks before a smaller salary cancels the automatic one, and sends the confirmation", async () => {
+    setup();
+    const message = "O automático de R$ 3.000,00 será cancelado e R$ 500,00 deixam de aparecer em Contas a pagar.";
+    const bodies: { confirm_smaller_salary?: boolean }[] = [];
+    server.use(
+      http.post("/employee-payments", async ({ request, response }) => {
+        const body = await request.json();
+        bodies.push(body);
+        return body.confirm_smaller_salary
+          ? response(201).json({ data: anEmployeePayment(), salary_duplicate: null })
+          : response(422).json(errorBody("salary_smaller_than_automatic", message));
+      }),
+    );
+    renderPage(<EmployeePaymentFormPage />);
+    await chooseJose();
+    await toStepTwo();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar pagamento" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("O automático de R$ 3.000,00 será cancelado");
+    expect(bodies[0]).not.toHaveProperty("confirm_smaller_salary");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Registrar assim mesmo" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual({ ...bodies[0], confirm_smaller_salary: true });
+  });
+
   it("says before the save that the launch will be canceled, in step 1 and in the consequence line", async () => {
     setup();
     renderPage(<EmployeePaymentFormPage />);

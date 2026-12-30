@@ -224,6 +224,7 @@ impl Pg {
         month: &str,
     ) -> Result<RegisterEmployeePaymentResponse, UseCaseError> {
         RegisterEmployeePaymentUseCase::new(self.repositories.clone(), self.ports.clone())
+            .confirming_smaller_salary(true)
             .handle(
                 &self.clerk,
                 RegisterEmployeePaymentRequest {

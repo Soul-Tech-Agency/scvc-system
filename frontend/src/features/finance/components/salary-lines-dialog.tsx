@@ -28,6 +28,7 @@ import {
   SALARY_LINE_KINDS,
   SALARY_LINE_KIND_LABELS,
   isSalaryLineKind,
+  salaryLineLabel,
   salaryParts,
   signedAmount,
 } from "../lib/salary-lines";
@@ -42,7 +43,8 @@ import {
 export const SALARY_LINES_TEXTS = {
   title: "Acréscimos e descontos",
   hint: "Digite os valores que o contador passou. O sistema não calcula nem sugere imposto.",
-  empty: "Nenhum acréscimo ou desconto neste mês.",
+  empty: "Nenhum acréscimo ou desconto só deste mês.",
+  repeating: "De todo mês",
   add: "Adicionar linha",
   remove: (number: number) => `Remover a linha ${number}`,
   toPay: "A pagar",
@@ -100,7 +102,7 @@ function SalaryLinesForm({
     resolver: zodResolver(salaryLinesSchema),
     mode: "onTouched",
     defaultValues: {
-      lines: payment.salary_lines.map(({ name, kind, amount, notes }) => ({
+      lines: payment.salary_lines.filter((line) => !line.repeating).map(({ name, kind, amount, notes }) => ({
         name,
         kind: isSalaryLineKind(kind) ? kind : "add",
         amount,
@@ -111,9 +113,10 @@ function SalaryLinesForm({
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "lines" });
   const lines = useWatch({ control: form.control, name: "lines" });
   const { gross, advances } = salaryParts(payment);
+  const repeating = payment.salary_lines.filter((line) => line.repeating);
   const toPay = lines.reduce(
     (total, line) => total + signedAmount({ kind: line.kind, amount: typeof line.amount === "number" ? line.amount : 0 }),
-    gross - advances,
+    repeating.reduce((total, line) => total + signedAmount(line), gross - advances),
   );
 
   return (
@@ -134,6 +137,19 @@ function SalaryLinesForm({
       warnOnLeave={false}
       className="gap-4"
     >
+      {repeating.length === 0 ? null : (
+        <div className="flex flex-col gap-1 text-sm">
+          <p className="font-semibold">{SALARY_LINES_TEXTS.repeating}</p>
+          <ul aria-label={SALARY_LINES_TEXTS.repeating} className="flex flex-col gap-1">
+            {repeating.map((line, index) => (
+              <li key={index} className="flex justify-between gap-2">
+                <span className="wrap-anywhere">{salaryLineLabel(line, gross)}</span>
+                <Money value={signedAmount(line)} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {fields.length === 0 ? (
         <p className="text-sm text-muted-foreground">{SALARY_LINES_TEXTS.empty}</p>
       ) : (

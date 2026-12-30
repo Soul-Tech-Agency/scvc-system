@@ -72,6 +72,7 @@ use crate::enterprise::entities::partner_contract_attachment::PartnerContractAtt
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
+use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::settlement::Settlement;
@@ -136,6 +137,7 @@ pub struct State {
     pub withdrawals: Vec<Withdrawal>,
     pub input_purchases: Vec<InputPurchase>,
     pub employee_payments: Vec<EmployeePayment>,
+    pub repeating_salary_lines: Vec<RepeatingSalaryLines>,
     pub freights: Vec<Freight>,
     pub withholding_taxes: Vec<WithholdingTax>,
     pub producer_withholdings: Vec<ProducerWithholding>,

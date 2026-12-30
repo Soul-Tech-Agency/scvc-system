@@ -126,6 +126,7 @@ The screen sends **either** `due_on` **or** `paid_from`, never both and never ne
 | Submitting | the button "Registrando…" with `Spinner`; the step disabled |
 | 422 `partner_not_employee` | under "Funcionário", back to step 1: the API's message, "Esta pessoa não está cadastrada como funcionário."; focus on it |
 | 422 `category_kind_mismatch` | under "Categoria": the API's message and "Escolha uma categoria de despesa." |
+| 422 `salary_smaller_than_automatic` | `ConfirmDialog` "Registrar um salário menor?" with the API's message (both amounts, only to who reads employee payments) and "Registrar assim mesmo", which sends `confirm_smaller_salary: true`; Cancelar saves nothing and shows the message in the `Alert` at the top |
 | 422 `invalid` | the API's message under the field in `field`, back to its step; a field not in the form goes to an `Alert` at the top of step 2 |
 | 404 `not_found` (the employee, category, or account was removed) | `Alert` destructive at the top of step 2 with the API's message, and the pickers are refreshed (section 9: the API gives no `field`) |
 | 409 `conflict` | toast with the API's message; the pickers are refreshed |
