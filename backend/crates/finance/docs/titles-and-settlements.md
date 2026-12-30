@@ -193,3 +193,7 @@ Not user decisions (ADR 0042 defaults): in one company, the reversal is the owne
 ## Reason for interest or discount (CVR-18, V10)
 
 `POST /settlements` takes `adjustment_reason` (up to 500 characters, only with interest or a discount), stored in `finance.settlements.adjustment_reason`, shown on the account's page and in the company's export. The "Dar baixa" dialog requires it when either is above zero; the API keeps it optional so other clients don't break. Not asked: a correction of a baixa, another company's account, a card bill payment. The audit of a payment with a reason is read only by who reads the title (`payroll:read` for a payroll one). A correction that leaves no interest and no discount clears it, and the preview of the assistant shows it. A difference in the buyer's weight is typed this way, with the buyer's ticket as the receipt.
+
+## Who created a title
+
+`created_by_kind` and `created_by` (ADR 0048 D4.1) are written when the title is inserted, from the actor of the commit: a person (`user`, with the member) or an integration key (`integration`). A title written by a subscriber or a job, and every title from before, has none: "Autor desconhecido". Neither they nor `created_at` ever change. Nothing reads them yet.

@@ -9251,3 +9251,35 @@ async fn a_month_closed_before_the_row_lock_stops_an_unconfirmed_removal(pool: P
         Err(RepositoryError::Conflict(_))
     ));
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_title_keeps_who_created_it_and_it_never_changes(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let categories = pg.categories().await;
+    let owner = pg.owner();
+    let person = pg.title(TitleKind::Payable, &categories[4], &[("2026-04-10", 1_000)]);
+    let mut changes = Changes::audited(ActionPerformed::new(
+        &owner,
+        "finance.test",
+        "test",
+        person.id(),
+    ));
+    changes.titles.push(Stored::New(person.clone()));
+    pg.save(changes).await;
+    let job = pg.title(TitleKind::Payable, &categories[4], &[("2026-04-10", 1_000)]);
+    pg.save_title(&job).await;
+
+    let author = "SELECT count(*) FROM finance.titles
+                  WHERE id = $1 AND created_by_kind = 'user' AND created_by IS NOT NULL";
+    let unknown = "SELECT count(*) FROM finance.titles
+                   WHERE id = $1 AND created_by_kind IS NULL AND created_by IS NULL";
+    assert_eq!(pg.count(author, person.id()).await, 1);
+    assert_eq!(pg.count(unknown, job.id()).await, 1);
+    assert!(
+        sqlx::query("UPDATE finance.titles SET created_by_kind = 'system' WHERE id = $1")
+            .bind(job.id())
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+}

@@ -12,7 +12,6 @@ import { Money } from "@/components/shared/formatted-values";
 import { NotAvailableState } from "@/components/shared/not-available-state";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
-import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -294,10 +293,6 @@ function PositionView({
                 canMark={access.canMark}
                 onUnmark={openUnmark}
               />
-              <p className="text-sm text-muted-foreground print:hidden">
-                {t.markHelp}{" "}
-                {access.canReadTitles ? <TextLink href={t.payablesPath}>{t.goToPayables}</TextLink> : null}
-              </p>
             </PositionSection>
             <PositionSection
               id="contas-a-receber"
