@@ -47,7 +47,7 @@ export const BROKER_TEXTS = {
   shown: "Campos do corretor mostrados",
   hidden: "Campos do corretor ocultos",
   leaves: "O corretor sai deste contrato ao salvar.",
-  beforePayment: "Enquanto a conta do corretor não tem pagamento, a mudança vale para todas as comissões do contrato.",
+  beforePayment: "Enquanto a conta do corretor não tem pagamento, você escolhe ao salvar se a mudança vale para as comissões que já existem.",
   afterPayment:
     "A comissão deste corretor já tem pagamento. Mudar o corretor, o valor ou a data não altera o que já foi ganho nem pago: vale para as entregas daqui em diante.",
   unknownPayment:

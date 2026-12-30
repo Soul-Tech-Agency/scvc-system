@@ -192,7 +192,7 @@ describe("ContractEditPage, the broker", () => {
     renderPage(<ContractEditPage id="c" />);
     expect(
       await screen.findByText(
-        "Enquanto a conta do corretor não tem pagamento, a mudança vale para todas as comissões do contrato.",
+        "Enquanto a conta do corretor não tem pagamento, você escolhe ao salvar se a mudança vale para as comissões que já existem.",
       ),
     ).toBeInTheDocument();
     const rate = screen.getByRole("textbox", { name: /Comissão por saca/ });
@@ -200,7 +200,11 @@ describe("ContractEditPage, the broker", () => {
     await userEvent.clear(rate);
     await userEvent.type(rate, "12");
     await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await waitFor(() => expect(patches).toEqual([{ brokerage: { rate: { kind: "per_sack", value: 12 } } }]));
+    await userEvent.click(await screen.findByRole("radio", { name: "Também para as antigas ainda não pagas" }));
+    await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+    await waitFor(() =>
+      expect(patches).toEqual([{ brokerage: { rate: { kind: "per_sack", value: 12 }, applies_to: "unpaid" } }]),
+    );
   });
 
   it("says no other broker can be added when taking it off a contract that started", async () => {
