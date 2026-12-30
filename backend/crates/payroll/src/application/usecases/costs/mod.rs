@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use chrono::NaiveDate;
-use shared_kernel::{Actor, UseCaseError};
+use shared_kernel::{Actor, DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::employee_directory::EmployeeDirectory;
@@ -31,10 +31,11 @@ pub struct CostRow {
     pub pending: bool,
 }
 
+/// `people` are the persons with a cost here: a person hired twice in the month is one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CenterCost {
     pub amount: i64,
-    pub employees: i64,
+    pub people: usize,
     pub pending: bool,
 }
 
@@ -43,6 +44,18 @@ pub struct MonthCosts {
     pub estimated: bool,
     pub employees: Vec<CostRow>,
     pub centers: BTreeMap<Uuid, CenterCost>,
+    partners: BTreeMap<Uuid, BTreeSet<Uuid>>,
+}
+
+/// The employer cost of one talhão in one month, of everyone together. With `single_person`,
+/// `amount` is one person's pay: whoever shows it needs `payroll:read` for it. It has no `Debug`
+/// so that it never reaches a log.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct FieldCost {
+    pub field_id: Uuid,
+    pub month: NaiveDate,
+    pub amount: i64,
+    pub single_person: bool,
 }
 
 pub struct GetEmployerCostsRequest {
@@ -139,8 +152,12 @@ impl EmployerCostsUseCase {
             .map(|employee| (employee.id, employee.cost_center_id))
             .collect();
         let mut by_center: BTreeMap<Uuid, CenterCost> = BTreeMap::new();
+        let mut partners: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
         let mut rows = Vec::with_capacity(costs.len());
         for cost in costs {
+            let partner_id = month
+                .get(&cost.employee_id)
+                .map_or(Uuid::nil(), |figures| figures.partner_id);
             let field = fields
                 .get(&cost.employee_id)
                 .copied()
@@ -150,16 +167,19 @@ impl EmployerCostsUseCase {
             for (center, amount) in allocate(cost.cost, &split.split) {
                 let entry = by_center.entry(center).or_default();
                 entry.amount += amount;
-                entry.employees += 1;
                 entry.pending |= split.pending;
+                if amount != 0 {
+                    partners.entry(center).or_default().insert(partner_id);
+                }
             }
             rows.push(CostRow {
-                partner_id: month
-                    .get(&cost.employee_id)
-                    .map_or(Uuid::nil(), |figures| figures.partner_id),
+                partner_id,
                 pending: split.pending,
                 cost,
             });
+        }
+        for (center, partners) in &partners {
+            by_center.entry(*center).or_default().people = partners.len();
         }
         Ok(MonthCosts {
             competence,
@@ -170,7 +190,57 @@ impl EmployerCostsUseCase {
                     .is_some_and(|group| group.actual.employer_previdenciario.is_none()),
             employees: rows,
             centers: by_center,
+            partners,
         })
+    }
+
+    pub(crate) async fn by_field(
+        &self,
+        company_id: Uuid,
+        from: Competence,
+        to: Competence,
+    ) -> Result<Vec<FieldCost>, UseCaseError> {
+        if to < from {
+            return Err(DomainError::Invalid {
+                field: "to",
+                message: "O mês final não pode ser antes do inicial.".to_string(),
+            }
+            .into());
+        }
+        let fields: BTreeMap<Uuid, Uuid> = self
+            .sources
+            .cost_centers
+            .list_with_removed(company_id)
+            .await?
+            .iter()
+            .filter_map(|center| Some((center.id(), center.field_id()?)))
+            .collect();
+        let mut found = Vec::new();
+        let mut next = (!fields.is_empty()).then_some(from);
+        while let Some(competence) = next.filter(|competence| *competence <= to) {
+            let costs = self.month(company_id, competence).await?;
+            let mut month: BTreeMap<Uuid, (i64, BTreeSet<Uuid>)> = BTreeMap::new();
+            for (center, partners) in &costs.partners {
+                let Some(field_id) = fields.get(center) else {
+                    continue;
+                };
+                let (amount, people) = month.entry(*field_id).or_default();
+                *amount += costs.centers.get(center).map_or(0, |cost| cost.amount);
+                people.extend(partners);
+            }
+            found.extend(
+                month
+                    .into_iter()
+                    .map(|(field_id, (amount, people))| FieldCost {
+                        field_id,
+                        month: competence.first_day(),
+                        amount,
+                        single_person: people.len() == 1,
+                    }),
+            );
+            next = competence.next();
+        }
+        Ok(found)
     }
 
     pub async fn employees(
@@ -193,6 +263,7 @@ impl EmployerCostsUseCase {
         let mut costs = self.month(actor.company_id(), competence).await?;
         if !actor.has(PAYROLL_READ) {
             costs.employees.clear();
+            costs.partners.clear();
         }
         Ok(costs)
     }
