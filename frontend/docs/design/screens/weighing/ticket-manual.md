@@ -128,7 +128,7 @@ The reason's text and the plates are personal fields: they are on this page only
 |---|---|
 | O ticket | "Número" (M-12), "Sentido", "1ª pesagem", "2ª pesagem" (when the 1ª was left empty it shows the same time as the 2ª, as the API stores it); the plates are in "Transporte" as in `ticket-scale-status.md` |
 | Pesos | as today (bruto, tara, líquido, descontos "0 kg", final, the badge "Peso do estoque"). The "Sacas" column follows the product's category |
-| Descontos | absent in S1 (a manual ticket has none until S2) |
+| Descontos | as today, with the five fixed kinds; "Medido" is always empty |
 | Produto e participantes | columns "Papel" and "No sistema" only: the product's and the partner's names as links (`/estoque/produtos/{id}`, `/parceiros/{id}`, with the read permissions), "Estoque da companhia" for the producer's own stock, "Parceiro removido" / "Produto removido" in `text-muted-foreground` when the record is gone; no "Sem vínculo" and no action column. The hidden `caption` stays "Produto e participantes do ticket" |
 
 ### Dialogs
@@ -160,7 +160,7 @@ A manual ticket is corrected with the same page, the same reason, the same "Corr
 | Produtor | `PartnerCombobox` with "Estoque da companhia" first; required; locked in the stock |
 | Cliente | `PartnerCombobox`, clearable; locked in the stock |
 | Transportadora, Motorista, Cerealista | `PartnerCombobox`, clearable; free always |
-| Descontos | **section absent** in S1 (S2) |
+| Descontos | the five percentages of `ticket-manual-form.md`, under the weights, on an Entrada only; locked with the weights while the ticket is in the stock, as one value ("Umidade 4%, Impureza 1%"). Changing a weight shows the new kilograms at once. A ticket changed to Saída loses its discounts, and the summary says so |
 | Pesagem avulsa | **absent** (AC-11) |
 
 The pickers never say "código", "Sem vínculo", or "Vincular": they pick records (6.12), and the placeholders are "Escolha o produto", "Escolha o produtor", "Escolha o cliente", "Escolha a transportadora", "Escolha o motorista", "Escolha a cerealista". Without `product:read` or `partner:read` the picker is replaced by the current value and "Você não tem permissão para ver os produtos." (or "os parceiros."), as 6.12 says. The names in the summary of "O que vai mudar" are the registry's: "Produtor: de João da Silva para Magno." (no "código"). The field registry of `ticket.md` gains `source_document` = "Nº do documento de origem".
@@ -201,4 +201,4 @@ Not a screen: AC-19 (other modules read it as a ticket), AC-20 (audit), AC-21 (e
 
 - Q-A1 (ADR 0049): whether the closed-safra refusal also holds on a correction and on a person's repost. Q-M6: whether the no-future-date rule holds on a correction.
 - The API names of this file are the ADR's (proposed) and wait for the built contract.
-- Slices S2 (discounts: the section "Descontos" in the ticket, the correction and the form), S3 (the attachment: a block "Foto ou PDF do ticket" in "Lançamento manual" and an optional field in step 3 of the form), and S4 (the mark "Possível duplicado") add to these places and are not designed.
+- Slices S3 (the attachment: a block "Foto ou PDF do ticket" in "Lançamento manual" and an optional field in step 3 of the form), and S4 (the mark "Possível duplicado") add to these places and are not designed.

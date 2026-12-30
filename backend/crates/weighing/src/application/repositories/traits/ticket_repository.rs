@@ -18,6 +18,7 @@ use crate::enterprise::entities::ticket::{PresenceStep, Ticket};
 use crate::enterprise::value_objects::awaiting_alert::AlertReason;
 use crate::enterprise::value_objects::direction::Direction;
 use crate::enterprise::value_objects::do_not_post::CoveringExitKind;
+use crate::enterprise::value_objects::manual_discount::ManualDiscountKind;
 use crate::enterprise::value_objects::manual_ticket::{SourceDocument, manual_number};
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::period::Period;
@@ -212,6 +213,7 @@ pub struct ManualChoices {
     pub product_id: Option<Uuid>,
     pub partners: Vec<(PartnerType, Uuid)>,
     pub own_stock: bool,
+    pub discounts: Vec<ManualDiscountKind>,
 }
 
 pub struct ManualSlot<'a> {

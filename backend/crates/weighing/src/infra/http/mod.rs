@@ -428,6 +428,7 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
     ),
     components(schemas(
         manual_ticket::ManualPartnersBody,
+        manual_ticket::ManualDiscountsBody,
         manual_ticket::RegisterManualTicketBody,
         manual_ticket::DuplicateCheckBody,
         manual_ticket::DuplicateMatchData,
@@ -4684,6 +4685,65 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::OK, "{cleared}");
         assert!(cleared["data"]["manual"]["source_document"].is_null());
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_manual_ticket_takes_percentages_over_http_and_answers_the_kilograms(pool: PgPool) {
+        let api = api(&pool).await;
+        let mut body = manual_body(&api);
+        body["manual_discounts"] = json!({ "moisture": "4", "impurity": 1 });
+
+        let (status, created) = api.owner(Method::POST, "/manual-tickets", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let data = &created["data"];
+        let shown: Vec<_> = data["discounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|discount| {
+                json!([
+                    discount["external_id"],
+                    discount["name"],
+                    discount["discount_percentage"],
+                    discount["weight_kg"]
+                ])
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                json!(["moisture", "Umidade", "4", "1200"]),
+                json!(["impurity", "Impureza", "1", "300"])
+            ]
+        );
+        assert_eq!(data["final_weight_kg"], "28500");
+
+        let (_, listed) = api.owner(Method::GET, "/discount-aliases", None).await;
+        assert_eq!(listed["meta"]["total"], 0, "a manual kind is no scale code");
+
+        let uri = format!("/tickets/{}", data["id"].as_str().unwrap());
+        let correction = |discounts: Value| json!({ "reason": "Desconto errado", "manual_discounts": discounts });
+        for (discounts, status, code, field) in [
+            (
+                json!({ "burnt": "101" }),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid",
+                json!("manual_discounts.burnt"),
+            ),
+            (
+                json!({ "shrinkage": "1" }),
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                Value::Null,
+            ),
+        ] {
+            let (answered, refused) = api
+                .owner(Method::PATCH, &uri, Some(correction(discounts)))
+                .await;
+            assert_eq!(answered, status, "{refused}");
+            assert_eq!(refused["error"]["code"], code);
+            assert_eq!(refused["error"]["field"], field);
+        }
     }
 
     #[sqlx::test(migrations = false)]

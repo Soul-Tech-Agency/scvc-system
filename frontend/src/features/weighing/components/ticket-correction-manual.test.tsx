@@ -10,6 +10,7 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
 
 import { renderPage, serveTicket } from "../test/helpers";
+import { aTicketDiscount } from "../test/factories";
 import { MANUAL_TICKET_ID, aManualTicket, pick, serveRecords } from "../test/manual";
 import { TicketCorrectionPage } from "./ticket-correction-page";
 
@@ -44,7 +45,7 @@ describe("TicketCorrectionPage of a manual ticket", () => {
     serveRecords();
   });
 
-  it("shows the number and the reason as values, and has no discounts or avulsa", async () => {
+  it("shows the number, the reason and the discounts of a posted ticket as values, and no avulsa", async () => {
     serveTicket(aManualTicket());
     renderPage(<TicketCorrectionPage id={MANUAL_TICKET_ID} />);
 
@@ -52,7 +53,8 @@ describe("TicketCorrectionPage of a manual ticket", () => {
     expect(screen.queryByRole("textbox", { name: "Código do ticket" })).not.toBeInTheDocument();
     expect(screen.getByText("O número é do sistema e não muda.")).toBeInTheDocument();
     expect(screen.getByText("Lançado em 15/12/2026: Pesado em outra balança")).toBeInTheDocument();
-    expect(screen.queryByText("Descontos")).not.toBeInTheDocument();
+    expect(screen.getByText("Descontos")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Umidade" })).not.toBeInTheDocument();
     expect(screen.queryByText("Pesagem avulsa")).not.toBeInTheDocument();
   });
 
@@ -79,6 +81,36 @@ describe("TicketCorrectionPage of a manual ticket", () => {
         reason: "Produtor trocado",
       },
     ]);
+  });
+
+  it("corrects the discounts by percentage and shows the new final weight", async () => {
+    serveTicket(
+      aManualTicket({
+        stock_status: "reverted",
+        gross_weight_kg: 32_500,
+        tare_weight_kg: 14_500,
+        discounts: [
+          aTicketDiscount({ external_id: "moisture", name: "Umidade", discount_percentage: "4", weight_kg: "720" }),
+        ],
+      }),
+    );
+    const bodies = capturePatch();
+    renderPage(<TicketCorrectionPage id={MANUAL_TICKET_ID} />);
+
+    const moisture = await screen.findByRole("textbox", { name: "Umidade" });
+    expect(moisture).toHaveValue("4");
+    await userEvent.clear(moisture);
+    await userEvent.type(moisture, "2,5");
+    await userEvent.type(screen.getByRole("textbox", { name: "Avariado" }), "1");
+    expect(screen.getByText(/^Total dos descontos: 630\skg · Peso final 17\.370\skg$/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Descontos: de Umidade 4% para Umidade 2,5%, Avariado 1%."),
+    ).toBeInTheDocument();
+    await typeReason("Desconto errado");
+    await userEvent.click(screen.getByRole("button", { name: "Salvar correção" }));
+
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ manual_discounts: { moisture: "2.5", damaged: "1" }, reason: "Desconto errado" });
   });
 
   it("refuses a source document above 60 characters", async () => {

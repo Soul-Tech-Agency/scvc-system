@@ -83,7 +83,7 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 
 ## Manual ticket
 
-**Decided by the user 2026-12-15 (#132 Q-1 to Q-14 (manual)); slice S1a built (create, duplicate check, list, export, audit; see `docs/manual-tickets.md`), the correction (S1b) and discounts (S2) not yet.** Spec: `docs/product/features/manual-ticket.md` at the repository root. A ticket a person types in the system with no scale ("Ticket manual"; mark "Manual"; origin "Lançado manualmente"), with the scale ticket's structure, that goes to the stock like one. It is not a pesagem avulsa (`third_party`). How it is stored is ADR 0049 (a hidden manual scale with linked aliases, see `docs/manual-tickets.md`): every read that goes through aliases includes manual tickets.
+**Decided by the user 2026-12-15 (#132 Q-1 to Q-14 (manual)); slice S1a built (create, duplicate check, list, export, audit; see `docs/manual-tickets.md`), the correction (S1b) and the discounts (S2) built too.** Spec: `docs/product/features/manual-ticket.md` at the repository root. A ticket a person types in the system with no scale ("Ticket manual"; mark "Manual"; origin "Lançado manualmente"), with the scale ticket's structure, that goes to the stock like one. It is not a pesagem avulsa (`third_party`). How it is stored is ADR 0049 (a hidden manual scale with linked aliases, see `docs/manual-tickets.md`): every read that goes through aliases includes manual tickets.
 
 | Topic | Rule |
 |---|---|
@@ -93,7 +93,7 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 | Number | the next number of the company's own sequence, shown "M-{n}" (M-1, M-2...), never reused, never equal to a scale code because of the prefix; plus an optional "Nº do documento de origem" (the paper ticket's or the other scale's number), stored and found by the search (Q-2 (c)) |
 | Reason | required, one of "Balança fora do ar", "Pesado em outra balança", "Ticket antigo em papel", "Outro" (with a text); the text is a personal field in the audit. The attachment (photo or PDF of the paper ticket, optional) comes in a later slice (S3, with the file storage #33) (Q-4 (b)) |
 | Product and participants | chosen from the company's registries, not scale codes: a product of the company measured in kilograms, a producer that is a partner of the company or "Estoque da companhia", the other roles partners of the company (never `broker`, `employee`, `supplier`). The links are complete at once: never `AwaitingLinks`, never an awaiting-link alert |
-| Discounts (slice S2) | inbound only; each discount's kind comes from a list of discount kinds of the company for manual tickets, which users register (e.g. Umidade, Impureza), each one may be marked moisture, and then counts for `drying` and the drying and cleaning fee exactly as a scale code marked moisture; the kilograms typed with up to 3 decimals, the measured value and the percentage optional; never computed by the system (Q-6 (a)) |
+| Discounts | inbound only; the scale's five kinds, fixed: Umidade, Impureza, Ardido, Quebrado and Avariado. The person types the percentage and the system works out the kilograms with the scale tickets' calculation. Umidade counts for `drying` and the drying and cleaning fee as a scale code marked moisture (user, 2026-12-30; replaces Q-6 (a), kinds registered by users with the kilograms typed). See Discounts in `docs/manual-tickets.md` |
 | Stock | the same check and posting as a scale ticket (see `docs/stock.md`): `Requested` with `TicketStockRequested` in the creating transaction, or `Skipped` for a final weight of 0; the same answers, negative producer balance, and own-stock refusal (sobra técnica) |
 | Closed harvest | a manual ticket whose date falls in a harvest of its product with a closing in force is refused: 422 "A safra {safra} está fechada. Reabra a safra para lançar um ticket nela." (code for the Architect). When the month close (#129) exists, a manual ticket follows the same lock as the other typed dates (Q-8 (b)). The same refusal applies to a person's correction that changes its date, product, or direction, and to a person's repost (Q-20 (manual) (a), user 2026-12-16); the system's automatic reposts (the closing's sobra, the rollout's and the stock job's re-sends) are never blocked (Q-C 2026-11-04). See `docs/manual-tickets.md` |
 | Pesagem avulsa | never: the create form doesn't offer it, and a correction of a manual ticket cannot mark it (Q-10 (a)) |
@@ -106,7 +106,7 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 
 Terms (pt-BR → code, the code names for the Architect): "Ticket manual" (origin manual; a scale ticket's origin is "Balança"), "Lançado manualmente por {nome} em {data e hora}" (who created it and when), "Nº do documento de origem", "Motivo do ticket manual", "Criar ticket manual" (the permission), "Possível duplicado" (S4).
 
-**Pending (#132, do not implement until the user answers):** who registers the discount kinds of manual tickets (S2, Q-16 (manual)). The "Outro" text is at least 10 characters, one line (Q-14 (manual), answered 2026-12-15), with a technical ceiling of 10.000 (BAL-32).
+The "Outro" text is at least 10 characters, one line (Q-14 (manual), answered 2026-12-15), with a technical ceiling of 10.000 (BAL-32).
 
 ## Usecases
 

@@ -118,6 +118,35 @@ describe("ManualTicketPage", () => {
     expect(screen.queryByText(/^5\//)).not.toBeInTheDocument();
   });
 
+  it("takes the discounts of an entry by percentage and shows the kilograms and the final weight", async () => {
+    const served = serveManual();
+    renderManual(<ManualTicketPage />);
+    await fillStepOne();
+    await next("As pesagens");
+    await fillStepTwo();
+    await userEvent.type(screen.getByRole("textbox", { name: "Umidade" }), "4");
+    await userEvent.type(screen.getByRole("textbox", { name: "Impureza" }), "1");
+    expect(screen.getByRole("textbox", { name: "Umidade" })).toHaveAccessibleDescription(/^720\skg$/);
+    expect(screen.getByText(/^Total dos descontos: 900\skg · Peso final 17\.100\skg$/)).toBeInTheDocument();
+    await next("Motivo e documento");
+    await fillStepThree();
+    await next("Transporte e partes (opcional)");
+    await next("Conferir");
+
+    expect(screen.getByText("Umidade 4%, Impureza 1%")).toBeInTheDocument();
+    expect(await screen.findByText(/o estoque lança a entrada de 17\.100\skg de Soja/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar ticket" }));
+    await waitFor(() => expect(served.created).toHaveLength(1));
+    expect(served.created[0].manual_discounts).toEqual({ moisture: "4", impurity: "1" });
+  });
+
+  it("asks for no discount on an exit", async () => {
+    renderManual(<ManualTicketPage />);
+    await fillStepOne({ direction: "Saída" });
+    await next("As pesagens");
+    expect(screen.queryByRole("textbox", { name: "Umidade" })).not.toBeInTheDocument();
+  });
+
   it("registers with the review, the consequence line, and goes to the new ticket", async () => {
     const success = vi.spyOn(notify, "success").mockImplementation(() => 1);
     const served = serveManual();

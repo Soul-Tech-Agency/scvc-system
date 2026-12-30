@@ -107,4 +107,4 @@ Each topic file lists the tables of its subject.
 
 ## Pending (do not implement until defined)
 
-- Manual ticket (#132), Q-16 (manual): who registers the discount kinds of manual tickets (blocks S2).
+None.
