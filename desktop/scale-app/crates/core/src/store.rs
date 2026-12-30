@@ -199,7 +199,7 @@ fn wait_limit(now: DateTime<Utc>) -> DateTime<Utc> {
     now + chrono::Duration::hours(WAIT_LIMIT_HOURS)
 }
 
-/// Whether a stored pause still holds the queue (`WAIT_LIMIT_HOURS`).
+/// Whether a wait until `until` still holds, by the rule of `WAIT_LIMIT_HOURS`.
 pub fn waits(until: DateTime<Utc>, now: DateTime<Utc>) -> bool {
     until > now && until <= wait_limit(now)
 }
@@ -1175,8 +1175,9 @@ impl Store {
         )? as u64)
     }
 
-    /// What erasing the queue would lose: the open items, and the expired ones still listed. It
-    /// warns and never refuses: an expired ticket deleted at the scale can't be sent any more.
+    /// For the warning before the queue is erased: the open items, and the expired ones still
+    /// listed (not the refused or held ones). It never refuses: an expired ticket deleted at the
+    /// scale can't be sent any more.
     pub fn unsent(&self) -> StoreResult<u64> {
         Ok(self.conn.query_row(
             &format!(

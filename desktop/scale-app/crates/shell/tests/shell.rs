@@ -294,7 +294,7 @@ fn changing_the_scale_or_the_database_asks_first_and_resets_the_local_state() {
 }
 
 #[test]
-fn changing_the_database_says_first_how_many_tickets_were_never_sent() {
+fn changing_the_database_says_first_how_many_tickets_left_the_queue_unsent() {
     let mut store = Store::open_in_memory().unwrap();
     let secrets = MemorySecretStore::new();
     saved(&mut store, &secrets);
@@ -332,13 +332,13 @@ fn changing_the_database_says_first_how_many_tickets_were_never_sent() {
     store.housekeeping(much_later).unwrap();
     assert_eq!(
         asked(&mut store),
-        "1 ticket ainda não foi enviado ao sistema. Se você continuar, ele some da lista Com erro. Para enviar antes, clique em Voltar e use Reenviar."
+        "1 ticket saiu da fila sem ser enviado e ainda está em Com erro. Se você continuar, ele some dessa lista. Para enviar antes, clique em Voltar e use Reenviar."
     );
     wait(&mut store, "2");
     store.housekeeping(much_later).unwrap();
     assert_eq!(
         asked(&mut store),
-        "2 tickets ainda não foram enviados ao sistema. Se você continuar, eles somem da lista Com erro. Para enviar antes, clique em Voltar e use Reenviar em cada um."
+        "2 tickets saíram da fila sem ser enviados e ainda estão em Com erro. Se você continuar, eles somem dessa lista. Para enviar antes, clique em Voltar e use Reenviar em cada um."
     );
 
     f.confirmed_source_change = true;
