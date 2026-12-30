@@ -92,7 +92,6 @@ import {
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { rejectionCause, reversalRejection } from "../lib/ticket-view";
 import { settledText, useWaitedTicket } from "../lib/use-waited-ticket";
-import { REASON_MAX_LENGTH, reasonLength } from "../schemas/reason-schema";
 import {
   brasiliaParts,
   correctionSchema,
@@ -752,14 +751,12 @@ function Summary({
 }
 
 function ReasonField({ form }: { form: CorrectionForm }) {
-  const reason = useWatch({ control: form.control, name: "reason" });
   return (
     <FormField
       control={form.control}
       name="reason"
       label="Motivo da correção"
       description={REASON_HELP}
-      note={<span aria-hidden="true">{`${reasonLength(reason)}/${REASON_MAX_LENGTH}`}</span>}
       render={({ field, controlProps }) => (
         <Textarea {...controlProps} {...field} rows={3} autoComplete="off" className="max-md:text-base" />
       )}

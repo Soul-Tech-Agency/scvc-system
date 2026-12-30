@@ -102,7 +102,7 @@ A discount the scale applied to the ticket. Exists only inside a `Ticket`.
 
 Terms (pt-BR → code, the code names for the Architect): "Ticket manual" (origin manual; a scale ticket's origin is "Balança"), "Lançado manualmente por {nome} em {data e hora}" (who created it and when), "Nº do documento de origem", "Motivo do ticket manual", "Criar ticket manual" (the permission), "Possível duplicado" (S4).
 
-**Pending (#132, do not implement until the user answers):** who registers the discount kinds of manual tickets (S2, Q-16 (manual)). The "Outro" text is 10 to 200 characters, one line (Q-14 (manual), answered 2026-12-15).
+**Pending (#132, do not implement until the user answers):** who registers the discount kinds of manual tickets (S2, Q-16 (manual)). The "Outro" text is at least 10 characters, one line (Q-14 (manual), answered 2026-12-15), with a technical ceiling of 10.000 (BAL-32).
 
 ## Usecases
 
@@ -117,7 +117,7 @@ Terms (pt-BR → code, the code names for the Architect): "Ticket manual" (origi
 | repost | owner or `ticket:update` | `RepostTicketUseCase`; only for a `Rejected` or `Reverted` ticket (`DomainError::Rule` with code `ticket_not_repostable`); takes an optional `harvest_id`, which must be a harvest of the company (`HarvestCatalog`, `NotFound` otherwise); see `docs/stock.md` |
 | revert | owner or `ticket:update` | `RevertTicketUseCase`; only for a `Posted` ticket (`DomainError::Rule` with code `ticket_not_posted`); see `docs/stock.md` |
 | update | owner or `ticket:update`, users only | `UpdateTicketUseCase`; see `docs/corrections.md` |
-| remove | owner or `ticket:delete` | needs a `reason` (3 to 500 characters), kept with who and when; blocked while `Requested`, `Posted`, or `ReversalRequested` (`DomainError::Rule` with code `ticket_in_stock`) |
+| remove | owner or `ticket:delete` | needs a `reason` (at least 3 characters, technical ceiling of 10.000), kept with who and when; blocked while `Requested`, `Posted`, or `ReversalRequested` (`DomainError::Rule` with code `ticket_in_stock`) |
 | purge | nobody | always 422 `ticket_never_purged` |
 | request_stock | `System` only | `RequestTicketStockUseCase`, run every minute by `app` (see `docs/stock.md`) |
 | alert_awaiting | `System` only | `AlertAwaitingTicketsUseCase`, run every hour by `app` (see `docs/stock.md`) |

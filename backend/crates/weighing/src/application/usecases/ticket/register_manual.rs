@@ -1157,10 +1157,10 @@ mod tests {
             (
                 RegisterManualTicketRequest {
                     reason: Some("other".to_string()),
-                    reason_text: Some("a".repeat(201)),
+                    reason_text: Some("a".repeat(10_001)),
                     ..manual(&world)
                 },
-                "Use no máximo 200 caracteres.",
+                "Use no máximo 10.000 caracteres.",
             ),
             (
                 RegisterManualTicketRequest {

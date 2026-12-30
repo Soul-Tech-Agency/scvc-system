@@ -526,6 +526,10 @@ describe("TicketPage", () => {
 
     expect(await screen.findByText("Registro não encontrado")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Voltar para tickets" })).toHaveAttribute("href", "/balanca/tickets");
+    expect(screen.getByRole("link", { name: "Ver tickets removidos" })).toHaveAttribute(
+      "href",
+      "/balanca/tickets?removidos=true&periodo=todos",
+    );
   });
 
   it("is forbidden without ticket:read", () => {

@@ -46981,7 +46981,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, 10 to 200 characters, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused */
+        /** @description A ticket typed by a person, with no scale. The product and partners come from the company's registries. The producer is `partners.producer` or `own_stock: true`, never both and never neither; `broker`, `employee`, and `supplier` are not roles here (400). `first_weighing_at` absent is the second weighing's. `reason`: `scale_down`, `other_scale`, `paper_ticket`, or `other`; `reason_text` only with `other`, at least 10 characters, technical ceiling of 10.000, one line. `source_document` is optional, up to 60 characters, with at least one letter or digit. At most 5 trailer plates. From 60.000 kg of gross weight, `weight_confirmed: true` is required; above 100.000 kg it is refused */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterManualTicketBody"];
@@ -73531,7 +73531,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`, with `Retry-After: 300`: the fields that do not move the stock are applied at once and the others wait in the ticket's `scale_change` for the system or a person); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`) */
+            /** @description The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested`, or once it was posted or corrected by hand (`ticket_in_stock`, with `Retry-After: 300`: the fields that do not move the stock are applied at once and the others wait in the ticket's `scale_change` for the system or a person); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -73706,7 +73706,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No reason, or one under 3 or over 500 characters (`invalid` on `reason`); the ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
+            /** @description No reason, or one under 3 characters or over the technical ceiling of 10.000 (`invalid` on `reason`); the ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -73916,7 +73916,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, 3 to 500 characters. `confirmed_difference_kg`: the `difference_kg` of the exit in `covering-exits`, as the person saw it (a number or a string), not sent when it is zero. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one */
+        /** @description `covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, at least 3 characters, technical ceiling of 10.000. `confirmed_difference_kg`: the `difference_kg` of the exit in `covering-exits`, as the person saw it (a number or a string), not sent when it is zero. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MarkDoNotPostBody"];
@@ -74011,7 +74011,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `reason`: required, 3 to 500 characters */
+        /** @description `reason`: required, at least 3 characters, technical ceiling of 10.000 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UndoDoNotPostBody"];
@@ -74345,7 +74345,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `reason`: required, 3 to 500 characters */
+        /** @description `reason`: required, at least 3 characters, technical ceiling of 10.000 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ScaleChangeDecisionBody"];
@@ -74440,7 +74440,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `reason`: required, 3 to 500 characters */
+        /** @description `reason`: required, at least 3 characters, technical ceiling of 10.000 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ScaleChangeDecisionBody"];
@@ -74630,7 +74630,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description The deletion reason of the ticket's episode not returned: `reason` is required, one of `duplicate` (Pesagem duplicada), `wrong_producer` (Produtor errado), `wrong_product` (Produto errado), `wrong_weight_redone` (Peso errado, refeito em outro ticket), `truck_cancelled` (Caminhão desistiu ou cancelou), `test` (Teste), `other` (Outro, with `note` of 10 to 500 characters); `note` only with `other`. `redone` is set only by the system */
+        /** @description The deletion reason of the ticket's episode not returned: `reason` is required, one of `duplicate` (Pesagem duplicada), `wrong_producer` (Produtor errado), `wrong_product` (Produto errado), `wrong_weight_redone` (Peso errado, refeito em outro ticket), `truck_cancelled` (Caminhão desistiu ou cancelou), `test` (Teste), `other` (Outro, with `note` of at least 10 characters, technical ceiling of 10.000); `note` only with `other`. `redone` is set only by the system */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ScaleRemovalReasonBody"];

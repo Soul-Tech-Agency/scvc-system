@@ -371,7 +371,13 @@ function TicketDetail({ id, renderExtra }: { id: string; renderExtra?: (ticket: 
     );
   }
   if (isForbidden(ticketError)) return <ForbiddenState />;
-  if (isNotFound(ticketError)) return <NotFoundState listName="tickets" listHref={TICKETS_PATH} />;
+  if (isNotFound(ticketError)) {
+    return (
+      <NotFoundState listName="tickets" listHref={TICKETS_PATH}>
+        <TextLink href={`${TICKETS_PATH}?removidos=true&periodo=todos`}>Ver tickets removidos</TextLink>
+      </NotFoundState>
+    );
+  }
   if (!data) {
     return (
       <div className="mx-auto w-full max-w-3xl">

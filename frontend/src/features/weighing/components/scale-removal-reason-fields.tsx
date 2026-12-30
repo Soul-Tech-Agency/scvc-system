@@ -14,10 +14,8 @@ import { oldRedoOf, redosOf } from "../api/scale-changes";
 import type { ScaleRemoval } from "../api/scale-removals";
 import type { Ticket } from "../api/tickets";
 import { DELETION_REASONS, deletionReasonLabel } from "../lib/scale-removal";
-import { reasonLength } from "../schemas/reason-schema";
 import { TicketCombobox } from "./ticket-combobox";
 import {
-  NOTE_MAX_LENGTH,
   SCALE_REMOVAL_REASON_MESSAGES,
   scaleRemovalReasonSchema,
   type ScaleRemovalReasonFormInput,
@@ -90,7 +88,6 @@ export function ScaleRemovalReasonFields({
   const reasonId = `${id}-reason`;
   const noteId = `${id}-note`;
   const reason = useWatch({ control: form.control, name: "reason" });
-  const note = useWatch({ control: form.control, name: "note" }) ?? "";
   const reasonError = form.formState.errors.reason?.message;
   const noteError = form.formState.errors.note?.message;
   const redoError = form.formState.errors.redo_ticket_id?.message;
@@ -101,7 +98,6 @@ export function ScaleRemovalReasonFields({
   const suggested =
     ticket !== undefined &&
     redosOf(ticket).some((redo) => redo.role === "old" && redo.status === "suggested" && redo.other_ticket_id === chosen);
-  const noteLength = reasonLength(note);
 
   return (
     <div className="flex flex-col gap-4">
@@ -189,18 +185,11 @@ export function ScaleRemovalReasonFields({
             {...form.register("note")}
             id={noteId}
             rows={3}
-            maxLength={NOTE_MAX_LENGTH}
             autoComplete="off"
             aria-invalid={noteError ? true : undefined}
-            aria-describedby={`${noteId}-count${noteError ? ` ${noteId}-error` : ""}`}
+            aria-describedby={noteError ? `${noteId}-error` : undefined}
             className="min-h-11 max-md:text-base"
           />
-          <p className="text-right text-sm text-muted-foreground tabular-nums">
-            <span aria-hidden="true">{`${noteLength}/${NOTE_MAX_LENGTH}`}</span>
-            <span id={`${noteId}-count`} aria-live="off" className="sr-only">
-              {`${noteLength} de ${NOTE_MAX_LENGTH} caracteres`}
-            </span>
-          </p>
           {noteError ? <FieldErrorMessage id={`${noteId}-error`} message={noteError} /> : null}
         </Field>
       ) : null}

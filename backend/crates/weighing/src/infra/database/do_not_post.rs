@@ -91,11 +91,30 @@ pub(super) async fn possible_duplicates(
                 OR (s.kind <> os.kind AND k.not_posted_at IS NULL
                     AND k.stock_status NOT IN ('skipped', 'posted', 'reversal_requested')
                     AND ok.stock_status IN ('requested', 'posted', 'reversal_requested')
-                    AND k.posted_anyway_for IS DISTINCT FROM compared.load_key))
+                    AND k.posted_anyway_for IS DISTINCT FROM compared.load_key
+                    AND (s.kind <> 'scale'
+                         OR (SELECT count(*) FILTER (WHERE rs.kind = 'scale'
+                                     AND r.deleted_at IS NOT NULL AND rk.stock_status = 'rejected'
+                                     AND rk.stock_rejection = $3)
+                                    < count(*) FILTER (WHERE rs.kind <> 'scale'
+                                     AND r.deleted_at IS NULL
+                                     AND rk.stock_status
+                                         IN ('requested', 'posted', 'reversal_requested'))
+                             FROM weighing.tickets r
+                             JOIN weighing.ticket_stock rk ON rk.ticket_id = r.id
+                             JOIN weighing.scales rs ON rs.id = r.scale_id
+                             WHERE r.company_id = t.company_id AND r.direction = t.direction
+                               AND r.tractor_plate = t.tractor_plate
+                               AND r.second_weighing_at
+                                   >= (bounds.starts_at AT TIME ZONE 'America/Sao_Paulo')
+                               AND r.second_weighing_at
+                                   < ((bounds.starts_at + interval '1 day')
+                                      AT TIME ZONE 'America/Sao_Paulo')))))
          ORDER BY t.id, o.second_weighing_at, o.id",
     )
     .bind(company_id)
     .bind(ticket_ids)
+    .bind(POSSIBLE_DUPLICATE)
     .fetch_all(conn)
     .await?;
     Ok(rows

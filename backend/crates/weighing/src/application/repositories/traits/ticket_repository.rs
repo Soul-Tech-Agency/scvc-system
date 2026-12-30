@@ -489,7 +489,8 @@ pub trait TicketRepository: Send + Sync {
     /// of `ticket_ids`. Between scale tickets: for one not marked "Não lançar", the
     /// marked ones; for a marked one, those posted or on their way. Between a scale
     /// ticket and a manual one: for one out of the stock, those of the other origin
-    /// posted or on their way. A person's posting anyway for that key ends the
+    /// posted or on their way, until as many scale tickets that waited beside them
+    /// were removed as there are manual ones. A person's posting anyway for that key ends the
     /// comparison. Read each time, never stored.
     async fn possible_duplicates(
         &self,

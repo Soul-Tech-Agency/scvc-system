@@ -56,7 +56,7 @@ describe("Scale deletions, QA checks", () => {
     expect(await seriousAxeViolations(document.body, { modalOpen: true })).toEqual([]);
   });
 
-  it("offers the seven reasons and asks 10 to 500 characters for Outro", async () => {
+  it("offers the seven reasons and asks at least 10 characters for Outro, with no limit shown", async () => {
     serveSummary();
     serveScales([aScale()]);
     serveTickets(() => [linkedTicket()]);
@@ -80,8 +80,8 @@ describe("Scale deletions, QA checks", () => {
     await userEvent.type(note, "curto");
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar motivo" }));
     expect(await within(dialog).findByText("Descreva o motivo com pelo menos 10 caracteres.")).toBeInTheDocument();
-    expect(note).toHaveAttribute("maxlength", "500");
-    expect(within(dialog).getByText("5/500")).toBeInTheDocument();
+    expect(note).not.toHaveAttribute("maxlength");
+    expect(within(dialog).queryByText(/^5\//)).not.toBeInTheDocument();
   });
 
   it("writes the tab, the Mostrar view and the scale to the address and sends scale_id", async () => {

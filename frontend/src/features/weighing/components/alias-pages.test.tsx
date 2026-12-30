@@ -20,6 +20,7 @@ import {
   serveParticipantAliases,
   serveProductAliases,
   serveScales,
+  serveTickets,
 } from "../test/helpers";
 import { CodesRedirect } from "./codes-redirect";
 import { DiscountAliasesPage } from "./discount-aliases-page";
@@ -233,6 +234,7 @@ describe("ProductAliasesPage", () => {
         }),
       ),
     );
+    serveTickets(() => []);
     renderPage(<ProductAliasesPage />, { searchParams: "?vinculado=true" });
 
     await userEvent.click(await screen.findByRole("button", { name: "Trocar vínculo do código 3, MILHO EM GRAO" }));

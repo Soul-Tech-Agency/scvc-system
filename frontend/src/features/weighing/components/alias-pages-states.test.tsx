@@ -20,6 +20,7 @@ import {
   serveParticipantAliases,
   serveProductAliases,
   serveScales,
+  serveTickets,
 } from "../test/helpers";
 import { DiscountAliasesPage } from "./discount-aliases-page";
 import { ParticipantAliasesPage } from "./participant-aliases-page";
@@ -336,6 +337,7 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("toasts 'Vínculo trocado.' when a linked code is changed, and sends the new partner only", async () => {
+    serveTickets(() => []);
     serveParticipantAliases([own]);
     const success = vi.spyOn(notify, "success");
     const bodies: unknown[] = [];

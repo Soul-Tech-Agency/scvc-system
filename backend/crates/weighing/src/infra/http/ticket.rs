@@ -1672,7 +1672,7 @@ fn catch_up_id(actor: &Actor, headers: &HeaderMap) -> Result<Option<String>, Reg
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such scale in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`, with `Retry-After: 300`: the fields that do not move the stock are applied at once and the others wait in the ticket's `scale_change` for the system or a person); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`)", body = ErrorBody),
+        (status = 409, description = "The ticket was removed (`ticket_conflict`); a resend that changes a field that moves the stock while the ticket is `requested`, `posted`, or `reversal_requested`, or once it was posted or corrected by hand (`ticket_in_stock`, with `Retry-After: 300`: the fields that do not move the stock are applied at once and the others wait in the ticket's `scale_change` for the system or a person); an `event_id` the scale already applied, sent with other data (`event_id_reused`); or a write at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places, or `event_id` blank, with a control character, or above 200 characters), also on a resend, which then changes nothing", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -1956,7 +1956,7 @@ pub async fn update(
         (status = 403, description = "Missing `ticket:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "No reason, or one under 3 or over 500 characters (`invalid` on `reason`); the ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
+        (status = 422, description = "No reason, or one under 3 characters or over the technical ceiling of 10.000 (`invalid` on `reason`); the ticket is in the stock: `requested`, `posted`, or `reversal_requested` (`ticket_in_stock`); a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -2116,7 +2116,7 @@ pub async fn covering_exits(
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = MarkDoNotPostBody,
-        description = "`covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, 3 to 500 characters. `confirmed_difference_kg`: the `difference_kg` of the exit in `covering-exits`, as the person saw it (a number or a string), not sent when it is zero. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one"
+        description = "`covered_by` and `covered_by_id`: the exit typed by hand this load left in, one of `covering-exits`. `reason`: required, at least 3 characters, technical ceiling of 10.000. `confirmed_difference_kg`: the `difference_kg` of the exit in `covering-exits`, as the person saw it (a number or a string), not sent when it is zero. `moved_from_ticket_id`: the ticket of the same load deleted at the scale whose exit moves to this one"
     ),
     responses(
         (status = 200, description = "The ticket marked \"Não lançar\": `skipped`, with `do_not_post`. It never goes to the stock while marked, and the exit can't be reversed", body = TicketBody),
@@ -2165,7 +2165,7 @@ pub async fn mark_do_not_post(
     tag = "weighing",
     security(("session" = [])),
     params(("id" = Uuid, Path, description = "The ticket's id")),
-    request_body(content = UndoDoNotPostBody, description = "`reason`: required, 3 to 500 characters"),
+    request_body(content = UndoDoNotPostBody, description = "`reason`: required, at least 3 characters, technical ceiling of 10.000"),
     responses(
         (status = 200, description = "The ticket without the mark, sent through the stock check at once: `requested`, `awaiting_links`, or `rejected` with `possible_duplicate`; one deleted at the scale goes nowhere until it returns (`awaiting_links`)", body = TicketBody),
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
@@ -2326,7 +2326,7 @@ pub struct ScaleRemovalReasonBody {
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = ScaleRemovalReasonBody,
-        description = "The deletion reason of the ticket's episode not returned: `reason` is required, one of `duplicate` (Pesagem duplicada), `wrong_producer` (Produtor errado), `wrong_product` (Produto errado), `wrong_weight_redone` (Peso errado, refeito em outro ticket), `truck_cancelled` (Caminhão desistiu ou cancelou), `test` (Teste), `other` (Outro, with `note` of 10 to 500 characters); `note` only with `other`. `redone` is set only by the system"
+        description = "The deletion reason of the ticket's episode not returned: `reason` is required, one of `duplicate` (Pesagem duplicada), `wrong_producer` (Produtor errado), `wrong_product` (Produto errado), `wrong_weight_redone` (Peso errado, refeito em outro ticket), `truck_cancelled` (Caminhão desistiu ou cancelou), `test` (Teste), `other` (Outro, with `note` of at least 10 characters, technical ceiling of 10.000); `note` only with `other`. `redone` is set only by the system"
     ),
     responses(
         (status = 200, description = "The ticket with its deletion reason set or changed (who and when in `scale_removal`); the same reason again changes nothing. Allowed in every state but `returned`", body = TicketBody),
@@ -2380,7 +2380,7 @@ pub struct ScaleChangeDecisionBody {
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = ScaleChangeDecisionBody,
-        description = "`reason`: required, 3 to 500 characters"
+        description = "`reason`: required, at least 3 characters, technical ceiling of 10.000"
     ),
     responses(
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
@@ -2425,7 +2425,7 @@ pub async fn apply_scale_change(
     params(("id" = Uuid, Path, description = "The ticket's id")),
     request_body(
         content = ScaleChangeDecisionBody,
-        description = "`reason`: required, 3 to 500 characters"
+        description = "`reason`: required, at least 3 characters, technical ceiling of 10.000"
     ),
     responses(
         (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),

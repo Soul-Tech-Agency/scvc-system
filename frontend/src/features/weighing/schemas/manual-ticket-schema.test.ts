@@ -80,7 +80,7 @@ describe("manualTicketIssues", () => {
   it("checks the text of Outro", () => {
     expect(reasonTextIssue("  ")).toBe("Explique o motivo.");
     expect(reasonTextIssue("curto")).toBe("Use pelo menos 10 caracteres.");
-    expect(reasonTextIssue("a".repeat(201))).toBe("Use no máximo 200 caracteres.");
+    expect(reasonTextIssue("a".repeat(10_001))).toBe("Use no máximo 10.000 caracteres.");
     expect(reasonTextIssue("balança\u0007 quebrada")).toBe(
       "O motivo não pode ter quebra de linha nem caracteres de controle.",
     );

@@ -4662,9 +4662,7 @@ mod resend_tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_resend_matching_no_version_updates_the_ticket_until_it_is_in_the_stock(
-        pool: PgPool,
-    ) {
+    async fn a_resend_matching_no_version_waits_on_a_ticket_corrected_by_hand(pool: PgPool) {
         let pg = PgWorld::new(pool.clone()).await;
         let first = pg.import(pg.request()).await;
         pg.link().await;
@@ -4747,28 +4745,35 @@ mod resend_tests {
         .await
         .unwrap();
 
-        let (updated, created) = send(&pg, half()).await.unwrap();
-
-        assert!(!created);
+        let waits = async || {
+            matches!(
+                send(&pg, half()).await,
+                Err(UseCaseError::Conflict {
+                    code: "ticket_in_stock",
+                    ..
+                })
+            )
+        };
+        assert!(waits().await);
         let stored = pg.stored(first.id()).await;
-        assert_eq!(stored, updated.with_next_version());
         assert_eq!(stored.scale_code(), "48299");
         assert_eq!(stored.tractor_plate().unwrap().as_str(), "ABC1D23");
-        assert_eq!(stored.discounts()[0].weight_kg(), Decimal::from(540));
+        assert_eq!(stored.discounts()[0].weight_kg(), Decimal::from(450));
+        assert!(stored.pending_scale_change().is_some());
         assert_eq!(stored.stock().status(), StockStatus::Rejected);
         let corrections = stored.corrections();
         assert_eq!(corrections.len(), 2);
         assert!(corrections[0].user_id().is_some());
         assert_eq!(corrections[1].user_id(), None);
         assert_eq!(corrections[1].reason(), "Corrigido pela balança");
-        assert_eq!(send(&pg, half()).await.unwrap(), (stored.clone(), false));
+        assert!(waits().await);
         assert_eq!(pg.stored(first.id()).await, stored);
         assert_eq!(
             published::<TicketStockRequested>(&pool).await.len(),
             requested
         );
         assert_eq!(actions(&pool, "weighing.ticket.register").await.len(), 1);
-        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 2);
+        assert_eq!(actions(&pool, "weighing.ticket.update").await.len(), 1);
     }
 
     #[sqlx::test(migrations = false)]

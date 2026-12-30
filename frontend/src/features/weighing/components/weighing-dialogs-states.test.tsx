@@ -51,7 +51,7 @@ describe("ThirdPartyDialog states", () => {
     );
     expect(reason).toHaveAccessibleDescription("Fica registrado com o seu nome, a data e o que mudou.");
     expect(reason).toHaveAttribute("rows", "3");
-    expect(within(dialog).getByText("0/500")).toHaveAttribute("aria-hidden", "true");
+    expect(dialog).not.toHaveTextContent("/500");
     expect(within(dialog).getByRole("status")).toHaveTextContent("Ao salvar, o ticket fica «Fora do estoque».");
   });
 

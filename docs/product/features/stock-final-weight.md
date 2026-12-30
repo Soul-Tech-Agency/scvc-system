@@ -63,7 +63,7 @@ The user (2026-10-25): a ticket may be corrected by hand, but he prefers to corr
 | Unchanged | a resend identical to a version the scale already sent (the first or the last) or to the ticket as it is now answers 200 with the ticket and changes nothing, so a hand correction is not undone by the scale repeating a version it sent; a resend of a removed ticket stays 409 `ticket_conflict` | follows |
 | A ticket in the stock | `Requested`, `Posted`, or `ReversalRequested`: the resend is refused with a new 409 `ticket_in_stock`; a user undoes the posting first. An automatic undo, update, and repost may come later: an idea, not a rule | the user (B) |
 | The mark | a resend that changes the ticket adds an entry to its history, "Corrigido pela balança", with the fields changed (no user); the ticket shows "Corrigido" | the user (A) |
-| Corrected by hand, then resent | the scale wins when the resend matches neither the first sending, the last one, nor the ticket as it is now; the user's correction stays in the history | the user |
+| Corrected by hand, then resent | *(Replaced 2026-12-29, BAL-33: a change that moves the stock waits for "Aceitar".)* the scale wins when the resend matches neither the first sending, the last one, nor the ticket as it is now; the user's correction stays in the history | the user |
 | `third_party` | a resend that changes it follows the same rule | the user |
 
 ### User stories

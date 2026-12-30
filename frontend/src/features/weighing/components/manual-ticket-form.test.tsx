@@ -101,7 +101,7 @@ describe("ManualTicketPage", () => {
     expect(screen.getByText("O peso líquido fica em 0 kg: o ticket não vai para o estoque.")).toBeInTheDocument();
   });
 
-  it("asks for the text of Outro, with 10 to 200 characters on one line", async () => {
+  it("asks for the text of Outro, with at least 10 characters on one line and no counter", async () => {
     renderManual(<ManualTicketPage />);
     await fillStepOne();
     await next("As pesagens");
@@ -115,7 +115,7 @@ describe("ManualTicketPage", () => {
     await userEvent.type(text, "curto");
     await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
     expect(await screen.findByText("Use pelo menos 10 caracteres.")).toBeInTheDocument();
-    expect(screen.getByText("5/200")).toBeInTheDocument();
+    expect(screen.queryByText(/^5\//)).not.toBeInTheDocument();
   });
 
   it("registers with the review, the consequence line, and goes to the new ticket", async () => {

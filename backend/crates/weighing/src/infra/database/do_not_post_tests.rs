@@ -179,7 +179,15 @@ async fn a_mark_is_whole_and_only_on_a_ticket_out_of_the_stock(pool: PgPool) {
     let mut conn = pool.acquire().await.unwrap();
     assert!(mark(&mut conn, &ticket, "movement", Uuid::now_v7()).await);
 
+    sqlx::query("UPDATE weighing.ticket_stock SET not_posted_reason = repeat('a', 10000)")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
     for (change, constraint) in [
+        (
+            "UPDATE weighing.ticket_stock SET not_posted_reason = repeat('a', 10001)",
+            "ticket_stock_not_posted_reason_check",
+        ),
         (
             "UPDATE weighing.ticket_stock SET covered_by_id = NULL",
             "ticket_stock_not_posted_check",

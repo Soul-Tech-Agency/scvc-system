@@ -521,6 +521,42 @@ async fn removing_the_other_ticket_of_the_truck_lets_the_waiting_one_go(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
+async fn once_the_weighed_twin_is_removed_the_next_trips_of_the_truck_go_to_the_stock(
+    pool: PgPool,
+) {
+    let pg = with_linked_codes(&pool).await;
+    create(&pg, manual(&pg)).await;
+    let trip = |external_id: &str| RegisterTicketRequest {
+        external_id: external_id.to_string(),
+        ..another(&pg)
+    };
+    let twin = pg.import(trip("9002")).await;
+    let second = pg.import(trip("9003")).await;
+    assert_waits(&twin);
+    assert_waits(&second);
+    sqlx::query("UPDATE weighing.tickets SET deleted_at = now() WHERE id = $1")
+        .bind(twin.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let third = pg.import(trip("9004")).await;
+    let second = repost(&pg, second.id(), false).await.unwrap();
+
+    assert_eq!(third.stock().status(), StockStatus::Requested);
+    assert_eq!(second.stock().status(), StockStatus::Requested);
+    sqlx::query(
+        "UPDATE weighing.ticket_stock SET stock_rejection = 'insufficient_stock'
+         WHERE ticket_id = $1",
+    )
+    .bind(twin.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_waits(&pg.import(trip("9005")).await);
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_typed_ticket_without_a_plate_of_another_day_or_company_holds_nothing(pool: PgPool) {
     let elsewhere = with_linked_codes(&pool).await;
     create(&elsewhere, manual(&elsewhere)).await;

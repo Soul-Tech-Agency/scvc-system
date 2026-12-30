@@ -829,15 +829,25 @@ impl TicketRepository for FakeStore {
         company_id: Uuid,
         ticket_ids: &[Uuid],
     ) -> Result<Vec<PossibleDuplicate>, RepositoryError> {
-        let compared: Vec<Ticket> = self
+        let (removed, compared): (Vec<Ticket>, Vec<Ticket>) = self
             .tickets()
             .into_iter()
-            .filter(|ticket| {
-                ticket.company_id() == company_id
-                    && !ticket.is_removed()
-                    && ticket.load_key().is_some()
-            })
-            .collect();
+            .filter(|ticket| ticket.company_id() == company_id && ticket.load_key().is_some())
+            .partition(Ticket::is_removed);
+        let matched = |ticket: &Ticket| {
+            let same_load = |other: &&Ticket| other.load_key() == ticket.load_key();
+            let duplicates = removed
+                .iter()
+                .filter(same_load)
+                .filter(|other| other.manual().is_none() && other.waits_as_possible_duplicate())
+                .count();
+            let typed = compared
+                .iter()
+                .filter(same_load)
+                .filter(|other| other.manual().is_some() && other.stock().status().in_stock())
+                .count();
+            ticket.manual().is_none() && duplicates >= typed
+        };
         let dismissed =
             |ticket: &Ticket| ticket.stock().posted_anyway_for() == ticket.load_key().as_deref();
         Ok(compared
@@ -861,7 +871,8 @@ impl TicketRepository for FakeStore {
                                         | StockStatus::Posted
                                         | StockStatus::ReversalRequested
                                 ) && other.stock().status().in_stock()
-                                    && !dismissed(ticket);
+                                    && !dismissed(ticket)
+                                    && !matched(ticket);
                             }
                         }
                         let (unmarked, wanted) = if ticket.stock().do_not_post() {

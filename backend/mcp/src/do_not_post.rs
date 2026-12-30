@@ -215,22 +215,27 @@ fn undone(ticket: &Value) -> Enriched {
     }
 }
 
-/// The repost of a ticket held beside a marked one waits for the person's answer. `post_anyway`
+/// The repost of a ticket held beside a marked one, or beside a typed or weighed twin already in
+/// the stock, waits for the person's answer. `post_anyway`
 /// is dropped when there was no warning to show.
 pub fn reposted(ticket: Option<&Value>, body: &Value) -> Enriched {
     let warnings: Vec<String> = ticket
         .and_then(|ticket| ticket["possible_duplicates"].as_array())
         .into_iter()
         .flatten()
-        .filter(|other| other["do_not_post"] == true)
         .map(|other| {
+            let held = if other["do_not_post"] == true {
+                "marcado «Não lançar»"
+            } else {
+                "do mesmo caminhão e dia, já no estoque"
+            };
             let removed = if other["removed_at_scale"] == true {
                 " e excluído na balança"
             } else {
                 ""
             };
             format!(
-                "Possível duplicado do ticket {}, marcado «Não lançar»{removed}.",
+                "Possível duplicado do ticket {}, {held}{removed}.",
                 shown_name(&other["scale_code"]).unwrap_or_else(|| "sem código".to_owned())
             )
         })

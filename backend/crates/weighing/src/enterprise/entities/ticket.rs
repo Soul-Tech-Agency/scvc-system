@@ -258,7 +258,7 @@ impl TicketCorrection {
         Ok(Self {
             corrected_at,
             user_id,
-            reason: Reason::new(reason)?.as_str().to_string(),
+            reason: Reason::stored(reason)?.as_str().to_string(),
             fields,
             source: CorrectionSource::restore(None, user_id.is_some())?,
             changes: None,
@@ -956,6 +956,12 @@ impl Ticket {
         self.corrections
             .iter()
             .any(|correction| correction.source.marks_corrected())
+    }
+
+    fn corrected_by_hand(&self) -> bool {
+        self.corrections
+            .iter()
+            .any(|correction| correction.source == CorrectionSource::User)
     }
 
     pub fn scale_changes(&self) -> &[ScaleChange] {
@@ -2040,8 +2046,9 @@ impl Ticket {
         self.resend_at(fingerprint, changes, Utc::now())
     }
 
-    /// A version that moves the stock waits for a person when the ticket was ever posted, when
-    /// another change is waiting, or when it marks or unmarks "pesagem avulsa".
+    /// A version that moves the stock waits for a person when the ticket was ever posted or
+    /// corrected by hand, when another change is waiting, or when it marks or unmarks "pesagem
+    /// avulsa".
     pub fn resend_at(
         &mut self,
         fingerprint: &str,
@@ -2051,6 +2058,7 @@ impl Ticket {
         let edited = self.edit(changes)?;
         if edited.moves
             && (self.was_ever_posted()
+                || self.corrected_by_hand()
                 || self.pending_scale_change().is_some()
                 || edited.next.third_party != self.third_party)
         {
