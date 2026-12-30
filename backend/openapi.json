@@ -100470,6 +100470,7 @@
           "rows",
           "totals",
           "applications_total",
+          "interest_total",
           "used_outside_fields",
           "general_expenses",
           "payroll_hidden"
@@ -100498,6 +100499,12 @@
           "harvest_name": {
             "type": "string",
             "example": "Soja 2025/26"
+          },
+          "interest_total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The interest and fines paid on the plantios' expenses. In no other figure.",
+            "example": 15000
           },
           "payroll_hidden": {
             "type": "boolean",
@@ -109959,6 +109966,7 @@
               "expenses",
               "applications_total",
               "expenses_total",
+              "interest_total",
               "payroll_hidden"
             ],
             "properties": {
@@ -109983,6 +109991,12 @@
                 "type": "integer",
                 "format": "int64",
                 "example": 1200000
+              },
+              "interest_total": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The interest and fines paid on the expenses. In no other figure.",
+                "example": 15000
               },
               "payroll_hidden": {
                 "type": "boolean",

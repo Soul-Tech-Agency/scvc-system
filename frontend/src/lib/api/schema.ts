@@ -14368,6 +14368,12 @@ export interface components {
             harvest_id: string;
             /** @example Soja 2025/26 */
             harvest_name: string;
+            /**
+             * Format: int64
+             * @description The interest and fines paid on the plantios' expenses. In no other figure.
+             * @example 15000
+             */
+            interest_total: number;
             /** @description Payroll is in no figure for this reader (no `payroll:read`, or the assistant). */
             payroll_hidden: boolean;
             rows: components["schemas"]["HarvestComparisonRowData"][];
@@ -17553,6 +17559,12 @@ export interface components {
              * @example 1200000
              */
             expenses_total: number;
+            /**
+             * Format: int64
+             * @description The interest and fines paid on the expenses. In no other figure.
+             * @example 15000
+             */
+            interest_total: number;
             /** @description Payroll is in no figure for this reader (no `payroll:read`, or the assistant). */
             payroll_hidden: boolean;
             planting: components["schemas"]["PlantingData"];

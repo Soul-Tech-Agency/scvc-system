@@ -33,6 +33,7 @@ impl farming::FinanceDirectory for FinancePlantingExpenses {
                     category_name: expense.category_name,
                     date: expense.date,
                     amount: expense.amount,
+                    interest: expense.interest,
                     payroll: expense.payroll,
                 })
                 .collect(),
@@ -58,12 +59,46 @@ mod tests {
     #[sqlx::test]
     async fn reads_finances_expenses_of_the_plantings_asked(pool: PgPool) {
         finance::migrate(&pool).await.unwrap();
+        let (company_id, planting_id) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO finance.accounts
+               (id, company_id, name, kind, opening_balance, opening_on, created_at)
+               VALUES ('{planting_id}', '{company_id}', 'Caixa', 'cash', 0, '2026-01-01', now());
+             INSERT INTO finance.categories (id, company_id, name, kind, created_at)
+               VALUES ('{planting_id}', '{company_id}', 'Serviços', 'expense', now());
+             INSERT INTO finance.titles
+               (id, company_id, kind, partner_id, description, category_id, origin, planting_id,
+                created_at)
+               VALUES ('{planting_id}', '{company_id}', 'payable', gen_random_uuid(),
+                       'Pulverização', '{planting_id}', 'manual', '{planting_id}', now());
+             INSERT INTO finance.installments
+               (title_id, company_id, number, due_on, amount, settled)
+               VALUES ('{planting_id}', '{company_id}', 1, '2026-03-10', 1000000, 1000000);
+             INSERT INTO finance.settlements
+               (id, company_id, title_id, installment_number, account_id, amount, interest,
+                discount, settled_on, created_at)
+               VALUES ('{planting_id}', '{company_id}', '{planting_id}', 1, '{planting_id}',
+                       1000000, 15000, 50000, '2026-03-10', now());"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let directory = FinancePlantingExpenses::new(pool);
 
-        let expenses = FinancePlantingExpenses::new(pool)
-            .planting_expenses(Uuid::now_v7(), &[Uuid::now_v7()])
+        let expenses = directory
+            .planting_expenses(company_id, &[planting_id])
+            .await
+            .unwrap();
+        let elsewhere = directory
+            .planting_expenses(Uuid::now_v7(), &[planting_id])
             .await
             .unwrap();
 
-        assert!(expenses.is_empty());
+        assert_eq!(expenses.len(), 1);
+        assert_eq!(
+            (expenses[0].amount, expenses[0].interest),
+            (950_000, 15_000)
+        );
+        assert!(elsewhere.is_empty());
     }
 }
