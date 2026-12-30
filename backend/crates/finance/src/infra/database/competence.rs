@@ -775,6 +775,9 @@ async fn write(
     let mut per_item: BTreeMap<Uuid, Vec<MonthlyWithholdingChange>> = BTreeMap::new();
     for item in &moving {
         for (tax_id, amount) in &item.amounts {
+            if item.reverted.contains(tax_id) {
+                continue;
+            }
             let tax = taxes
                 .get(tax_id)
                 .ok_or_else(|| conflict("withholding_taxes"))?;
@@ -841,11 +844,24 @@ async fn write(
         .map(|item| item.purchase_id)
         .collect();
     if !undone.is_empty() {
+        let (reverted_purchases, reverted_taxes): (Vec<Uuid>, Vec<Uuid>) = moving
+            .iter()
+            .flat_map(|item| {
+                item.reverted
+                    .iter()
+                    .map(move |tax_id| (item.purchase_id, *tax_id))
+            })
+            .unzip();
         sqlx::query(
-            "UPDATE finance.purchase_withholdings SET status = 'canceled'
+            "UPDATE finance.purchase_withholdings
+             SET status = CASE
+                 WHEN (purchase_id, tax_id) IN (SELECT * FROM unnest($2::uuid[], $3::uuid[]))
+                 THEN 'reverted' ELSE 'canceled' END
              WHERE purchase_id = ANY($1) AND status = 'withheld'",
         )
         .bind(&undone)
+        .bind(&reverted_purchases)
+        .bind(&reverted_taxes)
         .execute(&mut *conn)
         .await?;
     }

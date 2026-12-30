@@ -169,19 +169,25 @@ impl HarvestRecordRepository for PgHarvestRecordRepository {
         row.map(HarvestRecordRow::into_record).transpose()
     }
 
-    async fn linked_tickets(
+    async fn linked_to_tickets(
         &self,
         company_id: Uuid,
         ticket_ids: &[Uuid],
-    ) -> Result<Vec<Uuid>, RepositoryError> {
-        Ok(sqlx::query_scalar(
-            "SELECT DISTINCT ticket_id FROM farming.harvest_records
-             WHERE company_id = $1 AND ticket_id = ANY($2) AND deleted_at IS NULL",
-        )
+    ) -> Result<Vec<HarvestRecord>, RepositoryError> {
+        let rows: Vec<HarvestRecordRow> = sqlx::query_as(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM farming.harvest_records h
+              WHERE h.company_id = $1 AND h.ticket_id = ANY($2) AND h.deleted_at IS NULL
+              ORDER BY h.created_at, h.id"
+        ))
         .bind(company_id)
         .bind(ticket_ids)
         .fetch_all(&self.pool)
-        .await?)
+        .await?;
+        rows.into_iter()
+            .map(HarvestRecordRow::into_record)
+            .collect()
     }
 
     async fn list(

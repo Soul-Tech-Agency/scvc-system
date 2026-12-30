@@ -275,6 +275,8 @@ finance_quality_standard_update            write      -        Atualizar padrão
 finance_receiving_capacity                 read       -        Capacidade de recebimento
 finance_reconciliation_get                 closed     -        -
 finance_reopened_periods                   closed     -        -
+finance_repeating_salary_lines_get         closed     -        Consultar acréscimos e descontos que se repetem
+finance_repeating_salary_lines_set         closed     -        Acréscimos e descontos que se repetem
 finance_sale_cancel                        write      soft     Cancelar venda
 finance_sale_get                           read       -        Consultar venda
 finance_sale_list                          read       -        Listar vendas
@@ -403,6 +405,7 @@ fiscal_tax_rule_version_update             closed     -        Atualizar vigênc
 inventory_grain_debt_charge                closed     -        Cobrar dívida de grão
 inventory_grain_debt_history               full_read  -        Consultar histórico da dívida de grão
 inventory_grain_debt_list                  read       -        Listar dívidas de grão
+inventory_grain_debt_offset                closed     -        Abater dívida de grão
 inventory_grain_debt_summary               read       -        Consultar resumo das dívidas de grão
 inventory_harvest_costs                    read       -        Consultar custos da safra
 inventory_harvest_get                      read       -        Consultar safra

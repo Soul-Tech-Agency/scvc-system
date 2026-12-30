@@ -124,7 +124,7 @@ impl RemoveContractUseCase {
         write_books(&books, &mut changes);
         changes
             .periods
-            .extend(books.iter().flat_map(Book::earned_months));
+            .extend(books.iter().flat_map(Book::touched_months));
         changes.deleted_links = links;
         let mut removed = Vec::new();
         let kept: Vec<&ContractAttachment> = attachments

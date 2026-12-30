@@ -21,7 +21,7 @@ fn open_for_retry(launch: &SalaryLaunch) -> bool {
         launch.status(),
         crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Requested
             | crate::enterprise::entities::salary_launch::SalaryLaunchStatus::Rejected
-    )
+    ) || launch.is_held()
 }
 
 pub(super) fn into_repository(error: UseCaseError) -> RepositoryError {

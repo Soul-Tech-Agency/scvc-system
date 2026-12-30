@@ -433,13 +433,13 @@ async fn a_closed_month_holds_the_note_the_document_and_the_forced_recompute(poo
     assert_eq!(case.amount("2026-11-01").await, 0);
 }
 
-#[sqlx::test(migrations = false)]
-async fn a_purchase_undone_in_a_closed_month_leaves_it_by_the_recompute_after_the_reopen(
-    pool: PgPool,
-) {
-    let case = Case::new(&pool).await;
+/// Two purchases of October, one undone after the month closed with `paid` on its guide.
+async fn undone_in_a_closed_october(case: &Case, paid: i64) -> (Purchase, Purchase) {
     let kept = case.purchase("2026-10-28").await;
     let undone = case.purchase("2026-10-29").await;
+    if paid > 0 {
+        case.settle_month("2026-10-01", paid).await;
+    }
     sqlx::query(
         "INSERT INTO finance.month_closes
            (id, company_id, month, closed_by, closed_at, close_cause)
@@ -447,7 +447,7 @@ async fn a_purchase_undone_in_a_closed_month_leaves_it_by_the_recompute_after_th
     )
     .bind(case.docs.company_id())
     .bind(month("2026-10-01"))
-    .execute(&pool)
+    .execute(case.pool())
     .await
     .unwrap();
 
@@ -462,12 +462,10 @@ async fn a_purchase_undone_in_a_closed_month_leaves_it_by_the_recompute_after_th
         )
         .await
         .unwrap();
+    (kept, undone)
+}
 
-    let pending = case.stored(&undone).await.competence().pending().unwrap();
-    assert_eq!(pending.month(), month("2026-10-01"));
-    assert_eq!(pending.reason().as_str(), "held_period_closed");
-    assert_eq!(case.amount("2026-10-01").await, 2 * FUNRURAL);
-
+async fn reopen_october(case: &Case) {
     sqlx::query(
         "UPDATE finance.month_closes
          SET reopened_by = gen_random_uuid(), reopened_at = now(),
@@ -475,9 +473,24 @@ async fn a_purchase_undone_in_a_closed_month_leaves_it_by_the_recompute_after_th
          WHERE company_id = $1",
     )
     .bind(case.docs.company_id())
-    .execute(&pool)
+    .execute(case.pool())
     .await
     .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_purchase_undone_in_a_closed_month_leaves_it_by_the_recompute_after_the_reopen(
+    pool: PgPool,
+) {
+    let case = Case::new(&pool).await;
+    let (kept, undone) = undone_in_a_closed_october(&case, 0).await;
+
+    let pending = case.stored(&undone).await.competence().pending().unwrap();
+    assert_eq!(pending.month(), month("2026-10-01"));
+    assert_eq!(pending.reason().as_str(), "held_period_closed");
+    assert_eq!(case.amount("2026-10-01").await, 2 * FUNRURAL);
+
+    reopen_october(&case).await;
     let Recomputed::Planned(planned) = case
         .mover()
         .dry_run(&case.plan_request(false))
@@ -493,6 +506,37 @@ async fn a_purchase_undone_in_a_closed_month_leaves_it_by_the_recompute_after_th
     assert_eq!(stored.withholdings()[0].status().as_str(), "canceled");
     assert_eq!(case.amount("2026-10-01").await, FUNRURAL);
     assert_eq!(case.stored(&kept).await.competence().pending(), None);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_forced_recompute_keeps_what_was_paid_for_an_undone_purchase_as_reverted(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let (_, undone) = undone_in_a_closed_october(&case, 2 * FUNRURAL).await;
+    reopen_october(&case).await;
+
+    for (force, status, pending) in [
+        (false, "withheld", Some("held_leaving_settled")),
+        (true, "reverted", None),
+    ] {
+        let Recomputed::Planned(planned) = case
+            .mover()
+            .dry_run(&case.plan_request(force))
+            .await
+            .unwrap()
+        else {
+            panic!("expected a plan");
+        };
+        case.apply(force, &planned.digest).await;
+
+        let stored = case.stored(&undone).await;
+        let reason = stored
+            .competence()
+            .pending()
+            .map(|pending| pending.reason().as_str());
+        assert_eq!(stored.withholdings()[0].status().as_str(), status);
+        assert_eq!(reason, pending);
+        assert_eq!(case.amount("2026-10-01").await, 2 * FUNRURAL);
+    }
 }
 
 #[sqlx::test(migrations = false)]

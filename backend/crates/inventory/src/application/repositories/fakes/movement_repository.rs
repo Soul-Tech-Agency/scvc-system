@@ -12,8 +12,8 @@ use super::paginate;
 use crate::application::ports::undo_check::UndoAccounts;
 use crate::application::repositories::traits::movement_repository::{
     AcceptedByFinance, BatchLimits, Checked, Confirmation, ExitReversal, LineBalance,
-    MovementFilter, MovementRepository, NegativeBalance, RecordMovements, Registration, Shortfall,
-    UsedItem,
+    MovementFilter, MovementRepository, NegativeBalance, PARTNER_DEBT, RecordMovements,
+    Registration, Shortfall, UsedItem,
 };
 
 type Staged = (
@@ -164,6 +164,16 @@ impl FakeMovementRepository {
         let mut negatives = Vec::new();
         let mut lines = Vec::new();
         for (index, movement) in movements.iter().enumerate() {
+            let covers_debt = movement.lines().iter().any(|line| {
+                line.quantity() > 0
+                    && line.owner_id().is_some()
+                    && balances
+                        .get(&line.balance_key())
+                        .is_some_and(|balance| balance.0 < 0)
+            });
+            if movement.keeps_partner_debt() && covers_debt {
+                return Err(RepositoryError::Conflict(format!("{PARTNER_DEBT}{index}")));
+            }
             let costs = match Self::apply(
                 &mut balances,
                 index,

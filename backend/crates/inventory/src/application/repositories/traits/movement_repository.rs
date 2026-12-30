@@ -74,6 +74,10 @@ pub struct ClosedMonth {
     pub month: NaiveDate,
 }
 
+/// The `RepositoryError::Conflict` of a movement that `keeps_partner_debt` and would add to a
+/// partner's balance below zero, followed by the movement's index in the write. Nothing is written.
+pub const PARTNER_DEBT: &str = "partner_debt:";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Registration {
     Registered(Vec<Movement>, Vec<NegativeBalance>),

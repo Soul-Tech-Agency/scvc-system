@@ -154,6 +154,7 @@ fn registration(
     }
     if let Some(book) = book {
         book.write(&mut changes);
+        changes.periods.extend(book.touched_months());
     }
     changes
 }
@@ -1421,6 +1422,29 @@ mod tests {
             assert_eq!(payable.partner_id(), Some(kit.broker));
             assert_eq!(payable.installments()[0].due_on(), date("2026-06-30"));
             assert_eq!(response.data.owed.unwrap().commissions_total, 50_000);
+        }
+
+        #[tokio::test]
+        async fn a_broker_s_bill_due_in_a_closed_month_is_not_created() {
+            let kit = Kit::new();
+            let june = date("2026-06-01");
+            kit.store.close_month(kit.company_id, june);
+
+            let refused = register(
+                &kit,
+                brokered(
+                    &kit,
+                    rate("fixed", Some(RateValueInput::Cents(50_000))),
+                    Some("2026-06-30"),
+                ),
+            )
+            .await;
+
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == june
+            ));
+            assert!(kit.brokerages().is_empty());
         }
 
         #[tokio::test]

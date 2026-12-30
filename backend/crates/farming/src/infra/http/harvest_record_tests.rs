@@ -564,6 +564,7 @@ async fn a_ticket_of_the_linked_cerealista_is_offered_chosen_and_cleared(pool: P
                 "net_grams": 30_000_000,
                 "final_grams": 29_000_000,
                 "used": false,
+                "uses": [],
             }],
             "more": false,
         }])
@@ -575,6 +576,10 @@ async fn a_ticket_of_the_linked_cerealista_is_offered_chosen_and_cleared(pool: P
     );
     assert_eq!(saved["ticket"]["state"], "same");
     assert_eq!(used[0]["tickets"][0]["used"], true);
+    let uses = &used[0]["tickets"][0]["uses"];
+    assert_eq!(uses[0]["harvest_record_id"], saved["id"]);
+    assert_eq!(uses[0]["net_grams"], 30_000_000);
+    assert_eq!(uses[0]["field_name"], saved["field_name"]);
     assert_eq!(status, StatusCode::OK, "{cleared}");
     assert_eq!(cleared["data"]["ticket"], Value::Null);
     assert_eq!(cleared["data"]["ticket_code"], "4521");

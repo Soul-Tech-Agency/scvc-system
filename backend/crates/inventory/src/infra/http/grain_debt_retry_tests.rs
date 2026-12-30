@@ -224,6 +224,52 @@ async fn a_charge_in_a_closed_month_is_refused_with_period_closed_and_writes_not
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_debt_is_not_paid_with_other_grain_in_a_closed_month(pool: PgPool) {
+    let debt = Debt::new(&pool).await;
+    sqlx::query(
+        "INSERT INTO inventory.stock_balances
+           (company_id, product_id, owner_id, harvest_id, quantity, value)
+         VALUES ($1, $2, $3, NULL, $4, 0)",
+    )
+    .bind(debt.http.company_id)
+    .bind(debt.soybean)
+    .bind(debt.partner)
+    .bind(100 * SACK)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let body = json!({
+        "owner_id": debt.partner, "product_id": debt.soybean, "harvest_id": debt.harvest,
+        "from_harvest_id": null, "quantity": 100 * SACK, "expected_open_quantity": OWED
+    });
+    let offset = || {
+        debt.http.send(
+            &debt.owner,
+            Method::POST,
+            "/grain-debts/offset",
+            None,
+            &body,
+        )
+    };
+    let before = debt.written().await;
+    let today = Utc::now()
+        .with_timezone(&chrono_tz::America::Sao_Paulo)
+        .date_naive();
+    let month = today.with_day(1).unwrap();
+    debt.closed_months.close(debt.http.company_id, month);
+
+    let (status, answer) = offset().await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+    assert_eq!(code(&answer), "period_closed");
+    assert_eq!(debt.written().await, before);
+
+    debt.closed_months.reopen(debt.http.company_id, month);
+    let (status, answer) = offset().await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+}
+
+#[sqlx::test(migrations = false)]
 async fn only_the_owner_gets_the_answer_of_a_charge_again(pool: PgPool) {
     let debt = Debt::new(&pool).await;
     let (key, body) = (Some(Uuid::now_v7()), debt.body(100 * SACK, OWED));

@@ -57,6 +57,8 @@ impl SalaryLaunchStatus {
 
 /// The rejection code finance answers when a registered manual Salário of the month exists.
 pub const PAID_BY_HAND: &str = "paid_by_hand";
+/// The code finance answers while the reference month is closed.
+pub const PERIOD_CLOSED: &str = "period_closed";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WithdrawalReason {
@@ -390,7 +392,9 @@ impl SalaryLaunch {
         scheduled: i64,
         change_id: Uuid,
     ) -> Result<(), DomainError> {
-        if self.status == SalaryLaunchStatus::Requested || self.pending_amount.is_some() {
+        if self.status == SalaryLaunchStatus::Requested
+            || (self.pending_amount.is_some() && !self.is_held())
+        {
             return Err(launch_pending());
         }
         if self.status != SalaryLaunchStatus::Launched {
@@ -456,6 +460,7 @@ impl SalaryLaunch {
     pub fn withdraw(&mut self, now: DateTime<Utc>) -> Withdrawal {
         match self.status {
             SalaryLaunchStatus::Launched => {
+                self.rejection_code = None;
                 self.status = SalaryLaunchStatus::Withdrawing;
                 self.withdrawal_requested_at = Some(now);
                 Withdrawal::Started
@@ -583,6 +588,7 @@ impl SalaryLaunch {
             self.take_pending_days();
             return false;
         }
+        self.rejection_code = None;
         self.pending_amount = Some(amount);
         self.amount_change_id = Some(change_id);
         true
@@ -595,6 +601,7 @@ impl SalaryLaunch {
             (Some(id), Some(amount)) if id == change_id => {
                 self.amount = amount;
                 self.take_pending_days();
+                self.rejection_code = None;
                 self.pending_amount = None;
                 self.amount_change_id = None;
                 self.forget_matching_edit();
@@ -685,6 +692,22 @@ impl SalaryLaunch {
     /// Finance kept the payable (it has settlements, AC-16).
     pub fn cancel_refused(&mut self) -> bool {
         self.finish_withdrawal(SalaryLaunchStatus::Kept)
+    }
+
+    /// A closed month refused the withdrawal or the new amount: it stays asked, and the daily
+    /// job asks again until finance takes it. `false` when it was already held.
+    pub fn hold_for_reopen(&mut self) -> bool {
+        if self.is_held() {
+            return false;
+        }
+        self.rejection_code = Some(PERIOD_CLOSED.to_string());
+        self.is_held()
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.rejection_code.as_deref() == Some(PERIOD_CLOSED)
+            && (self.status == SalaryLaunchStatus::Withdrawing
+                || (self.status == SalaryLaunchStatus::Launched && self.pending_amount.is_some()))
     }
 
     fn finish_withdrawal(&mut self, status: SalaryLaunchStatus) -> bool {

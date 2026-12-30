@@ -58,6 +58,21 @@ export const GRAIN_DEBT_TEXTS = {
   actionAllOption: "Todas as ações",
 };
 
+export const OFFSET_TEXTS = {
+  action: "Abater com o saldo",
+  hasBalance: "Tem saldo em outra safra",
+  ownerDecides: "Tem saldo em outra safra. O dono decide se abate.",
+  explain:
+    "O grão do próprio parceiro sai do saldo da outra safra e paga a dívida. Nada é cobrado, o estoque da companhia não muda e dá para estornar pelo Histórico.",
+  source: "Saldo de qual safra",
+  quantity: "Quantidade a abater",
+  confirm: "Abater",
+  pending: "Abatendo...",
+  undo: "Estornar",
+  undoTitle: "Estornar o abatimento",
+  undoDone: "Abatimento estornado. O grão voltou ao saldo e a dívida reabriu.",
+};
+
 export const HISTORY_ACTION_OPTIONS: readonly { value: GrainDebtHistoryAction; label: string }[] = [
   { value: "charged", label: "Cobrada" },
   { value: "waived", label: "Não cobrado" },
@@ -150,6 +165,12 @@ export function openTabName(total: number | undefined): string {
 
 export function negativeTotalText(productName: string, total: number, unit: QuantityUnit): string {
   return `O total de ${productName} no sistema está negativo (${formatQuantity(total, unit)}). Falta registrar entradas (estoque anterior ao sistema ou grão vindo da fazenda): confira antes de decidir sobre as dívidas.`;
+}
+
+export function offsetDoneText(debt: GrainDebt, from: string, quantity: number): string {
+  const left = debt.open_quantity - quantity;
+  const rest = left === 0 ? "A dívida foi quitada." : `Ficam ${sacks(left)} em aberto.`;
+  return `Abatidas ${sacks(quantity)} do saldo de ${from} na dívida de ${harvestName(debt)}. ${rest}`;
 }
 
 export type PartialCharge = { left: number; unit: QuantityUnit };

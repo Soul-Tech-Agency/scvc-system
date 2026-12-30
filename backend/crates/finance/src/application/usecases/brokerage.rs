@@ -6,6 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::commercial::{GeneratedTitle, generated, title_of};
+use super::period_lock::due_months;
 use super::{Ports, Repositories, invalid, product_name, require_partner, rule, system_category};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms, describe};
@@ -209,6 +210,7 @@ enum State {
 pub struct Book {
     contract: Contract,
     brokerage: Brokerage,
+    broker_before: Uuid,
     state: State,
     commissions: Vec<Commission>,
     stored: HashSet<Uuid>,
@@ -224,6 +226,7 @@ impl Book {
         let brokerage = Brokerage::new(contract.company_id(), contract.id(), terms);
         let mut book = Self {
             contract: contract.clone(),
+            broker_before: brokerage.broker_id(),
             brokerage,
             state: State::New,
             commissions: Vec::new(),
@@ -260,6 +263,7 @@ impl Book {
             contract: contract.clone(),
             stored: commissions.iter().map(Commission::id).collect(),
             commissions,
+            broker_before: brokerage.broker_id(),
             brokerage,
             state: State::Unchanged,
             changed: HashSet::new(),
@@ -655,16 +659,31 @@ impl Book {
             || self.payable_changed()
     }
 
-    /// The months of the commissions these changes add, value again or delete.
-    pub fn earned_months(&self) -> Vec<PeriodTouch> {
-        self.commissions
+    /// The months of the commissions these changes add, value again, delete or give to another
+    /// broker, and of the due dates of his bill, old and new, when it changes.
+    pub fn touched_months(&self) -> Vec<PeriodTouch> {
+        let new_broker = self.broker_id() != self.broker_before;
+        let mut months: Vec<PeriodTouch> = self
+            .commissions
             .iter()
-            .filter(|commission| self.changed.contains(&commission.id()))
+            .filter(|commission| {
+                self.changed.contains(&commission.id())
+                    || (new_broker && commission.status().is_active())
+            })
             .chain(&self.deleted)
             .map(|commission| {
                 PeriodTouch::month(self.contract.company_id(), commission.earned_on())
             })
-            .collect()
+            .collect();
+        if self.payable_changed() {
+            months.extend(
+                self.payable_before
+                    .iter()
+                    .chain(&self.payable)
+                    .flat_map(due_months),
+            );
+        }
+        months
     }
 
     pub fn payable(&self) -> Option<&Title> {

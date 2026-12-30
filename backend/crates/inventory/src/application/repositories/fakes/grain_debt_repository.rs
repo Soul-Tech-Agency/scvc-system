@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::paginate;
 use crate::application::repositories::traits::grain_debt_repository::{
     ChargeOutcome, GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter,
-    ProductDebtTotals,
+    PartnerBalance, ProductDebtTotals,
 };
 use crate::application::repositories::traits::movement_repository::{
     MovementRecords, RecordMovements, Shortfall,
@@ -196,6 +196,84 @@ impl GrainDebtRepository for FakeGrainDebtRepository {
                 harvest_id: action.harvest_id(),
                 current: own,
                 resulting: own - action.quantity(),
+            }));
+        }
+        let settled = movement
+            .clone()
+            .settle(&vec![0; movement.lines().len()])
+            .map_err(|error| RepositoryError::Unexpected(Box::new(error)))?;
+        self.records
+            .lock()
+            .unwrap()
+            .push(records(std::slice::from_ref(&settled), &[]));
+        self.charges
+            .lock()
+            .unwrap()
+            .push((action.clone(), settled.clone()));
+        Ok(ChargeOutcome::Charged(settled))
+    }
+
+    async fn positive_balances(
+        &self,
+        company_id: Uuid,
+        owner_ids: &[Uuid],
+    ) -> Result<Vec<PartnerBalance>, RepositoryError> {
+        Ok(self
+            .balances
+            .iter()
+            .filter_map(|&(company, product_id, owner_id, harvest_id, quantity)| {
+                let owner_id = owner_id?;
+                (company == company_id && quantity > 0 && owner_ids.contains(&owner_id)).then_some(
+                    PartnerBalance {
+                        product_id,
+                        owner_id,
+                        harvest_id,
+                        quantity,
+                    },
+                )
+            })
+            .collect())
+    }
+
+    async fn offset(
+        &self,
+        action: &GrainDebtAction,
+        movement: &Movement,
+        expected_open_quantity: i64,
+        records: RecordMovements<'_>,
+    ) -> Result<ChargeOutcome, RepositoryError> {
+        let company_id = movement.company_id();
+        let balance_of = |harvest_id| {
+            self.quantity_of((
+                company_id,
+                action.product_id(),
+                Some(action.owner_id()),
+                harvest_id,
+            ))
+            .unwrap_or_default()
+        };
+        let debt = balance_of(action.harvest_id());
+        if debt >= 0 {
+            return Ok(ChargeOutcome::DebtNotFound);
+        }
+        let open_quantity = -debt;
+        if open_quantity != expected_open_quantity {
+            return Ok(ChargeOutcome::DebtChanged);
+        }
+        if action.quantity() > open_quantity {
+            return Ok(ChargeOutcome::DebtExceeded { open_quantity });
+        }
+        let source = balance_of(action.source_harvest_id());
+        if source < action.quantity() {
+            return Ok(ChargeOutcome::InsufficientStock(Shortfall {
+                index: 0,
+                line: 0,
+                company_id,
+                product_id: action.product_id(),
+                owner_id: Some(action.owner_id()),
+                harvest_id: action.source_harvest_id(),
+                current: source,
+                resulting: source - action.quantity(),
             }));
         }
         let settled = movement

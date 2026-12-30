@@ -17,7 +17,7 @@ use crate::application::ports::closed_months::ClosedMonths;
 use crate::application::ports::fakes::closed_months::FakeClosedMonths;
 use crate::application::repositories::traits::grain_debt_repository::{
     ChargeOutcome, GrainDebtHistoryFilter, GrainDebtRepository, OpenDebt, OpenDebtFilter,
-    ProductDebtTotals,
+    PartnerBalance, ProductDebtTotals,
 };
 use crate::application::repositories::traits::movement_repository::{
     Confirmation, RecordMovements, Registration, Shortfall,
@@ -309,6 +309,130 @@ impl GrainDebtRepository for PgGrainDebtRepository {
         Ok(ChargeOutcome::Charged(movement))
     }
 
+    async fn positive_balances(
+        &self,
+        company_id: Uuid,
+        owner_ids: &[Uuid],
+    ) -> Result<Vec<PartnerBalance>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, Option<Uuid>, i64)> = sqlx::query_as(
+            "SELECT product_id, owner_id, harvest_id, quantity FROM inventory.stock_balances
+             WHERE company_id = $1 AND owner_id = ANY($2) AND quantity > 0",
+        )
+        .bind(company_id)
+        .bind(owner_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(product_id, owner_id, harvest_id, quantity)| PartnerBalance {
+                    product_id,
+                    owner_id,
+                    harvest_id,
+                    quantity,
+                },
+            )
+            .collect())
+    }
+
+    async fn offset(
+        &self,
+        action: &GrainDebtAction,
+        movement: &Movement,
+        expected_open_quantity: i64,
+        records: RecordMovements<'_>,
+    ) -> Result<ChargeOutcome, RepositoryError> {
+        let company_id = movement.company_id();
+        let mut tx = self.pool.begin().await?;
+        let movements = std::slice::from_ref(movement);
+        let closed = closed_month(&mut tx, movements, self.closed_months.as_ref(), None).await?;
+        if let Some(closed) = closed {
+            return Ok(ChargeOutcome::PeriodClosed(closed));
+        }
+        if let Err(entity) = lock_references(&mut tx, movements).await? {
+            return Ok(ChargeOutcome::Unavailable(entity));
+        }
+        let locked: Vec<(Option<Uuid>, i64)> = sqlx::query_as(
+            "SELECT harvest_id, quantity FROM inventory.stock_balances
+             WHERE company_id = $1 AND product_id = $2 AND owner_id = $3
+               AND (harvest_id IS NOT DISTINCT FROM $4 OR harvest_id IS NOT DISTINCT FROM $5)
+             ORDER BY company_id, product_id, owner_id NULLS FIRST, harvest_id NULLS FIRST
+             FOR UPDATE",
+        )
+        .bind(company_id)
+        .bind(action.product_id())
+        .bind(action.owner_id())
+        .bind(action.harvest_id())
+        .bind(action.source_harvest_id())
+        .fetch_all(&mut *tx)
+        .await?;
+        let quantity_of = |harvest_id: Option<Uuid>| {
+            locked
+                .iter()
+                .find(|(locked_harvest, _)| *locked_harvest == harvest_id)
+                .map(|(_, quantity)| *quantity)
+                .unwrap_or_default()
+        };
+        let debt = quantity_of(action.harvest_id());
+        if debt >= 0 {
+            return Ok(ChargeOutcome::DebtNotFound);
+        }
+        let open_quantity = -debt;
+        if open_quantity != expected_open_quantity {
+            return Ok(ChargeOutcome::DebtChanged);
+        }
+        if action.quantity() > open_quantity {
+            return Ok(ChargeOutcome::DebtExceeded { open_quantity });
+        }
+        let source = quantity_of(action.source_harvest_id());
+        if source < action.quantity() {
+            return Ok(ChargeOutcome::InsufficientStock(Shortfall {
+                index: 0,
+                line: 0,
+                company_id,
+                product_id: action.product_id(),
+                owner_id: Some(action.owner_id()),
+                harvest_id: action.source_harvest_id(),
+                current: source,
+                resulting: source - action.quantity(),
+            }));
+        }
+        let settled = match stage(
+            &mut tx,
+            movements,
+            records,
+            Confirmation::AsSent,
+            self.closed_months.as_ref(),
+            None,
+        )
+        .await?
+        {
+            Ok((settled, _, _)) => settled,
+            Err(Registration::InsufficientStock(shortfall))
+            | Err(Registration::NegativeUnconfirmed(shortfall)) => {
+                return Ok(ChargeOutcome::InsufficientStock(shortfall));
+            }
+            Err(Registration::Overflow(_, line)) => return Ok(ChargeOutcome::Overflow(line)),
+            Err(Registration::Unavailable(entity)) => {
+                return Ok(ChargeOutcome::Unavailable(entity));
+            }
+            Err(Registration::PeriodClosed(closed)) => {
+                return Ok(ChargeOutcome::PeriodClosed(closed));
+            }
+            Err(Registration::Registered(..)) | Err(Registration::AlreadyProcessed) => {
+                return Err(RepositoryError::Unexpected(
+                    "a staged offset reported an unexpected registration".into(),
+                ));
+            }
+        };
+        insert_action(&mut tx, company_id, action).await?;
+        tx.commit().await?;
+        let movement = settled.into_iter().next().ok_or_else(|| {
+            RepositoryError::Unexpected("the staged offset registered no movement".into())
+        })?;
+        Ok(ChargeOutcome::Charged(movement))
+    }
+
     async fn find_attempt(&self, attempt: &Attempt) -> Result<Option<Stored>, RepositoryError> {
         write_idempotency::find(&self.pool, attempt).await
     }
@@ -449,6 +573,7 @@ mod tests {
     use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 
     use super::*;
+    use crate::application::ports::undo_check::UndoAccounts;
     use crate::application::repositories::traits::company_stock_repository::{
         CompanyStockCounts, CompanyStockRepository,
     };
@@ -458,7 +583,9 @@ mod tests {
     };
     use crate::application::repositories::traits::product_repository::ProductRepository;
     use crate::application::usecases::fixtures::{inbox, soybean, soybean_harvest, urea};
-    use crate::enterprise::entities::grain_debt_action::{BoardPriceReference, ChargeDraft};
+    use crate::enterprise::entities::grain_debt_action::{
+        BoardPriceReference, ChargeDraft, OffsetDraft,
+    };
     use crate::enterprise::entities::harvest::Harvest;
     use crate::enterprise::entities::movement::{MovementDraft, MovementLine};
     use crate::enterprise::entities::product::Product;
@@ -1811,6 +1938,101 @@ mod tests {
             (-300 + 300 * moved) * SACK
         );
         assert_eq!(written(&pool).await.0, charged_ok);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn offsets_at_once_move_the_partners_grain_once_and_the_reversal_returns_it(
+        pool: PgPool,
+    ) {
+        let stock = stock(&pool).await;
+        let ana = Uuid::now_v7();
+        let harvest = Some(stock.harvest.id());
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            Some(ana),
+            harvest,
+            -100 * SACK,
+        )
+        .await;
+        balance(
+            &pool,
+            stock.company_id,
+            stock.soybean.id(),
+            Some(ana),
+            None,
+            150 * SACK,
+        )
+        .await;
+        let attempts: Vec<_> = (0..4)
+            .map(|_| {
+                let pool = pool.clone();
+                let action_id = Uuid::now_v7();
+                let movement = draft(
+                    MovementKind::Transfer,
+                    MovementOrigin::GrainDebtAction(action_id),
+                    Some(TransferPurpose::Correction),
+                    vec![
+                        line(&stock.soybean, Some(ana), None, -100 * SACK),
+                        line(&stock.soybean, Some(ana), harvest, 100 * SACK),
+                    ],
+                );
+                let action = GrainDebtAction::offset(
+                    OffsetDraft {
+                        id: action_id,
+                        owner_id: ana,
+                        product_id: stock.soybean.id(),
+                        harvest_id: harvest,
+                        from_harvest_id: None,
+                        quantity: 100 * SACK,
+                        movement_id: movement.id(),
+                        created_by: Uuid::now_v7(),
+                    },
+                    movement.created_at(),
+                )
+                .unwrap();
+                tokio::spawn(async move {
+                    PgGrainDebtRepository::new(pool)
+                        .offset(&action, &movement, 100 * SACK, &charge_records)
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        let mut done = Vec::new();
+        for attempt in attempts {
+            match attempt.await.unwrap() {
+                ChargeOutcome::Charged(movement) => done.push(movement),
+                ChargeOutcome::DebtNotFound => {}
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        assert_eq!(done.len(), 1);
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, 0);
+
+        let user = Uuid::now_v7();
+        let reversal = Movement::reversal(&done[0], shared_kernel::now())
+            .unwrap()
+            .reversing_as(Some(user));
+        let outcome = PgMovementRepository::new(pool.clone())
+            .register_reversal(
+                std::slice::from_ref(&reversal),
+                None,
+                &records,
+                &UndoAccounts::default(),
+            )
+            .await
+            .unwrap();
+
+        assert!(matches!(outcome, Registration::Registered(..)));
+        assert_eq!(quantity(&pool, &stock, Some(ana)).await, -100 * SACK);
+        let reversed_by: Option<Uuid> =
+            sqlx::query_scalar("SELECT reversed_by FROM inventory.grain_debt_actions")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(reversed_by, Some(user));
     }
 
     #[sqlx::test(migrations = false)]

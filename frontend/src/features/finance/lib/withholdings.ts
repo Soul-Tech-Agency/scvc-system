@@ -89,7 +89,13 @@ export function pendingCompetenceHint(competence: string): string {
 
 export const UNDONE_HELD_TEXT = "Compra desfeita";
 
-export function undoneHeldHint(competence: string): string {
+export function undoneHeldHint(competence: string, reason: string | null): string {
+  if (reason === "held_leaving_settled" || reason === "emptying_settled_month") {
+    return `Esta compra foi desfeita, mas a guia de ${monthText(competence)} já foi paga, então o valor continua no mês. No recálculo forçado, a diferença paga a mais fica à parte, como Revertido.`;
+  }
+  if (reason === "held_installments") {
+    return `Esta compra foi desfeita, mas as parcelas da conta de ${monthText(competence)} não permitem tirar o valor. Acerte as parcelas e peça o recálculo de novo.`;
+  }
   return `Esta compra foi desfeita depois que o mês ${monthText(competence)} fechou, e o valor continua na conta do mês. Para tirar, o dono precisa reabrir o mês e pedir o recálculo.`;
 }
 

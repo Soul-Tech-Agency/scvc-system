@@ -19,7 +19,7 @@ use crate::application::usecases::commercial::{
 use crate::application::usecases::period_lock;
 use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::{
-    Labels, Ports, Repositories, attempt_of, invalid, load_labels, record_removed, rule,
+    Labels, Ports, Repositories, attempt_of, brl, invalid, load_labels, record_removed, rule,
 };
 use crate::enterprise::entities::employee_payment::{
     EmployeePayment, EmployeePaymentDraft, EmployeePaymentOrigin,
@@ -83,9 +83,26 @@ fn visible_to(actor: &Actor, duplicate: SalaryDuplicate) -> SalaryDuplicate {
     }
 }
 
+/// The amounts only for a caller who may read employee payments.
+fn smaller_salary(actor: &Actor, automatic: i64, manual: i64) -> UseCaseError {
+    let message = if actor.has("employee_payment:read") {
+        format!(
+            "O automático de {} será cancelado e {} deixam de aparecer em Contas a pagar.",
+            brl(automatic),
+            brl(automatic - manual)
+        )
+    } else {
+        "O salário lançado automaticamente deste mês é maior: ele será cancelado e a diferença \
+         deixa de aparecer em Contas a pagar."
+            .to_string()
+    };
+    rule("salary_smaller_than_automatic", &message)
+}
+
 pub struct RegisterEmployeePaymentUseCase {
     repositories: Repositories,
     ports: Ports,
+    confirm_smaller_salary: bool,
 }
 
 impl RegisterEmployeePaymentUseCase {
@@ -93,7 +110,15 @@ impl RegisterEmployeePaymentUseCase {
         Self {
             repositories,
             ports,
+            confirm_smaller_salary: false,
         }
+    }
+
+    /// FOL-P13: a Salário smaller than the automatic one it cancels is saved only when the person
+    /// was told how much leaves the payables and confirmed it.
+    pub fn confirming_smaller_salary(mut self, confirmed: bool) -> Self {
+        self.confirm_smaller_salary = confirmed;
+        self
     }
 
     pub async fn handle(
@@ -418,6 +443,7 @@ impl RegisterEmployeePaymentUseCase {
         ));
         let mut found = false;
         let mut canceled = Vec::new();
+        let mut canceled_amount = 0;
         for stored in registered {
             let EmployeePaymentOrigin::ScheduledSalary(launch_id) = stored.origin() else {
                 continue;
@@ -463,7 +489,11 @@ impl RegisterEmployeePaymentUseCase {
                 },
             ));
             canceled.push(payment.id());
+            canceled_amount += payment.amount();
             changes.employee_payments.push(Stored::Changed(payment));
+        }
+        if canceled_amount > manual.amount() && !self.confirm_smaller_salary {
+            return Err(smaller_salary(actor, canceled_amount, manual.amount()));
         }
         Ok(found.then(|| SalaryDuplicate {
             reference_month: manual.reference_month(),

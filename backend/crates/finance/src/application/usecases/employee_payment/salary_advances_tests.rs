@@ -6,6 +6,7 @@ use uuid::Uuid;
 use super::cancel::{CancelEmployeePaymentRequest, CancelEmployeePaymentUseCase};
 use super::deduct_advances::{DeductAdvancesRequest, DeductAdvancesUseCase};
 use super::get::{GetEmployeePaymentRequest, GetEmployeePaymentUseCase};
+use super::register::{RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase};
 use super::scheduled_salary::{
     CancelScheduledSalaryRequest, CancelScheduledSalaryUseCase, ChangeScheduledSalaryAmountOutcome,
     ChangeScheduledSalaryAmountRequest, ChangeScheduledSalaryAmountUseCase,
@@ -421,4 +422,67 @@ async fn a_month_that_keeps_changing_is_decided_again_and_then_refused() {
         deduct(&kit, &WRITER, id).await,
         Err(UseCaseError::Repository(RepositoryError::Conflict(code))) if code == "finance.contention"
     ));
+}
+
+/// FOL-P13: what is compared is what the automatic salary still pays, and only its month.
+#[tokio::test]
+async fn a_smaller_manual_salary_is_saved_only_when_confirmed() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    let (_, id) = launch(&kit, jose).await;
+    recorded(&kit, jose, "advance", "2026-11", 50_000).await;
+    let category_id = kit.category("Salários").id();
+    let register = |granted: &'static [&'static str], month: &str, amount: i64, confirmed: bool| {
+        let kit = &kit;
+        let month = month.to_string();
+        async move {
+            RegisterEmployeePaymentUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .confirming_smaller_salary(confirmed)
+                .handle(
+                    &kit.member(granted),
+                    RegisterEmployeePaymentRequest {
+                        retry: None,
+                        employee_id: jose,
+                        kind: Some("salary".to_string()),
+                        reference_month: Some(month),
+                        amount,
+                        days: None,
+                        category_id,
+                        notes: None,
+                        due_on: Some(date("2026-12-05")),
+                        paid_from: None,
+                    },
+                )
+                .await
+                .map(|response| response.salary_duplicate.is_some())
+        }
+    };
+    let message = |refused: Result<bool, UseCaseError>| match refused {
+        Err(UseCaseError::Domain(DomainError::Rule { code, message })) => {
+            assert_eq!(code, "salary_smaller_than_automatic");
+            message
+        }
+        other => panic!("{other:?}"),
+    };
+    let reader: &'static [&'static str] = &["employee_payment:create", "employee_payment:read"];
+
+    assert_eq!(
+        message(register(reader, "2026-11", 100_000, false).await),
+        "O automático de R$ 2.500,00 será cancelado e R$ 1.500,00 deixam de aparecer em Contas a pagar."
+    );
+    let hidden = message(register(&["employee_payment:create"], "2026-11", 100_000, false).await);
+    assert!(!hidden.contains("R$"), "{hidden}");
+    assert_eq!(salary(&kit, id).0, 250_000);
+
+    assert!(!register(reader, "2026-12", 100_000, false).await.unwrap());
+    assert!(register(reader, "2026-11", 100_000, true).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_manual_salary_that_pays_what_the_automatic_one_pays_needs_no_confirmation() {
+    let kit = Kit::new();
+    let jose = kit.employee("José");
+    launch(&kit, jose).await;
+
+    recorded(&kit, jose, "salary", "2026-11", 300_000).await;
 }

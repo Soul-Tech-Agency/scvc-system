@@ -162,7 +162,7 @@ The user's rule (2026-12-29): once a month is closed, everything of that month's
 - a bill typed by hand and a freight's bill due in it, created, changed or removed without a payment; the due date of any bill, into it or out of it; the bill's description stays free;
 - the bill made from a nota fiscal of it, or with an installment due in it; a late note counts in the month it was recorded in;
 - the fee of a withdrawal dated in it, and the withdrawal's cancellation;
-- a salary of that competência: typed, canceled, its additions, deductions and advances; paying it stays free;
+- a salary of that competência: typed, canceled, its additions, deductions (the ones that repeat every month too) and advances; paying it stays free;
 - a service statement issued in it, and its reversal;
 - a broker's commission earned in it, when the contract's brokerage changes or the contract is removed;
 - the due date of its Funrural guide, when the tax's settings change: the guide keeps its date;

@@ -18,7 +18,7 @@ use crate::application::usecases::shareholder::get_position::{
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::title::Title;
-use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::calendar::{first_of_month, today};
 use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::contract_shortfall::{ContractShortfall, ShortfallDebtor};
 use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -454,6 +454,30 @@ async fn the_owner_reopens_and_the_unpaid_charge_goes_away() {
     assert!(reopened.contract.closed_at().is_none());
     assert!(reopened.contract.shortfall().is_none());
     assert!(charges(&kit).is_empty());
+}
+
+#[tokio::test]
+async fn a_closed_month_keeps_the_charge_due_in_it_and_takes_no_new_one() {
+    let kit = Kit::new();
+    lousa(&kit, 12_500);
+    let contract = purchase(&kit, PRICE);
+    receive(&kit, contract.id(), 700).await;
+    let closed = first_of_month(today());
+    let refused = |result: Result<ContractView, UseCaseError>| matches!(result, Err(UseCaseError::PeriodClosed { month, .. }) if month == closed);
+
+    kit.store.close_month(kit.company_id, closed);
+    assert!(refused(
+        close(&kit, &kit.owner(), contract.id(), charge(400_000)).await
+    ));
+    assert!(charges(&kit).is_empty());
+
+    kit.store.seed(|state| state.month_closes.clear());
+    close(&kit, &kit.owner(), contract.id(), charge(400_000))
+        .await
+        .unwrap();
+    kit.store.close_month(kit.company_id, closed);
+    assert!(refused(reopen(&kit, &kit.owner(), contract.id()).await));
+    assert_eq!(charges(&kit).len(), 1);
 }
 
 #[tokio::test]

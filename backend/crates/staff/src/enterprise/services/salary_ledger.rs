@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::entities::salary_launch::{
-    Registration, SalaryLaunch, SalaryLaunchStatus, Withdrawal, WithdrawalReason,
+    PERIOD_CLOSED, Registration, SalaryLaunch, SalaryLaunchStatus, Withdrawal, WithdrawalReason,
     launch_not_editable, launch_pending,
 };
 use crate::enterprise::value_objects::month::Month;
@@ -265,7 +265,13 @@ pub fn decide(
         LedgerCommand::CancelRefused { launch_id, code } => {
             working.answer(
                 *launch_id,
-                SalaryLaunch::cancel_refused,
+                |row| {
+                    if code == PERIOD_CLOSED {
+                        row.status() == SalaryLaunchStatus::Withdrawing && row.hold_for_reopen()
+                    } else {
+                        row.cancel_refused()
+                    }
+                },
                 Some(Some(code.as_str())),
             );
         }
@@ -401,6 +407,7 @@ impl Working<'_> {
         settled: &BTreeSet<Month>,
     ) -> Result<(), DomainError> {
         self.resend_stuck();
+        self.resend_held();
         let Some(terms) = self.terms() else {
             return Ok(());
         };
@@ -432,6 +439,35 @@ impl Working<'_> {
                 self.request(&row);
                 self.effects.retried += 1;
             }
+        }
+    }
+
+    /// What a closed month refused is asked again, so it enters after the reopen.
+    fn resend_held(&mut self) {
+        for index in 0..self.rows.len() {
+            let row = self.rows[index].0.clone();
+            if !row.is_held() {
+                continue;
+            }
+            if row.status() == SalaryLaunchStatus::Withdrawing {
+                let reason = self.withdrawal_reason(&row);
+                self.withdrawal_event(&row, reason);
+            } else if let (Some(amount), Some(change_id)) =
+                (row.pending_amount(), row.amount_change_id())
+            {
+                self.publish_amount(index, change_id, amount);
+            }
+            self.effects.retried += 1;
+        }
+    }
+
+    fn withdrawal_reason(&self, row: &SalaryLaunch) -> WithdrawalReason {
+        if row.stopped() {
+            WithdrawalReason::Stopped
+        } else if self.employee.is_removed() {
+            WithdrawalReason::Removed
+        } else {
+            WithdrawalReason::Terminated
         }
     }
 
@@ -1002,7 +1038,13 @@ impl Working<'_> {
         let Some(index) = self.find(launch_id) else {
             return;
         };
-        if !self.rows[index].0.amount_change_refused(change_id) {
+        let row = &mut self.rows[index].0;
+        let changed = if code == PERIOD_CLOSED {
+            row.amount_change_id() == Some(change_id) && row.hold_for_reopen()
+        } else {
+            row.amount_change_refused(change_id)
+        };
+        if !changed {
             return;
         }
         self.rows[index].1 = true;
@@ -1041,13 +1083,7 @@ impl Working<'_> {
         let row = self.rows[index].0.clone();
         self.effects.actions.push(self.launch_action(&row));
         if outcome == Registration::Withdrawing {
-            let reason = if row.stopped() {
-                WithdrawalReason::Stopped
-            } else if self.employee.is_removed() {
-                WithdrawalReason::Removed
-            } else {
-                WithdrawalReason::Terminated
-            };
+            let reason = self.withdrawal_reason(&row);
             self.withdrawal_event(&row, reason);
         }
     }

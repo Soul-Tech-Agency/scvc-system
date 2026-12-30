@@ -1754,8 +1754,8 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **What comes by itself waits, in sight:** a Funrural move is held ("Mês fechado") and a load stays without a price until the owner reopens the month.
 - **A late nota fiscal** enters in the current month with a remark; that month locks it from then on.
 - **Paying a salary** is not locked by its competência: the account's own close holds the money. A new salary of the month, or a change in one, is: typed by a person it is refused, asked by the automatic salary it waits for the reopen.
-- **Also locked:** the due date of a bill made by an operation, a withdrawal's fee and its cancellation, removing a contract with a commission of the month, and the bill made from a nota fiscal.
-- **A purchase undone in the instant its month closes** keeps its Funrural there, in sight ("Compra desfeita"), until the owner reopens the month and asks for the recompute.
+- **Also locked:** the due date of a bill made by an operation, a withdrawal's fee and its cancellation, removing a contract with a commission of the month, the broker's bill, the charge of a contract's difference, repeating salary lines, paying a grain debt with other grain, and the bill made from a nota fiscal.
+- **A purchase undone in the instant its month closes** keeps its Funrural there, in sight ("Compra desfeita"), until the owner reopens the month and asks for the recompute. When the guide was already paid, the forced recompute keeps it there as "Revertido".
 - **Open with the user (FEC-Q1):** the month of the Funrural of a late nota fiscal. Until the answer, nothing moves.
 - Canonical doc: `backend/crates/finance/docs/period-close.md`.
 
@@ -1771,5 +1771,11 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 
 - In "Registrar colheita", a farm linked to a cerealista can pick one of its own tickets there: it fills the date, the code, and the weights, and nothing is saved before the person confirms.
 - The person needs access to both companies (`ticket:read` in the cerealista). Integration keys and the assistant are refused. Only the farm's own tickets are read, without other producers, prices, or drivers.
-- A ticket already in another colheita asks for a confirmation, and its weight may be split between talhões. A ticket corrected later only marks the colheita.
+- A ticket already in another colheita asks for a confirmation, and its weight may be split between talhões: the screen fills only what is left of the ticket and shows the colheitas that took the rest. A ticket corrected later only marks the colheita.
 - Canonical doc: `backend/crates/farming/docs/harvest-records.md`.
+
+## 2026-12-29: "Abater com o saldo" is the owner's decision (SOC-P5, user)
+
+- The owner is asked, per debt: only the owner, in person, offsets a grain debt with another harvest's balance, and only the owner reverses it. Other people see the debt and that the owner decides.
+- Replaces Q-31 (estoque) (a) of 2026-12-15 and the last sentence of AC-14a (`movement:create` was enough).
+- Canonical doc: `backend/crates/inventory/docs/stock-balances.md`.

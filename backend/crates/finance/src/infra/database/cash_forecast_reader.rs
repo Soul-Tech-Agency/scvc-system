@@ -84,9 +84,9 @@ const PENDING: &str = concat!(
      ), waiting AS (
        SELECT c.kind FROM finance.contracts c LEFT JOIN moved m ON m.contract_id = c.id
        WHERE c.company_id = $1 AND c.closed_at IS NULL AND c.deleted_at IS NULL
-         AND (c.quantity > COALESCE(m.quantity, 0) OR ",
+         AND (c.quantity - COALESCE(m.quantity, 0) > COALESCE(c.tolerated_missing, 0) OR ",
     left_value!("c"),
-    " > 0)
+    " > COALESCE(c.tolerated_missing, 0))
      )
      SELECT (SELECT count(*) FROM finance.purchases p
              WHERE p.company_id = $1 AND p.status = 'pending'),

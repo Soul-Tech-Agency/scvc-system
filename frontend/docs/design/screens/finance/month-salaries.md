@@ -18,6 +18,12 @@ For one month, show what makes each employee's salary and let who has the accoun
 
 One line each: Nome, Soma ou desconta, Valor, Observação (optional), and remove; "Adicionar linha" up to 30. "A pagar" follows what is typed, in a `role="status"`. "Salvar" sends every line. A refusal (discounts above the salary, a payment made meanwhile) shows on top and the dialog stays open. When someone else changed the salary, nothing is saved: the dialog says so and shows the lines of now, to type again.
 
+Lines that repeat are listed above, read only, as "De todo mês", with the calculation ("7,50% de R$ 3.000,00").
+
+## Dialog "Acréscimos e descontos de todo mês"
+
+Opened by "Todo mês" on each row, for who has `employee_payment:create`. "Vale a partir de" (the month of the screen first) and one block per line: Nome, Soma ou desconta, Como calcular (Valor fixo or % do bruto), Valor or Percentual, Último mês and Observação (optional). Saving replaces what was set for that month and later. No percentage is suggested. A closed month is refused with the server's message (`period_closed`), and nothing is saved. A change made by someone else meanwhile is told as in the month's dialog.
+
 ## States
 
 Loading: `LoadingState`. No salary: "Nenhum salário neste mês". Error: `ErrorAlert` with retry. Without the permission: `ForbiddenState`.

@@ -117,8 +117,18 @@ type FilterValues = {
   situacao: StatusFilter | null;
 };
 
-function PendingMark({ month, undone, phone }: { month: string; undone: boolean; phone: boolean }) {
-  const hint = undone ? undoneHeldHint(month) : pendingCompetenceHint(month);
+function PendingMark({
+  month,
+  undone,
+  reason,
+  phone,
+}: {
+  month: string;
+  undone: boolean;
+  reason: string | null;
+  phone: boolean;
+}) {
+  const hint = undone ? undoneHeldHint(month, reason) : pendingCompetenceHint(month);
   return (
     <span className="flex flex-col items-start gap-1">
       <Tooltip>
@@ -174,6 +184,7 @@ function MonthGuide({ row, today, phone = false }: { row: WithheldAmount; today:
         <PendingMark
           month={row.competence_pending}
           undone={row.competence_pending === row.competence}
+          reason={row.competence_pending_reason}
           phone={phone}
         />
       ) : null}

@@ -45,12 +45,12 @@ pub trait HarvestRecordRepository: Send + Sync {
         except: Uuid,
     ) -> Result<Option<HarvestRecord>, RepositoryError>;
 
-    /// Which of these tickets are linked to a colheita not removed.
-    async fn linked_tickets(
+    /// The colheitas not removed linked to one of these tickets, oldest first.
+    async fn linked_to_tickets(
         &self,
         company_id: Uuid,
         ticket_ids: &[Uuid],
-    ) -> Result<Vec<Uuid>, RepositoryError>;
+    ) -> Result<Vec<HarvestRecord>, RepositoryError>;
 
     async fn list(
         &self,

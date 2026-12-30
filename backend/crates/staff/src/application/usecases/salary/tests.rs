@@ -420,6 +420,78 @@ async fn a_settled_month_is_kept_when_finance_refuses_the_cancellation() {
 }
 
 #[tokio::test]
+async fn a_withdrawal_refused_by_a_closed_month_is_asked_again_daily_until_the_reopen() {
+    let kit = Kit::new();
+    let carlos = kit.carlos("2026-11-04").await;
+    kit.register_all().await;
+    kit.terminate("2026-11-10", &carlos, "2026-10-31").await;
+    let launch_id = kit.launch("2026-12").id();
+    let refused = || LedgerCommand::CancelRefused {
+        launch_id,
+        code: "period_closed".to_string(),
+    };
+
+    assert!(kit.answer(refused()).await);
+    assert_eq!(kit.launch("2026-12").status(), Withdrawing);
+    assert_eq!(kit.job("2026-11-11").await.retried, 1);
+    assert_eq!(kit.count("EmployeeSalaryLaunchWithdrawn"), 2);
+    assert!(!kit.answer(refused()).await, "audited once");
+    assert_eq!(kit.job("2026-11-12").await.retried, 1);
+
+    kit.answer(LedgerCommand::Canceled { launch_id }).await;
+    assert_eq!(kit.launch("2026-12").status(), Withdrawn);
+    assert_eq!(kit.job("2026-11-13").await.retried, 0);
+}
+
+#[tokio::test]
+async fn an_amount_refused_by_a_closed_month_waits_and_is_asked_again_daily() {
+    let kit = Kit::new();
+    let carlos = kit
+        .register("2026-11-20", kit.registered(300_000, "2026-11-20"))
+        .await;
+    kit.register_all().await;
+    kit.update(
+        "2026-11-20",
+        UpdateEmployeeRequest {
+            admitted_on: Some(date("2026-11-16")),
+            ..UpdateEmployeeRequest::new(carlos.id())
+        },
+    )
+    .await
+    .unwrap();
+    let december = kit.launch("2026-12");
+    let (launch_id, change_id) = (december.id(), december.amount_change_id().unwrap());
+    let asked = kit.count("EmployeeSalaryLaunchAmountChanged");
+
+    kit.answer(LedgerCommand::AmountChangeRefused {
+        launch_id,
+        change_id,
+        code: "period_closed".to_string(),
+    })
+    .await;
+    let held = kit.launch("2026-12");
+    assert_eq!(
+        (held.amount(), held.pending_amount()),
+        (110_000, Some(150_000))
+    );
+    assert_eq!(kit.job("2026-11-21").await.retried, 1);
+    assert_eq!(kit.count("EmployeeSalaryLaunchAmountChanged"), asked + 1);
+
+    kit.answer(LedgerCommand::AmountChanged {
+        launch_id,
+        change_id,
+        amount: 150_000,
+    })
+    .await;
+    let changed = kit.launch("2026-12");
+    assert_eq!(
+        (changed.amount(), changed.pending_amount()),
+        (150_000, None)
+    );
+    assert_eq!(kit.job("2026-11-22").await.retried, 0);
+}
+
+#[tokio::test]
 async fn a_withdrawal_asked_before_finance_answered_follows_the_answer() {
     let kit = Kit::new();
     let carlos = kit.carlos("2026-11-04").await;

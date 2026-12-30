@@ -18,7 +18,8 @@ use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 pub use crate::application::repositories::traits::movement_repository::BatchLimits;
 use crate::application::repositories::traits::movement_repository::{
-    Checked, MovementRecords, MovementRepository, NegativeBalance, Registration, Shortfall,
+    Checked, MovementRecords, MovementRepository, NegativeBalance, PARTNER_DEBT, Registration,
+    Shortfall,
 };
 use crate::application::repositories::traits::product_repository::ProductRepository;
 use crate::application::usecases::{Labels, rule};
@@ -223,10 +224,34 @@ fn contended() -> UseCaseError {
     }
 }
 
+const PARTNER_DEBT_REFUSAL: &str = "Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Deixar de cobrar.";
+
+/// AC-14a, checked by the repository under the balance's lock.
+fn partner_debt(error: RepositoryError, batch: bool) -> UseCaseError {
+    let index = match &error {
+        RepositoryError::Conflict(code) => code
+            .strip_prefix(PARTNER_DEBT)
+            .and_then(|index| index.parse().ok()),
+        _ => None,
+    };
+    let Some(index) = index else {
+        return error.into();
+    };
+    let refusal = UseCaseError::ForbiddenBecause {
+        permission: "owner",
+        message: PARTNER_DEBT_REFUSAL.to_string(),
+    };
+    if batch {
+        refusal.at_index(index)
+    } else {
+        refusal
+    }
+}
+
 fn contention(error: RepositoryError) -> UseCaseError {
     match error {
         RepositoryError::Conflict(code) if code == CONTENTION => contended(),
-        other => UseCaseError::Repository(other),
+        other => partner_debt(other, true),
     }
 }
 
@@ -405,14 +430,15 @@ impl RegisterMovementUseCase {
             Some(attempt) => {
                 self.movement_repository
                     .register_attempt(&movement, attempt, &records)
-                    .await?
+                    .await
             }
             None => {
                 self.movement_repository
                     .register(std::slice::from_ref(&movement), None, &records)
-                    .await?
+                    .await
             }
-        };
+        }
+        .map_err(|error| partner_debt(error, false))?;
         let (saved, negative_balances) = match registration {
             Registration::NegativeUnconfirmed(_)
             | Registration::InsufficientStock(_)
@@ -853,7 +879,10 @@ impl RegisterMovementUseCase {
             occurred_at: request.occurred_at.unwrap_or_else(Utc::now),
             lines,
         })?
-        .confirming_negative_balance(confirm);
+        .confirming_negative_balance(confirm)
+        .keeping_partner_debt(
+            !actor.is_owner() && request.transfer_purpose != Some(TransferPurpose::Sale),
+        );
         if let Some(price) = request.price_per_sack {
             if !product.is_grain() {
                 return Err(invalid(
@@ -3456,5 +3485,62 @@ mod tests {
                 "{result:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_member_never_adds_to_a_partners_balance_below_zero_and_the_owner_may() {
+        let world = world();
+        let debt = |harvest_id| {
+            (
+                world.company_id,
+                world.soybean.id(),
+                Some(world.joao),
+                harvest_id,
+            )
+        };
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_products(std::slice::from_ref(&world.soybean))
+                .with_balance(debt(None), -500, 0)
+                .with_balance(debt(Some(world.harvest.id())), 900, 0),
+        );
+        let usecase = RegisterMovementUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![world.soybean.clone()])),
+            Arc::new(FakeHarvestRepository::with(vec![world.harvest.clone()])),
+            Arc::new(FakePartnerDirectory::default().with(world.company_id, world.joao, "João")),
+            Arc::new(FakeMembershipDirectory::default()),
+            Arc::new(FakeCompanyDirectory::default()),
+        );
+        let joao = |harvest_id| MovementLineInput {
+            owner_id: Some(world.joao),
+            harvest_id,
+            ..line(&world.soybean, 100)
+        };
+        let entry = || request(MovementKind::Entry, vec![joao(None)]);
+        let increase = || RegisterMovementRequest {
+            direction: Some(AdjustmentDirection::Increase),
+            reason: Some("Contagem".to_string()),
+            ..request(MovementKind::Adjustment, vec![joao(None)])
+        };
+        let other_harvest = || RegisterMovementRequest {
+            transfer_purpose: Some(TransferPurpose::Correction),
+            ..request(
+                MovementKind::Transfer,
+                vec![joao(Some(world.harvest.id())), joao(None)],
+            )
+        };
+
+        for refused in [entry(), increase(), other_harvest()] {
+            let result = usecase.handle(&world.actor, refused).await;
+            assert!(matches!(result, Err(UseCaseError::ForbiddenBecause { .. })));
+        }
+        assert!(movements.actions().is_empty());
+
+        usecase
+            .handle(&owner(world.company_id), entry())
+            .await
+            .unwrap();
+        assert_eq!(movements.balance(debt(None)), (-400, 0));
     }
 }

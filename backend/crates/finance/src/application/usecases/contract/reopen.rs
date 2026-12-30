@@ -7,6 +7,7 @@ use super::figures::{ContractView, owe, view};
 use super::{contract_json, detail_label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, ContractReopening, Stored};
 use crate::application::usecases::commercial::title_of;
+use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::value_objects::reopen_reason::ReopenReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -68,6 +69,7 @@ impl ReopenContractUseCase {
                 ));
             }
             contract.reopen();
+            let bill_months = title.as_ref().map(due_months).unwrap_or_default();
             let mut before = contract_json(&stored);
             if let Some(title) = &title {
                 before["shortfall_title_id"] = json!(title.id());
@@ -90,6 +92,7 @@ impl ReopenContractUseCase {
                 by,
                 reason: reason.as_str().to_string(),
             });
+            changes.periods.extend(bill_months);
             self.repositories.unit_of_work.commit(changes).await?;
         }
 

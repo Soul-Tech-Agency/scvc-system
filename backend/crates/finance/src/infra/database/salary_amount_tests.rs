@@ -17,6 +17,9 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::employee_payment::register::{
     RegisterEmployeePaymentRequest, RegisterEmployeePaymentUseCase,
 };
+use crate::application::usecases::employee_payment::repeating_lines::{
+    RepeatingLineRequest, SetRepeatingLinesRequest, SetRepeatingLinesUseCase,
+};
 use crate::application::usecases::employee_payment::scheduled_salary::{
     ChangeScheduledSalaryAmountOutcome, ChangeScheduledSalaryAmountRequest,
     ChangeScheduledSalaryAmountUseCase, RegisterScheduledSalaryOutcome,
@@ -627,6 +630,41 @@ async fn an_advance_comes_off_the_salary_and_staff_still_reads_the_gross(pool: P
         .unwrap()
         .unwrap();
     assert_eq!(salary.lines(), lines);
+
+    for (version, rate) in [(0, "10"), (1, "7.5")] {
+        SetRepeatingLinesUseCase::new(pg.repositories.clone(), pg.ports.clone())
+            .handle(
+                &pg.clerk,
+                SetRepeatingLinesRequest {
+                    employee_id: pg.employee,
+                    version,
+                    first_month: "2026-11".to_string(),
+                    lines: vec![RepeatingLineRequest {
+                        name: "Desconto".to_string(),
+                        kind: "deduct".to_string(),
+                        amount: None,
+                        rate: Some(rate.to_string()),
+                        notes: None,
+                        last_month: Some("2026-12".to_string()),
+                    }],
+                },
+            )
+            .await
+            .unwrap();
+    }
+    assert_eq!(pg.amounts(launch.launch_id).await, (116_250, 116_250));
+    let set = pg
+        .repositories
+        .employee_payments
+        .repeating_salary_lines(pg.company_id, pg.employee)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((set.version(), set.periods().len()), (2, 1));
+    assert_eq!(
+        set.lines_of(date("2026-12-01"), 250_000).unwrap()[0].amount(),
+        18_750
+    );
 
     sqlx::query(
         "UPDATE finance.employee_payments SET deducted_from = NULL, deducted_amount = NULL

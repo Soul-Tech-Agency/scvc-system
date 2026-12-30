@@ -4,6 +4,7 @@ import { History, Undo2 } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useState } from "react";
 
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DataTable, createDataTableColumnHelper } from "@/components/shared/data-table";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
@@ -15,9 +16,11 @@ import { FilteredEmpty } from "@/components/shared/list-parts";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { TextLink } from "@/components/shared/text-link";
+import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useCan } from "@/lib/account/active-company-context";
+import { useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { formatDate } from "@/lib/formatters";
+import { notify } from "@/lib/notify";
 import { phoneChips } from "@/lib/filter-chip-sources";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
@@ -28,6 +31,7 @@ import {
   type GrainDebtHistoryAction,
   type GrainDebtHistoryEntry,
   type GrainDebtHistoryParams,
+  useReverseGrainDebtOffset,
 } from "../api/grain-debts";
 import {
   GRAIN_DEBT_TEXTS,
@@ -38,6 +42,7 @@ import {
   pricePerSackText,
   debtUnit,
   productHarvestText,
+  OFFSET_TEXTS,
 } from "../lib/grain-debts";
 import { formatQuantity } from "@/lib/units";
 import { isForbidden } from "../lib/page-errors";
@@ -141,6 +146,39 @@ function ReversedLine({ entry }: { entry: GrainDebtHistoryEntry }) {
   const who = entry.reversed.by_name ?? GRAIN_DEBT_TEXTS.formerMember;
   const reason = entry.reversed.reason ? `: ${entry.reversed.reason}` : "";
   return <span>{`Estornado por ${who} em ${formatDate(entry.reversed.at)}${reason}`}</span>;
+}
+
+function UndoOffset({ entry }: { entry: GrainDebtHistoryEntry }) {
+  const canUndo = useIsOwner();
+  const reverse = useReverseGrainDebtOffset();
+  const [open, setOpen] = useState(false);
+  const movementId = entry.movement_id;
+  if (!canUndo || entry.source !== "offset" || entry.reversed || !movementId) return null;
+  const quantity = formatQuantity(entry.quantity, debtUnit(entry) ?? "un");
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        aria-label={`${OFFSET_TEXTS.undoTitle}: ${partnerName(entry.owner_name)}, ${productHarvestText(entry)}`}
+        onClick={() => setOpen(true)}
+      >
+        {OFFSET_TEXTS.undo}
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={OFFSET_TEXTS.undoTitle}
+        description={`${quantity} voltam ao saldo de ${harvestName({ harvest_id: entry.from_harvest_id, harvest_name: entry.from_harvest_name })} e a dívida de ${partnerName(entry.owner_name)} em ${harvestName(entry)} reabre.`}
+        confirmLabel={OFFSET_TEXTS.undo}
+        codes={["movement_not_reversible", "forbidden"]}
+        onConfirm={async () => {
+          await reverse.mutateAsync(movementId);
+          notify.success(OFFSET_TEXTS.undoDone);
+        }}
+      />
+    </>
+  );
 }
 
 function ActionCell({ entry }: { entry: GrainDebtHistoryEntry }) {
@@ -272,7 +310,12 @@ export function GrainDebtHistory() {
       id: "actions",
       header: "Ações",
       meta: { align: "right", hiddenHeader: true },
-      cell: (info) => <ReversedBadge entry={info.row.original} />,
+      cell: (info) => (
+        <span className="flex justify-end">
+          <ReversedBadge entry={info.row.original} />
+          <UndoOffset entry={info.row.original} />
+        </span>
+      ),
     }),
   ]);
 
