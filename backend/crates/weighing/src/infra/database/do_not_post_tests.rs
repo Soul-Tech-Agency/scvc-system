@@ -106,7 +106,13 @@ pub(super) async fn posted_manual_exit(pg: &PgWorld) -> Ticket {
 
 async fn revert(pg: &PgWorld, exit: Uuid) -> Result<RevertTicketResponse, UseCaseError> {
     RevertTicketUseCase::new(pg.tickets(), pg.sources())
-        .handle(&owner(pg.company_id()), RevertTicketRequest { id: exit })
+        .handle(
+            &owner(pg.company_id()),
+            RevertTicketRequest {
+                id: exit,
+                reason: "Peso errado".to_string(),
+            },
+        )
         .await
 }
 
@@ -348,8 +354,17 @@ async fn marking_and_reverting_the_manual_exit_at_once_saves_only_the_mark(pool:
 
     let usecase = RevertTicketUseCase::new(pg.tickets(), pg.sources());
     let (actor, id) = (owner(pg.company_id()), exit.id());
-    let mut reverting =
-        tokio::spawn(async move { usecase.handle(&actor, RevertTicketRequest { id }).await });
+    let mut reverting = tokio::spawn(async move {
+        usecase
+            .handle(
+                &actor,
+                RevertTicketRequest {
+                    id,
+                    reason: "Peso errado".to_string(),
+                },
+            )
+            .await
+    });
     let waits = tokio::time::timeout(Duration::from_millis(500), &mut reverting).await;
     assert!(
         waits.is_err(),

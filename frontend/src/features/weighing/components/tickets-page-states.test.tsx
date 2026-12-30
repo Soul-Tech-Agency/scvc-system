@@ -25,6 +25,7 @@ import {
   anOwnExitTicket,
 } from "../test/factories";
 import {
+  confirmUndo,
   lastQuery,
   renderPage,
   serveParticipantAliases,
@@ -661,7 +662,7 @@ describe("TicketsPage states", () => {
       await userEvent.click(within(await openMenu("48213")).getByRole("menuitem", { name: "Desfazer lançamento" }));
       const dialog = await screen.findByRole("alertdialog", { name: "Desfazer o lançamento do ticket 48213?" });
       const before = { counts, lists };
-      await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
+      await confirmUndo(dialog);
 
       await waitFor(() => expect(success).toHaveBeenCalledWith("Desfazendo o lançamento no estoque."));
       await waitFor(() => expect(lists).toBeGreaterThan(before.lists));

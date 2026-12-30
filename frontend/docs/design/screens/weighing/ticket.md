@@ -346,15 +346,23 @@ All three are also opened from the tickets list (`tickets.md`), and the correcti
 |                                                              |
 | Se o grão já saiu do estoque, o estoque pode recusar.        |
 |                                                              |
-|                  [ Cancelar ] [ Desfazer lançamento ]        |
+| Lançamentos ligados:                                         |
+| (NF-e 1234) (Venda com contrato · R$ 1.000,00, baixado R$ 0) |
+|                                                              |
+| Motivo                                                       |
+| [                                                          ] |
+|                                                              |
+|                [ Cancelar ] [ Eu concordo, desfazer ]        |
 +--------------------------------------------------------------+
 ```
 
 - The sentence is "a entrada" or "a saída" by the direction, and the weight in it is the one the ticket put in the stock ("The weight the stock uses": `stock_weight_kg`, or the net weight for a ticket sent before the rule). For a ticket sent before the rule that has discounts, the dialog adds a line after the first paragraph: "Ao relançar, o ticket entra pelo peso final ({17.460 kg}), não pelo líquido de antes." **The financial paragraph depends on the direction** (settled with the finance screens; `crates/finance/docs/stock-and-pricing.md`, steps 5 and 6, and AC-15 of the correction feature). For an **outbound** ticket it is the paragraph above: finance made a sale (from the company's stock) or a withdrawal (from a producer's balance) from that exit, and cancels it. For an **inbound** ticket finance does nothing with an entry, so the paragraph is replaced by "A entrada não gera cobrança, então o financeiro não muda." The wireframe shows an outbound ticket. "Desfeita" and the sale's wait for a price are the words of `screens/finance/sale.md` and `withdrawal.md`.
-- The confirm is `destructive`: "Desfazer lançamento"; pending "Desfazendo…", both buttons disabled. The dialog does not close until the API answers.
+- **What is linked** (user, 2026-12-29): read when the dialog opens (`GET /tickets/{id}/links`), as the chips of the review ("Lançamentos ligados:"); with nothing, "Nada está ligado a este ticket." (*proposed*). While it loads, or when it fails ("Não foi possível ver o que está ligado a este ticket." and "Tentar de novo", *proposed*), the confirm is disabled.
+- **Motivo** is required: "Escreva por que o lançamento está sendo desfeito." (*proposed*); a refusal of the API on `reason` shows under the field.
+- The confirm is `destructive`: "Eu concordo, desfazer" (*proposed*) with anything linked, "Desfazer lançamento" with nothing; pending "Desfazendo…", both buttons disabled. The dialog does not close until the API answers.
 - **Success** (the API answers with the ticket in `Desfazendo no estoque`): the dialog closes; toast "Desfazendo o lançamento no estoque."; the page waits as in 6.13. When the stock answers, the situation becomes Lançamento desfeito (the block says what to do) or goes back to No estoque with the refusal.
 - **Error:** `ticket_not_posted` (422; the API's message, "Só um ticket lançado no estoque pode ter o lançamento desfeito.") as an `Alert` (destructive) inside the dialog with the button "Atualizar" (asks the ticket again), and the confirm is disabled; 409 `conflict` (the ticket changed at the same time) the same way, with the API's message; any other error as in section 9.
-- **Call:** `POST /tickets/{id}/revert` (`weighing_ticket_revert`), no body → 200 with the ticket in `reversal_requested`.
+- **Call:** `POST /tickets/{id}/revert` (`weighing_ticket_revert`) with `{ reason }` → 200 with the ticket in `reversal_requested`.
 
 ### Relançar no estoque (`Dialog`, because it has a field)
 

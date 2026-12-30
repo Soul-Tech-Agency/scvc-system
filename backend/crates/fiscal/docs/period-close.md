@@ -7,14 +7,14 @@ A month M is closed when every required account of the company is closed for M, 
 | Write | Rule |
 |---|---|
 | A new received note whose `issued_on` is in M (attach, import) | accepted with its real date, `recorded_month` = current month, `late_remark` "Nota de mm/aaaa lançada depois do fechamento." (user, 2026-12-29) |
-| Attach or import onto an existing note of M, restore | refused, `period_closed`; an import skips that file and goes on |
-| Update, link, remove, purge by a person of a received invoice whose `issued_on` is in M | refused, `period_closed` |
+| Attach or import onto an existing note of M, restore | refused, `period_closed`; an import skips that file and goes on. A late note takes its XML while its `recorded_month` is open |
+| Update, link, remove, purge by a person of a received invoice of M | refused, `period_closed`; a late note's month here is its `recorded_month`, so it is corrected, linked and removed while that month is open |
 | Change an invoice's `issued_on` into or out of M | refused, `period_closed` |
 | Issue an NF-e | not affected: it is dated today, which is never in a closed month |
 | SEFAZ cancellation of a note issued in M (Q-10) | never refused: the answer is recorded; `finance` tells the owners and marks M's close "Alterado após o fechamento" (*proposed*); a later reopen and close starts without the mark, the old close keeps it (Q-26 (fech.)) |
 | The mandatory purges (retention, partner's LGPD purge, company purge) | keep running, audited (Q-19) |
 
-- **A late note of a closed month** (user, 2026-12-29, replaces decision 3): nothing of M changes; the month of its Funrural is pending with the user (FEC-Q1).
+- **A late note of a closed month** (user, 2026-12-29, replaces decision 3): nothing of M changes; the month of its Funrural is pending with the user (FEC-Q1). Until the answer, linking it to a purchase moves no Funrural into or out of M: the move is held (`held_period_closed`).
 - **Message:** "O mês {mm/aaaa} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês." (*proposed*, the designer drafts, the user approves).
 - **The assistant:** its preview of a write into a closed month shows the refusal.
 

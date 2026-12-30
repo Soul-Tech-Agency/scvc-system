@@ -57,13 +57,14 @@ pub struct PaidFromInput {
     pub settled_on: NaiveDate,
 }
 
-/// A closed month of the company locks a payment of a purchase or of a Funrural guide, whatever
-/// account it leaves (FEC-13).
+/// A closed month of the company locks a payment of a purchase, of a freight (the carrier's of an
+/// input purchase included) or of a Funrural guide, whatever account it leaves (FEC-13).
 pub fn payment_month(title: &Title, settled_on: NaiveDate) -> Option<PeriodTouch> {
     matches!(
         title.origin(),
         TitleOrigin::Purchase(_)
             | TitleOrigin::InputPurchase(_)
+            | TitleOrigin::Freight(_)
             | TitleOrigin::MonthlyWithholding(_)
     )
     .then(|| PeriodTouch::month(title.company_id(), settled_on))

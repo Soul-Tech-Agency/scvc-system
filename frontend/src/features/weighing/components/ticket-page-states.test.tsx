@@ -19,7 +19,7 @@ import {
   aTicketParticipant,
   aTicketProduct,
 } from "../test/factories";
-import { renderPage, serveTicket, serveTickets } from "../test/helpers";
+import { confirmUndo, renderPage, serveTicket, serveTickets } from "../test/helpers";
 import { TicketPage } from "./ticket-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -854,7 +854,7 @@ describe("TicketPage dialogs", () => {
 
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
     const dialog = await screen.findByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(dialog);
 
     expect(await within(dialog).findByRole("button", { name: "Desfazendo…" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled();
@@ -874,7 +874,7 @@ describe("TicketPage dialogs", () => {
     renderPage(<TicketPage id={TICKET_ID} />);
 
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
-    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(await screen.findByRole("alertdialog"));
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Desfazendo o lançamento no estoque."));
   });
@@ -889,7 +889,7 @@ describe("TicketPage dialogs", () => {
 
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
     const dialog = await screen.findByRole("alertdialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(dialog);
 
     expect(await within(dialog).findByText("O registro foi alterado ao mesmo tempo.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
@@ -959,7 +959,7 @@ describe("TicketPage dialogs", () => {
     renderPage(<TicketPage id={TICKET_ID} />);
 
     await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
-    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(await screen.findByRole("alertdialog"));
 
     const heading = await screen.findByRole("heading", { level: 2, name: "Situação no estoque: Desfazendo no estoque" });
     await waitFor(() => expect(heading).toHaveFocus());

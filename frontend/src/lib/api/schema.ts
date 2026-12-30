@@ -6888,6 +6888,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tickets/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_ticket_link_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tickets/{id}/purge": {
         parameters: {
             query?: never;
@@ -18720,6 +18736,10 @@ export interface components {
             base_number: number;
             reason: string;
         };
+        RevertTicketBody: {
+            /** @example Peso digitado errado */
+            reason?: string | null;
+        };
         RevokeForm: {
             client_id?: string | null;
             token?: string | null;
@@ -21092,6 +21112,9 @@ export interface components {
         };
         /** @enum {string} */
         TicketLinkKindData: "nfe" | "sale" | "withdrawal" | "purchase" | "freight" | "service_contract" | "harvest_closing" | "closed_harvest" | "title";
+        TicketLinkListBody: {
+            data: components["schemas"]["TicketLinkData"][];
+        };
         TicketListBody: {
             data: components["schemas"]["TicketData"][];
             meta: components["schemas"]["PageMeta"];
@@ -23118,8 +23141,8 @@ export interface components {
             competence_pending: string | null;
             /**
              * @description Why the move to `competence_pending` waits: `held_leaving_settled`,
-             *     `held_entering_settled`, `emptying_settled_month`, `held_installments`, or
-             *     `awaiting_recompute`; null exactly when `competence_pending` is
+             *     `held_entering_settled`, `emptying_settled_month`, `held_installments`,
+             *     `held_period_closed`, or `awaiting_recompute`; null exactly when `competence_pending` is
              * @example held_leaving_settled
              */
             competence_pending_reason: string | null;
@@ -64461,7 +64484,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move); `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending */
+            /** @description The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move); `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -74794,6 +74817,78 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    weighing_ticket_link_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The ticket's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is linked to the ticket now: its NF-e, sale or withdrawal, contract, freight and bills, to show before its posting is undone. Empty when nothing is. `title_amount_cents` and `title_settled_cents` are `null` without `title:read` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketLinkListBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such ticket in the company, or it was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     weighing_ticket_purge: {
         parameters: {
             query?: never;
@@ -74956,9 +75051,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description `reason`: why the posting is undone, required, at least 3 characters, technical ceiling of 10.000. Show the person `GET /tickets/{id}/links` first */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevertTicketBody"];
+            };
+        };
         responses: {
-            /** @description The ticket, `reversal_requested`: the stock is asked to reverse its movement, and answers by making it `reverted` or back `posted` with the refusal in `stock_rejection` */
+            /** @description The ticket, `reversal_requested`: the stock is asked to reverse its movement on the movement's own date, and answers by making it `reverted` or back `posted` with the refusal in `stock_rejection` (`period_closed` while that month is closed) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -74967,7 +75067,7 @@ export interface operations {
                     "application/json": components["schemas"]["TicketBody"];
                 };
             };
-            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -75012,7 +75112,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`; a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
+            /** @description `reason` missing or invalid (`invalid`, field `reason`); the ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`; a manual ticket that covers one marked "Não lançar" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`) */
             422: {
                 headers: {
                     [name: string]: unknown;

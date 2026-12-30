@@ -19,6 +19,7 @@ use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_rate::{CommissionRate, RateValue, missing_rate};
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -648,6 +649,18 @@ impl Book {
             || !self.deleted.is_empty()
             || !self.changed.is_empty()
             || self.payable_changed()
+    }
+
+    /// The months of the commissions these changes add, value again or delete.
+    pub fn earned_months(&self) -> Vec<PeriodTouch> {
+        self.commissions
+            .iter()
+            .filter(|commission| self.changed.contains(&commission.id()))
+            .chain(&self.deleted)
+            .map(|commission| {
+                PeriodTouch::month(self.contract.company_id(), commission.earned_on())
+            })
+            .collect()
     }
 
     pub fn payable(&self) -> Option<&Title> {

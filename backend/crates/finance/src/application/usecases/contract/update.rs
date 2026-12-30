@@ -413,6 +413,9 @@ impl UpdateContractUseCase {
             }
             changes.contract_qualities.extend(quality);
             write_books(&books, &mut changes);
+            changes
+                .periods
+                .extend(books.iter().flat_map(Book::earned_months));
             self.repositories.unit_of_work.commit(changes).await?;
             let saved = self
                 .repositories
@@ -2055,6 +2058,31 @@ mod tests {
             assert_eq!(values(&kit), [Some(6_000), Some(6_000)]);
             assert_eq!(kit.broker_payable(brokerage.id()).unwrap().amount(), 12_000);
             assert_eq!(current(&kit).unwrap().id(), brokerage.id());
+        }
+
+        #[tokio::test]
+        async fn a_new_rate_never_values_again_a_commission_of_a_closed_month() {
+            let kit = Kit::new();
+            let (contract, _) = brokered(&kit, Some("2026-06-30")).await;
+            let before = values(&kit);
+            let closed = "2026-03-01".parse().unwrap();
+            kit.store.close_month(kit.company_id, closed);
+
+            let refused = change(
+                &kit,
+                &contract,
+                set(BrokerageInput {
+                    rate: per_sack(12),
+                    ..BrokerageInput::default()
+                }),
+            )
+            .await;
+
+            assert!(matches!(
+                refused,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == closed
+            ));
+            assert_eq!(values(&kit), before);
         }
 
         #[tokio::test]

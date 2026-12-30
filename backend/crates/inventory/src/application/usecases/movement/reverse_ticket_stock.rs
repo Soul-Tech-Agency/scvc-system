@@ -143,6 +143,9 @@ impl ReverseTicketStockUseCase {
                     .and_then(|detail| detail.message.parse().ok());
                 return self.reject(actor, &request, refusal.code, title_id).await;
             }
+            Err(UseCaseError::PeriodClosed { .. }) => {
+                return self.reject(actor, &request, PERIOD_CLOSED, None).await;
+            }
             Err(error) => return Err(error),
         };
         match self
@@ -912,6 +915,29 @@ mod tests {
         let rejected: TicketStockReversalRejected = decode(&events[0]);
         assert_eq!(rejected.code, "title_has_settlements");
         assert_eq!(rejected.title_id, Some(title_id));
+    }
+
+    #[tokio::test]
+    async fn a_ticket_whose_funrural_is_in_a_closed_month_is_answered_once() {
+        let (ticket_id, product, posted, movements) = posted_ticket();
+
+        let outcome = ReverseTicketStockUseCase::new(
+            movements.clone(),
+            Arc::new(FakeProductRepository::with(vec![product.clone()])),
+            Arc::new(FakeUndoCheck::closed("2026-10-01".parse().unwrap())),
+        )
+        .handle(
+            &system(product.company_id()),
+            request(ticket_id, posted.id()),
+        )
+        .await
+        .unwrap()
+        .data;
+
+        assert_eq!(outcome, Outcome::Rejected(PERIOD_CLOSED));
+        assert_eq!(movements.stored().len(), 1);
+        let rejected: TicketStockReversalRejected = decode(&movements.events()[0]);
+        assert_eq!(rejected.code, PERIOD_CLOSED);
     }
 
     #[tokio::test]

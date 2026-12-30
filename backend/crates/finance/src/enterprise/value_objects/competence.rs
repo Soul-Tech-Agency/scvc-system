@@ -43,6 +43,7 @@ pub enum PendingReason {
     HeldEnteringSettled,
     EmptyingSettledMonth,
     HeldInstallments,
+    HeldPeriodClosed,
     AwaitingRecompute,
 }
 
@@ -51,6 +52,7 @@ text_enum!(PendingReason, "competence_pending_reason", "Motivo da competência p
     HeldEnteringSettled => "held_entering_settled",
     EmptyingSettledMonth => "emptying_settled_month",
     HeldInstallments => "held_installments",
+    HeldPeriodClosed => "held_period_closed",
     AwaitingRecompute => "awaiting_recompute",
 });
 

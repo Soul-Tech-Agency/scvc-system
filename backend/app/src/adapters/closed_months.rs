@@ -73,7 +73,7 @@ impl fiscal::ClosedMonths for FinanceClosedMonths {
         company_id: Uuid,
         months: &[NaiveDate],
     ) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
-        finance::find_closed_months(&self.pool, company_id, months).await
+        finance::find_live_month_closes(&self.pool, company_id, months).await
     }
 }
 
@@ -84,7 +84,7 @@ impl payroll::ClosedMonths for FinanceClosedMonths {
         company_id: Uuid,
         months: &[NaiveDate],
     ) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
-        finance::find_payroll_closed_months(&self.pool, company_id, months)
+        finance::find_live_month_closes(&self.pool, company_id, months)
             .await
             .inspect_err(|error| {
                 if without_connection(error) {

@@ -15,6 +15,7 @@ use crate::enterprise::entities::service_contract::ServiceContract;
 use crate::enterprise::entities::service_statement::{ServiceStatement, ServiceStatementDraft};
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -144,6 +145,9 @@ impl RegisterServiceStatementUseCase {
         if let Some(title) = &title {
             changes.titles.push(Stored::New(title.clone()));
         }
+        changes
+            .periods
+            .push(PeriodTouch::month(company_id, statement.issued_on()));
         match self.repositories.unit_of_work.commit(changes).await {
             Ok(_) => {}
             Err(error) if named(&error, CONTRACT_VERSION) => {
@@ -188,6 +192,22 @@ mod tests {
 
     fn usecase(kit: &Kit) -> RegisterServiceStatementUseCase {
         RegisterServiceStatementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+    }
+
+    #[tokio::test]
+    async fn a_statement_of_a_closed_month_is_not_registered() {
+        let kit = Kit::new();
+        let contract = registered(&kit).await;
+        let ticket = ticket(&kit);
+        linked(&kit, &contract, &ticket);
+        let request = confirm_request(&kit, &contract, &[ticket.id]).await;
+        kit.store.close_month(kit.company_id, date("2026-11-01"));
+
+        assert!(matches!(
+            usecase(&kit).handle(&kit.owner(), request).await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-11-01")
+        ));
+        assert!(kit.store.titles().is_empty());
     }
 
     #[tokio::test]

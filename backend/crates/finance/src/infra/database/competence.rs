@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, WithholdingCompetenceStale};
+use shared_kernel::period_lock::share_periods;
 use shared_kernel::{Caller, RepositoryError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -360,11 +361,13 @@ struct LockedPurchase {
     taxes: Vec<Uuid>,
 }
 
-/// Locks 4 to 6 taken (or, for the dry run, the same rows read in one snapshot).
+/// Locks 4 to 6 taken (or, for the dry run, the same rows read in one snapshot). `closed` are the
+/// closed ones among `months`, read under their keys: no move leaves or enters them.
 pub(super) struct Locked {
     company_id: Uuid,
     purchases: Vec<LockedPurchase>,
     months: BTreeSet<NaiveDate>,
+    closed: BTreeSet<NaiveDate>,
 }
 
 impl Locked {
@@ -447,6 +450,24 @@ async fn load_purchases(
     Ok(found)
 }
 
+/// The months among these that the company closed (ADR 0045 D7.2).
+pub(super) async fn closed_among(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    months: &BTreeSet<NaiveDate>,
+) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
+    let months: Vec<NaiveDate> = months.iter().copied().collect();
+    let closed: Vec<NaiveDate> = sqlx::query_scalar(
+        "SELECT month FROM finance.month_closes
+         WHERE company_id = $1 AND month = ANY($2) AND reopened_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(&months)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(closed.into_iter().collect())
+}
+
 async fn lock(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -458,6 +479,12 @@ async fn lock(
     let purchases = load_purchases(conn, company_id, purchase_ids, for_update).await?;
     let mut months = candidates.clone();
     months.extend(purchases.iter().map(|purchase| purchase.competence.month()));
+    if for_update {
+        let keys: Vec<(Uuid, NaiveDate)> =
+            months.iter().map(|month| (company_id, *month)).collect();
+        share_periods(conn, &keys).await?;
+    }
+    let closed = closed_among(conn, company_id, &months).await?;
     let mut taxes: Vec<Uuid> = purchases
         .iter()
         .flat_map(|purchase| purchase.taxes.iter().copied())
@@ -511,6 +538,7 @@ async fn lock(
         company_id,
         purchases,
         months,
+        closed,
     })
 }
 
@@ -592,12 +620,17 @@ async fn plan_locked(
                 keys.insert((*tax_id, resolution.month));
             }
         }
+        let period_closed = locked.closed.contains(&purchase.competence.month())
+            || resolved
+                .resolution()
+                .is_some_and(|resolution| locked.closed.contains(&resolution.month));
         inputs.push(PlanPurchase {
             id: purchase.id,
             producer_id: purchase.producer_id,
             purchased_on: purchase.purchased_on,
             canceled: purchase.canceled,
             reverted: purchase.reverted,
+            period_closed,
             stored: purchase.competence.clone(),
             resolved,
             counted: purchase.counted.clone(),

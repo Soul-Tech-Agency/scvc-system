@@ -220,7 +220,10 @@ mod tests {
                 RevertTicketUseCase::new(self.pg.tickets(), self.pg.sources())
                     .handle(
                         &member(self.pg.company_id(), &["ticket:update"]),
-                        RevertTicketRequest { id: ticket.id() },
+                        RevertTicketRequest {
+                            id: ticket.id(),
+                            reason: "Peso errado".to_string(),
+                        },
                     )
                     .await
                     .unwrap();
@@ -283,7 +286,10 @@ mod tests {
             RevertTicketUseCase::new(delivery.pg.tickets(), delivery.pg.sources())
                 .handle(
                     &member(delivery.pg.company_id(), &["ticket:update"]),
-                    RevertTicketRequest { id: ticket.id() },
+                    RevertTicketRequest {
+                        id: ticket.id(),
+                        reason: "Peso errado".to_string(),
+                    },
                 )
                 .await
                 .unwrap();
@@ -487,7 +493,13 @@ mod tests {
             let ticket_id = ticket.id();
             let revert = || async {
                 RevertTicketUseCase::new(delivery.pg.tickets(), delivery.pg.sources())
-                    .handle(&clerk, RevertTicketRequest { id: ticket_id })
+                    .handle(
+                        &clerk,
+                        RevertTicketRequest {
+                            id: ticket_id,
+                            reason: "Peso errado".to_string(),
+                        },
+                    )
                     .await
                     .unwrap();
             };

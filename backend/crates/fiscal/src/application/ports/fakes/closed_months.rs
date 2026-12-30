@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::application::ports::closed_months::ClosedMonths;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct FakeClosedMonths(pub BTreeSet<NaiveDate>);
 
 #[async_trait]

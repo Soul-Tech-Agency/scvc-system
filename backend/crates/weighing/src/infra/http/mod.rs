@@ -24,6 +24,7 @@ use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
 use crate::application::ports::scale_program_source::ScaleProgramSource;
+use crate::application::ports::ticket_link_directory::TicketLinkDirectory;
 use crate::application::repositories::traits::discount_alias_repository::DiscountAliasRepository;
 use crate::application::repositories::traits::participant_alias_repository::ParticipantAliasRepository;
 use crate::application::repositories::traits::product_alias_repository::ProductAliasRepository;
@@ -53,6 +54,7 @@ use crate::application::usecases::ticket::decide_scale_change::{
 };
 use crate::application::usecases::ticket::get::GetTicketUseCase;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalUseCase;
+use crate::application::usecases::ticket::links::ListTicketLinksUseCase;
 use crate::application::usecases::ticket::list::ListTicketsUseCase;
 use crate::application::usecases::ticket::mark_do_not_post::MarkDoNotPostUseCase;
 use crate::application::usecases::ticket::redo::RejectScaleRedoUseCase;
@@ -334,6 +336,14 @@ pub fn manual_ticket_router(
         .with_state(Arc::new(usecases))
 }
 
+/// `GET /tickets/{id}/links`, on its own router because it needs the `TicketLinkDirectory` port.
+pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) -> Router {
+    let tickets: Arc<dyn TicketRepository> = Arc::new(PgTicketRepository::new(pool));
+    Router::new()
+        .route("/tickets/{id}/links", get(ticket::links))
+        .with_state(Arc::new(ListTicketLinksUseCase::new(tickets, links)))
+}
+
 #[derive(OpenApi)]
 #[openapi(
     paths(
@@ -353,6 +363,7 @@ pub fn manual_ticket_router(
         ticket::purge,
         ticket::repost,
         ticket::revert,
+        ticket::links,
         ticket::covering_exits,
         ticket::mark_do_not_post,
         ticket::undo_do_not_post,
@@ -416,6 +427,7 @@ pub fn manual_ticket_router(
         ticket::CoveredTicketData,
         ticket::MarkDoNotPostBody,
         ticket::UndoDoNotPostBody,
+        ticket::RevertTicketBody,
         ticket::TicketProductData,
         ticket::TicketParticipantData,
         ticket::TicketDiscountData,
@@ -445,6 +457,7 @@ pub fn manual_ticket_router(
         ticket::TitleRoleData,
         ticket::TicketLinkDetailData,
         ticket::TicketLinkData,
+        ticket::TicketLinkListBody,
         ticket::PresenceBody,
         ticket::ScaleRemovalReasonBody,
         ticket::ScaleReviewSummaryData,
@@ -514,6 +527,9 @@ mod tests {
     use crate::application::ports::product_catalog::CatalogProduct;
     use crate::application::ports::scale_program_source::ScaleProgramManifest;
     use crate::application::usecases::fixtures::World;
+    use crate::enterprise::value_objects::ticket_link::{
+        TicketLink, TicketLinkDetail, TicketLinkKind,
+    };
     use crate::infra::database::manual_exits::fakes::FakeManualExits;
     use crate::infra::database::testing::{migrate, published};
 
@@ -1355,7 +1371,11 @@ mod tests {
             .owner(Method::GET, "/tickets?do_not_post=true", None)
             .await;
         let (covers, covered) = api
-            .owner(Method::POST, &format!("/tickets/{manual_id}/revert"), None)
+            .owner(
+                Method::POST,
+                &format!("/tickets/{manual_id}/revert"),
+                Some(json!({ "reason": "Peso errado" })),
+            )
             .await;
         let reason = json!({ "reason": "Era outra carga" });
         let (undone, answer) = api.owner(Method::POST, &undo, Some(reason.clone())).await;
@@ -1552,8 +1572,15 @@ mod tests {
         let (not_repostable, _) = api
             .owner(Method::POST, &format!("{uri}/repost"), Some(json!({})))
             .await;
+        let (without_reason, why) = api
+            .owner(Method::POST, &format!("{uri}/revert"), Some(json!({})))
+            .await;
         let (reverted, reverting) = api
-            .owner(Method::POST, &format!("{uri}/revert"), None)
+            .owner(
+                Method::POST,
+                &format!("{uri}/revert"),
+                Some(json!({ "reason": "Peso errado" })),
+            )
             .await;
 
         assert_eq!(in_stock, StatusCode::UNPROCESSABLE_ENTITY);
@@ -1563,6 +1590,8 @@ mod tests {
             "Desfaça o lançamento do ticket no estoque antes de corrigir este campo."
         );
         assert_eq!(not_repostable, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(without_reason, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(why["error"]["field"], "reason");
         assert_eq!(reverted, StatusCode::OK);
         assert_eq!(reverting["data"]["stock_status"], "reversal_requested");
         assert_eq!(
@@ -2166,7 +2195,7 @@ mod tests {
                 assert!(operation["responses"]["500"].is_object(), "{method} {path}");
             }
         }
-        assert_eq!(ids.len(), 38);
+        assert_eq!(ids.len(), 39);
     }
 
     #[test]
@@ -2349,7 +2378,7 @@ mod tests {
                 "ticket:update",
                 Method::POST,
                 format!("/tickets/{ticket}/revert"),
-                None,
+                Some(json!({ "reason": "Peso errado" })),
             ),
             (
                 "participant_alias:read",
@@ -2633,7 +2662,11 @@ mod tests {
             (Method::GET, "/tickets".to_string(), None),
             (Method::GET, uri.clone(), None),
             (Method::DELETE, uri.clone(), None),
-            (Method::POST, format!("{uri}/revert"), None),
+            (
+                Method::POST,
+                format!("{uri}/revert"),
+                Some(json!({ "reason": "Peso errado" })),
+            ),
             (Method::POST, format!("{uri}/repost"), Some(json!({}))),
             (Method::GET, "/scales".to_string(), None),
             (
@@ -2652,7 +2685,7 @@ mod tests {
                 As::Key(&["ticket:update"]),
                 Method::POST,
                 &format!("{uri}/revert"),
-                None,
+                Some(json!({ "reason": "Peso errado" })),
             )
             .await;
         let (key_corrects, _) = api
@@ -2692,7 +2725,11 @@ mod tests {
                 Some(json!({ "reason": "Invasão" })),
             ),
             (Method::POST, format!("{ticket}/repost"), Some(json!({}))),
-            (Method::POST, format!("{ticket}/revert"), None),
+            (
+                Method::POST,
+                format!("{ticket}/revert"),
+                Some(json!({ "reason": "Invasão" })),
+            ),
             (
                 Method::PATCH,
                 scale.clone(),
@@ -3807,7 +3844,11 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(patched["error"]["code"], "ticket_removed_at_scale");
         let (status, plain) = api
-            .owner(Method::POST, &format!("/tickets/{id}/revert"), None)
+            .owner(
+                Method::POST,
+                &format!("/tickets/{id}/revert"),
+                Some(json!({ "reason": "Peso errado" })),
+            )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(plain["error"]["code"], "ticket_removed_at_scale");
@@ -3933,6 +3974,54 @@ mod tests {
         assert!(removal["links_checked_at"].is_string(), "{removal}");
         assert!(change["links_checked_at"].is_string(), "{change}");
         assert_eq!(change["status"], "in_review");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn what_is_linked_shows_its_amounts_only_with_title_read(pool: PgPool) {
+        let mut api = api(&pool).await;
+        let scale = api.scale().await;
+        let id = send_ticket(&api, &scale, "9001").await;
+        let links = Arc::new(FakeTicketLinkDirectory::default());
+        links.link(
+            api.world.company_id,
+            id.parse().unwrap(),
+            TicketLink {
+                kind: TicketLinkKind::Sale,
+                reference: None,
+                record_id: Some(Uuid::now_v7()),
+                detail: Some(TicketLinkDetail {
+                    title_id: Some(Uuid::now_v7()),
+                    title_amount_cents: Some(150_000),
+                    title_settled_cents: Some(50_000),
+                    ..TicketLinkDetail::default()
+                }),
+            },
+        );
+        api.router = ticket_links_router(pool, links);
+        let uri = format!("/tickets/{id}/links");
+
+        let (owner, all) = api.owner(Method::GET, &uri, None).await;
+        let (reader, bare) = api
+            .call(As::Member(&["ticket:read"]), Method::GET, &uri, None)
+            .await;
+        let (denied, _) = api
+            .call(As::Member(&["ticket:update"]), Method::GET, &uri, None)
+            .await;
+        let (stranger, _) = api.call(As::Stranger, Method::GET, &uri, None).await;
+
+        assert_eq!(owner, StatusCode::OK, "{all}");
+        assert_eq!(all["data"][0]["kind"], "sale");
+        assert_eq!(all["data"][0]["detail"]["title_amount_cents"], 150_000);
+        assert_eq!(all["data"][0]["detail"]["title_settled_cents"], 50_000);
+        assert_eq!(reader, StatusCode::OK, "{bare}");
+        assert_eq!(bare["data"][0]["kind"], "sale");
+        assert_eq!(bare["data"][0]["detail"]["title_amount_cents"], Value::Null);
+        assert_eq!(
+            bare["data"][0]["detail"]["title_settled_cents"],
+            Value::Null
+        );
+        assert_eq!(denied, StatusCode::FORBIDDEN);
+        assert_eq!(stranger, StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test(migrations = false)]

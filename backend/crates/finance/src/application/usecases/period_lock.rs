@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::card::check_bills;
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::calendar::{first_of_month, format_month};
 use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch, under_horizon};
@@ -151,6 +152,17 @@ pub async fn closed_months(
         .into_iter()
         .filter(|month| months.contains(month))
         .collect())
+}
+
+/// The months of the due dates of an account's installments without a settlement (user,
+/// 2026-12-29): what is paid is held by its payment's date.
+pub fn due_months(title: &Title) -> Vec<PeriodTouch> {
+    title
+        .installments()
+        .iter()
+        .filter(|installment| installment.settled() == 0)
+        .map(|installment| PeriodTouch::month(title.company_id(), installment.due_on()))
+        .collect()
 }
 
 /// ADR 0045 D3 layer 1: the first touched (account, month) under its account's closed horizon,

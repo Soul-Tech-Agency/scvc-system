@@ -254,8 +254,8 @@ pub struct WithheldAmountData {
     #[schema(required = true, example = "2026-11-01")]
     competence_pending: Option<NaiveDate>,
     /// Why the move to `competence_pending` waits: `held_leaving_settled`,
-    /// `held_entering_settled`, `emptying_settled_month`, `held_installments`, or
-    /// `awaiting_recompute`; null exactly when `competence_pending` is
+    /// `held_entering_settled`, `emptying_settled_month`, `held_installments`,
+    /// `held_period_closed`, or `awaiting_recompute`; null exactly when `competence_pending` is
     #[schema(required = true, example = "held_leaving_settled")]
     competence_pending_reason: Option<String>,
     /// The month's payable's own date: its earliest installment still open, or its last one when
@@ -896,7 +896,7 @@ impl RecomputeCompetenceData {
         description = "`mode` `dry_run` (writes nothing) or `apply` (with the dry run's `plan_digest`); optional `from` and `to` (both or neither) on `purchased_on`; optional `purchase_ids` (up to 500); `force` (default false) with a `note` (required when forced: trimmed, 1 to 200 characters, no control characters)"
     ),
     responses(
-        (status = 200, description = "The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move); `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending", body = RecomputeCompetenceResultBody),
+        (status = 200, description = "The plan (ADR 0028 D7): the purchases whose resolved month differs from their competence or that have a pending, each with its `outcome` (`move`, `forced_move`, `held_leaving_settled`, `held_entering_settled`, `emptying_settled_month`, `held_installments`, `held_period_closed`, `pending_cleared`, `competence_only`, `issue_date_unknown`); per tax and month the withheld total and the payable before and after, what was paid, and the overpaid amount after (a move never leaves a paid month below what was paid, so it stays 0 after a move); `ignored_notes` (never a file name); the `plan_digest` to apply; and the `summary`. `apply` writes every `move` (and `forced_move` when forced) in one transaction; held ones store their pending", body = RecomputeCompetenceResultBody),
         (status = 400, description = "Malformed body or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Not the owner, an integration key, or the assistant (`forbidden`)", body = ErrorBody),

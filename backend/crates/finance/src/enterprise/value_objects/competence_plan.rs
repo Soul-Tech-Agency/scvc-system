@@ -29,6 +29,7 @@ pub enum Outcome {
     HeldEnteringSettled,
     EmptyingSettledMonth,
     HeldInstallments,
+    HeldPeriodClosed,
     PendingCleared,
     CompetenceOnly,
     IssueDateUnknown,
@@ -42,6 +43,7 @@ text_enum!(Outcome, "outcome", "Resultado inválido.", {
     HeldEnteringSettled => "held_entering_settled",
     EmptyingSettledMonth => "emptying_settled_month",
     HeldInstallments => "held_installments",
+    HeldPeriodClosed => "held_period_closed",
     PendingCleared => "pending_cleared",
     CompetenceOnly => "competence_only",
     IssueDateUnknown => "issue_date_unknown",
@@ -59,6 +61,7 @@ impl Outcome {
             Self::HeldEnteringSettled => Some(PendingReason::HeldEnteringSettled),
             Self::EmptyingSettledMonth => Some(PendingReason::EmptyingSettledMonth),
             Self::HeldInstallments => Some(PendingReason::HeldInstallments),
+            Self::HeldPeriodClosed => Some(PendingReason::HeldPeriodClosed),
             Self::AwaitingRecompute => Some(PendingReason::AwaitingRecompute),
             _ => None,
         }
@@ -72,6 +75,8 @@ pub struct PlanPurchase {
     pub purchased_on: NaiveDate,
     pub canceled: bool,
     pub reverted: bool,
+    /// Its month or the resolved one is closed: a move is held in every mode, forced included.
+    pub period_closed: bool,
     pub stored: Competence,
     pub resolved: Resolved,
     pub counted: Vec<(Uuid, i64)>,
@@ -171,6 +176,13 @@ fn initial(purchase: &PlanPurchase, mode: PlanMode) -> (Option<Outcome>, Option<
     }
     if purchase.canceled || purchase.counted.is_empty() {
         return (Some(Outcome::CompetenceOnly), Some(refreshed), false);
+    }
+    if purchase.period_closed {
+        return (
+            Some(Outcome::HeldPeriodClosed),
+            held(purchase, Outcome::HeldPeriodClosed),
+            false,
+        );
     }
     if mode == PlanMode::Replay {
         return (
@@ -508,6 +520,7 @@ mod tests {
             purchased_on: date(day),
             canceled: false,
             reverted: false,
+            period_closed: false,
             stored: Competence::of_purchase(date(day)),
             resolved,
             counted: vec![(tax, amount)],
@@ -1172,6 +1185,32 @@ mod tests {
         );
         assert!(first.months.iter().all(|figures| figures.delta == 0));
         assert_eq!(again.items[0].after, None);
+    }
+
+    #[test]
+    fn a_move_out_of_or_into_a_closed_month_is_held_in_every_mode() {
+        let tax = Uuid::now_v7();
+        let mut closed = purchase(tax, "2026-09-10", 300, to(oct()));
+        closed.period_closed = true;
+        let months = [month(tax, sep(), 300, 0)];
+
+        for mode in [
+            PlanMode::Live,
+            PlanMode::Replay,
+            PlanMode::Recompute { force: false },
+            PlanMode::Recompute { force: true },
+        ] {
+            let plan = plan(std::slice::from_ref(&closed), &months, mode);
+
+            assert_eq!(outcomes(&plan), [Some(Outcome::HeldPeriodClosed)]);
+            let after = plan.items[0].after.as_ref().unwrap();
+            assert_eq!(after.month(), sep());
+            assert_eq!(
+                after.pending().unwrap().reason(),
+                PendingReason::HeldPeriodClosed
+            );
+            assert!(plan.months.iter().all(|figures| figures.delta == 0));
+        }
     }
 
     #[test]

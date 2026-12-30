@@ -10,6 +10,7 @@ use crate::application::usecases::{Repositories, rule};
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::reopen_reason::ReopenReason;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -123,6 +124,9 @@ impl RemoveFixationUseCase {
             .await?;
         }
         changes.purged_titles.extend(title);
+        changes
+            .periods
+            .push(PeriodTouch::month(actor.company_id(), fixation.fixed_on()));
         changes.deleted_fixations.push(fixation.clone());
         changes.touched_contracts.extend(contract);
         self.repositories
@@ -140,7 +144,7 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, date};
     use crate::application::usecases::sale::update::{UpdateSaleRequest, UpdateSaleUseCase};
     use crate::enterprise::value_objects::contract_kind::ContractKind;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
@@ -155,6 +159,28 @@ mod tests {
             None,
             None,
         )
+    }
+
+    #[tokio::test]
+    async fn a_fixation_of_a_closed_month_is_not_deleted() {
+        let kit = Kit::new();
+        let contract = contract(&kit);
+        let fixation = kit.fixation(&contract, 100, 13_000, "2026-03-10");
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+        assert!(matches!(
+            RemoveFixationUseCase::new(kit.repositories.clone())
+                .handle(
+                    &kit.owner(),
+                    RemoveFixationRequest {
+                        id: fixation.id(),
+                        reason: None,
+                    },
+                )
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+        ));
+        assert_eq!(kit.store.state().fixations.len(), 1);
     }
 
     #[tokio::test]

@@ -360,12 +360,13 @@ mod tests {
     }
 
     #[test]
-    fn only_purchase_and_funrural_payments_take_the_month_key() {
+    fn only_purchase_freight_and_funrural_payments_take_the_month_key() {
         let kit = Kit::new();
         let manual = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
         let origins = [
             TitleOrigin::Purchase(Uuid::now_v7()),
             TitleOrigin::InputPurchase(Uuid::now_v7()),
+            TitleOrigin::Freight(Uuid::now_v7()),
             TitleOrigin::MonthlyWithholding(Uuid::now_v7()),
         ];
 

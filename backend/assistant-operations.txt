@@ -155,6 +155,7 @@ finance_category_register                  write      -        Cadastrar categor
 finance_category_remove                    write      soft     Remover categoria
 finance_category_report                    read       -        Relatório por categoria
 finance_category_update                    write      -        Atualizar categoria
+finance_changed_months                     closed     -        -
 finance_commission_get                     read       -        Consultar comissão
 finance_commission_list                    read       -        Listar comissões
 finance_contract_attachment_file           closed     -        -
@@ -646,6 +647,7 @@ weighing_ticket_covering_exit_list         full_read  -        Listar saídas qu
 weighing_ticket_do_not_post                write_s    -        Marcar ticket como «Não lançar»
 weighing_ticket_do_not_post_undo           write_s    -        Desfazer o «Não lançar» do ticket
 weighing_ticket_get                        read       -        Consultar ticket de pesagem
+weighing_ticket_link_list                  full_read  -        Listar lançamentos ligados ao ticket
 weighing_ticket_list                       read       -        Listar tickets de pesagem
 weighing_ticket_purge                      purge      physical Excluir ticket de pesagem de vez
 weighing_ticket_register                   write      -        Cadastrar ticket de pesagem

@@ -7,6 +7,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::service_contract::find_contract;
 use crate::enterprise::entities::title::{Title, title_has_settlements};
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
 pub struct ReverseServiceStatementRequest {
@@ -76,6 +77,9 @@ impl ReverseServiceStatementUseCase {
             version: contract.version(),
             open_only: false,
         });
+        changes
+            .periods
+            .push(PeriodTouch::month(company_id, stored.issued_on()));
         if let Some(mut title) = title {
             title.remove();
             changes.titles.push(Stored::Changed(title));
@@ -99,7 +103,7 @@ impl ReverseServiceStatementUseCase {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, date};
     use crate::application::usecases::service_contract::close::{
         CloseServiceContractRequest, CloseServiceContractUseCase,
     };
@@ -113,6 +117,27 @@ mod tests {
 
     fn usecase(kit: &Kit) -> ReverseServiceStatementUseCase {
         ReverseServiceStatementUseCase::new(kit.repositories.clone())
+    }
+
+    #[tokio::test]
+    async fn a_statement_of_a_closed_month_is_not_reversed() {
+        let kit = Kit::new();
+        let contract = registered(&kit).await;
+        let ticket = ticket(&kit);
+        linked(&kit, &contract, &ticket);
+        let statement = confirmed(&kit, &contract, &[ticket.id]).await;
+        kit.store.close_month(kit.company_id, date("2026-11-01"));
+
+        assert!(matches!(
+            usecase(&kit)
+                .handle(
+                    &kit.owner(),
+                    ReverseServiceStatementRequest { id: statement.id() },
+                )
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-11-01")
+        ));
+        assert_eq!(kit.store.live_titles().len(), 1);
     }
 
     #[tokio::test]

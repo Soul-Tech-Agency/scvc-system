@@ -26,6 +26,7 @@ use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::title_has_settlements;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
@@ -251,6 +252,9 @@ impl UpdateSaleUseCase {
         if let Some(title) = title {
             changes.titles.push(Stored::New(title));
         }
+        changes
+            .periods
+            .push(PeriodTouch::month(sale.company_id(), sale.sold_on()));
         changes.sales.push(Stored::Changed(sale.clone()));
         write_books(&books, &mut changes);
         period_lock::commit(&self.repositories, changes).await?;
@@ -311,6 +315,32 @@ mod tests {
             contract_id: None,
             due_on: None,
         }
+    }
+
+    #[tokio::test]
+    async fn the_price_and_the_buyer_of_a_sale_of_a_closed_month_do_not_change() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+        let usecase = UpdateSaleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for change in [
+            UpdateSaleRequest {
+                price_per_sack: Some(6_500),
+                ..request(sale.id())
+            },
+            UpdateSaleRequest {
+                buyer_id: Some(kit.supplier),
+                ..request(sale.id())
+            },
+        ] {
+            assert!(matches!(
+                usecase.handle(&kit.owner(), change).await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+            ));
+        }
+        assert!(kit.store.titles().is_empty());
+        assert_eq!(kit.store.state().sales, [sale]);
     }
 
     #[tokio::test]

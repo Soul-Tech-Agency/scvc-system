@@ -11,10 +11,11 @@ import { notify } from "@/lib/notify";
 import { revertWarning } from "../lib/closed-month";
 import { isManualTicket } from "../lib/manual-ticket";
 import { isHeldAtScale } from "../api/scale-removals";
-import { useRemoveTicket, useRevertTicket, type Ticket } from "../api/tickets";
+import { useRemoveTicket, useRevertTicket, useTicketLinks, type Ticket } from "../api/tickets";
 import { EXIT_COVERS_TICKET, coveredTicketOf, type CoveredTicket } from "../lib/do-not-post";
 import { REFRESH_LABEL, ticketHref } from "../lib/labels";
 import { discountsTotal, sentBeforeRule, stockWeightOf } from "../lib/ticket-view";
+import { UNDO_REASON_REQUIRED, UndoLinks, undoLabel } from "./undo-links";
 
 export const OUTBOUND_FINANCE =
   "O financeiro cancela a venda ou a retirada que essa saída gerou e remove a conta dela. Se a conta já tem baixa, o lançamento não é desfeito: estorne a baixa antes. Ao relançar o ticket, o financeiro cria a venda ou a retirada de novo. Uma venda nova começa sem o preço que você tinha digitado.";
@@ -69,6 +70,7 @@ export function RevertTicketDialog({
   onCloseAutoFocus,
 }: DialogProps & { onReverted?: (ticket: Ticket) => void }) {
   const revert = useRevertTicket();
+  const links = useTicketLinks(ticket.id, open);
   const refresh = () => {
     onOpenChange(false);
     onRefresh();
@@ -94,15 +96,18 @@ export function RevertTicketDialog({
             {ticket.closed_month ? <span className="mt-3 block">{revertWarning(ticket.closed_month)}</span> : null}
           </>
         }
-        confirmLabel="Desfazer lançamento"
+        notice={<UndoLinks links={links} />}
+        reason={{ label: "Motivo", required: UNDO_REASON_REQUIRED }}
+        confirmLabel={undoLabel(links)}
         pendingLabel="Desfazendo…"
+        confirmDisabled={!links.isSuccess}
         blockingCodes={{
           ticket_not_posted: <RefreshButton onClick={refresh} />,
           conflict: <RefreshButton onClick={refresh} />,
           [EXIT_COVERS_TICKET]: <CoveredTicketLink />,
         }}
-        onConfirm={async () => {
-          const next = await revert.mutateAsync(ticket.id);
+        onConfirm={async (reason) => {
+          const next = await revert.mutateAsync({ id: ticket.id, reason });
           notify.success("Desfazendo o lançamento no estoque.");
           onReverted?.(next);
         }}

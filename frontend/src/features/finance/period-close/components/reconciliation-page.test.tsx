@@ -171,8 +171,8 @@ describe("ReconciliationPage", () => {
     await user.click(screen.getByRole("button", { name: "Fechar Sicredi Principal em 07/2026" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Fechar Sicredi Principal em 07/2026?" });
     expect(text(dialog)).toContain("Saldo do sistema e do extrato: R$ 437,00.");
-    expect(text(dialog)).toContain("Esta é a última conta aberta: o mês 07/2026 também fecha e trava valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha.");
-    expect(text(dialog)).toContain("O mês fechado ainda não trava notas fiscais, preço das compras de grão, Funrural, compensações da troca por insumos nem estoque.");
+    expect(text(dialog)).toContain("Esta é a última conta aberta: o mês 07/2026 também fecha e trava notas fiscais, compras, vendas, contas sem pagamento, valores não cobrados, contas pagas por outra pessoa, pagamentos entre companhias e folha.");
+    expect(text(dialog)).toContain("O mês fechado ainda não trava o estoque.");
     await user.click(within(dialog).getByRole("button", { name: "Fechar conta" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Conta fechada. O mês 07/2026 também foi fechado."));
     expect(await screen.findByText("Fechada em 04/08/2026 por Magno.")).toBeInTheDocument();

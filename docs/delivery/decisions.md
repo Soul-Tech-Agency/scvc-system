@@ -1738,6 +1738,18 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 - **Rule.** Nothing dated in a closed month enters the stock; the server refuses it, and only the owner reopens the month.
 - **An undo takes the original day,** not today, so it is refused while that month is closed. Example: a ticket of 05/03 undone on 10/04 goes back on 05/03; with March closed it is refused until the owner reopens March. Replaces "dated now" of 2026-12-26. Undos already made keep their date.
 - **A load is never lost.** A ticket of a closed month waits in "Mês fechado", in sight, and enters by itself when the month is reopened.
+- **What still went through in a closed month** (the price of a grain purchase, Funrural, offsets of the barter for inputs and notas fiscais) is locked since the same day: see the next section.
+- **Not built yet:** the mandatory reason to undo a ticket.
 - **What still goes through in a closed month:** the price of a grain purchase, Funrural, offsets of the barter for inputs and notas fiscais. The payroll left this list the same day: its runs, imports, guides and allocations are refused in a closed month (`backend/crates/payroll/docs/period-close.md`). The refusal speaks only of the refused change, the month's screens name these parts, and the lock is published only when all of them are built.
-- **Not built yet:** the mandatory reason to undo a ticket, and the late nota fiscal recorded in the current month with a remark.
+- **Undoing a ticket** asks for a reason, lists what is linked and asks "Eu concordo" (BAL-29, BAL-30, BAL-P2; `backend/crates/weighing/docs/stock.md`).
+- **Not built yet:** undoing a ticket whose money was received, with the proof that it went back, and the late nota fiscal recorded in the current month with a remark.
 - Canonical docs: `backend/crates/inventory/docs/period-close.md` and `backend/crates/weighing/docs/stock.md`.
+
+## 2026-12-29: a closed month locks everything of its finance (user)
+
+- **Rule.** "Quando um mês fica fechado, tudo relacionado ao financeiro daquele mês precisa ficar travado." Each write is refused by its own month: purchases, sales, lousa, fixations, freights, service statements, bills without a payment, commissions, notas fiscais, Funrural and payroll.
+- **What comes by itself waits, in sight:** a Funrural move is held ("Mês fechado") and a load stays without a price until the owner reopens the month.
+- **A late nota fiscal** enters in the current month with a remark; that month locks it from then on.
+- **Paying a salary** is not locked by its competência: the account's own close holds the money.
+- **Open with the user (FEC-Q1):** the month of the Funrural of a late nota fiscal. Until the answer, nothing moves.
+- Canonical doc: `backend/crates/finance/docs/period-close.md`.

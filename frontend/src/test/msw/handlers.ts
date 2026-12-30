@@ -59,6 +59,7 @@ export const handlers = [
   http.get("/tickets", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
   ),
+  http.get("/tickets/{id}/links", ({ response }) => response(200).json({ data: [] })),
   http.get("/stock-balances", ({ response }) =>
     response(200).json({ data: [], meta: { page: 1, per_page: 20, total: 0 } }),
   ),

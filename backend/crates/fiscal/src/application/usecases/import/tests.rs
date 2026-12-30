@@ -2229,7 +2229,7 @@ async fn qa_the_same_key_replays_inside_the_second_batch_without_touching_the_fi
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_closed_month_takes_a_new_note_late_and_says_why_an_existing_one_is_skipped(
+async fn a_closed_month_takes_a_new_note_late_and_its_xml_later_but_skips_an_existing_one(
     pool: PgPool,
 ) {
     use crate::application::ports::fakes::closed_months::FakeClosedMonths;
@@ -2276,9 +2276,18 @@ async fn a_closed_month_takes_a_new_note_late_and_says_why_an_existing_one_is_sk
             .await,
         1
     );
+    let entered = |late: bool| {
+        sqlx::query(
+            "UPDATE fiscal.invoices
+             SET recorded_month = CASE WHEN $1 THEN DATE '2026-12-01' END",
+        )
+        .bind(late)
+        .execute(&pool)
+    };
 
+    entered(false).await.unwrap();
     let next = world.batch().await;
-    let (_, row) = world.upload(next, "n.xml", bytes).await.unwrap();
+    let (_, row) = world.upload(next, "n.xml", bytes.clone()).await.unwrap();
     let summary = world.confirm(next, vec![import(&row["id"])]).await.unwrap();
 
     assert_eq!(summary[0]["status"], "skipped");
@@ -2289,4 +2298,11 @@ async fn a_closed_month_takes_a_new_note_late_and_says_why_an_existing_one_is_sk
             .unwrap()
             .contains("fechado no financeiro")
     );
+
+    entered(true).await.unwrap();
+    let last = world.batch().await;
+    let (_, row) = world.upload(last, "n.xml", bytes).await.unwrap();
+    let summary = world.confirm(last, vec![import(&row["id"])]).await.unwrap();
+
+    assert_eq!(summary[0]["status"], "upgraded");
 }

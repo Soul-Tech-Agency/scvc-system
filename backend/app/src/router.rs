@@ -21,11 +21,11 @@ use crate::adapters::{
     DashboardSavedCards, FarmingFieldDirectory, FarmingPlantingDirectory, FinanceClosedMonths,
     FinanceCostDirectory, FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory,
     FinanceHarvestClosingDirectory, FinancePayrollDirectory, FinancePlantingExpenses,
-    FinanceSalaryDirectory, FinanceUndoGuard, FiscalNoteDirectory, InventoryFinanceClosedHarvests,
-    InventoryHarvestCatalog, InventoryManualExits, InventoryProductCatalog,
-    InventoryStockDirectory, PartyAssistantCompanyDirectory, PartyAuthActorDirectory,
-    PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
-    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
+    FinanceSalaryDirectory, FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
+    InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryManualExits,
+    InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
+    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
+    PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
     ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
     TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, fiscal_ports,
     partner_purge_guard, printable_forms_ports,
@@ -416,6 +416,13 @@ fn api_routes(
                 memberships.clone(),
                 closed_harvests,
                 closed_months,
+            ),
+            weighing::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            weighing::ticket_links_router(
+                pool.clone(),
+                Arc::new(FinanceTicketLinkDirectory::new(pool.clone())),
             ),
             weighing::COMPANY_KINDS,
         ))
@@ -4857,7 +4864,7 @@ mod tests {
             .call(
                 "POST",
                 &format!("/tickets/{maria_in}/revert"),
-                Some(json!({})),
+                Some(json!({ "reason": "Peso errado" })),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{reverting}");

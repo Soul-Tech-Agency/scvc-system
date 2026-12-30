@@ -39,8 +39,9 @@ pub async fn find_closed_months(
     closed_months_under(STOCK_LOCK_ACTIVE, pool, company_id, months).await
 }
 
-/// The closed months the payroll is locked in.
-pub async fn find_payroll_closed_months(
+/// The closed months the payroll and the received notes are locked in; the stock's switch does not
+/// reach them.
+pub async fn find_live_month_closes(
     pool: &PgPool,
     company_id: Uuid,
     months: &[NaiveDate],

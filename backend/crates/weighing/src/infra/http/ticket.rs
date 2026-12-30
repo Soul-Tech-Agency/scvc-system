@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -19,6 +21,7 @@ use crate::application::usecases::ticket::covering_exits::ListCoveringExitsReque
 use crate::application::usecases::ticket::decide_scale_change::DecideScaleChangeRequest;
 use crate::application::usecases::ticket::get::GetTicketRequest;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalRequest;
+use crate::application::usecases::ticket::links::{ListTicketLinksRequest, ListTicketLinksUseCase};
 use crate::application::usecases::ticket::list::ListTicketsRequest;
 use crate::application::usecases::ticket::mark_do_not_post::MarkDoNotPostRequest;
 use crate::application::usecases::ticket::purge::refuse_purge;
@@ -346,6 +349,13 @@ pub struct RemoveTicketBody {
 #[serde(deny_unknown_fields)]
 pub struct UndoDoNotPostBody {
     #[schema(example = "A venda digitada era de outra carga")]
+    reason: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RevertTicketBody {
+    #[schema(example = "Peso digitado errado")]
     reason: Option<String>,
 }
 
@@ -2242,14 +2252,15 @@ pub async fn undo_do_not_post(
     tag = "weighing",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The ticket's id")),
+    request_body(content = RevertTicketBody, description = "`reason`: why the posting is undone, required, at least 3 characters, technical ceiling of 10.000. Show the person `GET /tickets/{id}/links` first"),
     responses(
-        (status = 200, description = "The ticket, `reversal_requested`: the stock is asked to reverse its movement, and answers by making it `reverted` or back `posted` with the refusal in `stock_rejection`", body = TicketBody),
-        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "The ticket, `reversal_requested`: the stock is asked to reverse its movement on the movement's own date, and answers by making it `reverted` or back `posted` with the refusal in `stock_rejection` (`period_closed` while that month is closed)", body = TicketBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`; a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
+        (status = 422, description = "`reason` missing or invalid (`invalid`, field `reason`); the ticket is not `posted` (`ticket_not_posted`), or it is deleted at the scale and not kept (`ticket_removed_at_scale`): use `POST /tickets/{id}/scale-removal/revert`; a manual ticket that covers one marked \"Não lançar\" (`exit_covers_ticket`, with `ticket_id` and `scale_code` in `error.details`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -2257,16 +2268,68 @@ pub async fn revert(
     State(usecases): WeighingState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<RevertTicketBody>,
 ) -> Result<Json<TicketBody>, UseCaseError> {
     let response = usecases
         .revert_ticket
-        .handle(&actor, RevertTicketRequest { id })
+        .handle(
+            &actor,
+            RevertTicketRequest {
+                id,
+                reason: body.reason.unwrap_or_default(),
+            },
+        )
         .await?;
     Ok(Json(TicketBody::new(
         &response.data,
         &response.labels,
         &actor,
     )))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TicketLinkListBody {
+    data: Vec<TicketLinkData>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/tickets/{id}/links",
+    operation_id = "weighing_ticket_link_list",
+    tag = "weighing",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The ticket's id")),
+    responses(
+        (status = 200, description = "What is linked to the ticket now: its NF-e, sale or withdrawal, contract, freight and bills, to show before its posting is undone. Empty when nothing is. `title_amount_cents` and `title_settled_cents` are `null` without `title:read`", body = TicketLinkListBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such ticket in the company, or it was removed (`not_found`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn links(
+    State(usecase): State<Arc<ListTicketLinksUseCase>>,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<TicketLinkListBody>, UseCaseError> {
+    let response = usecase
+        .handle(&actor, ListTicketLinksRequest { id })
+        .await?;
+    let amounts_visible = sees_title_amounts(&actor);
+    Ok(Json(TicketLinkListBody {
+        data: response
+            .data
+            .iter()
+            .map(|link| {
+                if amounts_visible {
+                    TicketLinkData::new(link)
+                } else {
+                    TicketLinkData::new(&link.without_amounts())
+                }
+            })
+            .collect(),
+    }))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]

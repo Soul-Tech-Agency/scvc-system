@@ -1566,6 +1566,51 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_late_note_is_locked_by_the_month_it_was_recorded_in(pool: PgPool) {
+        use crate::application::ports::fakes::closed_months::FakeClosedMonths;
+
+        migrate(&pool).await;
+        let invoice = received(Uuid::now_v7(), None);
+        let issued = date("2026-10-01");
+        PgInvoiceRepository::new(pool.clone())
+            .with_closed_months(Arc::new(FakeClosedMonths([issued].into())))
+            .register_received(&invoice, &[], &action(invoice.id()), None)
+            .await
+            .unwrap();
+        let recorded: NaiveDate =
+            sqlx::query_scalar("SELECT recorded_month FROM fiscal.invoices WHERE id = $1")
+                .bind(invoice.id())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+
+        for (closed, new_date, refused) in [
+            (vec![issued], None, false),
+            (vec![issued], Some(date("2026-10-20")), false),
+            (
+                vec![issued, date("2026-09-01")],
+                Some(date("2026-09-15")),
+                true,
+            ),
+            (vec![recorded], None, true),
+        ] {
+            let months = FakeClosedMonths(closed.into_iter().collect());
+
+            let result = refuse_closed(
+                &mut tx,
+                Some(&months),
+                invoice.company_id(),
+                invoice.id(),
+                new_date,
+            )
+            .await;
+
+            assert_eq!(is_closed(result), refused, "{months:?} {new_date:?}");
+        }
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn a_save_that_waited_for_the_lock_of_another_save_sees_the_status_it_left(pool: PgPool) {
         let setup = setup(&pool).await;
         let mut invoice = issued(&setup, 1, Uuid::now_v7());

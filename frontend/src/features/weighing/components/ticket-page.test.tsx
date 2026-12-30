@@ -16,7 +16,7 @@ import {
   aTicketParticipant,
   aTicketProduct,
 } from "../test/factories";
-import { renderPage, serveTicket } from "../test/helpers";
+import { confirmUndo, renderPage, serveTicket } from "../test/helpers";
 import { TicketPage } from "./ticket-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -321,9 +321,7 @@ describe("TicketPage", () => {
     expect(dialog).toHaveTextContent(
       "O financeiro cancela a venda ou a retirada que essa saída gerou",
     );
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Desfazer lançamento" }),
-    );
+    await confirmUndo(dialog);
 
     expect(await findStatus("Desfazendo no estoque")).toHaveTextContent("O estoque está desfazendo o lançamento.");
     expect(await findStatus("Lançamento desfeito", )).toBeInTheDocument();
@@ -345,11 +343,64 @@ describe("TicketPage", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("A entrada não gera cobrança, então o financeiro não muda.");
     expect(dialog).not.toHaveTextContent("Ao relançar");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(dialog);
     expect(
       await within(dialog).findByText("Só um ticket lançado no estoque pode ter o lançamento desfeito."),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();
+  });
+
+  it("shows what is linked and asks to agree, with a reason, before undoing", async () => {
+    const bodies: unknown[] = [];
+    serveTicket(aTicket({ direction: "outbound" }));
+    server.use(
+      http.get("/tickets/{id}/links", ({ response }) =>
+        response(200).json({
+          data: [
+            { kind: "nfe", reference: "1234", record_id: "n1", detail: null },
+            { kind: "freight", reference: null, record_id: "f1", detail: null },
+          ],
+        }),
+      ),
+      http.post("/tickets/{id}/revert", async ({ request, response }) => {
+        bodies.push(await request.json());
+        return response(200).json({ data: aTicket({ stock_status: "reversal_requested" }) });
+      }),
+    );
+    renderPage(<TicketPage id={TICKET_ID} />);
+
+    await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(await within(dialog).findByText("NF-e 1234")).toBeInTheDocument();
+    const agree = await within(dialog).findByRole("button", { name: "Eu concordo, desfazer" });
+    await userEvent.click(agree);
+    expect(within(dialog).getByText("Escreva por que o lançamento está sendo desfeito.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    await confirmUndo(dialog, "Eu concordo, desfazer");
+    await waitFor(() => expect(bodies).toEqual([{ reason: "Peso errado" }]));
+  });
+
+  it("does not undo while it can't show what is linked", async () => {
+    let fail = true;
+    serveTicket(aTicket());
+    server.use(
+      http.get("/tickets/{id}/links", ({ response }) =>
+        fail
+          ? response(500).json(errorBody("internal", "Erro inesperado."))
+          : response(200).json({ data: [] }),
+      ),
+    );
+    renderPage(<TicketPage id={TICKET_ID} />);
+
+    await userEvent.click(within(await findStatus("No estoque")).getByRole("button", { name: "Desfazer lançamento" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const retry = await within(dialog).findByRole("button", { name: "Tentar de novo" });
+    expect(within(dialog).getByRole("button", { name: "Desfazer lançamento" })).toBeDisabled();
+    fail = false;
+    await userEvent.click(retry);
+    expect(await within(dialog).findByText("Nada está ligado a este ticket.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Desfazer lançamento" })).toBeEnabled();
   });
 
   it("tells a ticket sent before the rule with discounts that the relaunch takes the final weight", async () => {

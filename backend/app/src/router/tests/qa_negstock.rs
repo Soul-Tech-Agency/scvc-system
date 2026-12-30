@@ -1454,7 +1454,11 @@ async fn qa_a_partners_non_grain_ticket_beyond_a_valued_balance_posts_negative(p
     // A2 delta 1: reverting the ticket is a Reversal crossing zero; it gives
     // back the whole R$ 800,00 the exit took (c5b3f6d1 left 4/10 of it).
     let (status, reverting) = world
-        .call("POST", &format!("/tickets/{out}/revert"), Some(json!({})))
+        .call(
+            "POST",
+            &format!("/tickets/{out}/revert"),
+            Some(json!({ "reason": "Peso errado" })),
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{reverting}");
     api.dispatcher.deliver_pending().await;
@@ -1499,7 +1503,7 @@ async fn qa_a_partners_non_grain_ticket_beyond_a_valued_balance_posts_negative(p
             .call(
                 "POST",
                 &format!("/tickets/{ticket}/revert"),
-                Some(json!({})),
+                Some(json!({ "reason": "Peso errado" })),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{reverting}");
@@ -1753,7 +1757,11 @@ async fn qa_grain_reversals_crossing_zero_restore_the_quantity_and_keep_value_ze
     world.to_stock().await;
     assert_eq!(world.balance_of(Some(&joao)).await, -16_000_000);
     let (status, reverting) = world
-        .call("POST", &format!("/tickets/{out}/revert"), Some(json!({})))
+        .call(
+            "POST",
+            &format!("/tickets/{out}/revert"),
+            Some(json!({ "reason": "Peso errado" })),
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{reverting}");
     api.dispatcher.deliver_pending().await;

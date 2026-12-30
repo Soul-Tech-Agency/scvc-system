@@ -1,3 +1,6 @@
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, PeriodScope, UseCaseError};
 use uuid::Uuid;
@@ -16,6 +19,7 @@ use crate::application::usecases::{
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
+use crate::enterprise::value_objects::calendar::first_of_month;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -179,9 +183,9 @@ impl UpdateTitleUseCase {
                 .personal_fields(["/description"])
                 .subject_ids(subjects);
             let mut changes = Changes::audited(action);
-            if title.category_id() != stored.category_id()
-                || title.planting_id() != stored.planting_id()
-            {
+            let reclassified = title.category_id() != stored.category_id()
+                || title.planting_id() != stored.planting_id();
+            if reclassified {
                 let settlements = self
                     .repositories
                     .settlements
@@ -219,6 +223,11 @@ impl UpdateTitleUseCase {
                     })
                     .collect();
             }
+            if title.origin() == TitleOrigin::Manual {
+                changes
+                    .periods
+                    .extend(changed_due_months(&stored, &title, reclassified));
+            }
             changes.titles.push(Stored::Changed(title.clone()));
             if title.amount() != stored.amount() {
                 changes.events.extend(title_changed(actor, &title, true));
@@ -229,7 +238,7 @@ impl UpdateTitleUseCase {
                     scope: PeriodScope::Month,
                     month,
                     ..
-                }) => return Err(period_lock::title_month_closed(month, owner)),
+                }) if reclassified => return Err(period_lock::title_month_closed(month, owner)),
                 other => other?,
             };
         }
@@ -317,6 +326,32 @@ impl UpdateTitleUseCase {
     }
 }
 
+/// The months of the bill's installments without a settlement that change: all of them with its
+/// category, planting or partner, only those of the changed installments otherwise. Its
+/// description changes nothing of a month.
+fn changed_due_months(stored: &Title, title: &Title, reclassified: bool) -> Vec<PeriodTouch> {
+    let whole = reclassified || title.partner_id() != stored.partner_id();
+    let by_month = |title: &Title| {
+        let mut months: BTreeMap<NaiveDate, Vec<(NaiveDate, i64)>> = BTreeMap::new();
+        for installment in title.installments() {
+            if installment.settled() == 0 {
+                months
+                    .entry(first_of_month(installment.due_on()))
+                    .or_default()
+                    .push((installment.due_on(), installment.amount()));
+            }
+        }
+        months
+    };
+    let (before, after) = (by_month(stored), by_month(title));
+    before
+        .keys()
+        .chain(after.keys())
+        .filter(|&month| whole || before.get(month) != after.get(month))
+        .map(|month| PeriodTouch::month(title.company_id(), *month))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use shared_kernel::{DomainError, RepositoryError};
@@ -350,6 +385,45 @@ mod tests {
                 amount: second,
             },
         ]
+    }
+
+    #[tokio::test]
+    async fn a_closed_month_locks_its_installments_and_the_classification_of_a_bill() {
+        let kit = Kit::new();
+        let title = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let usecase = UpdateTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let change = |installments: Vec<InstallmentInput>| UpdateTitleRequest {
+            installments: Some(installments),
+            ..request(title.id())
+        };
+        usecase
+            .handle(&kit.owner(), change(split(600, 600)))
+            .await
+            .unwrap();
+        let taxes = kit.category("Impostos");
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+
+        for refused in [
+            change(split(500, 600)),
+            UpdateTitleRequest {
+                category_id: Some(taxes.id()),
+                ..request(title.id())
+            },
+        ] {
+            assert!(matches!(
+                usecase.handle(&kit.owner(), refused).await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+            ));
+        }
+        for free in [
+            change(split(600, 700)),
+            UpdateTitleRequest {
+                description: Some("Energia".to_string()),
+                ..request(title.id())
+            },
+        ] {
+            usecase.handle(&kit.owner(), free).await.unwrap();
+        }
     }
 
     #[tokio::test]

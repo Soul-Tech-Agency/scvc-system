@@ -70,7 +70,9 @@ async fn closed_among(
     Ok(port.closed(company_id, &months).await?.first().copied())
 }
 
-/// Refuses changing or removing a received note of a closed month, or moving one into it.
+/// Refuses changing or removing a received note of a closed month, or moving one into it. A note
+/// entered late belongs to the month it was recorded in, so the closed month of its date locks
+/// nothing in it.
 pub async fn refuse_closed(
     conn: &mut PgConnection,
     closed_months: Option<&dyn ClosedMonths>,
@@ -78,23 +80,28 @@ pub async fn refuse_closed(
     invoice_id: Uuid,
     new_date: Option<NaiveDate>,
 ) -> Result<(), RepositoryError> {
-    let issued_on: Option<NaiveDate> = sqlx::query_scalar(
-        "SELECT issued_on FROM fiscal.invoices
+    let dates: Option<(NaiveDate, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT issued_on, recorded_month FROM fiscal.invoices
          WHERE id = $1 AND company_id = $2 AND direction = 'received'",
     )
     .bind(invoice_id)
     .bind(company_id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some(issued_on) = issued_on else {
+    let Some((issued_on, recorded_month)) = dates else {
         return Ok(());
     };
-    let dates: Vec<NaiveDate> = std::iter::once(issued_on).chain(new_date).collect();
+    let new_date = new_date.filter(|date| {
+        recorded_month.is_none() || first_of_month(*date) != first_of_month(issued_on)
+    });
+    let dates: Vec<NaiveDate> = std::iter::once(recorded_month.unwrap_or(issued_on))
+        .chain(new_date)
+        .collect();
     match closed_among(conn, closed_months, company_id, &dates).await? {
         None => Ok(()),
         Some(month) => Err(RepositoryError::PeriodClosed {
             message: format!(
-                "O mês {} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.",
+                "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
                 month.format("%m/%Y")
             ),
             scope: PeriodScope::Month,

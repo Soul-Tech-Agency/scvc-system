@@ -295,7 +295,13 @@ mod tests {
         world.store.forget_writes();
 
         RevertTicketUseCase::new(world.store.clone(), world.sources())
-            .handle(&clerk(&world), RevertTicketRequest { id: ticket.id() })
+            .handle(
+                &clerk(&world),
+                RevertTicketRequest {
+                    id: ticket.id(),
+                    reason: "Peso errado".to_string(),
+                },
+            )
             .await
             .unwrap();
         let reversal = world.store.published::<TicketStockReversalRequested>();

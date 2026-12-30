@@ -55,7 +55,9 @@ impl RecomputeSummary {
             match outcome {
                 Outcome::Move => summary.moves += 1,
                 Outcome::ForcedMove => summary.forced += 1,
-                Outcome::HeldLeavingSettled | Outcome::HeldEnteringSettled => summary.held += 1,
+                Outcome::HeldLeavingSettled
+                | Outcome::HeldEnteringSettled
+                | Outcome::HeldPeriodClosed => summary.held += 1,
                 Outcome::EmptyingSettledMonth => summary.emptying += 1,
                 Outcome::HeldInstallments => summary.held_installments += 1,
                 Outcome::CompetenceOnly => summary.competence_only += 1,

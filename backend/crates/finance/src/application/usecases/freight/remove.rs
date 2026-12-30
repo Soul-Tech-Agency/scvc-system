@@ -7,6 +7,7 @@ use super::{freight_json, refuse_purchase_freight};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::title_of;
+use crate::application::usecases::period_lock::due_months;
 use crate::enterprise::entities::freight::Freight;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -71,6 +72,7 @@ impl RemoveFreightUseCase {
                 .subject_ids([freight.carrier_id()]),
         );
         if let Some(mut title) = title {
+            changes.periods.extend(due_months(&title));
             title.remove();
             changes.titles.push(Stored::Changed(title));
         }
@@ -90,6 +92,21 @@ mod tests {
     use crate::enterprise::entities::input_purchase::{
         InputPurchase, InputPurchaseDraft, InputPurchaseItem,
     };
+
+    #[tokio::test]
+    async fn a_freight_due_in_a_closed_month_is_not_removed() {
+        let kit = Kit::new();
+        let freight = kit.freight(true);
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+
+        assert!(matches!(
+            RemoveFreightUseCase::new(kit.repositories.clone())
+                .handle(&kit.owner(), RemoveFreightRequest { id: freight.id() })
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+        ));
+        assert_eq!(kit.store.live_titles().len(), 1);
+    }
 
     #[tokio::test]
     async fn removes_the_freight_and_its_payable() {

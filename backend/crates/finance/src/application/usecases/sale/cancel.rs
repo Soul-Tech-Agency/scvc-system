@@ -9,6 +9,7 @@ use crate::application::usecases::brokerage::{self, books_json, brokers, write_b
 use crate::application::usecases::commercial::{fixation_titles, release_fixation_items};
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::title::title_has_settlements;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct CancelSaleRequest {
     pub id: Uuid,
@@ -91,6 +92,9 @@ impl CancelSaleUseCase {
                     .await?,
             );
         }
+        changes
+            .periods
+            .push(PeriodTouch::month(sale.company_id(), sale.sold_on()));
         changes.sales.push(Stored::Changed(sale.clone()));
         write_books(&books, &mut changes);
         self.repositories.unit_of_work.commit(changes).await?;
@@ -104,8 +108,23 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::Kit;
+    use crate::application::usecases::fixtures::{Kit, date};
     use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+
+    #[tokio::test]
+    async fn a_sale_of_a_closed_month_is_not_canceled() {
+        let kit = Kit::new();
+        let sale = kit.sale(kit.buyer, 100, "2026-03-10T15:00:00Z");
+        kit.store.close_month(kit.company_id, date("2026-03-01"));
+
+        assert!(matches!(
+            CancelSaleUseCase::new(kit.repositories.clone())
+                .handle(&kit.owner(), CancelSaleRequest { id: sale.id() })
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-03-01")
+        ));
+        assert_eq!(kit.store.state().sales, [sale]);
+    }
 
     #[tokio::test]
     async fn a_pending_exit_that_is_not_a_sale_is_canceled() {

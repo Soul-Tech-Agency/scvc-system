@@ -5,6 +5,8 @@ function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
 }
 
+const STOCK_NOT_LOCKED = "O mês fechado ainda não trava o estoque.";
+
 export const STATE_TEXTS = {
   accountOpen: "Aberta",
   accountReconciled: "Conciliada",
@@ -58,7 +60,7 @@ export const MONTH_TEXTS = {
   reopenMonth: "Reabrir mês",
   closeMonth: "Fechar mês",
   missing: "Falta fechar: ",
-  notLockedYet: notLockedText,
+  stockNotLocked: STOCK_NOT_LOCKED,
   changedTitle: "Alterado após o fechamento",
   changedText: (month: string) =>
     `Depois do fechamento de ${formatYearMonth(month)}, uma nota deste mês foi cancelada na SEFAZ. O mês continua fechado. Avise o contador se a apuração dele precisa mudar.`,
@@ -118,16 +120,43 @@ export function lockLines(stockLocked: boolean): readonly LockLine[] {
       closed: "Travado: com data neste mês",
       open: "Trava quando o mês fecha",
     },
-    { key: "invoices", name: "Notas fiscais recebidas", closed: null, open: NOT_LOCKED_YET },
-    { key: "purchases", name: "Preço das compras de grão", closed: null, open: NOT_LOCKED_YET, grainMerchantOnly: true },
-    { key: "funrural", name: "Funrural", closed: null, open: NOT_LOCKED_YET, grainMerchantOnly: true },
+    {
+      key: "invoices",
+      name: "Notas fiscais recebidas",
+      closed: "Travado: notas deste mês; a que chega depois entra como atrasada",
+      open: "Trava quando o mês fecha",
+    },
+    {
+      key: "trades",
+      name: "Compras e vendas de grão",
+      closed: "Travado: preço, fixação e cancelamento com data neste mês",
+      open: "Trava quando o mês fecha",
+    },
+    {
+      key: "bills",
+      name: "Contas sem pagamento, fretes e serviços",
+      closed: "Travado: contas e fretes que vencem neste mês e serviços emitidos nele",
+      open: "Trava quando o mês fecha",
+    },
+    {
+      key: "funrural",
+      name: "Funrural",
+      closed: "Travado: retenções e guias desta competência",
+      open: "Trava quando o mês fecha",
+      grainMerchantOnly: true,
+    },
     {
       key: "payroll",
       name: "Folha de pagamento",
       closed: "Travado: folhas, guias e rateios desta competência",
       open: "Trava quando o mês fecha",
     },
-    { key: "barter", name: "Compensações da troca por insumos", closed: null, open: NOT_LOCKED_YET },
+    {
+      key: "barter",
+      name: "Compensações da troca por insumos",
+      closed: "Travado: com data neste mês",
+      open: "Trava quando o mês fecha",
+    },
     {
       key: "intercompany",
       name: "Pagamentos entre companhias",
@@ -332,7 +361,7 @@ export const DIALOG_TEXTS = {
   closeSummaryCounted: (cents: number) => `Saldo contado e do sistema: ${formatMoney(cents)}.`,
   lastAccount: (month: string, withStock: boolean) =>
     `Esta é a última conta aberta: o mês ${formatYearMonth(month)} também fecha e trava ${lockedList(withStock)}.`,
-  notLockedYet: notLockedText,
+  stockNotLocked: STOCK_NOT_LOCKED,
   closeAccount: "Fechar conta",
   closing: "Fechando…",
   accountClosed: "Conta fechada.",
@@ -385,6 +414,10 @@ export const DIALOG_TEXTS = {
 
 function lockedList(withStock: boolean): string {
   const items = [
+    "notas fiscais",
+    "compras",
+    "vendas",
+    "contas sem pagamento",
     "valores não cobrados",
     "contas pagas por outra pessoa",
     "pagamentos entre companhias",
@@ -393,17 +426,6 @@ function lockedList(withStock: boolean): string {
   ];
   const last = items.pop() ?? "";
   return `${items.join(", ")} e ${last}`;
-}
-
-function notLockedText(withFunrural: boolean, withStock: boolean): string {
-  const items = [
-    "notas fiscais",
-    ...(withFunrural ? ["preço das compras de grão", "Funrural"] : []),
-    "compensações da troca por insumos",
-    ...(withStock ? [] : ["estoque"]),
-  ];
-  const last = items.pop() ?? "";
-  return `O mês fechado ainda não trava ${items.join(", ")} nem ${last}.`;
 }
 
 export function formatShortDate(date: string): string {

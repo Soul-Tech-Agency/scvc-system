@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use serde_json::json;
 use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalRequested};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
@@ -7,9 +8,11 @@ use uuid::Uuid;
 use super::{TicketLabels, TicketSources, ensure_covers_no_ticket, stock_json};
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::reason::Reason;
 
 pub struct RevertTicketRequest {
     pub id: Uuid,
+    pub reason: String,
 }
 
 pub struct RevertTicketResponse {
@@ -42,6 +45,7 @@ impl RevertTicketUseCase {
             .find_by_id(actor.company_id(), request.id)
             .await?
             .ok_or(UseCaseError::NotFound("ticket"))?;
+        let reason = Reason::of_mark(&request.reason)?;
         ticket.ensure_not_held_by_scale_removal()?;
         ensure_covers_no_ticket(self.ticket_repository.as_ref(), &ticket).await?;
         let before = stock_json(&ticket);
@@ -55,9 +59,12 @@ impl RevertTicketUseCase {
                 movement_id,
             },
         );
+        let mut after = stock_json(&ticket);
+        after["undo_reason"] = json!(reason.as_str());
         let action = ActionPerformed::new(actor, "weighing.ticket.revert", "ticket", ticket.id())
             .before(before)
-            .after(stock_json(&ticket));
+            .after(after)
+            .personal_fields(["/undo_reason"]);
         self.ticket_repository
             .save(&ticket, &action, &[event])
             .await?;
@@ -108,7 +115,40 @@ mod tests {
                 movement_id,
             }]
         );
-        assert_eq!(world.store.actions()[0].action, "weighing.ticket.revert");
+        let action = &world.store.actions()[0];
+        assert_eq!(action.action, "weighing.ticket.revert");
+        assert_eq!(action.after.as_ref().unwrap()["undo_reason"], "Peso errado");
+        assert_eq!(action.personal_fields, ["/undo_reason"]);
+    }
+
+    #[tokio::test]
+    async fn an_undo_without_a_reason_is_refused_and_the_ticket_stays_posted() {
+        let world = World::new().linked();
+        let ticket = world.ticket_in(StockStatus::Posted).await;
+
+        for reason in ["", "  ", "ab"] {
+            assert!(matches!(
+                usecase(&world)
+                    .handle(
+                        &owner(world.company_id),
+                        RevertTicketRequest {
+                            id: ticket.id(),
+                            reason: reason.to_string(),
+                        }
+                    )
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "reason",
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(
+            world.store.ticket(ticket.id()).unwrap().stock().status(),
+            StockStatus::Posted
+        );
+        assert!(world.store.events().is_empty());
+        assert!(world.store.actions().is_empty());
     }
 
     #[tokio::test]

@@ -9,6 +9,7 @@ pub mod dispatch_awaiting_alerts;
 mod do_not_post_tests;
 pub mod get;
 pub mod keep_scale_removal;
+pub mod links;
 pub mod list;
 pub mod mark_do_not_post;
 #[cfg(test)]
@@ -1842,7 +1843,10 @@ mod tests {
         revert::RevertTicketUseCase::new(posted.store.clone(), posted.sources())
             .handle(
                 &clerk(&posted),
-                revert::RevertTicketRequest { id: ticket.id() },
+                revert::RevertTicketRequest {
+                    id: ticket.id(),
+                    reason: "Peso errado".to_string(),
+                },
             )
             .await
             .unwrap();
@@ -1873,7 +1877,9 @@ mod tests {
             ["weighing.ticket.repost", "weighing.ticket.revert"]
         );
         for action in &actions {
-            assert!(action.personal_fields.is_empty(), "{}", action.action);
+            let undone = action.action == "weighing.ticket.revert";
+            let personal: &[&str] = if undone { &["/undo_reason"] } else { &[] };
+            assert_eq!(action.personal_fields, personal, "{}", action.action);
             assert!(action.subject_ids.is_empty(), "{}", action.action);
             for state in [&action.before, &action.after].into_iter().flatten() {
                 let keys: BTreeSet<&str> = state
@@ -1881,6 +1887,7 @@ mod tests {
                     .unwrap()
                     .keys()
                     .map(String::as_str)
+                    .filter(|key| !(undone && *key == "undo_reason"))
                     .collect();
                 assert_eq!(keys, stock_keys, "{}", action.action);
             }

@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use super::{NAME_IN_USE, label_ids, withholding_tax_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, RecalculatedTax, Stored};
+use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::title::title_json;
 use crate::application::usecases::{
     Labels, Ports, Repositories, conflict, load_labels, require_partner,
@@ -12,6 +13,7 @@ use crate::enterprise::entities::monthly_withholding::MonthlyWithholding;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::due_day_adjustment::DueDayAdjustment;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 
@@ -189,11 +191,17 @@ impl UpdateWithholdingTaxUseCase {
             .monthly_withholdings
             .titles_ever_settled(company_id, &title_ids)
             .await?;
+        let dates: Vec<_> = months.iter().map(MonthlyWithholding::month).collect();
+        let closed = closed_months(&self.repositories, company_id, &dates).await?;
         for mut month in months {
+            let is_closed = closed.contains(&month.month());
             let origin = TitleOrigin::MonthlyWithholding(month.id());
             let due_on = month.due_on_for(tax);
             let Some(title) = titles.iter().find(|title| title.origin() == origin) else {
-                if month.due_on() != due_on {
+                if month.due_on() != due_on && !is_closed {
+                    changes
+                        .periods
+                        .push(PeriodTouch::month(company_id, month.month()));
                     month.set_due_on(due_on);
                     changes.month_due_dates.push(month);
                 }
@@ -211,7 +219,7 @@ impl UpdateWithholdingTaxUseCase {
                 recalculation.kept += 1;
                 continue;
             };
-            if ever_settled.contains(&title.id()) || title.has_settlements() {
+            if is_closed || ever_settled.contains(&title.id()) || title.has_settlements() {
                 recalculation.kept += 1;
                 continue;
             }
@@ -233,6 +241,9 @@ impl UpdateWithholdingTaxUseCase {
                     .subject_ids(changed.partner_id()),
             );
             changes.titles.push(Stored::Changed(changed));
+            changes
+                .periods
+                .push(PeriodTouch::month(company_id, month.month()));
             month.set_due_on(due_on);
             changes.month_due_dates.push(month);
             recalculation.recalculated += 1;
@@ -898,6 +909,22 @@ mod tests {
             assert_eq!(dates(&kit, &reversed).0, date("2026-09-18"));
             assert_eq!(dates(&kit, &reversed).1, [date("2026-09-18")]);
             assert_eq!((response.months_recalculated, response.months_kept), (0, 2));
+        }
+
+        #[tokio::test]
+        async fn a_tax_setting_change_keeps_the_dates_of_a_closed_month() {
+            let kit = Kit::new();
+            let tax = kit.withholding_tax("Funrural", 163, true);
+            let october = month(&kit, &tax, "2026-10-01", &[("2026-11-19", 48_900)]);
+            let november = month(&kit, &tax, "2026-11-01", &[("2026-12-18", 97_800)]);
+            kit.store.close_month(kit.company_id, date("2026-10-01"));
+
+            let response = change(&kit, to_none(&tax)).await;
+
+            assert_eq!(dates(&kit, &october).0, date("2026-11-19"));
+            assert_eq!(dates(&kit, &october).1, [date("2026-11-19")]);
+            assert_eq!(dates(&kit, &november).0, date("2026-12-20"));
+            assert_eq!((response.months_recalculated, response.months_kept), (1, 1));
         }
 
         #[tokio::test]

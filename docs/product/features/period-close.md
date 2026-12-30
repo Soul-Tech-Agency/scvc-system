@@ -25,7 +25,7 @@ The glossary is in [finance glossary](../../../backend/crates/finance/docs/gloss
 | F | **Flow.** After a month ends, the user uploads the statement of each account (Sicredi OFX only; the CSV fallback withdrawn by the user 2026-12-15); the system matches statement lines to transactions and settlements and shows three lists: matched, in the statement but missing in the system, in the system but missing in the statement; the system's closing balance must equal the statement's. |
 | 1 | **Close per account.** Once an account reconciles, the owner closes it for the month; this locks every movement of that account dated in that month. When **all** accounts of the company are closed for a month, the **month** becomes closed and also locks: fiscal documents and Funrural competence, inventory movements, and payroll. |
 | 2 | **Reopen**: only the company owner, mandatory reason, audit trail. Reopening any account of a closed month also reopens the month. |
-| 3 | **A late NF of a closed month**: reopen, launch, close again (keeps the Funrural competence correct). |
+| 3 | **A late NF of a closed month** (user, 2026-12-29, replaces "reopen, launch, close again"): it enters without a reopen, recorded in the current month with a remark; nothing of the closed month changes. Open with the user (FEC-Q1): the month of its Funrural. |
 | 4 | **Accounts without a bank statement** (physical cash, virtual "Sicredi - Magno Filho"): the owner confirms the counted balance by hand to close. |
 | 5 | **Locking covers** finance, fiscal, inventory and payroll, as in decision 1. |
 | 6 | **Never delete or alter data of a closed period**; a correction after the close goes only through a reopen. |
@@ -92,7 +92,7 @@ Together, Q-23 (fech.) and Q-31: an account starting to close later doesn't hold
 | Slice | What the user gets | ACs |
 |---|---|---|
 | 1 | upload a Sicredi OFX, see the three lists, match by hand, close and reopen each account; the account's money up to its last closed month is locked | AC-1 to AC-19, AC-32 to AC-36, AC-44 |
-| 2 | the month closes when every account is closed; notes, Funrural, payroll, offsets and intercompany of the month are locked; "Reabrir mês" / "Fechar mês"; SEFAZ cancellation marked; ships before 2b with the stock notice. Built in part: see [What the closed month locks today](#what-the-closed-month-locks-today) | AC-20 to AC-22, AC-25 to AC-29, AC-37 to AC-40, AC-42, AC-43 |
+| 2 | the month closes when every account is closed; notes, Funrural, payroll, offsets and intercompany of the month are locked; "Reabrir mês" / "Fechar mês"; SEFAZ cancellation marked; ships before 2b with the stock notice. See [What the closed month locks today](#what-the-closed-month-locks-today) | AC-20 to AC-22, AC-25 to AC-29, AC-37 to AC-40, AC-42, AC-43 |
 | 2b | the stock of a closed month is locked: manual movements refused, late scale tickets held as "recusado: mês fechado no financeiro" and posted by themselves on reopen, field applications refused | AC-23, AC-24, AC-41 |
 | ~~3~~ | ~~Sicredi CSV~~: withdrawn by the user 2026-12-15 (OFX only) | ~~AC-30~~ |
 | 4 | "Lançar" a line missing in the system | AC-31 |
@@ -146,21 +146,33 @@ Texts users read are pt-BR; texts marked *proposed* are drafted by the designer 
 
 #### What the closed month locks today
 
-The criteria below are the decided rule. In the code, a closed month refuses only:
+The user's rule (2026-12-29): once a month is closed, everything of that month's finance is locked. A closed month refuses:
 
 - "Não cobrar" and its reversal, also between companies (a closed month of either one);
 - a title paid by another person, and its undo;
-- a payment between companies made with a credit card, its reversal, its refund and the refund's undo (the paying company's month). With any other account the paying company's month is not checked, only the close of the offering company's account;
+- a payment between companies and its reversal (a closed month of either one); with a credit card, also its refund and the refund's undo (the paying company's month);
 - the category and the plantio of a title paid by another company or by another person in that month;
 - a new account, or a new opening date, in that month or before it;
 - a write on a transaction of a removed or restored account in that month;
-- the payroll of that competência: runs, imports, corrections, reversals, guides and allocations (AC-25).
+- the payroll of that competência: runs, imports, corrections, reversals, guides and allocations (AC-25);
+- a received nota fiscal of the month; a new one that arrives late enters as late (AC-22);
+- a grain purchase or an input purchase dated in it, its price, its taxes and its undoing, and the undoing of a purchase whose Funrural is in it (AC-21);
+- the price, the buyer, the load and the canceling of a sale dated in it; the lousa of a day of it; a fixation of a day of it, or that prices a sale of it;
+- a payment of a purchase, of a freight or of a Funrural guide dated in it, whatever the account;
+- a bill typed by hand and a freight's bill due in it, created, changed or removed without a payment; the bill's description stays free;
+- a service statement issued in it, and its reversal;
+- a broker's commission earned in it, when the contract's brokerage changes;
+- the due date of its Funrural guide, when the tax's settings change: the guide keeps its date;
+- a barter offset dated in it, and its reversal (AC-42);
+- the stock (slice 2b).
 
-Transactions, transfers, settlements and card entries are locked by the close of their **account** (slice 1), not by the month. **Not locked yet:** received notas fiscais (AC-22), the Funrural competence (AC-21), encontros de contas (AC-40), barter offsets (AC-42), payments between companies with any account but a credit card (AC-27) and stock (slice 2b). Credit cards are not offered yet, so the screens list "pagamentos entre companhias" among what the month does not lock.
+A change that comes by itself is never lost: a Funrural move is held as "Mês fechado", a waiting load stays without a price, and a ticket stays in "Mês fechado", all in sight until the month is reopened.
+
+Other transactions, transfers, settlements and card entries are locked by the close of their **account** (slice 1), not by the month. That includes an employee's salary: paying it is held by the account's close. **Not built:** encontros de contas (AC-40).
 
 - **AC-20 The month closes.** Given every required account closed for M (active on M's last day, plus removed ones with a live transaction in M; an account whose first month to close is after M is not required, Q-23 (fech.); one with no first month chosen is required and blocks), then M closes in the same commit as the last account close, with who and when; `MonthClosed` is published (not built: only the audit is written); the page shows "{mm/aaaa}: mês fechado no financeiro". Rule: Required accounts and the month.
 - **AC-21 Funrural competence locked.** Given M closed, then: (a) a purchase register or pricing whose competence is M is refused with `period_closed`; (b) a competence move into or out of M (live trigger, startup replay, recompute forced or not) is held with `held_period_closed`, "Mês fechado" (*proposed*), and applied only when the owner runs the recompute after the reopen, never by the reopen itself (Q-30 (fech.)); (c) a purchase update changing its taxes when its competence is M is refused; (d) undoing a purchase whose competence is M is refused. Rule: Month lock, Funrural; [withholdings](../../../backend/crates/finance/docs/withholdings.md) Competence.
-- **AC-22 Fiscal documents locked.** Given M closed, then attaching, importing (screen, assistant, integration key), updating, removing or purging a received invoice whose `issued_on` is in M, or moving an invoice's `issued_on` into or out of M, is refused with `period_closed`; an import batch refuses only those notes and reports each one. Issuing an NF-e is dated today and is not affected. Rule: [fiscal period close](../../../backend/crates/fiscal/docs/period-close.md).
+- **AC-22 Fiscal documents locked.** Given M closed, then a new received note of M enters as late, in the current month; and attaching or importing onto an existing one (screen, assistant, integration key), updating, removing or purging a received invoice of M (a late one is of the month it was recorded in), or moving an invoice's `issued_on` into or out of M, is refused with `period_closed`; an import batch refuses only those notes and reports each one. Issuing an NF-e is dated today and is not affected. Rule: [fiscal period close](../../../backend/crates/fiscal/docs/period-close.md).
 - **AC-25 Payroll locked.** Given M closed, then recording or importing a run, a correction version or a reversal version for competência M, recording, changing or removing a guide of M, and setting, clearing or snapshotting a cost-center allocation of M (Q-33) are refused with `period_closed`; charge-profile versions and provision openings are not locked; attaching or replacing the accountant's PDF is allowed (Q-24 (fech.)); the time sheet keeps its own close. Rule: [payroll period close](../../../backend/crates/payroll/docs/period-close.md).
 - **AC-26 Reopen through an account.** Given M closed, when the owner reopens any account of M, then M reopens (decision 2) and AC-21, AC-22, AC-25 (and AC-23, AC-24 from slice 2b) lift; once every required account is closed again, M closes again by itself (AC-20). Rule: Reopen, Account.
 - **AC-27 Intercompany.** Given an intercompany payment (or its reversal) whose date is in a closed (account, month) of the offering company's account **or** in a closed month of the paying company, then it is refused with `period_closed` (`scope = intercompany`), "O mês {MM/AAAA} está fechado na empresa {nome}. Lançamentos entre empresas precisam do mês aberto nas duas." ({nome}: the company whose month or account is closed), the same text for every user and on both sides (user's own text, 2026-12-19; ADR 0045 R8.4). Accepted risk (user, 2026-12-19): a member of the paying company learns whether the other company's month is open or closed, never amounts. Rule: Month lock, Intercompany.
@@ -170,8 +182,8 @@ Transactions, transfers, settlements and card entries are locked by the close of
 - **AC-38 Close the month again.** Given M reopened alone and every required account still closed, when the owner chooses "Fechar mês", then M closes again (AC-20's record, event and audit); with any required account open, the button is disabled and names the open accounts. Rule: Required accounts, "Fechar mês".
 - **AC-39 SEFAZ cancellation in a closed month.** Given a note issued in closed M, when its SEFAZ cancellation answer arrives (or the user cancels it), then the cancellation is recorded, every owner is told, and M's close shows "Alterado após o fechamento" (*proposed*); after a reopen and a new close, the new close has no mark and the old one keeps it in the history (Q-26 (fech.)). Rule: A SEFAZ cancellation; [fiscal period close](../../../backend/crates/fiscal/docs/period-close.md).
 - **AC-40 Offsets (#126).** Not built. Given M closed, then registering an encontro de contas whose agreement date is in M, or reversing one dated in M, is refused with `period_closed`. Rule: Month lock, Offsets; spec [offset-settlement](offset-settlement.md) (on its branch).
-- **AC-42 Barter offset.** Not built: today a barter offset is created and reversed in a closed month. Given M closed, then creating or reversing a barter offset whose date (the sale's) is in M is refused with `period_closed` (Q-22 (fech.)). Rule: Month lock, Offsets.
-- **AC-43 Stock notice before slice 2b.** Given slice 2b is not shipped and M is closed, then M's screens say that the stock is not locked yet. The text on the screen names everything the closed month does not lock today: "O mês fechado ainda não trava notas fiscais, preço das compras de grão, Funrural, compensações da troca por insumos nem estoque." (farm: without "preço das compras de grão" and "Funrural"). Once slice 2b ships, "estoque" leaves the text and the stock lock applies to every closed month (Q-21). Rule: Month lock, Before slice 2b.
+- **AC-42 Barter offset.** Given M closed, then creating or reversing a barter offset whose date (the sale's) is in M is refused with `period_closed` (Q-22 (fech.)). Rule: Month lock, Offsets.
+- **AC-43 Stock notice before slice 2b.** Given slice 2b is not shipped and M is closed, then M's screens say that the stock is not locked yet. The text: "O mês fechado ainda não trava o estoque." Once slice 2b ships, the text goes away and the stock lock applies to every closed month (Q-21). Rule: Month lock, Before slice 2b.
 
 ### Slice 2b: the stock lock
 

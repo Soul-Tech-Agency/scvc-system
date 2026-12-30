@@ -150,6 +150,33 @@ impl UnitOfWork for RefusingUnitOfWork {
 }
 
 #[tokio::test]
+async fn a_load_of_a_closed_month_waits_and_is_priced_after_the_reopen() {
+    let kit = Kit::new();
+    let contract = at_the_lousa(&kit);
+    kit.board_price(kit.soybean.id, "2026-03-01T11:00:00Z", 6_000);
+    let waiting = left_waiting(&kit, &contract, "2026-03-10T15:00:00Z");
+    kit.store.close_month(kit.company_id, date("2026-03-01"));
+    let usecase = PriceWaitingLoadsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+    let system = Actor::system(None, kit.company_id);
+
+    let priced = usecase
+        .handle(&system, PriceWaitingLoadsRequest)
+        .await
+        .unwrap();
+
+    assert_eq!(priced.data, 0);
+    assert_eq!(kit.store.state().sales, [waiting]);
+
+    kit.store.seed(|state| state.month_closes.clear());
+    let priced = usecase
+        .handle(&system, PriceWaitingLoadsRequest)
+        .await
+        .unwrap();
+
+    assert_eq!(priced.data, 1);
+}
+
+#[tokio::test]
 async fn each_load_takes_the_lousa_of_its_moment_plus_the_adicional() {
     let kit = Kit::new();
     let contract = at_the_lousa(&kit);

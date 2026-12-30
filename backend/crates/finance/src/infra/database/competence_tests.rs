@@ -395,6 +395,45 @@ async fn a_replayed_note_marks_awaiting_recompute_without_moving_money(pool: PgP
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_closed_month_holds_the_note_the_document_and_the_forced_recompute(pool: PgPool) {
+    let case = Case::new(&pool).await;
+    let noted = case.purchase("2026-10-28").await;
+    let attached = case.purchase("2026-10-29").await;
+    sqlx::query(
+        "INSERT INTO finance.month_closes
+           (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES (gen_random_uuid(), $1, $2, gen_random_uuid(), now(), 'manual')",
+    )
+    .bind(case.docs.company_id())
+    .bind(month("2026-10-01"))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    case.note(&noted, Some("2026-11-02"), 1, false).await;
+    case.attach_key(&attached, &nfe_key("2611", "55")).await;
+    let Recomputed::Planned(planned) = case
+        .mover()
+        .dry_run(&case.plan_request(true))
+        .await
+        .unwrap()
+    else {
+        panic!("expected a plan");
+    };
+    case.apply(true, &planned.digest).await;
+
+    for purchase in [&noted, &attached] {
+        let stored = case.stored(purchase).await;
+        assert_eq!(stored.competence().month(), month("2026-10-01"));
+        let pending = stored.competence().pending().unwrap();
+        assert_eq!(pending.month(), month("2026-11-01"));
+        assert_eq!(pending.reason().as_str(), "held_period_closed");
+    }
+    assert_eq!(case.amount("2026-10-01").await, 2 * FUNRURAL);
+    assert_eq!(case.amount("2026-11-01").await, 0);
+}
+
+#[sqlx::test(migrations = false)]
 async fn an_old_event_without_an_issue_date_keeps_the_stored_one(pool: PgPool) {
     let case = Case::new(&pool).await;
     let purchase = case.purchase("2026-09-28").await;
