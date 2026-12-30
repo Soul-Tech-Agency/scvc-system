@@ -669,3 +669,116 @@ async fn two_payments_marking_one_commission_at_once_pay_it_once_and_the_list_co
         .totals;
     assert_eq!((totals.settled, totals.open), (5_000, 0));
 }
+
+const BEFORE_NOT_CHARGED: &str = "20270120100000";
+const NOT_CHARGED_DOWN: &str =
+    include_str!("../../../migrations/20270130100000_add_commission_reversals_offset.down.sql");
+
+fn not_charged_offset(id: Uuid, company: Uuid) -> String {
+    format!(
+        "INSERT INTO finance.offsets
+           (id, company_id, amount, settled_on, created_at, purpose, reason, created_by)
+         VALUES ('{id}', '{company}', 9000, '2026-04-02', now(), 'not_charged',
+                 'Combinado com o dono.', gen_random_uuid());"
+    )
+}
+
+impl Broker {
+    fn reversal_with(&self, reason_code: &str, offset: Option<Uuid>) -> String {
+        let offset = offset.map_or("NULL".to_string(), |id| format!("'{id}'"));
+        format!(
+            "INSERT INTO finance.commission_reversals
+               (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_at,
+                offset_id)
+             VALUES (gen_random_uuid(), '{}', '{}', 5000, '{reason_code}', 'Não cobrado',
+                     '2026-04-02', now(), {offset});",
+            self.company, self.commission
+        )
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_reversal_of_a_not_charged_bill_names_its_offset_of_the_same_company(pool: PgPool) {
+    migrate(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    let (own, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let company = Uuid::now_v7();
+
+    for (sql, with) in [
+        (
+            broker.reversal_with("not_charged", None),
+            "commission_reversals_offset_check",
+        ),
+        (
+            broker.reversal_with("sale_canceled", Some(own)),
+            "commission_reversals_offset_check",
+        ),
+        (
+            broker.reversal_with("anything", None),
+            "commission_reversals_reason_check",
+        ),
+        (
+            [
+                not_charged_offset(other, company),
+                broker.reversal_with("not_charged", Some(other)),
+                broker.mark(),
+            ]
+            .concat(),
+            "commission_reversals_offset_fkey",
+        ),
+    ] {
+        refused(&pool, sql, with).await;
+    }
+    assert!(rows(&pool, "commission_reversals").await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_not_charged_reason_keeps_the_reversals_there_were_and_holds_the_down(pool: PgPool) {
+    migrate(&pool).await;
+    revert_after(&pool, BEFORE_NOT_CHARGED).await;
+    let old = Broker::new(&pool, Uuid::now_v7()).await;
+    old.reverse(&pool).await;
+
+    reapply_after(&pool, BEFORE_NOT_CHARGED).await;
+
+    let kept: Vec<(String, Option<Uuid>)> =
+        sqlx::query_as("SELECT reason_code, offset_id FROM finance.commission_reversals")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, [("ticket_reversed".to_string(), None)]);
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    let offset = Uuid::now_v7();
+    let written = [
+        broker.reversal_with("not_charged", Some(offset)),
+        broker.mark(),
+        not_charged_offset(offset, broker.company),
+    ]
+    .concat();
+    run(&pool, written).await.unwrap();
+
+    refused(
+        &pool,
+        NOT_CHARGED_DOWN.to_string(),
+        "would lose their reason",
+    )
+    .await;
+
+    assert_eq!(rows(&pool, "commission_reversals").await.len(), 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_not_charged_reason_goes_back_and_comes_again_while_unused(pool: PgPool) {
+    migrate(&pool).await;
+    let broker = Broker::new(&pool, Uuid::now_v7()).await;
+    broker.reverse(&pool).await;
+
+    revert_after(&pool, BEFORE_NOT_CHARGED).await;
+    let refused_code = broker
+        .reversal(Uuid::now_v7(), broker.company)
+        .replace("ticket_reversed", "not_charged");
+    refused(&pool, refused_code, "commission_reversals_reason_check").await;
+    reapply_after(&pool, BEFORE_NOT_CHARGED).await;
+
+    assert_eq!(rows(&pool, "commission_reversals").await.len(), 1);
+}

@@ -596,6 +596,24 @@ pub(crate) mod testing {
             include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.up.sql"),
             include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql"),
         ),
+        (
+            "20270130100000",
+            include_str!(
+                "../../../migrations/20270130100000_add_commission_reversals_offset.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270130100000_add_commission_reversals_offset.down.sql"
+            ),
+        ),
+        (
+            "20270130100100",
+            include_str!(
+                "../../../migrations/20270130100100_validate_commission_reversals_offset.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270130100100_validate_commission_reversals_offset.down.sql"
+            ),
+        ),
     ];
 
     async fn run(pool: &PgPool, sql: &'static str) {

@@ -120,7 +120,7 @@ A broker without a rate is `invalid` on `rate` ("Informe a comissão do corretor
 |---|---|
 | `finance.brokerages` | brokerages; index on `contract_id`; unique `contract_id` where `ended_at` is `NULL` |
 | `finance.commissions` | commissions; index on `brokerage_id`; unique `(origin, origin_id)` among those neither `canceled` nor `reversed` where `origin_id` is set (`commissions_origin_active_key`; migration `20270110120000` dropped the older `commissions_origin_key`, which counted the reversed ones; user, 2026-12-13); index on `(origin, origin_id)` of the `canceled` and `reversed` ones (`commissions_inactive_origin_idx`, `20270110110000`). A `reversed` row never changes, is deleted only by the company purge, and needs its reversal at commit |
-| `finance.commission_reversals` | one per reversed commission: amount, `reason_code`, reason, `reversed_on`, `created_by`; insert-only (deleted only by the company purge) |
+| `finance.commission_reversals` | one per reversed commission: amount, `reason_code`, reason, `reversed_on`, `created_by`, and `offset_id`, the "Não cobrar" that took it back (only, and always, with the reason `not_charged`); insert-only (deleted only by the company purge) |
 | `finance.broker_debit_proposals` | the part of a reversed commission already paid to the broker (ADR 0037 R2 §12.3); insert-only, one per reversal, all of one company and brokerage |
 
 ## Paying before the buyer paid
