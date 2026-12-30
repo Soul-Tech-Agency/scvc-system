@@ -6232,7 +6232,7 @@
         "tags": [
           "finance"
         ],
-        "description": "What each card account from before the bills would become as a credit card with bills (ADR 0053 D12), by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone, and someone else's card without the reading of its entries.",
+        "description": "What each card account from before the bills would become as a credit card with bills, by what the owner says it is. It only reads: nothing is saved, and nothing converts an account. An account with no answer comes with its figures alone, and someone else's card without the reading of its entries.",
         "operationId": "finance_card_account_preview",
         "parameters": [
           {
@@ -7185,7 +7185,7 @@
         "tags": [
           "finance"
         ],
-        "description": "Names a card that isn't the company's (ADR 0053), only for what the company will not pay back. What it will pay back needs no label: the installment stays open, owed to that person.",
+        "description": "Names a card that isn't the company's, only for what the company will not pay back. What it will pay back needs no label: the installment stays open, owed to that person.",
         "operationId": "finance_card_label_register",
         "parameters": [
           {
@@ -7646,7 +7646,7 @@
         "tags": [
           "finance"
         ],
-        "description": "Registers a debit card of the company (ADR 0053). It has no balance: what it pays leaves its bank account. Never send the full number, the CVV or the expiry date.",
+        "description": "Registers a debit card of the company. It has no balance: what it pays leaves its bank account. Never send the full number, the CVV or the expiry date.",
         "operationId": "finance_card_register",
         "parameters": [
           {
@@ -29943,7 +29943,7 @@
         "tags": [
           "finance"
         ],
-        "description": "Pays a payable of the active company (B) with an account another company (A) offered to it (ADR 0025). One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. Checks in this order: 403, 404 title, 422 kind/origin, 404/422 account, 422 shared owner, 422 credit card not offered, 422 opening date, 409 version, 422 amounts. No refusal shows the other company's data.",
+        "description": "Pays a payable of the active company (B) with an account another company (A) offered to it. One commit: B's settlement (kind `intercompany`), A's `Out` of `net` on that account, A's inter-company receivable and B's inter-company payable of `net`, due `settled_on`; audited in both companies. No refusal shows the other company's data.",
         "operationId": "finance_intercompany_payment_register",
         "parameters": [
           {
@@ -30297,7 +30297,7 @@
         "tags": [
           "finance"
         ],
-        "description": "A refund printed on the other company's card bill (ADR 0053 D10), recorded by either side in one commit: a credit on the card's bill of its date, no income in either company; the expense's company's expense lowered on that date; the debt between the two lowered on both sides by the smaller open amount; and, for what is left, an account the card's company owes to the expense's, due on the refund date.",
+        "description": "A refund printed on the other company's card bill, recorded by either side in one commit: a credit on the card's bill of its date, no income in either company; the expense's company's expense lowered on that date; the debt between the two lowered on both sides by the smaller open amount; and, for what is left, an account the card's company owes to the expense's, due on the refund date.",
         "operationId": "finance_intercompany_refund_register",
         "parameters": [
           {
@@ -68636,7 +68636,7 @@
           {
             "name": "exclude_closed_harvests",
             "in": "query",
-            "description": "`true` leaves out the balances of the harvests with a closing in force (\"Fechar safra\", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts. `false`, as without it, answers every harvest.",
+            "description": "`true` leaves out the balances of the harvests with a closing in force (\"Fechar safra\", partial included). With `negative=true`, the balances the notice counts.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -68645,7 +68645,7 @@
           {
             "name": "exclude_dismissed",
             "in": "query",
-            "description": "`true` leaves out the negative balances the person asking has dismissed (\"Estou ciente\", `POST /stock-balances/dismiss-negative`), until they are at least twice as negative as then, or are covered and go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts. An integration key has dismissed none.",
+            "description": "`true` leaves out the negative balances the person asking has dismissed (\"Estou ciente\"), until they double or go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -77422,7 +77422,7 @@
         "tags": [
           "finance"
         ],
-        "description": "All that is open on one installment of a payable was paid by someone else (ADR 0053). With `reimburse: false`, the company will not pay it back: the installment is settled on `paid_on`, no account moves, and the expense counts once. With `reimburse: true`, nothing is settled: the installment is now owed to the partner, keeps the title's own partner for the supplier reports, and counts as paid when the company pays it.",
+        "description": "All that is open on one installment of a payable was paid by someone else. With `reimburse: false`, the company will not pay it back: the installment is settled on `paid_on`, no account moves, and the expense counts once. With `reimburse: true`, nothing is settled: the installment is now owed to the partner, keeps the title's own partner for the supplier reports, and counts as paid when the company pays it.",
         "operationId": "finance_title_paid_by_other_register",
         "parameters": [
           {
@@ -79653,7 +79653,7 @@
           {
             "name": "shareholder_with_fee",
             "in": "query",
-            "description": "\"Sócios com taxa\": with `true`, only the withdrawals neither canceled nor reverted whose\nproducer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no\nfilter; a value other than `true` or `false` answers 400",
+            "description": "\"Sócios com taxa\": with `true`, only the withdrawals neither canceled nor reverted whose\nproducer is a sócio in Settings now and whose fee value is above 0; `false` or absent = no filter",
             "required": false,
             "schema": {
               "type": "boolean"

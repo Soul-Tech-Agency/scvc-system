@@ -267,7 +267,7 @@ pub struct CardListQuery {
     path = "/cards",
     operation_id = "finance_card_register",
     tag = "finance",
-    description = "Registers a debit card of the company (ADR 0053). It has no balance: what it pays leaves its bank account. Never send the full number, the CVV or the expiry date.",
+    description = "Registers a debit card of the company. It has no balance: what it pays leaves its bank account. Never send the full number, the CVV or the expiry date.",
     security(("session" = []), ("integration_key" = [])),
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per card, sent again with every retry of the same request. For 7 days, the same key and body answer the card the first request saved, and save nothing")),
     request_body = RegisterCardBody,
