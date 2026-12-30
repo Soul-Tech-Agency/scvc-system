@@ -18,7 +18,7 @@ This file holds the rules every task here needs. The detailed rules are in `docs
 | `docs/movements.md` | `Movement`, `MovementLine`, `MovementKind`, `MovementOrigin`, `TransferPurpose`, and the movement usecases, routes, errors, audit, and tables | registering, listing, or showing movements |
 | `docs/stock-balances.md` | `StockBalance`, the average cost, the balance list, and the names the stock responses embed | working on balances, on costs, or on what the stock responses carry |
 | `docs/transfers-and-reversals.md` | transfer purposes, reversing a movement (estorno), and transfers between companies | working on transfers, estornos, or stock moved to another company |
-| `docs/tickets-and-purchases.md` | the movements other modules ask for: tickets, grain purchases, input purchases, and field applications | working on what `weighing`, `finance`, or `farming` asks of the stock |
+| `docs/tickets-and-purchases.md` | the movements other modules ask for: tickets and the residue of their cleaning, grain purchases, input purchases, and field applications | working on what `weighing`, `finance`, or `farming` asks of the stock |
 | `docs/integration.md` | ports, public queries, events published and consumed, concurrency, the errors of the answers to events, and the inbox | changing an event, a port, a public query, or how balances are written |
 | `docs/period-close.md` | what a closed month (#129 slice 2b) locks in the stock | registering or reversing a movement dated in the past, or answering another module's request for one |
 

@@ -27,7 +27,7 @@ use crate::enterprise::entities::movement::{Movement, MovementLine};
 use crate::enterprise::entities::product::Product;
 use crate::enterprise::stock_policy::{self, NegativePolicy};
 use crate::enterprise::value_objects::movement::line_cost::LineCost;
-use crate::enterprise::value_objects::movement::origin::MovementOrigin;
+use crate::enterprise::value_objects::movement::origin::{MovementOrigin, OriginKind};
 
 pub type BalanceKey = (Uuid, Uuid, Option<Uuid>, Option<Uuid>);
 
@@ -265,13 +265,15 @@ impl FakeMovementRepository {
                 let Some(left) = balance.0.checked_add(line.quantity()) else {
                     return Err(Registration::Overflow(index, number));
                 };
-                // Like Pg: the average cost while covered, the whole remaining
-                // value when the exit crosses zero, and no value at or below 0.
+                // Like Pg: the average cost while covered (none for a ticket's residue), the
+                // whole remaining value when the exit crosses zero, and no value at or below 0.
                 let moved = -line.quantity();
-                let taken = if balance.0 > moved {
-                    average_cost(balance.1, moved, balance.0)
-                } else {
+                let taken = if balance.0 <= moved {
                     balance.1
+                } else if movement.reversed_origin() == Some(OriginKind::TicketResidue) {
+                    0
+                } else {
+                    average_cost(balance.1, moved, balance.0)
                 };
                 balance.1 = if balance.0 > moved {
                     balance.1 - taken

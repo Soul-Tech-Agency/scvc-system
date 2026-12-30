@@ -32,6 +32,7 @@ use crate::infra::database::grain_debt_repository::PgGrainDebtRepository;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::movement_repository::PgMovementRepository;
 use crate::infra::database::product_repository::PgProductRepository;
+use crate::infra::database::residue_setting_repository::PgResidueSettingRepository;
 use crate::infra::database::stock_balance_repository::PgStockBalanceRepository;
 use crate::infra::database::undo_guard::UndoGuard;
 use company_purged::CompanyPurgedSubscriber;
@@ -89,6 +90,7 @@ pub fn subscribers_with(
     let products = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests = Arc::new(PgHarvestRepository::new(pool.clone()));
     let balances = Arc::new(PgStockBalanceRepository::new(pool.clone()));
+    let residue_settings = Arc::new(PgResidueSettingRepository::new(pool.clone()));
     let company_stock = Arc::new(PgCompanyStockRepository::new(pool));
 
     vec![
@@ -101,6 +103,7 @@ pub fn subscribers_with(
                 partners.clone(),
                 outbound_harvest,
                 companies,
+                residue_settings,
             ),
         )),
         Arc::new(TicketStockReversalRequestedSubscriber::new(
@@ -229,6 +232,7 @@ mod tests {
     }
 
     mod closed_month;
+    mod residue;
     mod delivered {
         use chrono::Utc;
         use shared_kernel::events::{

@@ -38,7 +38,8 @@ fn within_company(movement: &Movement) -> bool {
 /// ADR 0031 D1: how a decreasing line may take its balance below zero. EST-10: the company's own
 /// stock follows the same table for `grain`, and also goes below zero on a loss, a sale by transfer
 /// and the undoing of a purchase, which a partner's never does; its other products never go below
-/// zero, except the residue of a ticket being undone.
+/// zero, except the residue of a ticket being undone (ADR 0046 D7.4), which needs no switch: only
+/// `weighing`, once its own is on, makes such an entry exist.
 pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> NegativePolicy {
     let Some(line) = movement.lines().get(number) else {
         return NegativePolicy::Never;
@@ -49,18 +50,13 @@ pub fn negative_policy(movement: &Movement, number: usize, grain: bool) -> Negat
     let reversed = (movement.kind() == MovementKind::Reversal)
         .then(|| movement.reversed_origin())
         .flatten();
-    if line.owner_id().is_none() {
-        if !company_negative_active() {
-            return NegativePolicy::Never;
-        }
-        if reversed == Some(OriginKind::TicketResidue) {
-            return NegativePolicy::Always;
-        }
-        if !grain {
-            return NegativePolicy::Never;
-        }
+    if reversed == Some(OriginKind::TicketResidue) {
+        return NegativePolicy::Always;
     }
     let own = line.owner_id().is_none();
+    if own && !(grain && company_negative_active()) {
+        return NegativePolicy::Never;
+    }
     let origin = movement.origin().kind();
     match movement.kind() {
         MovementKind::Exit => match origin {
@@ -634,12 +630,11 @@ mod reversal_tests {
     }
 
     #[test]
-    fn the_reversal_of_a_ticket_residue_entry_takes_the_company_stock_below_zero_once_switched_on()
-    {
+    fn the_reversal_of_a_ticket_residue_entry_takes_the_company_stock_below_zero() {
         let residue = entry(MovementOrigin::TicketResidue(Uuid::now_v7()));
         let reversal = Movement::reversal(&residue, Utc::now()).unwrap();
 
-        assert_eq!(negative_policy(&reversal, 0, false), NegativePolicy::Never);
+        assert_eq!(negative_policy(&reversal, 0, false), NegativePolicy::Always);
         let _next_release = company_negative::switch_on();
         assert_eq!(negative_policy(&reversal, 0, false), NegativePolicy::Always);
     }
