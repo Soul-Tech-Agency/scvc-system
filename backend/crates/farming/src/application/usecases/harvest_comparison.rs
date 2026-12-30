@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use shared_kernel::value_objects::PAYROLL_READ;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
@@ -11,7 +10,9 @@ use crate::application::repositories::traits::harvest_record_repository::Harvest
 use crate::application::repositories::traits::planting_repository::PlantingFilter;
 use crate::application::usecases::figures::{Figures, checked, overflow};
 use crate::application::usecases::planting::PlantingDeps;
-use crate::application::usecases::{Lookups, PlantingDetails, planting_details, readable_expenses};
+use crate::application::usecases::{
+    Lookups, PlantingDetails, planting_details, readable_expenses, sees_payroll,
+};
 
 pub struct HarvestComparisonRequest {
     pub harvest_id: Uuid,
@@ -175,7 +176,7 @@ impl HarvestComparisonUseCase {
                 applications_total,
                 used_outside_fields,
                 general_expenses,
-                payroll_hidden: !actor.has(PAYROLL_READ),
+                payroll_hidden: !sees_payroll(actor),
             },
         })
     }
@@ -360,14 +361,21 @@ mod tests {
             .finance
             .add_payroll(world.company_id, planting.id(), 90_000);
 
-        for (permissions, total, hidden) in [
-            (&["field_cost:read"][..], 1_000, true),
-            (&["field_cost:read", "payroll:read"][..], 91_000, false),
+        let reader = world.member(&["field_cost:read", "payroll:read"]);
+        let through_the_assistant =
+            |actor: &Actor| actor.clone().with_assistant_connection(Uuid::now_v7());
+
+        for (actor, total, hidden) in [
+            (world.member(&["field_cost:read"]), 1_000, true),
+            (through_the_assistant(&reader), 1_000, true),
+            (through_the_assistant(&world.owner()), 1_000, true),
+            (reader, 91_000, false),
+            (world.owner(), 91_000, false),
         ] {
             let comparison =
                 HarvestComparisonUseCase::new(world.planting_deps(), world.stock.clone())
                     .handle(
-                        &world.member(permissions),
+                        &actor,
                         HarvestComparisonRequest {
                             harvest_id: soybean.id,
                         },

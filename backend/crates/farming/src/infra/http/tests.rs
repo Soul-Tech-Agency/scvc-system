@@ -640,3 +640,61 @@ async fn purging_a_planting_twice_answers_200_audits_each_time_and_keeps_the_fie
     assert_eq!(field_purge, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(field_body["error"]["code"], "field_in_use");
 }
+
+#[sqlx::test(migrations = false)]
+async fn a_machine_is_registered_deactivated_and_filtered_over_http(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let truck = api
+        .created(
+            "/machines",
+            json!({ "name": "Caminhão", "kind": "truck", "identification": "ABC1D23" }),
+        )
+        .await;
+    let uri = format!("/machines/{}", truck["id"].as_str().unwrap());
+
+    let (repeated, repeated_body) = api
+        .owner(
+            Method::POST,
+            "/machines",
+            Some(json!({ "name": "CAMINHÃO", "kind": "truck" })),
+        )
+        .await;
+    let (nameless, nameless_body) = api
+        .owner(Method::POST, "/machines", Some(json!({ "kind": "truck" })))
+        .await;
+    let (forbidden, _) = api
+        .call(
+            As::Member(&["field:read"]),
+            Method::PATCH,
+            &uri,
+            Some(json!({ "active": false })),
+        )
+        .await;
+    let (unknown, _) = api
+        .owner(Method::PATCH, &uri, Some(json!({ "cost_center_id": null })))
+        .await;
+    let (updated, updated_body) = api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "active": false, "identification": null })),
+        )
+        .await;
+    let (_, active) = api.owner(Method::GET, "/machines?active=true", None).await;
+    let (_, inactive) = api.owner(Method::GET, "/machines?active=false", None).await;
+
+    assert_eq!(truck["active"], true);
+    assert_eq!(truck["identification"], "ABC1D23");
+    assert_eq!(repeated, StatusCode::CONFLICT);
+    assert_eq!(repeated_body["error"]["code"], "machine_name_in_use");
+    assert_eq!(nameless, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(nameless_body["error"]["field"], "name");
+    assert_eq!(forbidden, StatusCode::FORBIDDEN);
+    assert_eq!(unknown, StatusCode::BAD_REQUEST);
+    assert_eq!(updated, StatusCode::OK);
+    assert_eq!(updated_body["data"]["active"], false);
+    assert_eq!(updated_body["data"]["identification"], Value::Null);
+    assert_eq!(updated_body["data"]["kind"], "truck");
+    assert_eq!(active["meta"]["total"], 0);
+    assert_eq!(inactive["data"][0]["id"], truck["id"]);
+}

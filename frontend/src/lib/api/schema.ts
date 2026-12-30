@@ -3300,6 +3300,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/machines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["farming_machine_list"];
+        put?: never;
+        post: operations["farming_machine_register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/machines/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["farming_machine_update"];
+        trace?: never;
+    };
     "/manual-tickets": {
         parameters: {
             query?: never;
@@ -12806,7 +12838,7 @@ export interface components {
             harvest_id: string;
             /** @example Soja 2025/26 */
             harvest_name: string;
-            /** @description The person can't read payroll: its expenses are in no figure, whether or not there are any. */
+            /** @description Payroll is in no figure for this reader (no `payroll:read`, or the assistant). */
             payroll_hidden: boolean;
             rows: components["schemas"]["HarvestComparisonRowData"][];
             /** @example second */
@@ -13936,6 +13968,30 @@ export interface components {
             punch_id: string;
             /** @example Colheita até de manhã */
             reason?: string | null;
+        };
+        MachineBody: {
+            data: components["schemas"]["MachineData"];
+        };
+        MachineData: {
+            active: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The plate or the serial number.
+             * @example ABC1D23
+             */
+            identification: string | null;
+            kind: components["schemas"]["MachineKindData"];
+            /** @example Trator azul */
+            name: string;
+        };
+        /** @enum {string} */
+        MachineKindData: "tractor" | "harvester" | "sprayer" | "planter" | "truck" | "other";
+        MachineListBody: {
+            data: components["schemas"]["MachineData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         ManualPartnersBody: {
             /** Format: uuid */
@@ -15596,7 +15652,7 @@ export interface components {
              * @example 1200000
              */
             expenses_total: number;
-            /** @description The person can't read payroll: its expenses are in no figure, whether or not there are any. */
+            /** @description Payroll is in no figure for this reader (no `payroll:read`, or the assistant). */
             payroll_hidden: boolean;
             planting: components["schemas"]["PlantingData"];
         };
@@ -17498,6 +17554,13 @@ export interface components {
         RegisterLoginCodeBody: {
             /** @example ana@example.com */
             contact: string;
+        };
+        RegisterMachineBody: {
+            /** @example ABC1D23 */
+            identification?: string | null;
+            kind: components["schemas"]["MachineKindData"];
+            /** @example Trator azul */
+            name?: string;
         };
         RegisterManualTicketBody: {
             /** @example inbound */
@@ -22188,6 +22251,14 @@ export interface components {
             series?: string | null;
             /** Format: int64 */
             total?: number | null;
+        };
+        UpdateMachineBody: {
+            active?: boolean | null;
+            /** @example ABC1D23 */
+            identification?: string | null;
+            kind?: components["schemas"]["MachineKindData"] | null;
+            /** @example Trator azul */
+            name?: string | null;
         };
         UpdateMemberBody: {
             current_permissions?: string[] | null;
@@ -47416,6 +47487,278 @@ export interface operations {
             };
             /** @description No such note in the company, or it has no such file yet (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_machine_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+                /** @example Trator */
+                search?: string;
+                active?: boolean;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's machines, by `name`, then `id` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page or search (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_machine_register: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterMachineBody"];
+            };
+        };
+        responses: {
+            /** @description The machine, active */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another machine of the company has this name (`machine_name_in_use`), or one was registered at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    farming_machine_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The machine's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Only the fields that change; `identification` null clears it, `active` false deactivates the machine; any other field answers 400 */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMachineBody"];
+            };
+        };
+        responses: {
+            /** @description The machine with the changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineBody"];
+                };
+            };
+            /** @description Malformed request or an unknown field (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field:update` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such machine in the company, or the company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another machine of the company has this name (`machine_name_in_use`), or it was changed at the same time (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid data (`invalid`, with `field`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

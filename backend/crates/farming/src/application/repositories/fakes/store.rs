@@ -17,6 +17,9 @@ use crate::application::repositories::traits::field_repository::{FieldFilter, Fi
 use crate::application::repositories::traits::harvest_record_repository::{
     HarvestRecordFilter, HarvestRecordRepository, HarvestTotals,
 };
+use crate::application::repositories::traits::machine_repository::{
+    MachineFilter, MachineRepository,
+};
 use crate::application::repositories::traits::planting_repository::{
     PlantingFilter, PlantingRepository,
 };
@@ -24,6 +27,7 @@ use crate::application::repositories::traits::property_repository::PropertyRepos
 use crate::enterprise::entities::application::Application;
 use crate::enterprise::entities::field::Field;
 use crate::enterprise::entities::harvest_record::HarvestRecord;
+use crate::enterprise::entities::machine::Machine;
 use crate::enterprise::entities::planting::Planting;
 use crate::enterprise::entities::property::Property;
 
@@ -31,6 +35,7 @@ use crate::enterprise::entities::property::Property;
 pub struct FakeStore {
     properties: Mutex<Vec<Property>>,
     fields: Mutex<Vec<Field>>,
+    machines: Mutex<Vec<Machine>>,
     plantings: Mutex<Vec<Planting>>,
     applications: Mutex<Vec<Application>>,
     harvest_records: Mutex<Vec<HarvestRecord>>,
@@ -67,6 +72,19 @@ impl FakeStore {
 
     pub fn add_field(&self, field: Field) {
         self.fields.lock().unwrap().push(field);
+    }
+
+    pub fn add_machine(&self, machine: Machine) {
+        self.machines.lock().unwrap().push(machine);
+    }
+
+    pub fn machine(&self, id: Uuid) -> Option<Machine> {
+        self.machines
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|machine| machine.id() == id)
+            .cloned()
     }
 
     pub fn add_planting(&self, planting: Planting) {
@@ -307,6 +325,89 @@ impl PropertyRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|stored| stored.id() != property.id());
+        self.record(action);
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl MachineRepository for FakeStore {
+    async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Machine>, RepositoryError> {
+        Ok(self
+            .machine(id)
+            .filter(|machine| machine.company_id() == company_id))
+    }
+
+    async fn list(
+        &self,
+        company_id: Uuid,
+        filter: &MachineFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Machine>, RepositoryError> {
+        let search = filter.search.as_deref().map(str::to_lowercase);
+        let mut found: Vec<Machine> = self
+            .machines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|machine| machine.company_id() == company_id)
+            .filter(|machine| {
+                filter
+                    .active
+                    .is_none_or(|active| machine.is_active() == active)
+            })
+            .filter(|machine| {
+                search.as_deref().is_none_or(|text| {
+                    [Some(machine.name()), machine.identification()]
+                        .into_iter()
+                        .flatten()
+                        .any(|value| value.to_lowercase().contains(text))
+                })
+            })
+            .cloned()
+            .collect();
+        found.sort_by(|a, b| (a.name(), a.id()).cmp(&(b.name(), b.id())));
+        Ok(page_of(found, page))
+    }
+
+    async fn name_taken(
+        &self,
+        company_id: Uuid,
+        name: &str,
+        except: Option<Uuid>,
+    ) -> Result<bool, RepositoryError> {
+        Ok(self.machines.lock().unwrap().iter().any(|machine| {
+            machine.company_id() == company_id
+                && machine.name().to_lowercase() == name.to_lowercase()
+                && Some(machine.id()) != except
+        }))
+    }
+
+    async fn register(
+        &self,
+        machine: &Machine,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        self.add_machine(machine.clone());
+        self.record(action);
+        Ok(())
+    }
+
+    async fn save(
+        &self,
+        machine: &Machine,
+        action: &ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        {
+            let mut machines = self.machines.lock().unwrap();
+            let stored = machines
+                .iter_mut()
+                .find(|stored| stored.id() == machine.id() && stored.version() == machine.version())
+                .ok_or_else(|| conflict("machines"))?;
+            let mut next = machine.clone();
+            next.bump_version();
+            *stored = next;
+        }
         self.record(action);
         Ok(())
     }
@@ -571,6 +672,13 @@ impl CompanyDataRepository for FakeStore {
                 .iter()
                 .filter(|field| field.company_id() == company_id)
                 .count() as i64,
+            machines: self
+                .machines
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|machine| machine.company_id() == company_id)
+                .count() as i64,
             plantings: self
                 .plantings
                 .lock()
@@ -620,6 +728,10 @@ impl CompanyDataRepository for FakeStore {
             .lock()
             .unwrap()
             .retain(|(attempt, _)| attempt.company_id != company_id);
+        self.machines
+            .lock()
+            .unwrap()
+            .retain(|machine| machine.company_id() != company_id);
         self.harvest_records
             .lock()
             .unwrap()

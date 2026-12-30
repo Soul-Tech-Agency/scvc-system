@@ -95,6 +95,9 @@ farming_harvest_record_purge               purge      physical Excluir registro 
 farming_harvest_record_register            write      -        Cadastrar registro de colheita
 farming_harvest_record_remove              write      soft     Remover registro de colheita
 farming_harvest_record_update              write      -        Atualizar registro de colheita
+farming_machine_list                       read       -        Listar máquinas
+farming_machine_register                   write      -        Cadastrar máquina
+farming_machine_update                     write      -        Atualizar máquina
 farming_planting_costs                     read       -        Consultar custos do plantio
 farming_planting_get                       read       -        Consultar plantio
 farming_planting_list                      read       -        Listar plantios
