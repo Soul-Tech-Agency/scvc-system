@@ -378,6 +378,21 @@ impl Book {
         &self.brokerage
     }
 
+    /// The broker's bill as this commit already changed it, when it did: what it has settled is read
+    /// from there, and the bill is written once.
+    pub fn take_changed_bill(&mut self, changes: &mut Changes) {
+        let Some(bill_id) = self.payable.as_ref().map(Title::id) else {
+            return;
+        };
+        if let Some(index) = changes
+            .titles
+            .iter()
+            .position(|stored| stored.entity().id() == bill_id)
+        {
+            self.payable = Some(changes.titles.remove(index).entity().clone());
+        }
+    }
+
     pub fn broker_id(&self) -> Uuid {
         self.brokerage.broker_id()
     }
