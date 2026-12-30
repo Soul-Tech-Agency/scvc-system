@@ -5,6 +5,7 @@ mod documents;
 mod labels;
 mod paid_by_other;
 mod partner_attachments;
+mod repeating_salary_lines;
 mod sale_allocations;
 mod service;
 mod service_attachments;
@@ -148,6 +149,7 @@ pub async fn export_company(
         quality_items(&mut tx, company_id, QualityTable::Standards).await?,
         quality_items(&mut tx, company_id, QualityTable::Contracts).await?,
         employee_payments(&mut tx, company_id).await?,
+        repeating_salary_lines::lines(&mut tx, company_id).await?,
         shareholders(&mut tx, company_id).await?,
         harvest_closings(&mut tx, company_id).await?,
         harvest_closing_owners(&mut tx, company_id).await?,
@@ -1593,7 +1595,7 @@ struct EmployeePaymentRow {
     salary_lines: Json<Vec<SalaryLineRow>>,
 }
 
-/// `INSS: -250,00 | Hora extra: 100,00 (domingo)`.
+/// `INSS [7,50%]: -250,00 | Hora extra: 100,00 (domingo)`.
 fn salary_lines_text(lines: &[SalaryLineRow]) -> String {
     lines
         .iter()
@@ -1605,7 +1607,11 @@ fn salary_lines_text(lines: &[SalaryLineRow]) -> String {
                 .as_ref()
                 .map(|notes| format!(" ({notes})"))
                 .unwrap_or_default();
-            format!("{}: {sign}{amount}{notes}", line.name)
+            let rate = line
+                .rate
+                .map(|rate| format!(" [{}%]", hundredths(rate.unsigned_abs().into())))
+                .unwrap_or_default();
+            format!("{}{rate}: {sign}{amount}{notes}", line.name)
         })
         .collect::<Vec<_>>()
         .join(" | ")

@@ -8,13 +8,14 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::corrupt;
-use super::salary_lines::{self, SalaryLineRow};
+use super::salary_lines::{self, RepeatingPeriodRow, SalaryLineRow};
 use crate::application::repositories::traits::employee_payment_repository::{
     EmployeePaymentFilter, EmployeePaymentPage, EmployeePaymentRepository,
 };
 use crate::enterprise::entities::employee_payment::{
     Deduction, EmployeePayment, EmployeePaymentRecord,
 };
+use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 
 macro_rules! select_employee_payments {
     () => {
@@ -82,7 +83,7 @@ fn restore(row: EmployeePaymentRow) -> Result<EmployeePayment, RepositoryError> 
             .deducted_from
             .zip(row.deducted_amount)
             .map(|(salary_id, amount)| Deduction { salary_id, amount }),
-        lines: salary_lines::restore(row.salary_lines.0)?,
+        lines: salary_lines::restore(row.salary_lines.0, row.gross_amount)?,
     })
     .map_err(corrupt)
 }
@@ -201,6 +202,52 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
         .into_iter()
         .map(restore)
         .collect()
+    }
+
+    async fn registered_salary_months_from(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        first_month: NaiveDate,
+    ) -> Result<Vec<EmployeePayment>, RepositoryError> {
+        sqlx::query_as::<_, EmployeePaymentRow>(concat!(
+            select_employee_payments!(),
+            " WHERE p.company_id = $1 AND p.employee_id = $2 AND p.reference_month >= $3
+                AND p.kind IN ('salary', 'advance') AND p.status = 'registered'
+              ORDER BY p.reference_month, p.id"
+        ))
+        .bind(company_id)
+        .bind(employee_id)
+        .bind(first_month)
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(restore)
+        .collect()
+    }
+
+    async fn repeating_salary_lines(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<Option<RepeatingSalaryLines>, RepositoryError> {
+        let row: Option<(i64, Json<Vec<RepeatingPeriodRow>>)> = sqlx::query_as(
+            "SELECT version, periods FROM finance.repeating_salary_lines
+             WHERE company_id = $1 AND employee_id = $2",
+        )
+        .bind(company_id)
+        .bind(employee_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|(version, periods)| {
+            Ok(RepeatingSalaryLines::restore(
+                company_id,
+                employee_id,
+                version,
+                salary_lines::restore_periods(periods.0)?,
+            ))
+        })
+        .transpose()
     }
 
     async fn undeducted_advances(

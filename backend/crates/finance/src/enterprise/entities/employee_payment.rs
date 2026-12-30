@@ -300,7 +300,7 @@ impl EmployeePayment {
         gross: i64,
         advances: &[EmployeePayment],
     ) -> Result<(), DomainError> {
-        if lines.len() > MAX_SALARY_LINES {
+        if lines.iter().filter(|line| !line.is_repeating()).count() > MAX_SALARY_LINES {
             return Err(DomainError::Invalid {
                 field: "lines",
                 message: format!("Informe no máximo {MAX_SALARY_LINES} linhas."),
@@ -319,10 +319,24 @@ impl EmployeePayment {
         Ok(())
     }
 
+    /// The lines with their rates over `gross`, and what they leave of it, at least one cent.
+    pub fn with_lines(&self, gross: i64) -> Result<(Vec<SalaryLine>, i64), DomainError> {
+        let lines = self
+            .lines
+            .iter()
+            .map(|line| line.for_gross(gross))
+            .collect::<Result<Vec<_>, _>>()?;
+        let left = gross + lines.iter().map(SalaryLine::signed).sum::<i64>();
+        if left < 1 {
+            return Err(deductions_exceed(1 - left));
+        }
+        Ok((lines, left))
+    }
+
     /// The amount of a registered scheduled-salary payment from its gross (a raise, ADR 0015
-    /// C1-S3), its lines (FOL F3) and the month's advances taken off it, in their order (FOL F1). At least one cent is
-    /// left to pay: what an advance passes of it isn't deducted. A manual payment never changes
-    /// amount.
+    /// C1-S3), its lines (FOL F3 and F5) and the month's advances taken off it, in their order
+    /// (FOL F1). At least one cent is left to pay: what an advance passes of it isn't deducted. A
+    /// manual payment never changes amount.
     pub fn change_scheduled_salary_amount(
         &mut self,
         gross: i64,
@@ -335,10 +349,7 @@ impl EmployeePayment {
             });
         }
         check(self.kind, self.days, gross)?;
-        let mut left = gross + self.lines.iter().map(SalaryLine::signed).sum::<i64>();
-        if left < 1 {
-            return Err(deductions_exceed(1 - left));
-        }
+        let (lines, mut left) = self.with_lines(gross)?;
         for advance in advances {
             let amount = advance.amount.min(left - 1);
             left -= amount;
@@ -347,6 +358,7 @@ impl EmployeePayment {
                 amount,
             });
         }
+        self.lines = lines;
         self.gross_amount = (left != gross || !self.lines.is_empty()).then_some(gross);
         self.amount = left;
         Ok(())

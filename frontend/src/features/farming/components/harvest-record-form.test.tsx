@@ -484,7 +484,18 @@ describe("the ticket of the cerealista", () => {
   };
   const OPEN = { name: "Escolher ticket da cerealista" };
 
-  function serveTickets() {
+  const TAKEN = [
+    {
+      harvest_record_id: HARVEST_RECORD_ID,
+      harvested_on: "2026-03-10",
+      field_name: "Talhão A",
+      harvest_name: "Soja 2025/26",
+      net_grams: 10_000_000,
+      final_grams: 9_500_000,
+    },
+  ];
+
+  function serveTickets(uses: typeof TAKEN = []) {
     const queries: string[] = [];
     server.use(
       http.get("/harvest-records/grain-merchant-tickets", ({ request, response }) => {
@@ -504,7 +515,8 @@ describe("the ticket of the cerealista", () => {
                   weighed_on: "2026-03-10",
                   net_grams: 30_000_000,
                   final_grams: 29_000_000,
-                  used: true,
+                  used: uses.length > 0,
+                  uses,
                 },
               ],
             },
@@ -530,7 +542,6 @@ describe("the ticket of the cerealista", () => {
 
     await userEvent.click(screen.getByRole("button", OPEN));
     const choice = await screen.findByRole("button", { name: /^Ticket 4521 · 10\/03\/2026 · Soja/ });
-    expect(choice).toHaveTextContent("Já está em outra colheita");
     expect(screen.getByText("Você não tem permissão para ver os tickets desta cerealista.")).toBeInTheDocument();
     expect(queries[0]).toMatch(/weighed_from=\d{4}-\d{2}-\d{2}&weighed_to=\d{4}-\d{2}-\d{2}/);
     await userEvent.click(choice);
@@ -551,6 +562,27 @@ describe("the ticket of the cerealista", () => {
     });
   });
 
+  it("fills only what another colheita left of the ticket, and says which one took the rest", async () => {
+    serveTickets(TAKEN);
+    const bodies = serveRegister();
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("heading", { name: "A carga" });
+
+    await userEvent.click(screen.getByRole("button", OPEN));
+    const choice = await screen.findByRole("button", { name: /^Ticket 4521/ });
+    expect(choice).toHaveTextContent(/Já usado: líquido 10\.000\skg · final 9\.500\skg · colheita de 10\/03\/2026 · Talhão A/);
+    await userEvent.click(choice);
+
+    expect(
+      (await screen.findAllByText("Parte deste ticket já está em outra colheita. Preenchemos só o peso que falta."))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByText(/^Já usado: líquido 10\.000\skg/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Registrar colheita" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ net_grams: 20_000_000, final_grams: 19_500_000 });
+  });
+
   it("marks a ticket corrected later, changes nothing by itself, and sends null to unlink", async () => {
     const patches = serveRecord(aHarvestRecord({ ticket: { ...CHOSEN, state: "changed" } }));
     renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
@@ -565,7 +597,7 @@ describe("the ticket of the cerealista", () => {
   });
 
   it("sends the same ticket again when it is chosen with the corrected weights", async () => {
-    serveTickets();
+    serveTickets(TAKEN);
     const old = { ...CHOSEN, net_grams: 31_000_000, state: "changed" as const };
     const patches = serveRecord(
       aHarvestRecord({

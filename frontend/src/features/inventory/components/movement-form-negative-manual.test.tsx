@@ -378,3 +378,26 @@ describe("MovementFormPage — a correction or a decrease may take a partner bel
     expect(screen.queryByText(/vai ficar negativo/)).not.toBeInTheDocument();
   });
 });
+
+describe("MovementFormPage — only the owner adds to a negative partner balance (AC-14a)", () => {
+  beforeEach(() => {
+    resetNavigation();
+    serveNegativePartner();
+    freezeClock();
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it("says it before sending to a member who increases that balance", async () => {
+    renderPage(<MovementFormPage />, {
+      searchParams: "?tipo=adjustment&produto=p1&dono=pj&safra=h1",
+      membership: restrictedTo("movement:create", "product:read", "harvest:read", "stock_balance:read"),
+    });
+
+    await userEvent.click(await screen.findByRole("radio", { name: "Aumentar o saldo" }));
+
+    expect(
+      await screen.findByText("Só o dono pode lançar entrada em saldo negativo de parceiro. Use Cobrar, Abater com o saldo ou Deixar de cobrar."),
+    ).toBeInTheDocument();
+  });
+});

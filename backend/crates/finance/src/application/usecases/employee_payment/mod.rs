@@ -3,6 +3,9 @@ pub mod deduct_advances;
 pub mod get;
 pub mod list;
 pub mod register;
+pub mod repeating_lines;
+#[cfg(test)]
+mod repeating_lines_tests;
 pub mod salary_advances;
 #[cfg(test)]
 mod salary_advances_tests;

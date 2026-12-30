@@ -162,6 +162,9 @@ pub struct Movement {
     /// Who is reversing a grain-debt movement; the repository records it on the
     /// action. Never stored on the movement, so `None` on a restored one.
     reversed_by_user: Option<Uuid>,
+    /// AC-14a: typed by someone who is not the owner, so it may not add to a partner's balance
+    /// below zero. Never stored, so `false` on a restored movement.
+    keeps_partner_debt: bool,
     /// ADR 0055 D3: a covered portion of a ticket's exit, which may not leave
     /// its balance below zero. Never stored, so `false` on a restored movement.
     within_balance: bool,
@@ -199,6 +202,7 @@ impl Movement {
             reverses_manual: false,
             reversed_origin: None,
             reversed_by_user: None,
+            keeps_partner_debt: false,
             within_balance: false,
             price_per_sack: None,
             without_charge: false,
@@ -228,6 +232,7 @@ impl Movement {
             reverses_manual: false,
             reversed_origin: None,
             reversed_by_user: None,
+            keeps_partner_debt: false,
             within_balance: false,
             price_per_sack: None,
             without_charge: false,
@@ -404,6 +409,15 @@ impl Movement {
 
     pub fn reversed_by_user(&self) -> Option<Uuid> {
         self.reversed_by_user
+    }
+
+    pub fn keeping_partner_debt(mut self, keep: bool) -> Self {
+        self.keeps_partner_debt = keep;
+        self
+    }
+
+    pub fn keeps_partner_debt(&self) -> bool {
+        self.keeps_partner_debt
     }
 
     pub fn confirming_negative_balance(mut self, confirmed: bool) -> Self {

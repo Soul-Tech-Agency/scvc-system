@@ -157,6 +157,94 @@ async fn a_repeated_request_answers_the_first_and_pays_once(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn two_sends_at_once_with_one_key_pay_once(pool: PgPool) {
+    let world = World::new(&pool).await;
+    let api = &world.api;
+    let accounts = world.accounts().await;
+    let body = world.payment_body(api.grain, &accounts, 400).await;
+    let key = Some(Uuid::now_v7());
+    let send = || world.post(world.owner(api.grain), BOTH, key, &body);
+
+    let row = held(&pool, TITLE_ROW, world.payable).await;
+    let ((one, first), (other, second), ()) = tokio::join!(send(), send(), async {
+        waiting(&pool, 2).await;
+        row.rollback().await.unwrap();
+    });
+
+    let mut statuses = [one, other];
+    statuses.sort();
+    assert_eq!(
+        statuses,
+        [StatusCode::OK, StatusCode::CREATED],
+        "{first} {second}"
+    );
+    assert_eq!(first["data"]["id"], second["data"]["id"]);
+    assert_eq!(world.pair_rows().await, 1);
+    assert_eq!(world.open().await, [OWED - 400, OWED - 400]);
+    assert_eq!(api.balance(accounts.grain).await, -400);
+    assert_eq!(api.balance(accounts.farm).await, 400);
+}
+
+/// The payment of both sides and an ordinary "Dar baixa" of the payable reach its row together,
+/// the winner first.
+async fn one_wins(pool: PgPool, both_sides_first: bool) {
+    let world = World::new(&pool).await;
+    let api = &world.api;
+    let accounts = world.accounts().await;
+    let body = world.payment_body(api.grain, &accounts, 400).await;
+    let ordinary = json!({
+        "title_id": world.payable,
+        "installment_number": 1,
+        "account_id": accounts.grain,
+        "amount": 400,
+        "settled_on": today().to_string(),
+    });
+
+    let row = held(&pool, TITLE_ROW, world.payable).await;
+    let ((both, paid), (one, settled), ()) = tokio::join!(
+        async {
+            if !both_sides_first {
+                waiting(&pool, 1).await;
+            }
+            world.post(world.owner(api.grain), BOTH, None, &body).await
+        },
+        async {
+            if both_sides_first {
+                waiting(&pool, 1).await;
+            }
+            api.finance(api.grain, Method::POST, "/settlements", Some(ordinary))
+                .await
+        },
+        async {
+            waiting(&pool, 2).await;
+            row.rollback().await.unwrap();
+        }
+    );
+
+    let (won, lost, farm) = if both_sides_first {
+        (both, one, 400)
+    } else {
+        (one, both, 0)
+    };
+    assert_eq!(won, StatusCode::CREATED, "{paid} {settled}");
+    assert_eq!(lost, StatusCode::CONFLICT, "{paid} {settled}");
+    assert_eq!(world.open().await, [OWED - 400, OWED - farm]);
+    assert_eq!(world.pair_rows().await, i64::from(both_sides_first));
+    assert_eq!(api.balance(accounts.grain).await, -400);
+    assert_eq!(api.balance(accounts.farm).await, farm);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_payment_of_both_sides_wins_over_an_ordinary_one_at_the_same_time(pool: PgPool) {
+    one_wins(pool, true).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_ordinary_payment_wins_over_one_of_both_sides_at_the_same_time(pool: PgPool) {
+    one_wins(pool, false).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn companies_that_already_differ_are_refused_and_listed(pool: PgPool) {
     let world = World::new(&pool).await;
     let api = &world.api;
@@ -201,13 +289,11 @@ async fn it_takes_the_permission_in_both_companies(pool: PgPool) {
     let accounts = world.accounts().await;
     let body = world.payment_body(api.grain, &accounts, 100).await;
     let user_id = Uuid::now_v7();
-    let member = Actor::user(
-        None,
-        user_id,
-        api.grain,
-        false,
-        ["settlement:create".to_string()].into(),
-    );
+    let holding = |permissions: &[&str]| {
+        let permissions = permissions.iter().map(|name| name.to_string()).collect();
+        Actor::user(None, user_id, api.grain, false, permissions)
+    };
+    let member = holding(&["settlement:create", "account:read"]);
 
     for actor in [member.clone(), api.actor(api.grain, Who::Key)] {
         world
@@ -215,6 +301,20 @@ async fn it_takes_the_permission_in_both_companies(pool: PgPool) {
             .await;
     }
     api.owners.grant(api.farm, user_id, "settlement:create");
+    world
+        .refused(member.clone(), &body, StatusCode::FORBIDDEN, "forbidden")
+        .await;
+    api.owners.grant(api.farm, user_id, "account:read");
+    for permission in ["settlement:create", "account:read"] {
+        world
+            .refused(
+                holding(&[permission]),
+                &body,
+                StatusCode::FORBIDDEN,
+                "forbidden",
+            )
+            .await;
+    }
     let (status, paid) = world.post(member, BOTH, None, &body).await;
     assert_eq!(status, StatusCode::CREATED, "{paid}");
 }

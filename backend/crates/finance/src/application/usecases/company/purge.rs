@@ -113,6 +113,10 @@ impl PurgeCompanyFinanceUseCase {
                 "shareholder_bill_marks".to_string(),
                 json!(counts.shareholder_bill_marks),
             );
+            fields.insert(
+                "repeating_salary_lines".to_string(),
+                json!(counts.repeating_salary_lines),
+            );
             fields.insert("cards".to_string(), json!(counts.cards));
             fields.insert(
                 "transaction_cards".to_string(),

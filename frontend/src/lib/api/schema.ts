@@ -5877,6 +5877,22 @@ export interface paths {
         patch: operations["finance_quality_standard_update"];
         trace?: never;
     };
+    "/repeating-salary-lines/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_repeating_salary_lines_get"];
+        put: operations["finance_repeating_salary_lines_set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/request-records": {
         parameters: {
             query?: never;
@@ -13034,6 +13050,8 @@ export interface components {
             product_name: string | null;
             /** @description Already linked to a colheita of the farm */
             used: boolean;
+            /** @description Those colheitas, oldest first; empty for who has no `field_harvest:read` */
+            uses: components["schemas"]["GrainMerchantTicketUseData"][];
             /**
              * Format: date
              * @example 2026-03-10
@@ -13042,6 +13060,30 @@ export interface components {
         };
         GrainMerchantTicketListBody: {
             data: components["schemas"]["GrainMerchantTicketsData"][];
+        };
+        /** @description What a colheita of the farm took of the ticket */
+        GrainMerchantTicketUseData: {
+            /** @example Talhão A */
+            field_name: string | null;
+            /**
+             * Format: int64
+             * @example 14250000
+             */
+            final_grams: number;
+            /** @example Soja 2025/26 */
+            harvest_name: string | null;
+            /** Format: uuid */
+            harvest_record_id: string;
+            /**
+             * Format: date
+             * @example 2026-03-10
+             */
+            harvested_on: string;
+            /**
+             * Format: int64
+             * @example 15000000
+             */
+            net_grams: number;
         };
         GrainMerchantTicketsData: {
             access: components["schemas"]["GrainMerchantAccessData"];
@@ -17758,6 +17800,11 @@ export interface components {
             /** Format: uuid */
             category_id: string;
             /**
+             * @description Required (`true`) to register a `salary` smaller than the automatic one of the month it
+             *     cancels
+             */
+            confirm_smaller_salary?: boolean;
+            /**
              * Format: double
              * @example 4.5
              */
@@ -18895,6 +18942,80 @@ export interface components {
             /** @description Newest first */
             data: components["schemas"]["ReopenedPeriodData"][];
         };
+        RepeatingLineBody: {
+            /**
+             * Format: int64
+             * @description Cents; the line has it or `rate`
+             * @example 5000
+             */
+            amount?: number | null;
+            /**
+             * @description `add` or `deduct`
+             * @example deduct
+             */
+            kind: string;
+            /**
+             * @description The last month the line repeats; without it, it has no end
+             * @example 2026-12
+             */
+            last_month?: string | null;
+            /** @example Plano de saúde */
+            name: string;
+            notes?: string | null;
+            /**
+             * @description A percentage of the gross salary with up to 2 decimals, always typed: the system suggests
+             *     none
+             * @example 7.50
+             */
+            rate?: string | null;
+        };
+        RepeatingLineData: {
+            /**
+             * Format: int64
+             * @description Cents; `null` when the line is a `rate`
+             * @example 5000
+             */
+            amount: number | null;
+            /**
+             * @description `add` or `deduct`
+             * @example deduct
+             */
+            kind: string;
+            /**
+             * @description The last month the line repeats; `null` while it has no end
+             * @example 2026-12
+             */
+            last_month: string | null;
+            /** @example Plano de saúde */
+            name: string;
+            notes: string | null;
+            /**
+             * @description A percentage of the gross salary; `null` when the line is an `amount`
+             * @example 7.50
+             */
+            rate: string | null;
+        };
+        RepeatingPeriodData: {
+            /** @example 2026-10 */
+            first_month: string;
+            /** @description The lines that hold from `first_month` until the next period; empty when nothing repeats */
+            lines: components["schemas"]["RepeatingLineData"][];
+        };
+        RepeatingSalaryLinesBody: {
+            data: components["schemas"]["RepeatingSalaryLinesData"];
+        };
+        RepeatingSalaryLinesData: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description Oldest first */
+            periods: components["schemas"]["RepeatingPeriodData"][];
+            /**
+             * Format: int64
+             * @description 0 while nothing was ever set
+             * @example 1
+             */
+            version: number;
+        };
         ReplaceDocumentForm: {
             captured_at?: string | null;
             confirm_unverified_signature?: boolean | null;
@@ -19595,6 +19716,13 @@ export interface components {
             /** @example INSS */
             name: string;
             notes: string | null;
+            /**
+             * @description The percentage of `gross_amount` that made `amount`; `null` on a fixed amount
+             * @example 7.50
+             */
+            rate: string | null;
+            /** @description It came from the employee's repeating lines, and `PUT .../salary-lines` doesn't change it */
+            repeating: boolean;
         };
         SalaryPreviewBody: {
             data: components["schemas"]["SalaryPreviewData"];
@@ -20273,8 +20401,25 @@ export interface components {
             /** @example vacation_due */
             kind: string;
         };
+        SetRepeatingSalaryLinesBody: {
+            /**
+             * @description The lines hold from this month on, in the place of everything set for it and later
+             * @example 2026-10
+             */
+            first_month: string;
+            lines: components["schemas"]["RepeatingLineBody"][];
+            /**
+             * Format: int64
+             * @description The `version` the lines were typed over
+             * @example 0
+             */
+            version: number;
+        };
         SetSalaryLinesBody: {
-            /** @description Every line of the month: they take the place of the stored ones */
+            /**
+             * @description Every line typed for the month: they take the place of the ones typed before, and the
+             *     repeating ones stay
+             */
             lines: components["schemas"]["SalaryLineBody"][];
             /**
              * Format: int64
@@ -37974,7 +38119,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
+            /** @description The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` smaller than the automatic one it cancels without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -46469,7 +46614,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Without `settlement:create` in either company, or an integration key (`forbidden`) */
+            /** @description Without `settlement:create` and `account:read` in both companies, or an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -50596,7 +50741,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `stock_entry_exit:create` here or in the destination company, an adjustment, a loss or a correction without `movement:create`, a correction between a partner and the company by someone who is not the owner, a destination company that does not exist, a transfer between companies by an integration key, or `price_per_sack` without `sale:update` (`forbidden`) */
+            /** @description Missing `stock_entry_exit:create` here or in the destination company, an adjustment, a loss or a correction without `movement:create`, a correction between a partner and the company by someone who is not the owner, a destination company that does not exist, a transfer between companies by an integration key, `price_per_sack` without `sale:update`, or a movement other than a sale that adds to a partner's balance below zero by someone who is not the owner (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -52144,7 +52289,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets; the oldest first weighing first. Empty for a scale whose program does not report them */
+            /** @description The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets and the lists not reported for 2 days; the oldest first weighing first. Empty for a scale whose program does not report them */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -66943,6 +67088,161 @@ export interface operations {
                 };
             };
             503: components["responses"]["Timeout"];
+        };
+    };
+    finance_repeating_salary_lines_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's partner id */
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What is added to and taken off this employee's automatic salary every month; no period while nothing was set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepeatingSalaryLinesBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finance_repeating_salary_lines_set: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The employee's partner id */
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRepeatingSalaryLinesBody"];
+            };
+        };
+        responses: {
+            /** @description The lines saved, and applied to the automatic salaries launched already from `first_month` on that have no settlement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepeatingSalaryLinesBody"];
+                };
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `employee_payment:create` or `employee_payment:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such person in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The lines changed since `version` was read, and nothing was saved (`conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The person isn't an employee (`partner_not_employee`), a launched month would be left with less than one cent to pay (`salary_deductions_exceed`, the message names the month), or invalid data (`invalid`, with `field`: `first_month`, `lines`, `name`, `kind`, `amount`, `rate`, `notes`, `last_month`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     audit_request_record_list: {

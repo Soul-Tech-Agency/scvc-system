@@ -1043,18 +1043,18 @@ impl HarvestRecordRepository for FakeStore {
             .max_by_key(|record| (record.harvested_on(), record.created_at(), record.id())))
     }
 
-    async fn linked_tickets(
+    async fn linked_to_tickets(
         &self,
         company_id: Uuid,
         ticket_ids: &[Uuid],
-    ) -> Result<Vec<Uuid>, RepositoryError> {
-        Ok(self
-            .records_of(company_id)
-            .iter()
-            .filter(|record| !record.is_removed())
-            .filter_map(|record| record.ticket().map(|ticket| ticket.id))
-            .filter(|id| ticket_ids.contains(id))
-            .collect())
+    ) -> Result<Vec<HarvestRecord>, RepositoryError> {
+        let mut found = self.records_of(company_id);
+        found.retain(|record| {
+            let linked = record.ticket();
+            !record.is_removed() && linked.is_some_and(|ticket| ticket_ids.contains(&ticket.id))
+        });
+        found.sort_by_key(|record| (record.created_at(), record.id()));
+        Ok(found)
     }
 
     async fn list(

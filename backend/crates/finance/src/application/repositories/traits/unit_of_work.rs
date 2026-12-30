@@ -35,6 +35,7 @@ use crate::enterprise::entities::partner_contract_attachment::PartnerContractAtt
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
 use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::quality_standard::{ContractQuality, QualityStandard};
+use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::entities::settings::Settings;
 use crate::enterprise::entities::settlement::Settlement;
@@ -233,6 +234,27 @@ impl SalaryMonthGuard {
     }
 }
 
+/// The employee's repeating lines a decision was made on. The unit of work takes their lock before
+/// the salary month's and refuses the commit with `SALARY_MONTH_CHANGED` when they are no longer
+/// at `version` (`None`: the employee had none).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatingLinesGuard {
+    pub company_id: Uuid,
+    pub employee_id: Uuid,
+    pub version: Option<i64>,
+    pub change: Option<RepeatingLinesChange>,
+}
+
+/// The new repeating lines. A salary launched meanwhile from `first_month` on, not in `launched`,
+/// refuses the commit too.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatingLinesChange {
+    pub lines: RepeatingSalaryLines,
+    pub first_month: chrono::NaiveDate,
+    /// The registered automatic salaries seen, ordered by id.
+    pub launched: Vec<Uuid>,
+}
+
 /// A tax whose due day or adjustment changed, with the months and the live month payables its
 /// update read and recalculated from. The unit of work checks them under the tax's row lock: a
 /// month or a month payable of that tax committed meanwhile, still on the old rule, makes the
@@ -394,6 +416,7 @@ pub struct Changes {
     pub events: Vec<EventEnvelope>,
     pub inbox: Option<InboxEntry>,
     pub salary_month: Option<SalaryMonthGuard>,
+    pub repeating_lines: Option<RepeatingLinesGuard>,
 }
 
 impl Changes {

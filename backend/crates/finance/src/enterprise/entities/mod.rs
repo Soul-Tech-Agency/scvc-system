@@ -28,6 +28,7 @@ pub mod person_card_label;
 pub mod producer_withholding;
 pub mod purchase;
 pub mod quality_standard;
+pub mod repeating_salary_lines;
 pub mod sale;
 pub mod service_contract;
 pub mod service_statement;

@@ -5,12 +5,13 @@ use chrono::NaiveDate;
 use shared_kernel::{PageRequest, RepositoryError};
 use uuid::Uuid;
 
-use super::{FakeFinance, paginate};
+use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::employee_payment_repository::{
     EmployeePaymentFilter, EmployeePaymentPage, EmployeePaymentRepository,
 };
 use crate::application::usecases::employee_payment::salary_advances::undeducted;
 use crate::enterprise::entities::employee_payment::{EmployeePayment, EmployeePaymentOrigin};
+use crate::enterprise::entities::repeating_salary_lines::RepeatingSalaryLines;
 use crate::enterprise::value_objects::employee_payment_kind::EmployeePaymentKind;
 use crate::enterprise::value_objects::employee_payment_status::EmployeePaymentStatus;
 
@@ -115,6 +116,35 @@ impl EmployeePaymentRepository for FakeFinance {
         ))
     }
 
+    async fn registered_salary_months_from(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+        first_month: NaiveDate,
+    ) -> Result<Vec<EmployeePayment>, RepositoryError> {
+        let state = self.state();
+        let months: std::collections::BTreeSet<NaiveDate> = state
+            .employee_payments
+            .iter()
+            .map(EmployeePayment::reference_month)
+            .filter(|month| *month >= first_month)
+            .collect();
+        Ok(months
+            .into_iter()
+            .flat_map(|month| {
+                registered_salary_month(&state.employee_payments, company_id, employee_id, month)
+            })
+            .collect())
+    }
+
+    async fn repeating_salary_lines(
+        &self,
+        company_id: Uuid,
+        employee_id: Uuid,
+    ) -> Result<Option<RepeatingSalaryLines>, RepositoryError> {
+        Ok(stored_lines(&self.state(), company_id, employee_id).cloned())
+    }
+
     async fn undeducted_advances(
         &self,
         company_id: Uuid,
@@ -142,6 +172,17 @@ impl EmployeePaymentRepository for FakeFinance {
             })
             .collect())
     }
+}
+
+pub(crate) fn stored_lines(
+    state: &State,
+    company_id: Uuid,
+    employee_id: Uuid,
+) -> Option<&RepeatingSalaryLines> {
+    state
+        .repeating_salary_lines
+        .iter()
+        .find(|set| set.company_id() == company_id && set.employee_id() == employee_id)
 }
 
 pub(crate) fn registered_salary_month(

@@ -56,6 +56,10 @@ pub struct RegisterEmployeePaymentBody {
     #[schema(example = "2026-10-05")]
     due_on: Option<NaiveDate>,
     paid_from: Option<PaidFromBody>,
+    /// Required (`true`) to register a `salary` smaller than the automatic one of the month it
+    /// cancels
+    #[serde(default)]
+    confirm_smaller_salary: bool,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -116,6 +120,11 @@ pub struct SalaryLineData {
     amount: i64,
     #[schema(required = true)]
     notes: Option<String>,
+    /// It came from the employee's repeating lines, and `PUT .../salary-lines` doesn't change it
+    repeating: bool,
+    /// The percentage of `gross_amount` that made `amount`; `null` on a fixed amount
+    #[schema(required = true, example = "7.50")]
+    rate: Option<String>,
 }
 
 impl From<&SalaryLine> for SalaryLineData {
@@ -125,6 +134,8 @@ impl From<&SalaryLine> for SalaryLineData {
             kind: line.kind().as_str().to_string(),
             amount: line.amount(),
             notes: line.notes().map(str::to_string),
+            repeating: line.is_repeating(),
+            rate: line.rate().map(|rate| rate.as_decimal()),
         }
     }
 }
@@ -149,7 +160,8 @@ pub struct SetSalaryLinesBody {
     /// The payment's `version` the lines were typed over
     #[schema(example = 0)]
     version: i64,
-    /// Every line of the month: they take the place of the stored ones
+    /// Every line typed for the month: they take the place of the ones typed before, and the
+    /// repeating ones stay
     lines: Vec<SalaryLineBody>,
 }
 
@@ -338,7 +350,7 @@ pub struct EmployeePaymentSummaryBody {
         (status = 403, description = "Missing `employee_payment:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The card, or: The employee, the category, or the account doesn't exist in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "`card_id` debits another account than `account_id`, or has another account of its own (`card_account_changed`); The category or the account was removed at the same time, or the month's payments kept changing during the registration (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A partner without the type `employee` (`partner_not_employee`), an income category (`category_kind_mismatch`), a `salary` smaller than the automatic one it cancels without `confirm_smaller_salary` (`salary_smaller_than_automatic`), or invalid data (`invalid`, with `field`: `amount`, `kind`, `reference_month`, `days`, `due_on` when both or neither of `due_on` and `paid_from` come, `notes`, `paid_from.settled_on`); the `Idempotency-Key` already saved a payment with another body (`idempotency_key_reused`), or that payment was canceled since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -349,6 +361,7 @@ pub async fn register(
 ) -> Result<(StatusCode, Json<RegisteredEmployeePaymentBody>), UseCaseError> {
     let response =
         RegisterEmployeePaymentUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .confirming_smaller_salary(body.confirm_smaller_salary)
             .handle(
                 &actor,
                 RegisterEmployeePaymentRequest {
