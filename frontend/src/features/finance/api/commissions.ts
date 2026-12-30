@@ -24,7 +24,6 @@ export function useCommissions(params: CommissionListParams, { enabled = true }:
   return useQuery({ ...commissionListQueryOptions(params), placeholderData: keepPreviousData, enabled });
 }
 
-/** Every commission of one broker's contract link: the oldest open ones may be past the first page. */
 export function useBrokerageCommissions(brokerageId: string) {
   const params = { brokerage_id: brokerageId, per_page: 100 };
   return useQuery({

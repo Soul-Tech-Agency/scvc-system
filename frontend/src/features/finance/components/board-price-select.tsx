@@ -93,7 +93,6 @@ export type BoardPriceSelectProps = PickerAriaProps & {
   date: string | null;
   at?: BoardPriceMoment;
   time?: string;
-  /** Shows and picks the last lousa posted, whatever the date and the time (CVR-05). */
   latest?: boolean;
   value: string | null;
   onChange: (value: string | null, entry: BoardPrice | null) => void;

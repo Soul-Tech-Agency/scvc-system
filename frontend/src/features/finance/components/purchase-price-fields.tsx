@@ -91,7 +91,6 @@ export function useChosenContract(id: string | null) {
   return useQuery({ ...contractQueryOptions(id ?? ""), enabled: canRead && id !== null, retry: false });
 }
 
-/** Off until the user says who starts with "Negociar preço" (CVR-04). */
 const LOCK_WITHOUT_PERMISSION: boolean = false;
 
 export function differenceLine(price: number, lousa: number): string {

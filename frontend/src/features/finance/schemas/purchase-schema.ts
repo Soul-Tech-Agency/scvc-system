@@ -63,7 +63,6 @@ export type PurchasePriceInput = {
   boardPriceSince: string | null;
   boardPriceUnread?: boolean;
   premium: NumberFieldValue;
-  /** The typed price per saca; undefined while the field follows the lousa. */
   price?: NumberFieldValue;
   contract: string | null;
   contractPricing: Pricing | null;

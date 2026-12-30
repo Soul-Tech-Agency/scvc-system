@@ -14,7 +14,6 @@ export function signedAmount(line: Pick<SalaryLine, "kind" | "amount">): number 
 
 export type SalaryParts = { gross: number; added: number; deducted: number; advances: number; net: number };
 
-/** What makes the amount to pay; `advances` is what the month's vales took off. */
 export function salaryParts(payment: Pick<EmployeePayment, "amount" | "gross_amount" | "salary_lines">): SalaryParts {
   const gross = payment.gross_amount ?? payment.amount;
   const sum = (kind: SalaryLineKind) =>

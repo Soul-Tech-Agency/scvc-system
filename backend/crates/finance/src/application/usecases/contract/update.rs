@@ -1973,8 +1973,8 @@ mod tests {
                     ..BrokerageInput::default()
                 });
 
-                let kept =
-                    change_keeping(&kit, &kit.owner(), &contract, patch.clone(), Some(1_000));
+                let owner = kit.owner();
+                let kept = change_keeping(&kit, &owner, &contract, patch.clone(), Some(1_000));
                 assert!(kept.await.is_err());
                 change(&kit, &contract, patch).await.unwrap();
 
