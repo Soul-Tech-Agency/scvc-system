@@ -15,7 +15,9 @@ import { serveOpenItems } from "../test/partner-open-items";
 import { RemovePartnerDialog } from "./remove-partner-dialog";
 
 const joao = aPartner({ id: "p1" });
-const NOTHING = "Nada em aberto: sem saldo no estoque, dívida de grão, conta ou contrato.";
+const NOTHING =
+  "Sem saldo no estoque, dívida de grão, compra ou venda sem preço, retirada sem taxa, conta ou contrato em aberto.";
+const NOT_CHECKED = "Crédito do cliente e adiantamento de contrato não são conferidos aqui.";
 
 function show(options: Partial<ActiveCompany> = {}) {
   const onOpenChange = vi.fn();
@@ -35,6 +37,9 @@ describe("RemovePartnerDialog", () => {
     const asked = serveOpenItems({
       balance: 2,
       grain_debt: 1,
+      unpriced_purchase: 1,
+      unpriced_sale: 2,
+      withdrawal_without_fee: 1,
       receivable: 2,
       payable: 1,
       contract: 1,
@@ -49,6 +54,12 @@ describe("RemovePartnerDialog", () => {
     expect(screen.getAllByRole("link").map((link) => [plain(link), link.getAttribute("href")])).toEqual([
       [`2 saldos no estoque ${newTab}`, "/estoque/saldos?dono=p1&safra=todas"],
       [`1 dívida de grão ${newTab}`, "/estoque/dividas-de-grao?dono=p1"],
+      [
+        `1 compra de grão sem preço ${newTab}`,
+        "/comercial/compras?produtor=p1&situacao=pending&periodo=todos&safra=todas",
+      ],
+      [`2 vendas sem preço ${newTab}`, "/comercial/vendas?comprador=p1&situacao=pending&periodo=todos&safra=todas"],
+      [`1 retirada sem taxa ${newTab}`, "/comercial/retiradas?produtor=p1&situacao=pending&periodo=todos&safra=todas"],
       [`2 contas a receber em aberto (R$ 1.000,00) ${newTab}`, "/financeiro/contas-a-receber?parceiro=p1"],
       [`1 conta a pagar em aberto (R$ 500,00) ${newTab}`, "/financeiro/contas-a-pagar?parceiro=p1"],
       [`1 contrato de compra ou venda aberto ${newTab}`, "/comercial/contratos?parceiro=p1&safra=todas"],
@@ -64,12 +75,25 @@ describe("RemovePartnerDialog", () => {
       "/contracts?status=open&per_page=1&partner_id=p1",
       "/partner-contracts?status=open&per_page=1&buyer_id=p1",
       "/partner-contracts?status=open&per_page=1&seller_id=p1",
+      "/purchases?status=pending&per_page=1&producer_id=p1",
+      "/sales?status=pending&per_page=1&buyer_id=p1",
       "/service-contracts?status=open&per_page=1&partner_id=p1",
-      "/stock-balances?owner_id=p1&per_page=100",
+      "/stock-balances?owner_id=p1&per_page=1",
+      "/stock-balances?owner_id=p1&per_page=1&negative=true",
       "/titles?status=open&per_page=1&partner_id=p1&kind=payable",
       "/titles?status=open&per_page=1&partner_id=p1&kind=receivable",
+      "/withdrawals?status=pending&per_page=1&producer_id=p1",
     ]);
+    expect(screen.getByText(NOT_CHECKED)).toBeInTheDocument();
     expect(await seriousAxeViolations(document, { modalOpen: true })).toEqual([]);
+  });
+
+  it("counts every grain debt, past the first hundred balances", async () => {
+    serveOpenItems({ balance: 40, grain_debt: 130 });
+    show();
+
+    expect(await screen.findByRole("link", { name: /^130 dívidas de grão/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^40 saldos no estoque/ })).toBeInTheDocument();
   });
 
   it("says that his stock stops only when he has stock or owes grain", async () => {
@@ -103,7 +127,7 @@ describe("RemovePartnerDialog", () => {
     expect(success).toHaveBeenCalledWith("Parceiro removido.");
   });
 
-  it("waits for every list before it says that nothing is open", async () => {
+  it("waits for every list before it says what he does not have, and what it does not check", async () => {
     serveOpenItems();
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
@@ -118,20 +142,21 @@ describe("RemovePartnerDialog", () => {
     show();
 
     expect(screen.getByRole("status")).toHaveTextContent("Conferindo saldos, contas e contratos…");
+    expect(screen.queryByText(NOT_CHECKED)).not.toBeInTheDocument();
     expect(confirmButton()).toBeDisabled();
     release();
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(NOTHING));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(`${NOTHING}${NOT_CHECKED}`));
     expect(confirmButton()).toBeEnabled();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
-  it("says what the person has no permission to check, and never that nothing is open", async () => {
+  it("says what the person has no permission to check, and never that he has nothing", async () => {
     const asked = serveOpenItems();
     show({ membership: restrictedTo("partner:read", "partner:delete", "title:read") });
 
     expect(
       await screen.findByText(
-        "Não foi possível conferir o estoque, os contratos, os contratos de serviço e os contratos de sócio, porque você não tem permissão para ver. Pode haver algo em aberto.",
+        "Não foi possível conferir o estoque, as compras de grão, as vendas, as retiradas, os contratos, os contratos de serviço e os contratos de sócio, porque você não tem permissão para ver. Pode haver algo em aberto.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(NOTHING)).not.toBeInTheDocument();
@@ -182,17 +207,27 @@ describe("RemovePartnerDialog", () => {
     expect(within(screen.getByRole("alertdialog")).queryByText(/^Não foi possível/)).not.toBeInTheDocument();
   });
 
-  it("does not ask a farm for the contracts only a grain merchant has", async () => {
+  it("asks and tells a farm only of what a farm has", async () => {
     const asked = serveOpenItems();
-    show({ company: aCompany({ kind: "farm" }) });
+    const { setOpen } = show({ company: aCompany({ kind: "farm" }) });
 
-    expect(await screen.findByText(NOTHING)).toBeInTheDocument();
-    expect(asked.map((request) => request.split("?")[0]).sort()).toEqual([
-      "/contracts",
-      "/stock-balances",
-      "/titles",
-      "/titles",
+    expect(
+      await screen.findByText("Sem saldo no estoque, dívida de grão, venda sem preço, conta ou contrato em aberto."),
+    ).toBeInTheDocument();
+    expect(asked.filter((request) => !request.startsWith("/titles?")).sort()).toEqual([
+      "/contracts?status=open&per_page=1&partner_id=p1&kind=sale",
+      "/sales?status=pending&per_page=1&buyer_id=p1",
+      "/stock-balances?owner_id=p1&per_page=1",
+      "/stock-balances?owner_id=p1&per_page=1&negative=true",
     ]);
+
+    setOpen(false);
+    serveOpenItems({ sale_contract: 1 });
+    setOpen(true);
+    expect(await screen.findByRole("link", { name: /^1 contrato de venda aberto/ })).toHaveAttribute(
+      "href",
+      "/comercial/contratos?parceiro=p1&safra=todas",
+    );
   });
 
   it("reads again when the person comes back from the other tab, with the rows still on screen", async () => {

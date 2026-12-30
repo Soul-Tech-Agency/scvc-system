@@ -1,4 +1,3 @@
-import { aStockBalance, pageOf } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 
@@ -10,8 +9,6 @@ export function serveOpenItems(open: Partial<Record<PartnerOpenKind, number>> = 
   const asked: string[] = [];
   const count = (kind: PartnerOpenKind) => open[kind] ?? 0;
   const meta = (kind: PartnerOpenKind) => ({ page: 1, per_page: 1, total: count(kind) });
-  const balances = (kind: "balance" | "grain_debt") =>
-    Array.from({ length: count(kind) }, () => aStockBalance({ negative: kind === "grain_debt" }));
   const queryOf = (request: Request) => {
     const { pathname, search, searchParams } = new URL(request.url);
     asked.push(pathname + search);
@@ -19,8 +16,21 @@ export function serveOpenItems(open: Partial<Record<PartnerOpenKind, number>> = 
   };
   server.use(
     http.get("/stock-balances", ({ request, response }) => {
+      const isDebtsOnly = queryOf(request).get("negative") === "true";
+      const total = count("grain_debt") + (isDebtsOnly ? 0 : count("balance"));
+      return response(200).json({ data: [], meta: { page: 1, per_page: 1, total } });
+    }),
+    http.get("/purchases", ({ request, response }) => {
       queryOf(request);
-      return response(200).json(pageOf([...balances("balance"), ...balances("grain_debt")]));
+      return response(200).json({ data: [], meta: meta("unpriced_purchase") });
+    }),
+    http.get("/sales", ({ request, response }) => {
+      queryOf(request);
+      return response(200).json({ data: [], meta: meta("unpriced_sale") });
+    }),
+    http.get("/withdrawals", ({ request, response }) => {
+      queryOf(request);
+      return response(200).json({ data: [], meta: meta("withdrawal_without_fee") });
     }),
     http.get("/titles", ({ request, response }) => {
       const kind = queryOf(request).get("kind") === "payable" ? "payable" : "receivable";
@@ -28,8 +38,8 @@ export function serveOpenItems(open: Partial<Record<PartnerOpenKind, number>> = 
       return response(200).json({ data: [], meta: { ...meta(kind), totals } });
     }),
     http.get("/contracts", ({ request, response }) => {
-      queryOf(request);
-      return response(200).json({ data: [], meta: meta("contract") });
+      const kind = queryOf(request).get("kind") === "sale" ? "sale_contract" : "contract";
+      return response(200).json({ data: [], meta: meta(kind) });
     }),
     http.get("/service-contracts", ({ request, response }) => {
       queryOf(request);
