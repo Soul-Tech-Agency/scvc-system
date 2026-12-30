@@ -4007,7 +4007,7 @@ mod tests {
             reverse(&kit, &kit.owner(), payment, None).await.unwrap();
 
             assert_eq!(status(&kit, loads.sales[0]), CommercialStatus::Canceled);
-            assert!(bill_of(&kit, TitleOrigin::Fixation(loads.fixation_id)).is_reversed());
+            assert_eq!(open(&kit, &loads), 0);
         }
 
         #[tokio::test]
