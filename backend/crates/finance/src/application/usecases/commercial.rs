@@ -1281,7 +1281,8 @@ mod tests {
         let fed = fed(100);
         let (title, _) = stored_title_of(&fed, 1_300_000);
         let paid = fed.kit.pay(&title, 1_000);
-        let titles = HashMap::from([(fed.fixation.id(), paid)]);
+        let due_on = fed.contract.due_date(fed.fixation.fixed_on());
+        let titles = HashMap::from([(fed.fixation.id(), (paid, due_on))]);
 
         let blocking = released(&fed.kit, &fed.sale, &titles);
 
@@ -1293,7 +1294,8 @@ mod tests {
         let fed = fed(100);
         let (title, _) = stored_title_of(&fed, 2_000_000);
         let paid = fed.kit.pay(&title, 1_000_000);
-        let titles = HashMap::from([(fed.fixation.id(), paid)]);
+        let due_on = fed.contract.due_date(fed.fixation.fixed_on());
+        let titles = HashMap::from([(fed.fixation.id(), (paid, due_on))]);
 
         let blocking = released(&fed.kit, &fed.sale, &titles);
 
