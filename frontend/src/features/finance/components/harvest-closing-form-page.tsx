@@ -61,6 +61,7 @@ import {
   priceIssue,
   surplusOf,
   type HarvestClosingFormInput,
+  stockToDiscount,
 } from "../schemas/harvest-closing-schema";
 import { HarvestProductFigures, unpricedListPath } from "./harvest-product-figures";
 import { TextLink } from "@/components/shared/text-link";
@@ -325,7 +326,7 @@ function SurplusSection({
           <dl className="flex flex-col gap-1 tabular-nums">
             {[
               [HARVEST_CLOSING_FORM_TEXTS.included, includedQuantity(product, included)],
-              [HARVEST_CLOSING_FORM_TEXTS.minusStock, product.company_stock],
+              [HARVEST_CLOSING_FORM_TEXTS.minusStock, stockToDiscount(product)],
               withSurplus ? [HARVEST_CLOSING_FORM_TEXTS.surplus, surplus] : [HARVEST_CLOSING_FORM_TEXTS.missing, missing],
             ].map(([label, grams]) => (
               <div key={label} className="flex items-baseline justify-between gap-3 last:font-semibold">

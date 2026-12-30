@@ -423,6 +423,12 @@ pub(crate) mod tests {
         );
         assert_eq!(ClosingSurplus::quantity_of(5_000_000, 6_000_000), 0);
         assert_eq!(ClosingSurplus::quantity_of(0, 0), 0);
+        assert_eq!(
+            ClosingSurplus::quantity_of(20_799_000, -6_000_000),
+            20_799_000,
+            "the company's negative stays in the stock, out of the sobra"
+        );
+        assert_eq!(ClosingSurplus::quantity_of(0, -6_000_000), 0);
     }
 
     #[test]

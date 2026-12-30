@@ -6995,6 +6995,70 @@ async fn the_receiving_capacity_answers_its_figures_with_the_permission(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_companys_own_negative_closes_discounted_from_the_house_and_out_of_the_sobra(
+    pool: PgPool,
+) {
+    use crate::application::ports::ticket_directory::RefusedExit;
+
+    let api = api(&pool).await;
+    for (owner, quantity) in [(None, -6_000_000), (Some(api.producer), -1_000_000)] {
+        api.stock.set(
+            api.company_id,
+            api.corn,
+            owner,
+            Some(api.corn_harvest),
+            quantity,
+        );
+    }
+    api.tickets.refuse(
+        api.company_id,
+        None,
+        RefusedExit {
+            id: Uuid::now_v7(),
+            scale_code: "1201".to_string(),
+            product_id: api.corn,
+            quantity_grams: 15_000_000,
+            customer_id: Some(api.buyer),
+            second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
+            old_one_in_review: false,
+        },
+    );
+    let position = api
+        .ok(
+            Method::GET,
+            &format!(
+                "/finance/reports/harvest-position?harvest_id={}",
+                api.corn_harvest
+            ),
+            None,
+        )
+        .await;
+
+    let closing = api
+        .created(
+            "/harvest-closings",
+            json!({ "harvest_id": api.corn_harvest, "products": [
+                { "product_id": api.corn, "surplus_price_per_sack": 12_000 }
+            ] }),
+        )
+        .await;
+
+    let kept = &closing["products"][0];
+    assert_eq!(kept["company_stock"], -6_000_000);
+    assert_eq!(kept["surplus_quantity"], 15_000_000);
+    for product in [&position["data"]["products"][0], kept] {
+        assert_eq!(product["house_total"], -6_000_000);
+        assert_eq!(product["third_party_total"], 0);
+        assert_eq!(product["owing_total"], -1_000_000);
+        assert_eq!(product["silo_total"], -7_000_000);
+    }
+    for totals in [&position["data"]["totals"], &closing["totals"]] {
+        assert_eq!(totals["owing_total"], -1_000_000);
+        assert_eq!(totals["silo_total"], -7_000_000);
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool: PgPool) {
     use crate::application::ports::ticket_directory::RefusedExit;
     use shared_kernel::events::{HarvestSurplusMovement, HarvestSurplusRecorded};
