@@ -385,36 +385,6 @@ impl Settlement {
             SettlementKind::Intercompany { .. } => Err(settlement_intercompany()),
         }
     }
-
-    pub fn correct(&mut self, correction: SettlementCorrection) -> Result<bool, DomainError> {
-        self.check_correctable()?;
-        check(correction.amount, correction.interest, correction.discount)?;
-        let corrected = Self {
-            kind: SettlementKind::Payment {
-                account_id: correction.account_id,
-            },
-            amount: correction.amount,
-            interest: correction.interest,
-            discount: correction.discount,
-            settled_on: correction.settled_on,
-            adjustment_reason: self
-                .adjustment_reason
-                .clone()
-                .filter(|_| correction.interest > 0 || correction.discount > 0),
-            ..self.clone()
-        };
-        let changed = corrected != *self;
-        *self = corrected;
-        Ok(changed)
-    }
-}
-
-pub struct SettlementCorrection {
-    pub account_id: Uuid,
-    pub amount: i64,
-    pub interest: i64,
-    pub discount: i64,
-    pub settled_on: NaiveDate,
 }
 
 #[cfg(test)]
@@ -451,15 +421,6 @@ mod tests {
         assert_eq!(with.adjustment_reason(), Some("Peso do comprador"));
         assert!(with.explain(&"a".repeat(501)).is_err());
         assert!(Settlement::new(draft(0)).unwrap().explain("x").is_err());
-        with.correct(SettlementCorrection {
-            account_id: with.account_id().unwrap(),
-            amount: 1_000,
-            interest: 0,
-            discount: 0,
-            settled_on: NaiveDate::default(),
-        })
-        .unwrap();
-        assert_eq!(with.adjustment_reason(), None);
     }
 
     #[test]
@@ -533,69 +494,9 @@ mod tests {
         assert_eq!(settlement.net(), 7_200_000);
     }
 
-    fn correction(amount: i64, interest: i64, discount: i64) -> SettlementCorrection {
-        SettlementCorrection {
-            account_id: Uuid::now_v7(),
-            amount,
-            interest,
-            discount,
-            settled_on: "2026-10-03".parse().unwrap(),
-        }
-    }
-
-    #[test]
-    fn a_correction_keeps_the_id_the_title_and_the_installment() {
-        let mut settlement = Settlement::new(draft(4_800_000, 0, 0)).unwrap();
-        let before = settlement.clone();
-        let fix = correction(5_000_000, 100, 50);
-        let account_id = fix.account_id;
-
-        assert!(settlement.correct(fix).unwrap());
-
-        assert_eq!(settlement.id(), before.id());
-        assert_eq!(settlement.title_id(), before.title_id());
-        assert_eq!(settlement.installment_number(), 1);
-        assert_eq!(settlement.created_at(), before.created_at());
-        assert_eq!(settlement.account_id(), Some(account_id));
-        assert_eq!(settlement.net(), 5_000_050);
-        assert_eq!(settlement.settled_on(), "2026-10-03".parse().unwrap());
-    }
-
-    #[test]
-    fn a_correction_with_the_same_values_changes_nothing() {
-        let mut settlement = Settlement::new(draft(100, 0, 0)).unwrap();
-        let same = SettlementCorrection {
-            account_id: settlement.account_id().unwrap(),
-            amount: 100,
-            interest: 0,
-            discount: 0,
-            settled_on: settlement.settled_on(),
-        };
-
-        assert!(!settlement.correct(same).unwrap());
-    }
-
-    #[test]
-    fn a_correction_checks_the_amounts_like_a_new_settlement() {
-        for (fix, field) in [
-            (correction(0, 0, 0), "amount"),
-            (correction(1, -1, 0), "interest"),
-            (correction(1, 0, -1), "discount"),
-            (correction(100, 0, 100), "discount"),
-        ] {
-            let mut settlement = Settlement::new(draft(100, 0, 0)).unwrap();
-            let before = settlement.clone();
-            match settlement.correct(fix) {
-                Err(DomainError::Invalid { field: got, .. }) => assert_eq!(got, field),
-                other => panic!("expected invalid {field}, got {other:?}"),
-            }
-            assert_eq!(settlement, before);
-        }
-    }
-
     #[test]
     fn an_offset_is_never_corrected() {
-        let mut settlement = Settlement::offset(
+        let settlement = Settlement::offset(
             Uuid::now_v7(),
             Uuid::now_v7(),
             Uuid::now_v7(),
@@ -606,7 +507,7 @@ mod tests {
         .unwrap();
 
         assert!(matches!(
-            settlement.correct(correction(100, 0, 0)),
+            settlement.check_correctable(),
             Err(DomainError::Rule {
                 code: "settlement_is_offset",
                 ..
@@ -646,7 +547,7 @@ mod tests {
     #[test]
     fn an_intercompany_settlement_has_no_account_keeps_its_extras_and_is_never_corrected() {
         let payment_id = Uuid::now_v7();
-        let mut settlement = Settlement::intercompany(IntercompanySettlementDraft {
+        let settlement = Settlement::intercompany(IntercompanySettlementDraft {
             company_id: Uuid::now_v7(),
             payment_id,
             title_id: Uuid::now_v7(),
@@ -664,7 +565,7 @@ mod tests {
         assert_eq!(settlement.intercompany_payment_id(), Some(payment_id));
         assert_eq!(settlement.net(), 1_030);
         assert!(matches!(
-            settlement.correct(correction(100, 0, 0)),
+            settlement.check_correctable(),
             Err(DomainError::Rule {
                 code: "settlement_intercompany",
                 ..

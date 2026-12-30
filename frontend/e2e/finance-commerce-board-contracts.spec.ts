@@ -86,7 +86,7 @@ for (const dataset of DATASETS) {
         ),
       ).toBeVisible();
       await expect(
-        dialog.getByText("Vendas a produtores que esperavam por uma lousa passam a ter preço."),
+        dialog.getByText("Só as vendas a produtores sem preço feitas a partir do momento desta lousa passam a ter preço."),
       ).toBeVisible();
       await expectReachable(page, dialog);
       expect(await wcagViolations(page)).toEqual([]);

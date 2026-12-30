@@ -196,7 +196,7 @@ describe("ContractPage", () => {
       "href",
       `/comercial/compras/nova?contrato=${CONTRACT_ID}`,
     );
-    expect(plain(section("O contrato"))).toContain("Lousa do momento mais R$ 1,00 / sc");
+    expect(plain(section("O contrato"))).toContain("Última lousa lançada mais R$ 1,00 / sc");
     expect(plain(section("Andamento"))).toContain("Fixado e entregue200,00 de 500,00 sc");
     const table = await within(section("Fixações")).findByRole("table", { name: "Fixações do contrato" });
     const row = within(table).getAllByRole("row")[1];

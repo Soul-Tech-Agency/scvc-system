@@ -23,7 +23,7 @@ use crate::application::repositories::traits::planting_repository::PlantingRepos
 use crate::application::repositories::traits::property_repository::PropertyRepository;
 use crate::enterprise::entities::field::Field;
 use crate::enterprise::entities::harvest_record::{
-    HarvestRecord, NewHarvestRecord, StoredHarvestRecord,
+    HarvestRecord, LinkedTicket, NewHarvestRecord, StoredHarvestRecord,
 };
 use crate::enterprise::entities::machine::Machine;
 use crate::enterprise::entities::planting::{NewPlanting, Planting};
@@ -426,7 +426,7 @@ async fn exports_the_lavoura_folder_with_areas_in_hectares_and_nothing_without_f
     )));
     assert!(text(5).contains(
         "Id;Id do plantio;Data da colheita;Peso líquido (kg);Peso final (kg);Id do destino;\
-         Código do ticket;Observação;Criada em;Removida em"
+         Código do ticket;Observação;Criada em;Removida em;Id do ticket na cerealista"
     ));
     assert!(text(5).contains(&format!(
         "{};{};10/03/2026;30000,5;28500;;T-1;Úmida;",
@@ -812,7 +812,7 @@ async fn a_repeated_ticket_code_is_found_ignoring_case_and_spaces_only_in_the_co
         .unwrap();
     let id_of = async |company_id: Uuid, code: &str, except: Uuid| {
         records
-            .find_by_ticket_code(company_id, code, except)
+            .find_by_ticket(company_id, code, None, except)
             .await
             .unwrap()
             .map(|found| found.id())
@@ -836,6 +836,59 @@ async fn a_repeated_ticket_code_is_found_ignoring_case_and_spaces_only_in_the_co
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_ticket_of_the_grain_merchant_is_kept_changed_and_cleared(pool: PgPool) {
+    migrate(&pool).await;
+    let s = seed(&pool).await;
+    let records = PgHarvestRecordRepository::new(pool.clone());
+    let ticket = LinkedTicket {
+        company_id: Uuid::now_v7(),
+        id: Uuid::now_v7(),
+        code: "4521".to_string(),
+        weighed_on: "2026-03-09".parse().unwrap(),
+        net_grams: 30_000,
+        final_grams: 29_000,
+    };
+    let mut record = harvest_record(&s, 1_000, 900);
+    record.link_ticket(Some(ticket.clone()));
+    records
+        .register(&record, &action(s.company_id, record.id()), None)
+        .await
+        .unwrap();
+    let stored = async || {
+        records
+            .find(s.company_id, record.id())
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let linked = async |company_id: Uuid| {
+        records
+            .linked_tickets(company_id, &[ticket.id, Uuid::now_v7()])
+            .await
+            .unwrap()
+    };
+
+    let mut kept = stored().await;
+    let repeated = records
+        .find_by_ticket(s.company_id, "outro", Some(ticket.id), Uuid::now_v7())
+        .await
+        .unwrap();
+    let (own, elsewhere) = (linked(s.company_id).await, linked(Uuid::now_v7()).await);
+    assert_eq!(kept.ticket(), Some(&ticket));
+    kept.link_ticket(None);
+    records
+        .save(&kept, &action(s.company_id, kept.id()))
+        .await
+        .unwrap();
+
+    assert_eq!(repeated.map(|found| found.id()), Some(record.id()));
+    assert_eq!(own, [ticket.id]);
+    assert!(elsewhere.is_empty());
+    assert_eq!(stored().await.ticket(), None);
+    assert!(linked(s.company_id).await.is_empty());
+}
+
+#[sqlx::test(migrations = false)]
 async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
     migrate(&pool).await;
     let s = seed(&pool).await;
@@ -850,6 +903,7 @@ async fn huge_weights_do_not_break_the_totals(pool: PgPool) {
             final_grams: i64::MAX - 1,
             destination_id: None,
             ticket_code: None,
+            ticket: None,
             notes: None,
             version: 0,
             created_at: chrono::Utc::now(),

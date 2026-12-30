@@ -1,6 +1,6 @@
 # Colheitas (harvest records)
 
-The grain harvested from a plantio, typed in the farm from the cerealista's tickets, which the owners already file per talhão: one record per load, or one total (a total is just one record). The farm's grain is weighed at the cerealista, another company the farm can't read, so the colheita is recorded here.
+The grain harvested from a plantio, typed in the farm from the cerealista's tickets, which the owners already file per talhão: one record per load, or one total (a total is just one record). The farm's grain is weighed at the cerealista, another company, so the colheita is recorded here; a farm linked to the cerealista can fill it from one of its tickets there (see The cerealista's ticket).
 
 - A colheita never moves the stock: `inventory` keeps the stock per company as the place where the grain is, and the farm's grain is at the cerealista, as the farm's balance there.
 - Productivity and the cost per saca use the peso final (after the moisture and impurity discounts); the peso líquido is shown beside it (see `docs/costs-and-yield.md`).
@@ -19,6 +19,7 @@ The grain harvested from a plantio, typed in the farm from the cerealista's tick
 | final_grams | `i64` | the peso final, after the discounts; greater than 0 and at most `net_grams` |
 | destination_id | `Option<Uuid>` | where the grain went (the cerealista): a partner of the company (`PartnerDirectory`) |
 | ticket_code | `Option<String>` | the ticket's code at the destination, as typed; the code of another colheita asks for a confirmation (see Confirmations) |
+| ticket | `Option<LinkedTicket>` | the ticket of the linked cerealista a person chose, as it was then: `company_id`, `id`, `code`, `weighed_on`, `net_grams`, `final_grams` (see The cerealista's ticket) |
 | notes | `Option<String>` | |
 | version | `i64` | concurrency control |
 | created_at | `DateTime<Utc>` | set in `new` |
@@ -42,6 +43,7 @@ Two refusals that the person can confirm (user, 2026-12-03 and 2026-12-29). Neit
 |---|---|---|
 | the peso líquido, new or changed, is from 60 t to 100 t | `weight_confirmation_required` on `net_grams`: "Confirme o peso líquido: é de 60.000 kg ou mais." | `weight_confirmed: true` |
 | the ticket code, new or changed, is already in another colheita of the company, whatever its destination | `ticket_code_confirmation_required` on `ticket_code`: "O ticket 4521 já está em outra colheita: 10/03/2026, Talhão A, 30.000 kg de peso líquido. Confirme para salvar assim mesmo." | `ticket_code_confirmed: true` |
+| the ticket of the cerealista, newly chosen, is already linked to another colheita | the same code and message | the same |
 
 - The code is compared ignoring case and outer spaces. A removed colheita, an empty code, and the colheita being edited don't count. With several, the message shows the newest.
 - Who has no `field_harvest:read` gets the ticket's message without the date, the talhão, and the weight.
@@ -68,3 +70,13 @@ Two refusals that the person can confirm (user, 2026-12-03 and 2026-12-29). Neit
 | Table | Description |
 |---|---|
 | `farming.harvest_records` | colheitas; with `version`; `CHECK (final_grams > 0 AND final_grams <= net_grams)`; indexes on `planting_id` and `(company_id, harvested_on)` |
+
+## The cerealista's ticket
+
+User, 2026-12-29 (FAZ-20): the farm picks its own ticket in the linked cerealista instead of typing it. The link between the companies is the one of `backend/crates/party/docs/company-links.md`.
+
+- **What can be chosen**: the `Inbound` tickets, not "pesagem avulsa", not removed, in the cerealista's stock (`posted`), whose producer is the partner of the company link. Nothing else crosses the companies: no other producer, price, driver, or plate.
+- **Who can choose**: a person with `field_harvest:create` or `:update` in the farm and `ticket:read` (or owner) in the cerealista. An integration key and the assistant are always refused (403).
+- `GET /harvest-records/grain-merchant-tickets?weighed_from=&weighed_to=` answers, per linked cerealista, `access` (`ok`, `forbidden`, `partner_removed`) and the 100 newest tickets of the period, each with `used` when a colheita not removed already has it; `more` says that the period has others.
+- `ticket: { grain_merchant_id, id }` in the register and in the update links it; `null` unlinks; not sent changes nothing. The date, the code, and the weights of the colheita are the ones sent: one ticket may be split between talhões. A ticket of another company or producer is 404.
+- **Corrected later**: the answer compares the ticket now with the one kept and says `state` `same`, `changed`, or `gone` (undone, removed, or no longer the farm's). It never changes the colheita. Choosing the ticket again keeps the new figures. `state` is `null` for who doesn't read the cerealista's tickets.

@@ -88,6 +88,7 @@ farming_field_purge                        purge      physical Excluir talhão d
 farming_field_register                     write      -        Cadastrar talhão
 farming_field_remove                       write      soft     Remover talhão
 farming_field_update                       write      -        Atualizar talhão
+farming_grain_merchant_ticket_list         closed     -        -
 farming_harvest_comparison                 read       -        Comparar colheitas
 farming_harvest_record_get                 read       -        Consultar registro de colheita
 farming_harvest_record_list                read       -        Listar registros de colheita
@@ -222,6 +223,10 @@ finance_input_purchase_alike               closed     -        -
 finance_input_purchase_get                 read       -        Consultar compra de insumos
 finance_input_purchase_list                read       -        Listar compras de insumos
 finance_input_purchase_register            write      -        Cadastrar compra de insumos
+finance_intercompany_both_sides_register   closed     -        Baixar acerto nas duas companhias
+finance_intercompany_both_sides_reverse    closed     soft     Estornar acerto baixado nas duas companhias
+finance_intercompany_both_sides_terms      closed     -        Dados para baixar acerto nas duas companhias
+finance_intercompany_differing_list        closed     -        Listar acertos com valores diferentes
 finance_intercompany_payment_get           read       -        Ver pagamento com conta de outra companhia
 finance_intercompany_payment_list          read       -        Listar pagamentos com conta de outra companhia
 finance_intercompany_payment_register      closed     -        Pagar com conta de outra companhia
@@ -301,7 +306,7 @@ finance_settlement_list                    read       -        Listar baixas
 finance_settlement_documents               read       -        Listar documentos da baixa
 finance_settlement_register                write_s    -        Dar baixa
 finance_settlement_remove                  write_s    soft     Estornar baixa
-finance_settlement_update                  write_s    -        Corrigir baixa
+finance_settlement_update                  closed     -        Corrigir baixa
 finance_shareholder_bill_mark_register     closed     -        Marcar conta paga em nome do sócio
 finance_shareholder_bill_mark_unmark       closed     soft     Desmarcar conta paga em nome do sócio
 finance_shareholder_position_get           full_read  -        Consultar posição do sócio
@@ -329,7 +334,7 @@ finance_transaction_get                    read       -        Consultar lançam
 finance_transaction_list                   read       -        Listar lançamentos
 finance_transaction_register               write      -        Cadastrar lançamento
 finance_transaction_remove                 write      soft     Remover lançamento
-finance_transaction_update                 write_s    -        Corrigir lançamento
+finance_transaction_update                 closed     -        Corrigir lançamento
 finance_waiver_shortfall_charge_approve    write      -        Aprovar cobrança de isenção excedida
 finance_waiver_shortfall_charge_dismiss    write      -        Dispensar cobrança de isenção excedida
 finance_waiver_shortfall_charge_get        read       -        Consultar cobrança de isenção excedida
@@ -397,6 +402,7 @@ fiscal_tax_rule_version_update             closed     -        Atualizar vigênc
 inventory_grain_debt_charge                closed     -        Cobrar dívida de grão
 inventory_grain_debt_history               full_read  -        Consultar histórico da dívida de grão
 inventory_grain_debt_list                  read       -        Listar dívidas de grão
+inventory_grain_debt_offset                closed     -        Abater dívida de grão
 inventory_grain_debt_summary               read       -        Consultar resumo das dívidas de grão
 inventory_harvest_costs                    read       -        Consultar custos da safra
 inventory_harvest_get                      read       -        Consultar safra
@@ -633,6 +639,8 @@ weighing_discount_alias_list               read       -        Listar apelidos d
 weighing_discount_alias_update             write      -        Atualizar apelido de desconto
 weighing_manual_ticket_duplicate_check     full_read  -        Verificar possível ticket duplicado
 weighing_manual_ticket_register            closed     -        Criar ticket manual
+weighing_open_ticket_list                  full_read  -        Listar tickets em andamento na balança
+weighing_open_ticket_report                closed     -        -
 weighing_participant_alias_get             read       -        Consultar apelido de participante
 weighing_participant_alias_list            read       -        Listar apelidos de participantes
 weighing_participant_alias_update          write      -        Atualizar apelido de participante

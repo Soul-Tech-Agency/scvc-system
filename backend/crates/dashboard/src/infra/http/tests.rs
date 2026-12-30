@@ -3253,6 +3253,28 @@ async fn the_past_months_need_the_permission_of_the_entries_and_today_does_not(p
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_value_without_the_payroll_amounts_says_so(pool: PgPool) {
+    let api = api(&pool).await;
+    let ids = ["finance.interest_paid", "finance.interest_received"];
+    let cards = ids.map(|id| card(metric(id, json!({}))));
+    api.store(&cards).await;
+    let hidden = json!([{ "code": "payroll_hidden", "units": [] }]);
+
+    let without = &["finance_report:read"][..];
+    let with = &["finance_report:read", "payroll_summary:read"][..];
+    for (permissions, expected) in [(without, hidden), (with, json!([]))] {
+        let member = api.world.member(permissions);
+        let kind = CompanyKind::Farm;
+        let uri = "/dashboard/values";
+        let (_, values) = api.send(member, kind, Method::GET, uri, None).await;
+        let cards = &values["data"]["cards"];
+        assert_eq!(cards[0]["state"], "ok", "{values}");
+        assert_eq!(cards[0]["warnings"], expected);
+        assert_eq!(cards[1]["warnings"], json!([]));
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn past_months_that_cannot_be_read_leave_the_number_of_today(pool: PgPool) {
     let api = api(&pool).await;
     let card = known();

@@ -44,6 +44,7 @@ export function anEmployeePayment(overrides: Partial<EmployeePaymentData> = {}):
     deducted_amount: null,
     undeducted_advances: 0,
     salary_lines: [],
+    version: 1,
     ...overrides,
   };
 }

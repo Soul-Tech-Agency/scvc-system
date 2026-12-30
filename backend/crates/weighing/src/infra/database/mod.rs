@@ -22,6 +22,7 @@ mod manual_tickets;
 mod mark_tests;
 #[cfg(test)]
 mod migration_tests;
+pub mod open_ticket_repository;
 pub mod participant_alias_repository;
 #[cfg(test)]
 mod possible_duplicate_tests;

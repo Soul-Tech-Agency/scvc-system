@@ -5,7 +5,7 @@ import { Building2, Info, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsString, useQueryState } from "nuqs";
-import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
 import { DocumentTitle } from "@/components/shared/document-title";
 import { ErrorAlert } from "@/components/shared/error-state";
@@ -86,17 +86,13 @@ import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
-import {
-  SETTLEMENT_EDIT_TEXTS,
-  SettlementEditDialog,
-  canEditSettlement,
-  settlementActionName,
-  type EditableSettlement,
-} from "./settlement-edit-dialog";
+import { REDO_TEXTS, canRedoSettlement, settlementActionName } from "../lib/settlement-redo";
 import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
+import { ReverseBothSidesDialog, SettleBothSidesDialog } from "../shared-accounts/components/both-sides-dialogs";
 import { counterpartCompanyOf } from "../shared-accounts/intercompany";
-import { BrokerageContractLink, TitleOrigin, useFixationContractHref, useOriginHref, useServiceOriginHref } from "./title-origin";
+import { BOTH_SIDES_TEXTS, alsoSettledIn } from "../shared-accounts/texts";
+import { BrokerageContractLink, OriginLink, TitleOrigin, useOriginHref } from "./title-origin";
 import { TitleSalaryLines } from "./salary-advances";
 import { useTitleNotCharged } from "./title-not-charged";
 import {
@@ -245,20 +241,12 @@ function BrokerageNotice({ brokerageId }: { brokerageId: string | null }) {
 }
 
 function CreatedByNotice({ title }: { title: TitleDetail }) {
-  const originHref = useOriginHref(title);
-  const contractHref = useFixationContractHref(title.origin === "fixation" ? title.origin_id : null);
-  const serviceHref = useServiceOriginHref(title);
-  const href = originHref ?? contractHref ?? serviceHref;
   return (
     <Alert variant="info" role="status">
       <Info aria-hidden="true" />
       <AlertDescription className="flex flex-col items-start gap-1">
         <p>{createdByNotice(title.origin)}</p>
-        {href ? (
-          <Link href={href} className="font-medium">
-            {`Ver ${originWords(title.origin).definite}`}
-          </Link>
-        ) : null}
+        <OriginLink title={title} />
       </AlertDescription>
     </Alert>
   );
@@ -588,6 +576,14 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
     ) : (
       settlement.account_name
     );
+  if (settlement.both_sides) {
+    return (
+      <span className="flex flex-col wrap-anywhere">
+        <span>{account}</span>
+        <span className="text-sm text-muted-foreground">{alsoSettledIn(settlement.both_sides.company_name)}</span>
+      </span>
+    );
+  }
   if (!settlement.card) return <>{account}</>;
   return (
     <span className="flex flex-col wrap-anywhere">
@@ -611,10 +607,10 @@ function SettlementsSection({
   title,
   kind,
   canReverse,
-  canEdit,
+  canRedo,
   headingRef,
   onReverse,
-  onEdit,
+  onRedo,
   companyId,
   onRefund,
   onReverseRefund,
@@ -625,10 +621,10 @@ function SettlementsSection({
   title: TitleDetail;
   kind: TitleKind;
   canReverse: boolean;
-  canEdit: boolean;
+  canRedo: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onReverse: (settlement: Settlement) => void;
-  onEdit: (settlement: EditableSettlement) => void;
+  onRedo: (settlement: Settlement) => void;
 }) {
   const isDesktop = useMediaQuery("(min-width: 1280px)", true);
   const restrictedDocuments = documentInfoOf(title).documents_restricted;
@@ -694,18 +690,17 @@ function SettlementsSection({
       />
     );
   };
-  const editButton = (settlement: EditableSettlement, wide: boolean) =>
-    canEdit && canEditSettlement(settlement) ? (
+  const redoButton = (settlement: Settlement, wide: boolean) =>
+    canRedo && canRedoSettlement(settlement) ? (
       <Button
         type="button"
         variant="outline"
         size={wide ? "default" : "sm"}
-        aria-label={settlementActionName("Editar a baixa", settlement, title.settlements)}
-        data-settlement-edit={settlement.id}
-        onClick={() => onEdit(settlement)}
+        aria-label={settlementActionName(REDO_TEXTS.action, settlement, title.settlements)}
+        onClick={() => onRedo(settlement)}
         className={cn(wide && "flex-1")}
       >
-        {SETTLEMENT_EDIT_TEXTS.edit}
+        {REDO_TEXTS.row}
       </Button>
     ) : null;
   return (
@@ -777,7 +772,7 @@ function SettlementsSection({
                   </TableCell>
                   <TableCell className="px-2 text-right">
                     <span className="flex justify-end gap-2">
-                      {editButton(settlement, false)}
+                      {redoButton(settlement, false)}
                       {actionsMenu(settlement) ?? reverseButton(settlement, false)}
                     </span>
                   </TableCell>
@@ -864,9 +859,9 @@ function SettlementsSection({
                   </>
                 ) : null}
               </dl>
-              {(canEdit && canEditSettlement(settlement)) || (canReverse && !actionsMenu(settlement)) ? (
+              {(canRedo && canRedoSettlement(settlement)) || (canReverse && !actionsMenu(settlement)) ? (
                 <div className="flex gap-2">
-                  {editButton(settlement, true)}
+                  {redoButton(settlement, true)}
                   {actionsMenu(settlement) ? null : reverseButton(settlement, true)}
                 </div>
               ) : null}
@@ -893,22 +888,17 @@ function SettlementsSection({
   );
 }
 
-function useBaixaParam(title: TitleDetail, canEdit: boolean) {
+function useBaixaParam(title: TitleDetail, canRedo: boolean, onFound: (settlement: Settlement) => void) {
   const [baixa, setBaixa] = useQueryState("baixa", parseAsString);
-  const checked = useRef<string | null>(null);
-  useEffect(() => {
-    if (baixa === null) {
-      checked.current = null;
-      return;
-    }
-    if (checked.current === baixa) return;
-    checked.current = baixa;
-    const found = title.settlements.find((each) => each.id === baixa);
-    if (found && canEdit && canEditSettlement(found)) return;
-    if (!found) notify.info(SETTLEMENT_EDIT_TEXTS.notHere);
+  const open = useEffectEvent((id: string) => {
+    const found = title.settlements.find((each) => each.id === id);
+    if (!found) notify.info(REDO_TEXTS.notHere);
+    else if (canRedo && canRedoSettlement(found)) onFound(found);
     void setBaixa(null);
-  }, [baixa, canEdit, setBaixa, title.settlements]);
-  return [baixa, setBaixa] as const;
+  });
+  useEffect(() => {
+    if (baixa !== null) open(baixa);
+  }, [baixa]);
 }
 
 function authorText(author: NonNullable<TitleWithPaymentAccount["author"]>): string {
@@ -930,7 +920,6 @@ function TitleView({
   const router = useRouter();
   const canSettle = useCan("settlement:create");
   const canReverse = useCan("settlement:delete");
-  const canEditSettlements = useCan("settlement:update");
   const canUpdate = useCan("title:update");
   const canDelete = useCan("title:delete");
   const canSeeHistory = useCan("change_record:read");
@@ -939,11 +928,17 @@ function TitleView({
   const settlementsHeading = useRef<HTMLHeadingElement>(null);
   const settled = useRef(false);
   const reversed = useRef(false);
-  const [settling, setSettling] = useState<{ number: number | null } | null>(null);
+  const [settling, setSettling] = useState<{ number: number | null; again?: Settlement } | null>(null);
+  const again = settling?.again ?? null;
+  const stillListed = again !== null && title.settlements.some((each) => each.id === again.id);
   const [reversing, setReversing] = useState<Settlement | null>(null);
-  const [editingId, setEditingId] = useBaixaParam(title, canEditSettlements);
-  const editing = editingId ? (title.settlements.find((each) => each.id === editingId) ?? null) : null;
-  const lastEdited = useRef<string | null>(null);
+  const [redoing, setRedoing] = useState(false);
+  const askRedo = (settlement: Settlement) => {
+    setRedoing(true);
+    setReversing(settlement);
+  };
+  useBaixaParam(title, canReverse && canSettle, askRedo);
+  const [settlingBoth, setSettlingBoth] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [refunding, setRefunding] = useState<IntercompanyPayment | null>(null);
   const [refundOpen, setRefundOpen] = useState(false);
@@ -963,6 +958,10 @@ function TitleView({
     installmentsHeading.current?.focus();
   };
   const focusSettlements = (event: Event) => {
+    if (settling) {
+      event.preventDefault();
+      return;
+    }
     if (!reversed.current) return;
     reversed.current = false;
     event.preventDefault();
@@ -1023,6 +1022,11 @@ function TitleView({
                 onClick={() => setSettling({ number: null })}
               >
                 {TITLE_PAGE_TEXTS.settle}
+              </Button>
+            ) : null}
+            {title.can_settle_both_sides ? (
+              <Button type="button" variant="outline" className="max-sm:w-full" onClick={() => setSettlingBoth(true)}>
+                {BOTH_SIDES_TEXTS.action}
               </Button>
             ) : null}
             {canUpdate ? (
@@ -1093,7 +1097,7 @@ function TitleView({
         title={{ ...title, settlements: listedSettlements }}
         kind={kind}
         canReverse={canReverse}
-        canEdit={canEditSettlements}
+        canRedo={canReverse && canSettle}
         headingRef={settlementsHeading}
         onReverse={(settlement) => {
           if (settlement.card_label) {
@@ -1101,9 +1105,12 @@ function TitleView({
               number: settlement.installment_number,
               payment: { label: settlement.card_label.name, amount: settlement.amount },
             });
-          } else setReversing(settlement);
+          } else {
+            setRedoing(false);
+            setReversing(settlement);
+          }
         }}
-        onEdit={(settlement) => void setEditingId(settlement.id)}
+        onRedo={askRedo}
         companyId={companyId}
         onRefund={(payment) => {
           setRefunding(payment);
@@ -1122,13 +1129,14 @@ function TitleView({
         </TextLink>
       ) : null}
       <SettlementDialog
-        open={settling !== null}
+        open={settling !== null && !stillListed}
         onOpenChange={(open) => {
           if (!open) setSettling(null);
         }}
         title={settling ? title : null}
         companyId={companyId}
         installmentNumber={settling?.number ?? null}
+        again={again}
         onSettled={() => {
           settled.current = true;
         }}
@@ -1155,36 +1163,46 @@ function TitleView({
         }}
         onCloseAutoFocus={focusInstallments}
       />
-      <SettlementEditDialog
-        title={title}
-        companyId={companyId}
-        settlement={editing && canEditSettlement(editing) ? editing : null}
-        onOpenChange={(open) => {
-          if (open) return;
-          lastEdited.current = editingId;
-          void setEditingId(null);
-        }}
-        onCloseAutoFocus={(event) => {
-          const id = lastEdited.current;
-          const button = id ? document.querySelector<HTMLElement>(`[data-settlement-edit="${id}"]`) : null;
-          if (!button) return;
-          event.preventDefault();
-          button.focus();
-        }}
-      />
       <ReverseSettlementDialog
         receivable={kind === "receivable"}
         settlement={reversing}
+        again={redoing}
         companyId={companyId}
-        open={reversing !== null}
+        open={reversing !== null && !reversing.both_sides}
         onOpenChange={(open) => {
           if (!open) setReversing(null);
         }}
         undone={title.origin_status === "reverted"}
         onReversed={() => {
-          reversed.current = true;
+          if (redoing && reversing) {
+            settled.current = true;
+            setSettling({ number: reversing.installment_number, again: reversing });
+          } else reversed.current = true;
         }}
         onRefresh={() => setReversing(null)}
+        onCloseAutoFocus={focusSettlements}
+      />
+      <SettleBothSidesDialog
+        title={title}
+        companyId={companyId}
+        open={settlingBoth}
+        onOpenChange={setSettlingBoth}
+        onDone={() => {
+          settled.current = true;
+        }}
+        onCloseAutoFocus={focusInstallments}
+      />
+      <ReverseBothSidesDialog
+        settlement={reversing}
+        version={title.version}
+        companyId={companyId}
+        open={reversing !== null}
+        onOpenChange={(open) => {
+          if (!open) setReversing(null);
+        }}
+        onDone={() => {
+          reversed.current = true;
+        }}
         onCloseAutoFocus={focusSettlements}
       />
       <IntercompanyRefundDialog

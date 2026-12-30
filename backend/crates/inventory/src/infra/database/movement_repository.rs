@@ -769,6 +769,46 @@ pub(super) async fn stage(
     Ok(Ok((settled, negatives, balances)))
 }
 
+/// ADR 0046 D3.8: the reversal of a grain-debt movement and the reversal columns of its action are
+/// one commit.
+async fn record_grain_debt_reversals(
+    conn: &mut PgConnection,
+    reversals: &[Movement],
+) -> Result<(), RepositoryError> {
+    for reversal in reversals {
+        if reversal.reversed_origin() != Some(OriginKind::GrainDebtAction) {
+            continue;
+        }
+        let (MovementOrigin::Reversal(original_id), Some(user_id), Some(line)) = (
+            reversal.origin(),
+            reversal.reversed_by_user(),
+            reversal.lines().first(),
+        ) else {
+            return Err(RepositoryError::Unexpected(
+                "a grain-debt reversal without its original or its author".into(),
+            ));
+        };
+        let updated = sqlx::query(
+            "UPDATE inventory.grain_debt_actions
+             SET reversal_movement_id = $3, reversed_by = $4, reversed_at = $5
+             WHERE company_id = $1 AND movement_id = $2 AND reversed_at IS NULL",
+        )
+        .bind(line.company_id())
+        .bind(original_id)
+        .bind(reversal.id())
+        .bind(user_id)
+        .bind(reversal.created_at())
+        .execute(&mut *conn)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(RepositoryError::Unexpected(
+                "a grain-debt reversal found no action to mark".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 async fn bounded(conn: &mut PgConnection, limits: BatchLimits) -> Result<(), RepositoryError> {
     sqlx::query(
         "SELECT set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)",
@@ -940,6 +980,7 @@ impl MovementRepository for PgMovementRepository {
         if let Some(first) = reversals.first() {
             self.hold(&mut tx, first.company_id(), accounts).await?;
         }
+        record_grain_debt_reversals(&mut tx, reversals).await?;
         tx.commit().await?;
         Ok(Registration::Registered(settled, negatives))
     }

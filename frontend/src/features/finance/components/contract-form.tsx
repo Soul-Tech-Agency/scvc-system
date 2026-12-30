@@ -157,7 +157,7 @@ export const CONTRACT_FORM_TEXTS = {
   quantity: "Quantidade",
   pricePerSack: "Preço por saca",
   premium: "Adicional sobre a lousa",
-  premiumHelp: "Somado à lousa do momento de cada fixação. Pode ser R$ 0,00.",
+  premiumHelp: "Somado à última lousa lançada em cada fixação. Pode ser R$ 0,00.",
   per: "por saca",
   modality: "Modalidade de pagamento",
   onlyToBeFixed: "Só vale para preço a fixar.",

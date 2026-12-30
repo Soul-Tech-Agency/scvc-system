@@ -43,6 +43,7 @@ The names are those of 6.9: Aguardando o estoque (`requested`), Lançada no esto
 |   Talhão          Talhão A · Paraúna                       (link)            |
 |   Safra           Soja 2025/26                                               |
 |   Operação        Pulverização                                               |
+|   Máquina         Trator azul                                                |
 |   Quando          10/11/2025 a 11/11/2025                                    |
 |   Área aplicada   242,00 ha · 100,00 alq. paulista · 50,00 alq. mineiro      |
 |   Bombas          10,00 (cada uma cobre 24,20 ha)                            |
@@ -114,6 +115,7 @@ While the application is Aguardando or Cancelando, the page asks for it again ev
 | Talhão | "{talhão} · {propriedade}" as a link to `/lavoura/plantios/{planting_id}` (with `field:read`; plain text otherwise) | `field_name`, `property_name`, `planting_id` |
 | Safra | the safra's name (a link to `/estoque/safras/{id}/custos` is not offered: the page of the plantio is the way to the costs) | `harvest_name` |
 | Operação | Plantio, Adubação, Pulverização, Abastecimento, or Outra; "—" when none | `operation` |
+| Máquina | the machine's name; "—" when none | `machine_name` |
 | Quando | "10/11/2025 a 11/11/2025", or the single date | `started_on`, `ended_on` |
 | Área aplicada | `Area` (`full`) | `applied_area_m2` |
 | Bombas | "10,00 (cada uma cobre 24,20 ha)"; the row exists only when the application has an area per bomba | `pumps`, `area_per_pump_m2` |

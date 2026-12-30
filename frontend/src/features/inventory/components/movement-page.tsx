@@ -261,6 +261,9 @@ function HowToFix({ movement }: { movement: Movement }) {
     text = canRegister
       ? `Se este movimento foi registrado por engano, você pode estornar. ${restored}`
       : "Quem pode registrar movimentos pode estornar este movimento. O estoque volta ao que era e o movimento original continua no histórico.";
+  } else if (movement.origin === "grain_debt" && movement.transfer_purpose === "correction") {
+    text = "Só o dono estorna este abatimento, em Dívidas de grão, na aba Histórico.";
+    actions = [{ label: "Ver o histórico das dívidas", href: "/estoque/dividas-de-grao?aba=historico" }];
   } else if (movement.kind === "transfer" && movement.transfer_purpose === "correction") {
     text = "Uma correção se desfaz com outra correção.";
     if (canRegister) {

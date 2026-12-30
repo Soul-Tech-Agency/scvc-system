@@ -2,12 +2,14 @@
 //! D1.6, Delta 2 D2.2/D2.3, Delta 3b, Delta 4). B, the expense's company, pays its payable with an
 //! account A offered to it; one commit writes B's settlement and payable, and A's `Out` and
 //! receivable. Only names cross the companies.
+pub mod both_sides;
 pub mod list;
 pub mod not_charged;
 pub mod refund;
 pub mod register;
 pub mod remove;
 pub mod remove_refund;
+pub mod reverse_both_sides;
 #[cfg(test)]
 mod tests;
 

@@ -62,6 +62,17 @@ pub async fn open_title(
         .filter(|title| !title.is_removed() && !title.has_settlements()))
 }
 
+/// What the salary pays from its gross, its lines and `advances`. It differs from the stored amount
+/// when an advance was canceled while the salary had a payment, reversed since.
+pub fn amount_due(
+    salary: &EmployeePayment,
+    advances: &[EmployeePayment],
+) -> Result<i64, UseCaseError> {
+    let mut due = salary.clone();
+    due.change_scheduled_salary_amount(salary.gross(), &mut advances.to_vec())?;
+    Ok(due.amount())
+}
+
 fn lines_json(lines: &[SalaryLine]) -> Value {
     lines
         .iter()

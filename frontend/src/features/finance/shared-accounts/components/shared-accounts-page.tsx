@@ -54,6 +54,7 @@ import {
   undoTitle,
   withdrawnToast,
 } from "../texts";
+import { DifferingBalances } from "./differing-balances";
 import { LinkCompanyDialog } from "./link-company-dialog";
 
 const TRAIL = [{ label: "Contas e caixa", href: FINANCE_PATHS.accounts }] as const;
@@ -313,6 +314,7 @@ function SharedAccountsContent() {
           ))}
         </div>
       )}
+      <DifferingBalances />
       <LinkCompanyDialog
         open={linking}
         onOpenChange={setLinking}

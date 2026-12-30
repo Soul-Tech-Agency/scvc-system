@@ -445,6 +445,7 @@ function ApplicationView({
           <LabeledValue label="Talhão" value={<FieldValue application={application} />} />
           <LabeledValue label="Safra" value={harvestNameOf(application)} />
           <LabeledValue label="Operação" value={application.operation ? OPERATION_LABELS[application.operation] : "—"} />
+          <LabeledValue label="Máquina" value={application.machine_name ?? "—"} />
           <LabeledValue label="Quando" value={whenText(application)} />
           <LabeledValue label="Área aplicada" value={<Area m2={application.applied_area_m2} abbr />} />
           {pumps ? <LabeledValue label="Bombas" value={pumps} /> : null}

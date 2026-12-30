@@ -6,6 +6,7 @@ import { server } from "@/test/msw/server";
 
 import type {
   ChargeGrainDebtBody,
+  OffsetGrainDebtBody,
   GrainDebt,
   GrainDebtAction,
   GrainDebtHistoryEntry,
@@ -33,6 +34,7 @@ export function aGrainDebt(overrides: Partial<GrainDebt> = {}): GrainDebt {
     open_quantity: 18_000_000,
     status: "open",
     actions: { charge: true, offset: true, waive: true },
+    offset_sources: [],
     ...overrides,
   };
 }
@@ -159,6 +161,19 @@ export function serveCharge(answer: (body: ChargeGrainDebtBody) => Response | Gr
       const result = answer(body);
       if (result instanceof Response) return response.untyped(result);
       return response(201).json({ data: asContract(result) });
+    }),
+  );
+  return bodies;
+}
+
+export function serveOffset() {
+  const bodies: OffsetGrainDebtBody[] = [];
+  server.use(
+    http.post("/grain-debts/offset", async ({ request, response }) => {
+      bodies.push(await request.json());
+      return response(201).json({
+        data: asContract(anAction({ action: "paid_with_grain", source: "offset", price_per_sack: null, value: null })),
+      });
     }),
   );
   return bodies;

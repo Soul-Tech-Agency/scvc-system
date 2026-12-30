@@ -469,3 +469,121 @@ describe("HarvestRecordPage", () => {
     expect(await screen.findByRole("link", { name: "Voltar para colheitas" })).toBeInTheDocument();
   });
 });
+
+describe("the ticket of the cerealista", () => {
+  const MERCHANT_ID = "01960000-0000-7000-8000-0000000000c1";
+  const TICKET_ID = "01960000-0000-7000-8000-0000000000c2";
+  const CHOSEN = {
+    grain_merchant_id: MERCHANT_ID,
+    grain_merchant_name: "Cerealista Boa Safra",
+    id: TICKET_ID,
+    code: "4521",
+    weighed_on: "2026-03-10",
+    net_grams: 30_000_000,
+    final_grams: 29_000_000,
+  };
+  const OPEN = { name: "Escolher ticket da cerealista" };
+
+  function serveTickets() {
+    const queries: string[] = [];
+    server.use(
+      http.get("/harvest-records/grain-merchant-tickets", ({ request, response }) => {
+        queries.push(new URL(request.url).search);
+        return response(200).json({
+          data: [
+            {
+              grain_merchant_id: MERCHANT_ID,
+              grain_merchant_name: "Cerealista Boa Safra",
+              access: "ok",
+              more: false,
+              tickets: [
+                {
+                  id: TICKET_ID,
+                  code: "4521",
+                  product_name: "Soja",
+                  weighed_on: "2026-03-10",
+                  net_grams: 30_000_000,
+                  final_grams: 29_000_000,
+                  used: true,
+                },
+              ],
+            },
+            {
+              grain_merchant_id: "01960000-0000-7000-8000-0000000000c3",
+              grain_merchant_name: "Cerealista B",
+              access: "forbidden",
+              more: false,
+              tickets: [],
+            },
+          ],
+        });
+      }),
+    );
+    return queries;
+  }
+
+  it("fills the date, the code and the weights from the chosen ticket, and saves only when sent", async () => {
+    const bodies = serveRegister();
+    const queries = serveTickets();
+    renderPage(<HarvestRecordCreatePage />, { searchParams: `?plantio=${PLANTING_ID}` });
+    await screen.findByRole("heading", { name: "A carga" });
+
+    await userEvent.click(screen.getByRole("button", OPEN));
+    const choice = await screen.findByRole("button", { name: /^Ticket 4521 · 10\/03\/2026 · Soja/ });
+    expect(choice).toHaveTextContent("Já está em outra colheita");
+    expect(screen.getByText("Você não tem permissão para ver os tickets desta cerealista.")).toBeInTheDocument();
+    expect(queries[0]).toMatch(/weighed_from=\d{4}-\d{2}-\d{2}&weighed_to=\d{4}-\d{2}-\d{2}/);
+    await userEvent.click(choice);
+
+    expect(await screen.findByText(/^Ticket da cerealista: Cerealista Boa Safra · ticket 4521/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Código do ticket (opcional)" })).toHaveValue("4521");
+    expect(bodies).toHaveLength(0);
+
+    await userEvent.click(screen.getByRole("button", { name: "Registrar colheita" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({
+      planting_id: PLANTING_ID,
+      harvested_on: "2026-03-10",
+      net_grams: 30_000_000,
+      final_grams: 29_000_000,
+      ticket_code: "4521",
+      ticket: { grain_merchant_id: MERCHANT_ID, id: TICKET_ID },
+    });
+  });
+
+  it("marks a ticket corrected later, changes nothing by itself, and sends null to unlink", async () => {
+    const patches = serveRecord(aHarvestRecord({ ticket: { ...CHOSEN, state: "changed" } }));
+    renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
+
+    expect(await screen.findByText(/^A cerealista corrigiu este ticket depois\./)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Código do ticket (opcional)" })).toHaveValue("48213");
+
+    await userEvent.click(screen.getByRole("button", { name: "Tirar a ligação com o ticket" }));
+    expect(screen.queryByText(/^A cerealista corrigiu/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patches).toEqual([{ ticket: null }]));
+  });
+
+  it("sends the same ticket again when it is chosen with the corrected weights", async () => {
+    serveTickets();
+    const old = { ...CHOSEN, net_grams: 31_000_000, state: "changed" as const };
+    const patches = serveRecord(
+      aHarvestRecord({
+        ticket: old,
+        ticket_code: "4521",
+        harvested_on: "2026-03-10",
+        net_grams: 31_000_000,
+        final_grams: 29_000_000,
+      }),
+    );
+    renderPage(<HarvestRecordPage id={HARVEST_RECORD_ID} />);
+    await userEvent.click(await screen.findByRole("button", OPEN));
+    await userEvent.click(await screen.findByRole("button", { name: /^Ticket 4521/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { ticket: { grain_merchant_id: MERCHANT_ID, id: TICKET_ID }, net_grams: 30_000_000 },
+      ]),
+    );
+  });
+});

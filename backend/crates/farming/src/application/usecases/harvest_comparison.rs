@@ -209,6 +209,7 @@ mod tests {
             applied_area_m2: None,
             area_per_pump_m2: None,
             operation: None,
+            machine: None,
             notes: None,
             items: &[NewItem {
                 product_id,

@@ -216,8 +216,6 @@ mod contract_shortfall_tests;
 #[cfg(test)]
 mod contract_without_quantity_tests;
 #[cfg(test)]
-mod correction_tests;
-#[cfg(test)]
 mod dashboard_chart_queries_tests;
 #[cfg(test)]
 mod dashboard_queries_tests;
@@ -308,7 +306,7 @@ pub(crate) mod testing {
         crate::migrate(pool).await.unwrap();
     }
 
-    const LATEST: [(&str, &str, &str); 38] = [
+    const LATEST: [(&str, &str, &str); 39] = [
         (
             "20261202100000",
             include_str!(
@@ -580,6 +578,15 @@ pub(crate) mod testing {
             "20270119120000",
             include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.up.sql"),
             include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql"),
+        ),
+        (
+            "20270203100000",
+            include_str!(
+                "../../../migrations/20270203100000_add_intercompany_settlement_payments.up.sql"
+            ),
+            include_str!(
+                "../../../migrations/20270203100000_add_intercompany_settlement_payments.down.sql"
+            ),
         ),
     ];
 

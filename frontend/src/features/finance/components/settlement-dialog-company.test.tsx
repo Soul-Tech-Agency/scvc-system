@@ -241,35 +241,6 @@ describe("the pages behind the settlement window", () => {
     expect(screen.queryByText("Registro não encontrado")).not.toBeInTheDocument();
   });
 
-  it("saves a baixa with the version read again after a conflict", async () => {
-    let version = 1;
-    const sent: unknown[] = [];
-    server.use(
-      http.get("/titles/{id}", ({ response }) =>
-        response(200).json({ data: aTitle({ version, has_settlements: true, settlements: [aSettlement({ discount: 100 })] }) }),
-      ),
-      http.patch("/settlements/{id}", async ({ request, response }) => {
-        const body = await request.json();
-        sent.push(body.version);
-        if (body.version === 2) return response(200).json({ data: aSettlement() });
-        version = 2;
-        return response.untyped(failure(409, "conflict", "Registro alterado."));
-      }),
-    );
-    renderPage(<TitlePage id={aTitle().id} kind="payable" />);
-    await userEvent.click((await screen.findAllByRole("button", { name: /^Editar a baixa/ }))[0]);
-    const dialog = await screen.findByRole("dialog");
-    const change = async () => {
-      await userEvent.type(await within(dialog).findByRole("textbox", { name: "Desconto" }), "1");
-      await userEvent.click(within(dialog).getByRole("button", { name: "Salvar" }));
-    };
-    await change();
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Atualizar" }));
-    await waitFor(() => expect(within(dialog).queryByRole("button", { name: "Atualizar" })).not.toBeInTheDocument());
-    await change();
-    await waitFor(() => expect(sent).toEqual([1, 2]));
-  });
-
   it("opens the window in the company of the page after a switch", async () => {
     serveBaixaWithFailingReceipt();
     renderPage(<TitlePage id={aTitle().id} kind="payable" />);

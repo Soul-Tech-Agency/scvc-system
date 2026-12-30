@@ -347,7 +347,7 @@ describe("MovementFormPage accessibility", () => {
     expect(await seriousAxeViolations()).toEqual([]);
 
     await continueStep(DESTINATION_STEP);
-    await screen.findByText(/O financeiro cobra a lousa em vigor mais/);
+    await screen.findByText(/O financeiro cobra a última lousa lançada mais/);
     expect(await seriousAxeViolations()).toEqual([]);
   });
 

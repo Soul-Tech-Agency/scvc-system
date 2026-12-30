@@ -63,6 +63,22 @@ impl MachineRepository for PgMachineRepository {
         row.map(MachineRow::into_machine).transpose()
     }
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Machine>, RepositoryError> {
+        let rows: Vec<MachineRow> = sqlx::query_as(
+            "SELECT id, company_id, name, kind, identification, active, version, created_at
+             FROM farming.machines WHERE company_id = $1 AND id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(MachineRow::into_machine).collect()
+    }
+
     async fn list(
         &self,
         company_id: Uuid,

@@ -56,7 +56,7 @@ impl SalaryLine {
             });
         }
         Ok(Self {
-            name: NAME.required(Some(name))?,
+            name: NAME.required(name)?,
             kind,
             amount,
             notes: NOTES.optional(notes)?,

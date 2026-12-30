@@ -98,7 +98,7 @@ pub(super) async fn raise(
         .unwrap()
 }
 
-async fn cancel(kit: &Kit, id: Uuid) {
+pub(super) async fn cancel(kit: &Kit, id: Uuid) {
     CancelEmployeePaymentUseCase::new(kit.repositories.clone())
         .handle(
             &kit.member(&["employee_payment:delete"]),
@@ -175,7 +175,11 @@ async fn launched_before_the_rule(kit: &Kit, employee: Uuid) -> (Uuid, Uuid) {
     (salary, id)
 }
 
-async fn deduct(kit: &Kit, granted: &[&str], id: Uuid) -> Result<EmployeePayment, UseCaseError> {
+pub(super) async fn deduct(
+    kit: &Kit,
+    granted: &[&str],
+    id: Uuid,
+) -> Result<EmployeePayment, UseCaseError> {
     DeductAdvancesUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(&kit.member(granted), DeductAdvancesRequest { id })
         .await
