@@ -194,7 +194,9 @@ describe("encontro de contas on a title", () => {
     await review(dialog, user);
     await user.click(within(dialog).getByRole("button", { name: "Registrar encontro" }));
 
-    expect(await within(dialog).findByRole("button", { name: next })).toBeInTheDocument();
+    const buttons = await within(dialog).findAllByRole("button", { name: next });
+    expect(buttons).toHaveLength(next === "Fechar" ? 2 : 1);
+    expect(buttons.filter((button) => button.closest('[data-slot="dialog-footer"]'))).toHaveLength(1);
   });
 
   it("sends once on a double click", async () => {

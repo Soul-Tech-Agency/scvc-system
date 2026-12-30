@@ -186,6 +186,19 @@ async fn api(pool: &PgPool) -> Api {
             pool.clone(),
             Arc::new(FakeOwnerDirectory::default()),
         ))
+        .merge(super::not_charged_router(
+            pool.clone(),
+            partners.clone(),
+            products.clone(),
+            harvests.clone(),
+            tickets.clone(),
+            stock.clone(),
+            members.clone(),
+            plantings.clone(),
+            purchase_requests.clone(),
+            storage.clone(),
+            NotChargedPreviewKey::new(&[7u8; 32]).unwrap(),
+        ))
         .merge(super::card_preview_router(
             pool.clone(),
             Arc::new(FakeSavedDashboardCards),
@@ -3014,6 +3027,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 let replay = [
                     "/titles",
                     "/settlements",
+                    "/offsets",
                     "/transactions",
                     "/intercompany-payments",
                     "/intercompany-payments/{id}/refunds",
@@ -6112,7 +6126,7 @@ async fn a_contract_patch_changes_its_broker_rate_and_date_and_null_removes_him(
     assert!(waiting["data"][0]["title_id"].is_null());
     assert_eq!(
         waiting["meta"]["totals"],
-        json!({ "earned": 5_000, "without_due_date": 5_000, "open": 0, "settled": 0 })
+        json!({ "earned": 5_000, "without_due_date": 5_000, "open": 0, "settled": 0, "settled_by_encontro": 0 })
     );
     assert_eq!(
         percentage["data"]["brokerage"]["rate"],
@@ -6199,7 +6213,7 @@ async fn commissions_are_only_read_and_their_errors_are_the_kernels(pool: PgPool
     assert_eq!(empty["data"], json!([]));
     assert_eq!(
         empty["meta"]["totals"],
-        json!({ "earned": 0, "without_due_date": 0, "open": 0, "settled": 0 })
+        json!({ "earned": 0, "without_due_date": 0, "open": 0, "settled": 0, "settled_by_encontro": 0 })
     );
 }
 

@@ -154,6 +154,7 @@ describe("visibleNavigation", () => {
       ["/financeiro/fretes", "freight:read"],
       ["/financeiro/impostos-retidos", ["purchase:read", "withholding_tax:read"]],
       ["/financeiro/comissoes", "commission:read"],
+      ["/financeiro/encontros-de-contas", "settlement:read"],
       ["/financeiro/pagamentos-a-funcionarios", "employee_payment:read"],
       ["/financeiro/categorias", "category:read"],
       ["/financeiro/configuracoes", ["sale:read", "withdrawal:read"]],

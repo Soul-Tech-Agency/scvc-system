@@ -239,7 +239,7 @@ export function EncontroReverseDialog({
       }}
     >
       <DialogContent
-        className="max-sm:max-w-[calc(100%-2rem)] sm:max-w-md"
+        className="sm:max-w-md"
         onOpenAutoFocus={(event) => {
           returnFocus.onOpenAutoFocus();
           const field = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>("textarea");

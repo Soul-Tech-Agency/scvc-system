@@ -25,6 +25,7 @@ pub mod expense_report;
 pub mod fixation;
 #[cfg(test)]
 pub(crate) mod fixtures;
+pub mod forget_encontro_reasons;
 pub mod freight;
 pub mod harvest_closing;
 pub mod harvest_position;

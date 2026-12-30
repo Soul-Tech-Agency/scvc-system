@@ -15,11 +15,12 @@ use crate::application::repositories::traits::settlement_repository::{
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::encontro::{
-    EncontroCandidatesUseCase, EncontroSideInput, ForgetEncontroReasonsUseCase,
-    RegisterEncontroRequest, RegisterEncontroResponse, RegisterEncontroUseCase,
+    EncontroCandidatesUseCase, EncontroSideInput, RegisterEncontroRequest,
+    RegisterEncontroResponse, RegisterEncontroUseCase,
 };
 use crate::application::usecases::encontro_list::ListEncontrosUseCase;
 use crate::application::usecases::fixtures::{Kit, owner};
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
 use crate::application::usecases::not_charged::reverse::{
     ReverseOffsetRequest, ReverseOffsetUseCase,
 };

@@ -3426,7 +3426,7 @@ mod tests {
         let (_, _, after_the_purge) = api
             .call("GET", &uri, Some(&token), Some(&company), None)
             .await;
-        assert_eq!(after_the_purge["meta"]["total"], 3, "{after_the_purge}");
+        assert_eq!(after_the_purge["meta"]["total"], 4, "{after_the_purge}");
         let text = after_the_purge.to_string();
         for personal in [
             "João",
@@ -3440,7 +3440,15 @@ mod tests {
         }
         for record in after_the_purge["data"].as_array().unwrap() {
             assert!(record["anonymized_at"].is_string(), "{record}");
-            assert_eq!(record["actor_name"], "Dora");
+            if record["actor_kind"] == "system" {
+                assert_eq!(record["action"], "finance.partner_purged", "{record}");
+                assert!(
+                    record["before"].is_null() && record["after"].is_null(),
+                    "{record}"
+                );
+            } else {
+                assert_eq!(record["actor_name"], "Dora");
+            }
         }
         let (still_there, in_plain_text): (i64, i64) = sqlx::query_as(
             "SELECT
