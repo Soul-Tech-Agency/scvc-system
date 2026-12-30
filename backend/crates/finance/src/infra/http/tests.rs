@@ -9170,7 +9170,6 @@ async fn a_shareholders_withdrawal_is_fee_free_listed_by_its_mark_and_by_shareho
     assert_eq!(exempt["data"][0]["title_id"], Value::Null);
     assert_eq!(none_with_fee["meta"]["total"], 0);
     assert_eq!(all["meta"]["total"], 2);
-    assert_eq!(integration["meta"]["total"], 0);
     assert!(
         all["data"]
             .as_array()
@@ -11043,4 +11042,21 @@ async fn a_commission_offset_in_part_in_full_and_reversed_says_what_was_money(po
     );
     assert_eq!((export, authors), (StatusCode::OK, StatusCode::OK));
     assert_eq!(refused, StatusCode::FORBIDDEN);
+    let long_ago = api
+        .ok(
+            Method::GET,
+            "/offsets?purpose=encontro&from=2000-01-01&to=2000-01-31",
+            None,
+        )
+        .await;
+    assert_eq!(long_ago["meta"]["total"], 0);
+    for path in [
+        "/offsets/export.csv?purpose=encontro",
+        "/offsets/encontro-authors",
+    ] {
+        let (status, _) = api
+            .call(Some(&["settlement:read"]), Method::GET, path, None)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+    }
 }

@@ -31,6 +31,7 @@ export type FreightListParams = ListParams<"finance_freight_list">;
 export type WithholdingTaxListParams = ListParams<"finance_withholding_tax_list">;
 export type PurchaseWithholdingListParams = ListParams<"finance_purchase_withholding_list">;
 export type CommissionListParams = ListParams<"finance_commission_list">;
+export type EncontroListParams = ListParams<"finance_offset_list">;
 export type EmployeePaymentListParams = ListParams<"finance_employee_payment_list">;
 export type EmployeePaymentSummaryParams = ListParams<"finance_employee_payment_summary">;
 
@@ -97,6 +98,7 @@ export const freightKeys = resourceKeys<FreightListParams>("freights");
 export const withholdingTaxKeys = resourceKeys<WithholdingTaxListParams>("withholding-taxes");
 export const purchaseWithholdingKeys = resourceKeys<PurchaseWithholdingListParams>("purchase-withholdings");
 export const commissionKeys = resourceKeys<CommissionListParams>("commissions");
+export const encontroKeys = resourceKeys<EncontroListParams>("encontros");
 export const employeePaymentKeys = resourceKeys<EmployeePaymentListParams>("employee-payments");
 
 export const employeePaymentSummaryKeys = {

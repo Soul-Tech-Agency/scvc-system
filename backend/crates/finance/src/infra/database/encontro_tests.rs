@@ -9,13 +9,17 @@ use uuid::Uuid;
 
 use super::repositories as pg_repositories;
 use super::testing::migrate;
+use crate::application::repositories::traits::settlement_repository::{
+    EncontroFilter, PayableAuthor,
+};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::encontro::{
     EncontroCandidatesUseCase, EncontroSideInput, ForgetEncontroReasonsUseCase,
     RegisterEncontroRequest, RegisterEncontroResponse, RegisterEncontroUseCase,
 };
-use crate::application::usecases::fixtures::Kit;
+use crate::application::usecases::encontro_list::ListEncontrosUseCase;
+use crate::application::usecases::fixtures::{Kit, owner};
 use crate::application::usecases::not_charged::reverse::{
     ReverseOffsetRequest, ReverseOffsetUseCase,
 };
@@ -25,6 +29,7 @@ use crate::application::usecases::settlement::register::{
 use crate::application::usecases::title::get::{GetTitleRequest, GetTitleUseCase};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -517,4 +522,205 @@ async fn the_category_report_says_how_much_of_what_is_done_was_an_encontro(pool:
         assert!(line.encontro_done > 0);
         assert_eq!(line.done, line.encontro_done);
     }
+}
+
+async fn authored_payable(pool: &PgPool, like: &Title, author: Uuid) -> Title {
+    let id = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO finance.titles
+             (id, company_id, kind, partner_id, description, category_id, origin, version,
+              created_at, created_by_kind, created_by)
+         SELECT gen_random_uuid(), company_id, kind, partner_id, description, category_id,
+                'manual', 1, now(), 'user', $2
+         FROM finance.titles WHERE id = $1
+         RETURNING id",
+    )
+    .bind(like.id())
+    .bind(author)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+         SELECT $2, company_id, number, due_on, amount, 0
+         FROM finance.installments WHERE title_id = $1",
+    )
+    .bind(like.id())
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
+    pg_repositories(pool)
+        .titles
+        .find(like.company_id(), id)
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_list_filters_by_company_day_author_and_payroll_and_names_by_permission(pool: PgPool) {
+    let kit = Kit::new();
+    let (repositories, payable, receivable) = seeded(&pool, &kit).await;
+    let first = register(&repositories, &kit, &payable, &receivable)
+        .await
+        .unwrap();
+    let day = first.offset.settled_on();
+    sqlx::query(
+        "INSERT INTO finance.settings_shareholders (company_id, partner_id) VALUES ($1, $2)",
+    )
+    .bind(kit.company_id)
+    .bind(kit.producer)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let position = repositories
+        .shareholders
+        .position(kit.company_id, Some(kit.producer), 10)
+        .await
+        .unwrap();
+    let line = &position.lines_of(kit.producer).open_payables.items[0];
+    assert_eq!(
+        (line.settled_amount, line.encontro_amount),
+        (10_000, 10_000)
+    );
+    sqlx::query("DELETE FROM finance.settings_shareholders")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let list = ListEncontrosUseCase::new(repositories.clone(), kit.ports.clone());
+    let request = PageRequest::new(None, None).unwrap();
+    let total = async |filter: EncontroFilter| {
+        list.handle(&kit.owner(), filter, &request)
+            .await
+            .unwrap()
+            .total
+    };
+    let between = |from, to| EncontroFilter {
+        period: DatePeriod::new(Some(from), Some(to)).unwrap(),
+        ..EncontroFilter::default()
+    };
+    assert_eq!(total(between(day, day)).await, 1);
+    assert_eq!(
+        total(between(day + Duration::days(1), day + Duration::days(2))).await,
+        0
+    );
+
+    // Two more: one whose payable its own recorder entered, one whose payable someone else did.
+    let second_receivable = insert_receivable(&pool, &receivable, "manual", None).await;
+    let third_receivable = insert_receivable(&pool, &receivable, "manual", None).await;
+    let recorder = kit.owner();
+    for (author, receivable_id) in [
+        (recorder.user_id().unwrap(), second_receivable),
+        (Uuid::now_v7(), third_receivable),
+    ] {
+        let payable = authored_payable(&pool, &payable, author).await;
+        let receivable = repositories
+            .titles
+            .find(kit.company_id, receivable_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let side = |title: &Title| EncontroSideInput {
+            title_id: title.id(),
+            installment_number: 1,
+            version: title.version(),
+        };
+        RegisterEncontroUseCase::new(repositories.clone(), kit.ports.clone())
+            .handle(
+                &recorder,
+                RegisterEncontroRequest {
+                    payable: side(&payable),
+                    receivable: side(&receivable),
+                    amount: 10_000,
+                    settled_on: today(),
+                    reason: "Acordo com o parceiro".to_string(),
+                    retry: None,
+                },
+            )
+            .await
+            .unwrap();
+    }
+    for (wanted, expected) in [
+        (PayableAuthor::Same, 1),
+        (PayableAuthor::Different, 1),
+        (PayableAuthor::Unknown, 1),
+    ] {
+        let filter = EncontroFilter {
+            payable_author: Some(wanted),
+            ..EncontroFilter::default()
+        };
+        assert_eq!(total(filter).await, expected, "{wanted:?}");
+    }
+
+    let other = list
+        .handle(&owner(Uuid::now_v7()), EncontroFilter::default(), &request)
+        .await
+        .unwrap();
+    assert_eq!(other.total, 0);
+
+    let unnamed = list
+        .handle(
+            &kit.member(&["settlement:read", "title:read"]),
+            EncontroFilter::default(),
+            &request,
+        )
+        .await
+        .unwrap();
+    assert!(unnamed.items.iter().all(|each| each.partner_name.is_none()));
+
+    let entries = crate::infra::database::export::export_company(&pool, kit.company_id)
+        .await
+        .unwrap();
+    let entry = entries
+        .iter()
+        .find(|entry| entry.path() == "financeiro/compensacoes.csv")
+        .unwrap();
+    let text = String::from_utf8(entry.bytes().to_vec()).unwrap();
+    let row = text
+        .lines()
+        .find(|line| line.starts_with(&first.offset.id().to_string()))
+        .unwrap();
+    let columns: Vec<&str> = row.split(';').collect();
+    let appended = &columns[columns.len() - 8..];
+    assert_eq!(
+        appended[..7],
+        [
+            payable.id().to_string().as_str(),
+            "Adiantamento de safra",
+            "1",
+            receivable.id().to_string().as_str(),
+            "Adiantamento de safra",
+            "1",
+            "Autor desconhecido",
+        ]
+    );
+    assert!(!appended[7].is_empty());
+
+    let wages = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO finance.categories
+             (id, company_id, name, kind, is_payroll, created_at)
+         VALUES (gen_random_uuid(), $1, 'Salários do teste', 'expense', true, now())
+         RETURNING id",
+    )
+    .bind(kit.company_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE finance.titles SET category_id = $2 WHERE id = $1")
+        .bind(payable.id())
+        .bind(wages)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let hidden = list
+        .handle(
+            &kit.member(&["settlement:read", "title:read"]),
+            EncontroFilter::default(),
+            &request,
+        )
+        .await
+        .unwrap();
+    assert_eq!(hidden.total, 2);
+    assert_eq!(total(EncontroFilter::default()).await, 3);
 }
