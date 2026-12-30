@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use scale_core::answer::PauseCause;
 use scale_core::engine::{ListPage, Overall, RemovalStatus, Status};
+use scale_core::store::QUEUE_WARN_DAYS;
 use scale_core::texts;
 use serde::Serialize;
 
@@ -331,9 +332,9 @@ pub fn status(
         expiring: status.expiring.map(|(count, at)| {
             let date = at.with_timezone(&zone).format("%d/%m/%Y");
             if count == 1 {
-                format!("1 ticket espera há mais de 60 dias. Se não for enviado até {date}, ele sai da fila e precisa de Reenviar.")
+                format!("1 ticket espera há mais de {QUEUE_WARN_DAYS} dias. Se não for enviado até {date}, ele sai da fila e precisa de Reenviar.")
             } else {
-                format!("{} tickets esperam há mais de 60 dias. O mais antigo sai da fila em {date} se não for enviado; depois disso, use Reenviar.", thousands(count))
+                format!("{} tickets esperam há mais de {QUEUE_WARN_DAYS} dias. O mais antigo sai da fila em {date} se não for enviado; depois disso, use Reenviar.", thousands(count))
             }
         }),
         closing_overdue: (status.closing_overdue > 0).then(|| {

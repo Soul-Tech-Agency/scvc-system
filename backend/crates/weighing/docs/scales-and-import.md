@@ -45,7 +45,7 @@ User decisions of 2026-12-03, which **reverse** those of 2026-10-29 (the system 
 
 | Topic | Rule |
 |---|---|
-| Detection | the scale app reads the scale's change log every 10 s, rechecks the last 30 days every 5 minutes, and once a day reconciles the system's list of the scale's tickets (any age) with the scale's and rescans every ticket for changes; a reconciliation that would report more than max(10, 5 %) absent reports none |
+| Detection | the scale app reads the scale's change log every 10 s, rechecks the last 2 days every 30 s (changes only) and the last 30 days every 5 minutes, and once a day reconciles the system's list of the scale's tickets (any age) with the scale's and rescans every ticket for changes; a reconciliation that would report more than max(10, 5 %) absent reports none |
 | The ticket | never erased and not removed: it gets the scale status "Excluído na balança", with when it was detected, the scale's delete time when known, and the origin |
 | Stock *(automatic part ended)* | its movement is reversed (`revert`, see `docs/stock.md`) with date, time, and origin, **automatically only when nothing is linked** and the scale's automatic reversal is on |
 | Automatic switch *(ended)* | off by default; the owner turns it on per scale; it applies only to what is detected after it was turned on |
