@@ -19498,6 +19498,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -26396,6 +26399,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -27709,7 +27715,7 @@
           }
         ],
         "requestBody": {
-          "description": "Only the fields that change (`null` clears the destination, the ticket code, and the notes); the plantio cannot change, and any other field answers 400",
+          "description": "Only the fields that change (`null` clears the destination, the ticket code, the linked ticket, and the notes); the plantio cannot change, and any other field answers 400",
           "content": {
             "application/json": {
               "schema": {
@@ -30661,6 +30667,9 @@
         "operationId": "finance_intercompany_both_sides_terms",
         "parameters": [
           {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
             "name": "title_id",
             "in": "query",
             "description": "The receivable or the payable of a payment between the two companies",
@@ -30741,6 +30750,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -30756,13 +30768,12 @@
         "operationId": "finance_intercompany_both_sides_register",
         "parameters": [
           {
-            "$ref": "#/components/parameters/XCompanyId",
-            "description": "Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing"
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "Idempotency-Key",
             "in": "header",
-            "description": "Optional: a UUID per register, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing",
+            "description": "Optional: a UUID per payment, sent again with every retry of the same request. For 7 days, the same key and body answer what the first request saved, and save nothing",
             "required": false,
             "schema": {
               "type": [
@@ -30873,6 +30884,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -30890,13 +30904,12 @@
         "operationId": "finance_intercompany_both_sides_reverse",
         "parameters": [
           {
-            "$ref": "#/components/parameters/XCompanyId",
-            "description": "The `both_sides.id` of either company's settlement"
+            "$ref": "#/components/parameters/XCompanyId"
           },
           {
             "name": "id",
             "in": "path",
-            "description": "The pair's id",
+            "description": "The `both_sides.id` of either company's settlement",
             "required": true,
             "schema": {
               "type": "string",
@@ -30994,6 +31007,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -31064,6 +31080,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -36747,6 +36766,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -48676,6 +48698,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -58741,6 +58766,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -58862,6 +58890,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -64875,6 +64906,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -64995,7 +65029,7 @@
           }
         ],
         "requestBody": {
-          "description": "Marks an existing company payable as paid on the sócio's behalf (\"Pago em nome do sócio\"). The title, its settlements and every report stay unchanged",
+          "description": "No longer offered: always refused. The marks that exist stay and can be unmarked",
           "content": {
             "application/json": {
               "schema": {
@@ -65067,7 +65101,7 @@
             }
           },
           "422": {
-            "description": "In this order: not a current sócio (`not_a_shareholder`); not a payable, or a tax month's or an inter-company payable (`shareholder_bill_not_payable`); a salary (`shareholder_bill_salary`); a payable to the sócio himself (`shareholder_bill_own_payable`); nothing paid on it (`shareholder_bill_unpaid`)",
+            "description": "New marks are no longer made: every well formed request of who may mark answers `shareholder_bill_mark_closed`. The codes that follow are not reached: not a current sócio (`not_a_shareholder`); not a payable, or a tax month's or an inter-company payable (`shareholder_bill_not_payable`); a salary (`shareholder_bill_salary`); a payable to the sócio himself (`shareholder_bill_own_payable`); nothing paid on it (`shareholder_bill_unpaid`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -76386,6 +76420,9 @@
                 }
               }
             }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
           }
         },
         "security": [
@@ -81354,13 +81391,6 @@
       "BrokerageBody": {
         "type": "object",
         "properties": {
-          "on_net": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "A percentage on the net value (less the taxes withheld); purchase contracts only"
-          },
           "broker_id": {
             "type": [
               "string",
@@ -81375,6 +81405,13 @@
             ],
             "format": "date",
             "example": "2026-06-30"
+          },
+          "on_net": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "A percentage on the net value (less the taxes withheld); purchase contracts only"
           },
           "rate": {
             "oneOf": [
@@ -84730,8 +84767,8 @@
           "origin_sale_id",
           "earned_on",
           "rate",
-          "open_amount",
           "value",
+          "open_amount",
           "status",
           "due_on",
           "title_id",
@@ -86051,11 +86088,11 @@
       "ContractBrokerageData": {
         "type": "object",
         "required": [
-          "on_net",
           "id",
           "broker_id",
           "broker_name",
           "rate",
+          "on_net",
           "due_on",
           "commissions_total",
           "title_id",
@@ -86064,10 +86101,6 @@
           "title_has_settlements"
         ],
         "properties": {
-          "on_net": {
-            "type": "boolean",
-            "description": "A percentage taken on the net value instead of the gross"
-          },
           "broker_id": {
             "type": "string",
             "format": "uuid"
@@ -86098,6 +86131,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "on_net": {
+            "type": "boolean",
+            "description": "A percentage taken on the net value instead of the gross"
           },
           "rate": {
             "$ref": "#/components/schemas/RateData"
@@ -86541,13 +86578,13 @@
           "tolerated": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ContractToleranceData"
+                "$ref": "#/components/schemas/ContractToleranceData",
+                "description": "Absent while the difference is not tolerated."
               },
               {
                 "type": "null"
               }
-            ],
-            "description": "Absent while the difference is not tolerated."
+            ]
           },
           "uncovered": {
             "type": [
@@ -109576,13 +109613,13 @@
           "purchased_on"
         ],
         "properties": {
-          "confirm_over_contract": {
-            "type": "boolean",
-            "description": "Required (`true`) to buy above what the purchase contract still has"
-          },
           "confirm_negative_balance": {
             "type": "boolean",
             "description": "Required (`true`) to register a purchase that leaves the producer's balance below zero."
+          },
+          "confirm_over_contract": {
+            "type": "boolean",
+            "description": "Required (`true`) to buy above what the purchase contract still has"
           },
           "contract": {
             "oneOf": [
@@ -109609,6 +109646,15 @@
             "items": {
               "$ref": "#/components/schemas/InstallmentBody"
             }
+          },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed",
+            "example": 11800
           },
           "producer_id": {
             "type": "string",
@@ -109646,15 +109692,6 @@
             "type": "integer",
             "format": "int64",
             "example": 21600000
-          },
-          "price_per_sack": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed",
-            "example": 11800
           },
           "spot_price": {
             "oneOf": [
@@ -110160,6 +110197,10 @@
           "settled_on"
         ],
         "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "adjustment_reason": {
             "type": [
               "string",
@@ -110167,21 +110208,10 @@
             ],
             "description": "Why there is interest or a discount; up to 500 characters, only with one of them"
           },
-          "account_id": {
-            "type": "string",
-            "format": "uuid"
-          },
           "amount": {
             "type": "integer",
             "format": "int64",
             "example": 1098000
-          },
-          "commissions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CommissionPaymentBody"
-            },
-            "description": "On a broker's payable only: the commissions this payment settles. `amount` is their sum"
           },
           "card_id": {
             "type": [
@@ -110190,6 +110220,13 @@
             ],
             "format": "uuid",
             "description": "Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account"
+          },
+          "commissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommissionPaymentBody"
+            },
+            "description": "On a broker's payable only: the commissions this payment settles. `amount` is their sum"
           },
           "discount": {
             "type": "integer",
@@ -116125,13 +116162,6 @@
           "deleted_at"
         ],
         "properties": {
-          "adjustment_reason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why the payment carries interest or a discount, when it was typed"
-          },
           "account_id": {
             "type": [
               "string",
@@ -116146,6 +116176,13 @@
             ],
             "description": "The account's name, also when the account was removed; `null` for an offset or when no account with this id exists in the company",
             "example": "Caixa"
+          },
+          "adjustment_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the payment carries interest or a discount, when it was typed"
           },
           "amount": {
             "type": "integer",
@@ -122119,11 +122156,11 @@
               "author": {
                 "oneOf": [
                   {
-                    "type": "null"
-                  },
-                  {
                     "$ref": "#/components/schemas/TitleAuthor",
                     "description": "Who created the title; absent on a payroll one for who lacks `payroll:read`"
+                  },
+                  {
+                    "type": "null"
                   }
                 ]
               },
@@ -122133,7 +122170,7 @@
                   "null"
                 ],
                 "format": "int64",
-                "description": "Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of the contract's sales still owe, in cents"
+                "description": "Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of\nthe contract's sales still owe, in cents"
               },
               "partner_payment_account": {
                 "oneOf": [
@@ -123178,17 +123215,6 @@
       "UpdateContractBody": {
         "type": "object",
         "properties": {
-          "brokerage_leftover": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/BrokerLeftoverBody",
-                "description": "Only when a broker of a fixed amount who was already paid in part leaves or changes; never by the assistant"
-              }
-            ]
-          },
           "additional_buyer_ids": {
             "type": [
               "array",
@@ -123213,6 +123239,17 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/BrokerageBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "brokerage_leftover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BrokerLeftoverBody",
+                "description": "Only when a broker of a fixed amount who was already paid in part leaves or changes; never\nby the assistant"
               },
               {
                 "type": "null"
@@ -124469,6 +124506,15 @@
               "$ref": "#/components/schemas/InstallmentBody"
             }
           },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed",
+            "example": 11800
+          },
           "producer_note": {
             "oneOf": [
               {
@@ -124478,15 +124524,6 @@
                 "type": "null"
               }
             ]
-          },
-          "price_per_sack": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed",
-            "example": 11800
           },
           "spot_price": {
             "oneOf": [
