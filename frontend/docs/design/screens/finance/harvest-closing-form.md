@@ -230,7 +230,7 @@ From `docs/product/features/harvest-close.md`:
 | AC-1 (the preview proposes tickets 1201 and 1202, a sobra of 20.799 kg (346,65 sc), and the lousa as the price) | the loads table, the sums, and the price field with the lousa |
 | AC-2, AC-3 (what the closing keeps, "Resultado total") | the figures in `preview` and "Resultado total"; the closing's page shows what was kept |
 | AC-4 (the adjustment and the reposts) | the confirmation's lines; the result is on the closing's page |
-| AC-5 (the company's own balance is discounted) | the line "Menos o estoque da companhia na safra" |
+| AC-5 (the company's own balance is discounted) | the line "Menos o estoque da companhia na safra"; a balance below zero discounts nothing and reads "0,00 sc", as the API computes |
 | AC-6 (leave a ticket out) | the checkboxes and the recomputed sobra |
 | AC-7 (what the proposal leaves out) | the sentence under the description; the API decides |
 | AC-8 (no refused ticket, no sobra) | the line "Nenhuma carga…" and no stock call |

@@ -78,6 +78,22 @@ const PAID_BILLS: &str = "WITH bills AS (
    GROUP BY m.id, t.id
  )";
 
+const OWED_BY_COMPANIES: &str = "SELECT o.company_id,
+        SUM(i.amount::numeric - i.settled::numeric) AS open_amount
+ FROM (SELECT receivable_title_id AS title_id, expense_company_id AS company_id
+       FROM finance.intercompany_payments
+       WHERE account_company_id = $1 AND deleted_at IS NULL
+       UNION ALL
+       SELECT expense_receivable_id, account_company_id
+       FROM finance.intercompany_refunds
+       WHERE expense_company_id = $1 AND reversed_at IS NULL) o
+ JOIN finance.titles t ON t.id = o.title_id AND t.company_id = $1 AND t.deleted_at IS NULL
+ JOIN finance.installments i ON i.title_id = t.id
+ WHERE o.company_id IS NOT NULL
+ GROUP BY o.company_id
+ HAVING SUM(i.amount::numeric - i.settled::numeric) > 0
+ ORDER BY o.company_id";
+
 const SELECT_MARKS: &str = "SELECT id, company_id, title_id, partner_id, marked_by, marked_at,
         unmarked_by, unmarked_at, unmark_reason
  FROM finance.shareholder_bill_marks";
@@ -427,6 +443,19 @@ impl ShareholderRepository for PgShareholderRepository {
             lines,
             prices,
         })
+    }
+
+    async fn owed_by_companies(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Vec<(Uuid, i128)>, RepositoryError> {
+        sqlx::query_as::<_, (Uuid, Decimal)>(OWED_BY_COMPANIES)
+            .bind(company_id)
+            .fetch_all(&self.pool)
+            .await?
+            .into_iter()
+            .map(|(other, open)| Ok((other, wide(open)?)))
+            .collect()
     }
 
     async fn price(

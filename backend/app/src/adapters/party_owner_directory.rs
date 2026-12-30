@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
+use shared_kernel::value_objects::{CompanyKind, DocumentKind};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -67,6 +68,41 @@ impl finance::OwnerDirectory for PartyOwnerDirectory {
             .map(|company| (company.id, company.name))
             .collect())
     }
+
+    async fn farms_by_cpf(
+        &self,
+        company_id: Uuid,
+        partner_ids: &[Uuid],
+        farm_ids: &[Uuid],
+    ) -> Result<Vec<finance::FarmByCpf>, UseCaseError> {
+        if farm_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let farms = party::find_companies(&self.pool, farm_ids).await?;
+        let partners = party::find_partner_documents(&self.pool, company_id, partner_ids).await?;
+        Ok(farms
+            .into_iter()
+            .filter(|farm| farm.kind == CompanyKind::Farm)
+            .map(|farm| {
+                let same: Vec<Uuid> = partners
+                    .iter()
+                    .filter(|partner| {
+                        farm.document.kind() == DocumentKind::Cpf
+                            && partner.document.as_ref() == Some(&farm.document)
+                    })
+                    .map(|partner| partner.id)
+                    .collect();
+                finance::FarmByCpf {
+                    company_id: farm.id,
+                    name: farm.name,
+                    partner_id: match same[..] {
+                        [only] => Some(only),
+                        _ => None,
+                    },
+                }
+            })
+            .collect())
+    }
 }
 
 #[cfg(test)]
@@ -74,7 +110,63 @@ mod tests {
     use finance::OwnerDirectory;
 
     use super::*;
-    use crate::adapters::testing::{add_member, company_of, sign_up};
+    use crate::adapters::testing::{
+        add_member, company_of, partner_of, partner_without_document_of, sign_up,
+    };
+
+    #[sqlx::test]
+    async fn a_farm_is_the_partners_only_by_the_same_whole_cpf(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let grain = company_of(&pool, ana, "11.222.333/0001-81").await;
+        let third = company_of(&pool, ana, "11.444.777/0001-61").await;
+        let company = async |name: &str, document: &str, kind: &str| -> Uuid {
+            sqlx::query_scalar(
+                "INSERT INTO party.companies (id, name, document, kind, version, created_at)
+                 VALUES (gen_random_uuid(), $1, $2, $3, 0, now()) RETURNING id",
+            )
+            .bind(name)
+            .bind(document)
+            .bind(kind)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        let his = company("Fazenda Um", "11144477735", "farm").await;
+        let by_cnpj = company("Fazenda Dois", "11222333000262", "farm").await;
+        let of_nobody = company("João da Silva", "52998224725", "farm").await;
+        let joao = partner_of(&pool, ana, grain, "João da Silva", "111.444.777-35").await;
+        let by_root = partner_of(&pool, ana, grain, "Fazenda Dois", "11.222.333/0002-62").await;
+        let blank =
+            partner_without_document_of(&pool, ana, grain, "João da Silva", &["producer"]).await;
+        let elsewhere = partner_of(&pool, ana, third, "João", "529.982.247-25").await;
+        let directory = PartyOwnerDirectory::new(pool.clone());
+        let partners = [joao, by_root, blank, elsewhere];
+        let farms = [his, by_cnpj, of_nobody, grain, Uuid::now_v7()];
+        let read = async || {
+            let mut found: Vec<(Uuid, Option<Uuid>)> = directory
+                .farms_by_cpf(grain, &partners, &farms)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|farm| (farm.company_id, farm.partner_id))
+                .collect();
+            found.sort();
+            found
+        };
+
+        let mut expected = vec![(his, Some(joao)), (by_cnpj, None), (of_nobody, None)];
+        expected.sort();
+        assert_eq!(read().await, expected);
+
+        sqlx::query("UPDATE party.companies SET deleted_at = now() WHERE id = $1")
+            .bind(his)
+            .execute(&pool)
+            .await
+            .unwrap();
+        expected.retain(|(company_id, _)| *company_id != his);
+        assert_eq!(read().await, expected);
+    }
 
     #[sqlx::test]
     async fn answers_ownership_and_shared_owners_live_from_party(pool: PgPool) {

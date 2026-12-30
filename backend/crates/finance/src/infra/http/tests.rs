@@ -60,6 +60,7 @@ struct Api {
     stock: Arc<FakeStockDirectory>,
     tickets: Arc<FakeTicketDirectory>,
     members: Arc<FakeMemberDirectory>,
+    owners: Arc<FakeOwnerDirectory>,
     plantings: Arc<FakePlantingDirectory>,
     purchase_requests: Arc<FakePurchaseRequestDirectory>,
     events: Vec<Arc<dyn shared_kernel::events::EventSubscriber>>,
@@ -155,6 +156,7 @@ async fn api(pool: &PgPool) -> Api {
     ));
     let stock = Arc::new(FakeStockDirectory::default());
     let members = Arc::new(FakeMemberDirectory::default());
+    let owners = Arc::new(FakeOwnerDirectory::default());
     let plantings = Arc::new(FakePlantingDirectory::default());
     let purchase_requests = Arc::new(FakePurchaseRequestDirectory::default());
     let storage = Arc::new(InMemoryFileStorage::default());
@@ -219,6 +221,7 @@ async fn api(pool: &PgPool) -> Api {
             plantings.clone(),
             purchase_requests.clone(),
             storage.clone(),
+            owners.clone(),
         ),
         events: subscribers(
             pool.clone(),
@@ -250,6 +253,7 @@ async fn api(pool: &PgPool) -> Api {
         stock,
         tickets,
         members,
+        owners,
         plantings,
         purchase_requests,
     }
@@ -3133,6 +3137,7 @@ impl Api {
             stock: self.stock.clone(),
             tickets: self.tickets.clone(),
             members: self.members.clone(),
+            owners: self.owners.clone(),
             plantings: self.plantings.clone(),
             purchase_requests: self.purchase_requests.clone(),
             events: self.events.clone(),
@@ -6990,6 +6995,70 @@ async fn the_receiving_capacity_answers_its_figures_with_the_permission(pool: Pg
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_companys_own_negative_closes_discounted_from_the_house_and_out_of_the_sobra(
+    pool: PgPool,
+) {
+    use crate::application::ports::ticket_directory::RefusedExit;
+
+    let api = api(&pool).await;
+    for (owner, quantity) in [(None, -6_000_000), (Some(api.producer), -1_000_000)] {
+        api.stock.set(
+            api.company_id,
+            api.corn,
+            owner,
+            Some(api.corn_harvest),
+            quantity,
+        );
+    }
+    api.tickets.refuse(
+        api.company_id,
+        None,
+        RefusedExit {
+            id: Uuid::now_v7(),
+            scale_code: "1201".to_string(),
+            product_id: api.corn,
+            quantity_grams: 15_000_000,
+            customer_id: Some(api.buyer),
+            second_weighing_at: "2026-04-22T10:00:00Z".parse().unwrap(),
+            old_one_in_review: false,
+        },
+    );
+    let position = api
+        .ok(
+            Method::GET,
+            &format!(
+                "/finance/reports/harvest-position?harvest_id={}",
+                api.corn_harvest
+            ),
+            None,
+        )
+        .await;
+
+    let closing = api
+        .created(
+            "/harvest-closings",
+            json!({ "harvest_id": api.corn_harvest, "products": [
+                { "product_id": api.corn, "surplus_price_per_sack": 12_000 }
+            ] }),
+        )
+        .await;
+
+    let kept = &closing["products"][0];
+    assert_eq!(kept["company_stock"], -6_000_000);
+    assert_eq!(kept["surplus_quantity"], 15_000_000);
+    for product in [&position["data"]["products"][0], kept] {
+        assert_eq!(product["house_total"], -6_000_000);
+        assert_eq!(product["third_party_total"], 0);
+        assert_eq!(product["owing_total"], -1_000_000);
+        assert_eq!(product["silo_total"], -7_000_000);
+    }
+    for totals in [&position["data"]["totals"], &closing["totals"]] {
+        assert_eq!(totals["owing_total"], -1_000_000);
+        assert_eq!(totals["silo_total"], -7_000_000);
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool: PgPool) {
     use crate::application::ports::ticket_directory::RefusedExit;
     use shared_kernel::events::{HarvestSurplusMovement, HarvestSurplusRecorded};
@@ -9481,6 +9550,81 @@ async fn the_shareholder_routes_price_mark_read_and_unmark_end_to_end(pool: PgPo
     assert_eq!(unmarked["data"]["unmark_reason"], "Engano");
     assert_eq!(after["data"]["shareholder_owes"]["paid_bills"]["total"], 0);
     assert_eq!(title_after["data"]["shareholder_mark"], Value::Null);
+}
+
+/// What another company owes this one for a payment made for it.
+async fn owed_by_company(api: &Api, other: Uuid, amount: i64) {
+    let payment = Uuid::now_v7();
+    let title: Uuid = sqlx::query_scalar(
+        "WITH title AS (
+           INSERT INTO finance.titles
+             (id, company_id, kind, description, category_id, origin, origin_id, created_at)
+           SELECT gen_random_uuid(), $1, 'receivable', 'Acerto', id, 'intercompany_receivable', $2,
+                  now()
+           FROM finance.categories WHERE company_id = $1 AND kind = 'income' LIMIT 1
+           RETURNING id)
+         INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
+         SELECT id, $1, 1, '2026-05-10', $3, 0 FROM title RETURNING title_id",
+    )
+    .bind(api.company_id)
+    .bind(payment)
+    .bind(amount)
+    .fetch_one(&api.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.intercompany_payments
+           (id, expense_company_id, settlement_id, payable_title_id, account_company_id,
+            account_id, transaction_id, receivable_title_id, expense_company_name,
+            account_company_name, account_name, description, net_amount, settled_on, created_by,
+            created_at)
+         VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), $3, gen_random_uuid(),
+                 gen_random_uuid(), $4, 'Fazenda Exemplo', 'Cerealista Exemplo', 'Conta Exemplo',
+                 'Acerto', $5, '2026-04-12', gen_random_uuid(), now())",
+    )
+    .bind(payment)
+    .bind(other)
+    .bind(api.company_id)
+    .bind(title)
+    .bind(amount)
+    .execute(&api.pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_position_shows_the_farms_debt_by_name_only_to_who_reads_both_companies(pool: PgPool) {
+    let ShareholderCase { api, .. } = shareholder_case(&pool).await;
+    let uri = format!("/shareholder-positions/{}", api.producer);
+    let read = async |granted: Option<&'static [&'static str]>| {
+        let (status, body) = api.call(granted, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["data"].clone()
+    };
+    let before = read(None).await;
+    let (his, unknown) = (Uuid::now_v7(), Uuid::now_v7());
+    api.owners.farm(his, "Fazenda Exemplo", &[api.producer]);
+    api.owners.farm(unknown, "Sítio Exemplo", &[]);
+    owed_by_company(&api, his, 125_000).await;
+    owed_by_company(&api, unknown, 9_900).await;
+
+    let hidden = read(None).await;
+    api.owners.grant(his, api.user_id, "title:read");
+    api.owners.grant(unknown, api.user_id, "title:read");
+    let shown = read(None).await;
+    let clerk = read(Some(&["shareholder_account:read"])).await;
+
+    assert_eq!(before["farm_debts"], json!([]));
+    assert_eq!(before["farms_not_linked"], json!([]));
+    assert_eq!(hidden, before);
+    let debts = json!([{ "farm_name": "Fazenda Exemplo", "open_amount": 125_000 }]);
+    assert_eq!(shown["farm_debts"], debts);
+    assert_eq!(shown["farms_not_linked"], json!(["Sítio Exemplo"]));
+    assert_eq!(clerk["farm_debts"], debts);
+    assert_eq!(clerk["farms_not_linked"], json!([]));
+    for block in ["company_owes", "shareholder_owes", "net"] {
+        assert_eq!(shown[block], before[block], "{block}");
+    }
 }
 
 #[sqlx::test(migrations = false)]

@@ -384,15 +384,21 @@ fn shareholders(kit: &Kit, ids: Vec<Uuid>) {
 }
 
 async fn position(kit: &Kit) -> Result<ShareholderPosition, UseCaseError> {
-    GetShareholderPositionUseCase::new(kit.repositories.clone(), kit.ports.clone())
-        .handle(
-            &kit.owner(),
-            GetShareholderPositionRequest {
-                partner_id: kit.producer,
-            },
-        )
-        .await
-        .map(|response| response.data)
+    GetShareholderPositionUseCase::new(
+        kit.repositories.clone(),
+        kit.ports.clone(),
+        std::sync::Arc::new(
+            crate::application::ports::fakes::owner_directory::FakeOwnerDirectory::default(),
+        ),
+    )
+    .handle(
+        &kit.owner(),
+        GetShareholderPositionRequest {
+            partner_id: kit.producer,
+        },
+    )
+    .await
+    .map(|response| response.data)
 }
 
 #[tokio::test]

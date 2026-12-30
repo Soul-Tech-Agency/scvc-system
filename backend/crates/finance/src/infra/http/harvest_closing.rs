@@ -27,8 +27,8 @@ use crate::application::usecases::harvest_closing::reopen::{
 use crate::application::usecases::harvest_closing::{
     ClosingInput, ClosingOwnerView, ClosingProductView, ClosingTicketView, ClosingView,
 };
-use crate::enterprise::entities::harvest_closing::RefusedLoad;
-use crate::enterprise::value_objects::owner_group::OwnerGroup;
+use crate::enterprise::entities::harvest_closing::{ClosingOwner, RefusedLoad};
+use crate::enterprise::value_objects::owner_group::{OwnerGroup, is_owing};
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ClosingOwnerData {
@@ -142,23 +142,6 @@ pub struct ClosingProductData {
     tickets: Vec<ClosingTicketData>,
 }
 
-#[derive(Clone, Copy)]
-enum Sign {
-    Positive,
-    Negative,
-    Any,
-}
-
-impl Sign {
-    fn keeps(self, quantity: i64) -> bool {
-        match self {
-            Self::Positive => quantity > 0,
-            Self::Negative => quantity < 0,
-            Self::Any => true,
-        }
-    }
-}
-
 impl ClosingProductData {
     fn new(view: &ClosingProductView, closing: &ClosingView) -> Self {
         let product = &view.product;
@@ -171,18 +154,18 @@ impl ClosingProductData {
                 .map(Into::into)
                 .collect()
         });
-        let total = |group: Option<OwnerGroup>, sign: Sign| {
+        let total = |counts: &dyn Fn(&ClosingOwner) -> bool| {
             closing.owners.as_ref().map(|owners| {
                 owners
                     .iter()
-                    .filter(|owner| {
-                        owner.owner.product_id == product.product_id
-                            && group.is_none_or(|group| owner.owner.group == group)
-                            && sign.keeps(owner.owner.quantity)
-                    })
-                    .map(|owner| owner.owner.quantity)
-                    .sum()
+                    .map(|owner| &owner.owner)
+                    .filter(|owner| owner.product_id == product.product_id && counts(owner))
+                    .map(|owner| owner.quantity)
+                    .sum::<i64>()
             })
+        };
+        let group_total = |group: OwnerGroup| {
+            total(&|owner| owner.group == group && !is_owing(owner.owner_id, owner.quantity))
         };
         Self {
             product_id: product.product_id,
@@ -209,10 +192,10 @@ impl ClosingProductData {
             surplus_rejection_code: surplus.rejection_code.clone(),
             missing_quantity: product.missing_quantity,
             owners,
-            house_total: total(Some(OwnerGroup::House), Sign::Positive),
-            third_party_total: total(Some(OwnerGroup::ThirdParty), Sign::Positive),
-            owing_total: total(None, Sign::Negative),
-            silo_total: total(None, Sign::Any),
+            house_total: group_total(OwnerGroup::House),
+            third_party_total: group_total(OwnerGroup::ThirdParty),
+            owing_total: total(&|owner| is_owing(owner.owner_id, owner.quantity)),
+            silo_total: total(&|_| true),
             tickets: closing
                 .tickets
                 .iter()
@@ -243,8 +226,9 @@ fn totals(view: &ClosingView) -> ClosingTotals {
         owing_total: view.owners.as_ref().map(|owners| {
             owners
                 .iter()
-                .map(|owner| owner.owner.quantity)
-                .filter(|quantity| *quantity < 0)
+                .map(|owner| &owner.owner)
+                .filter(|owner| is_owing(owner.owner_id, owner.quantity))
+                .map(|owner| owner.quantity)
                 .sum()
         }),
         silo_total: view
