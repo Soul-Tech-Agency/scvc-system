@@ -15530,9 +15530,7 @@ export interface components {
              * @example Combinado com o dono: este serviço não será cobrado.
              */
             reason: string;
-            /**
-             * @description "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill
-             */
+            /** @description "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill */
             reverse_commission?: boolean;
             /**
              * Format: date
@@ -18964,9 +18962,7 @@ export interface components {
             preview_token: string;
             /** @example Combinado com o dono: este serviço não será cobrado. */
             reason: string;
-            /**
-             * @description "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill
-             */
+            /** @description "Estornar a comissão também?": `true` takes back the whole broker's commission of a sale's bill */
             reverse_commission?: boolean;
             /**
              * Format: date
@@ -23943,9 +23939,7 @@ export interface components {
             version?: number | null;
         };
         UpdateCategoryBody: {
-            /**
-             * @description "Categoria de folha": its accounts' documents follow the Folha permission; only the owner, only on an expense category
-             */
+            /** @description "Categoria de folha": its accounts' documents follow the Folha permission; only the owner, only on an expense category */
             is_payroll?: boolean | null;
             name?: string | null;
         };
@@ -70669,7 +70663,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the ones in `months_closed` and the possible duplicates (`stock_status=rejected&possible_duplicate=false&awaiting_month=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide` is `true` when the caller is a user who can decide them (owner or `ticket:update`): the warning of the reviews is shown only to them */
+            /** @description The company's on-screen warning: `removals` counts the tickets not removed whose deletion episode is `in_review` (`GET /tickets?scale_review=removal`); `changes` the changes at the scale to review, with the ones still `open` after 10 minutes (`scale_review=change`); `reasons_pending` the tickets not removed with an episode not returned and no deletion reason (`scale_review=reason_pending`); `months_closed` the tickets that wait for their month to be reopened in the financeiro (`scale_review=month_closed`); `awaiting_links` the tickets not removed that wait for a link (`stock_status=awaiting_links`) and `rejected` the ones the stock refused, without the ones in `months_closed` and the possible duplicates (`stock_status=rejected&possible_duplicate=false&awaiting_month=false`), which `possible_duplicates` counts (`possible_duplicate=true`), whatever `can_decide` says; `can_decide`: the caller is a user who can decide them (owner or `ticket:update`) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -78879,7 +78873,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set), `false` the others. `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked "Não lançar", or is in the stock and one of the two was typed by hand (`rejected` with `possible_duplicate`), `false` the others. `awaiting_month=true` keeps the tickets refused because their month is closed (`rejected` with `period_closed`), `false` the others. `do_not_post=true` keeps the tickets marked "Não lançar", `false` the others. In every ticket, `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
+            /** @description The company's tickets not removed, latest second weighing first (`second_weighing_at`, then `id`). `from` and `to` bound `second_weighing_at`, both included (URL-encode the `+` of an offset). `scale_code` matches the whole code. `product_id` keeps the tickets whose product code is linked to that product; `partner_id` those where any participant's code is linked to that partner, only in the role `partner_type` when given. `search` matches part of the ticket code, the scale's ticket id, a plate, or a participant's or product's name (without accents or capitals). `negative_balance=true` keeps the tickets whose posting left the producer's grain balance below zero (`stock_negative_balance` set). `possible_duplicate=true` keeps the tickets waiting for a person because one of the same load is marked "Não lançar", or is in the stock and one of the two was typed by hand (`rejected` with `possible_duplicate`). `awaiting_month=true` keeps the tickets refused because their month is closed (`rejected` with `period_closed`). `do_not_post=true` keeps the tickets marked "Não lançar". `false` in any of these four keeps the others. `stock_negative_balance.quantity_kg` (the balance after the posting) is `null` unless the caller is an owner or has `stock_balance:read`. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -78955,7 +78949,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The scale already sent this ticket: with an `event_id` already applied and the same data, the ticket as it is now, unchanged; with a new `event_id` and the data the scale sent last or the ticket's current data, or without `event_id` and the data as first sent, as last sent, or as it is now after a correction, the ticket as it is now, unchanged; with other data, the ticket updated with them, with a correction without a user ("Corrigido pela balança"), and checked for the stock again */
+            /** @description The scale already sent this ticket. The ticket as it is now, unchanged, with an `event_id` already applied and the same data; with a new `event_id` and the data the scale sent last or the ticket's current data; or without `event_id` and the data as first sent, as last sent, or as it is now after a correction. With other data, the ticket updated with them, with a correction without a user ("Corrigido pela balança"), and checked for the stock again */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -79092,6 +79086,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description A write at the same time (`conflict`). A ticket changed meanwhile doesn't refuse the request: it answers `conflict` in its own `code` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description No ticket or more than 100 (`invalid`), or not available yet (`without_harvest_unavailable`) */
             422: {
                 headers: {
@@ -79128,7 +79131,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), the fact at posting, never recomputed. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when it is no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
+            /** @description The ticket with its product, participants, discounts, corrections (oldest first), and stock state, with the names of the scale, its responsible, the linked partners and products, the harvest, and who corrected it (`null` when no longer found). `stock_negative_balance` is set while the ticket is `posted` or `reversal_requested` and its posting left the producer's grain balance below zero: the harvest it landed on (`null`: sem safra) and the balance after the posting (`quantity_kg`, negative, `null` unless the caller is an owner or has `stock_balance:read`), never recomputed. `do_not_post` is the mark "Não lançar", `null` without one; its `exit` is the exit that covers the ticket (`code` only for a manual ticket), absent when no longer found, and its partner and quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -79389,7 +79392,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It answers for a ticket still in the stock too, to see the exits before its posting is undone. The partner and the quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
+            /** @description The exits typed by hand that can cover the ticket (a manual `Exit` of the stock or a `posted` manual ticket, not reversed, same product, company's own stock) and still have something left, nearest date first. `free_kg` is what the exit has left, `difference_kg` the ticket's weight minus it, `covers` the tickets it already covers. With `moved_from_ticket_id`, listed first, the exit covers a ticket of the same load deleted at the scale, whose weight counts as free: send that id in the mark to move the exit. It also answers for a ticket still in the stock. The partner and the quantities are `null` without `movement:read` for a manual `Exit`, or `ticket:read` for a manual ticket */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -79660,7 +79663,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What is linked to the ticket now: its NF-e, sale or withdrawal, contract, freight and bills, to show before its posting is undone. Empty when nothing is. `title_amount_cents` and `title_settled_cents` are `null` without `title:read` */
+            /** @description What is linked to the ticket now: its NF-e, sale or withdrawal, contract, freight and bills, to show before its posting is undone. `title_amount_cents` and `title_settled_cents` are `null` without `title:read` */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -81740,7 +81743,8 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description The title's installment to offset: a bill someone else paid is owed to that person. Without it, the first one still open
+                 * @description The title's installment to offset: a bill someone else paid is owed to that person. Without
+                 *     it, the first one still open
                  * @example 1
                  */
                 installment_number?: number;
@@ -83586,15 +83590,11 @@ export interface operations {
                 to?: string;
                 ticket_id?: string;
                 movement_id?: string;
-                /**
-                 * @description Only the loads linked to this partner contract; for the owner or `partner_contract:read`
-                 */
+                /** @description Only the loads linked to this partner contract; for the owner or `partner_contract:read` */
                 partner_contract_id?: string;
                 /** @description Only the withdrawals created fee-free as a sócio's; any other value answers 400 */
                 fee_exemption?: components["schemas"]["FeeExemptionData"];
-                /**
-                 * @description "Sócios com taxa": `true`: only the withdrawals neither canceled nor reverted, with a fee above 0, whose producer is a sócio in Settings now
-                 */
+                /** @description "Sócios com taxa": `true`: only the withdrawals neither canceled nor reverted, with a fee above 0, whose producer is a sócio in Settings now */
                 shareholder_with_fee?: boolean;
             };
             header?: {

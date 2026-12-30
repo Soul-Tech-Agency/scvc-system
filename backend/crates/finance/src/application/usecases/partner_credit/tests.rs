@@ -100,7 +100,7 @@ async fn keep(
 ) -> Result<(), UseCaseError> {
     let mut usecase = RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .asking_refund_proof()
-        .to_correct(Some(false))
+        .stating_correction(Some(false))
         .keeping_as_credit(true);
     if active {
         usecase = usecase.allowing_credit();

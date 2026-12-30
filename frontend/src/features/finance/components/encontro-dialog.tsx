@@ -98,7 +98,6 @@ function EncontroForm({
   onInstallment: (number: number) => void;
   candidates: readonly EncontroCandidate[];
   loading: boolean;
-  /** Who is owed the chosen installment has no account to offset; other installments may. */
   emptyText: string;
   more: { available: boolean; pending: boolean; load: () => void };
   register: ReturnType<typeof useRegisterEncontro>;

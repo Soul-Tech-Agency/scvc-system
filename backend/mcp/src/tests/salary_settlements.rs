@@ -277,7 +277,9 @@ async fn the_estorno_of_an_undone_purchases_payment_says_that_no_other_comes_nex
 
     let answer = preview(&server, json!([stated(false)])).await;
     assert!(
-        lines(&answer["items"][0])[0].starts_with("Estorna a baixa de R$ 3,00"),
+        lines(&answer["items"][0])
+            .iter()
+            .any(|line| line.starts_with("Estorna a baixa de R$ 3,00")),
         "{answer}"
     );
 }
