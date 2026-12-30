@@ -61,7 +61,7 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 | external_id | `String` | the discount's code in the scale; unique within the scale |
 | name | `Option<String>` | the latest name received for this code; `None` until a ticket brings one, and a ticket without a name never erases it |
 | normalized_name | `String` | used only for searching (see Linking) |
-| moisture | `bool` | the code means moisture (umidade); `false` when it arrives; a user marks it. `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer (see `crates/drying/docs/drying-cost.md`); `finance`'s service contracts (#84, not built) bill drying per moisture point from the `measured_value` of the ticket's marked discount (S11; #84 Q-2, decided 2026-11-25: several codes of a scale may stay marked, and a ticket with two marked discounts carrying a value, or a moisture above 100, or below 0 (#84 Q-7.1), is flagged and not billed on the drying line until fixed; see Moisture in `crates/finance/docs/service-contracts.md`) |
+| moisture | `bool` | the code means moisture (umidade); `false` when it arrives; a user marks it. Marking or unmarking it counts only for the tickets received afterwards (user, 2026-12-16): a ticket keeps the mark its code had when the ticket arrived (`created_at`), also after a correction. `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer (see `crates/drying/docs/drying-cost.md`); `finance`'s service contracts (#84, not built) bill drying per moisture point from the `measured_value` of the ticket's marked discount (S11; #84 Q-2, decided 2026-11-25: several codes of a scale may stay marked, and a ticket with two marked discounts carrying a value, or a moisture above 100, or below 0 (#84 Q-7.1), is flagged and not billed on the drying line until fixed; see Moisture in `crates/finance/docs/service-contracts.md`) |
 | impurity | `bool` | the code means impurity (impureza); `false` when it arrives; a user marks it, never together with `moisture` (`discount_mark_conflict`). Marking changes no ticket, old or new, and only a ticket sent to the stock afterwards reads it: its weight is the residue of the load, which `inventory` posts to the product of its "Resíduo da limpeza" setting; switched off for now (Residue in `docs/stock.md`) |
 | created_at | `DateTime<Utc>` | set in `new` |
 
@@ -88,7 +88,7 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 | Usecase | Who can | Rules |
 |---|---|---|
 | get / list | owner or `discount_alias:read` | `list` filters: `scale_id`, `moisture`, `impurity`, and a search by name or code |
-| update | owner or `discount_alias:update` | marks or unmarks the code as moisture (`moisture`) or as impurity (`impurity`), never both; nothing else changes; several codes of one scale may carry each mark |
+| update | owner or `discount_alias:update` | marks or unmarks the code as moisture (`moisture`) or as impurity (`impurity`), never both; nothing else changes; a change of the moisture mark keeps, in the same transaction, when it happened and what the mark was, for the tickets already received; several codes of one scale may carry each mark |
 | register / remove / purge | — | not exposed: aliases are created by ticket `register` and deleted only with their scale or company |
 
 ## Routes
@@ -112,3 +112,4 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 | `weighing.participant_aliases` | participants as registered in each scale; unique `(scale_id, partner_type, external_id)` |
 | `weighing.product_aliases` | products as registered in each scale; unique `(scale_id, external_id)`; `no_stock BOOLEAN NOT NULL DEFAULT false`, added later (additive), with a `CHECK` that a marked code has no `product_id` |
 | `weighing.discount_aliases` | discount kinds as registered in each scale; unique `(scale_id, external_id)`; `moisture BOOLEAN NOT NULL DEFAULT false`, added later (additive: every existing code starts unmarked); `impurity BOOLEAN NOT NULL DEFAULT false`, the same way, with a `CHECK` that a code never has both marks |
+| `weighing.discount_moisture_changes` | when a code was marked or unmarked as moisture (`changed_at`) and what the mark was (`moisture_before`); primary key `(alias_id, changed_at)`; deleted with its code. Empty until a code changes: a ticket reads `moisture_before` of the first change after it arrived, and the code's mark when there is none, so no ticket was rewritten when the rule came |

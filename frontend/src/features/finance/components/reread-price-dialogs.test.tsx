@@ -93,13 +93,13 @@ describe("the fee of a withdrawal changed by someone else", () => {
     const bill = () => plain(within(dialog).getByText(/^A conta a receber muda/, { ignore: "[role=status]" }));
     await userEvent.click(fee);
     await userEvent.keyboard("250");
-    expect(bill()).toBe("A conta a receber muda de R$ 600,00 para R$ 750,00.");
+    expect(bill()).toBe("A conta a receber muda de R$ 600,00 para cerca de R$ 750,00.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir taxa" }));
     await userEvent.click(await within(dialog).findByRole("button", { name: "Atualizar" }));
 
     const today = await within(dialog).findByText(/^Hoje:/);
     expect(plain(today)).toBe("Hoje: R$ 3,00 por saca");
-    expect(bill()).toBe("A conta a receber muda de R$ 900,00 para R$ 750,00.");
+    expect(bill()).toBe("A conta a receber muda de R$ 900,00 para cerca de R$ 750,00.");
     expect(fee).toHaveValue("2,50");
     expect(fee).toHaveAccessibleDescription(expect.stringContaining("Hoje:"));
     await userEvent.click(within(dialog).getByRole("button", { name: "Definir taxa" }));

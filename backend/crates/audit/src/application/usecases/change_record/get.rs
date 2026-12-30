@@ -316,6 +316,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_balance_the_other_company_was_left_with_hides_its_ids_and_its_quantity() {
+        let company_id = Uuid::now_v7();
+        let (own, foreign) = (movement_line(company_id), movement_line(Uuid::now_v7()));
+        let mut unplaced = foreign.clone();
+        unplaced.as_object_mut().unwrap().remove("company_id");
+        let mut fields = change_record_fields(
+            Some(company_id),
+            CallerKind::User(Uuid::now_v7()),
+            minutes_ago(1),
+        );
+        fields.action = "inventory.movement.reverse".to_string();
+        fields.after = Some(serde_json::json!({
+            "lines": [foreign],
+            "negative_balances": [own, foreign, unplaced]
+        }));
+        let record = ChangeRecord::new(fields).unwrap();
+        let hide = |entry: &serde_json::Value, fields: &[&str]| {
+            let mut hidden = entry.clone();
+            for field in fields {
+                hidden[*field] = serde_json::json!(RESTRICTED);
+            }
+            hidden
+        };
+        let ids = ["product_id", "owner_id", "harvest_id"];
+        let balance = ["product_id", "owner_id", "harvest_id", "quantity"];
+
+        let read = read_by(&owner_of(company_id), record).await;
+
+        assert_eq!(
+            read.after(),
+            Some(&serde_json::json!({
+                "lines": [hide(&foreign, &ids)],
+                "negative_balances": [own, hide(&foreign, &balance), hide(&unplaced, &balance)]
+            }))
+        );
+    }
+
+    #[tokio::test]
     async fn the_company_stock_of_the_other_company_stays_null() {
         let company_id = Uuid::now_v7();
         let mut foreign = movement_line(Uuid::now_v7());

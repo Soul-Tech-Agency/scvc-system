@@ -44,6 +44,8 @@ import { RefreshAlert } from "./detail-parts";
 import { TextLink } from "@/components/shared/text-link";
 import { valueOf } from "@/lib/grain-value";
 
+const SPLIT_LOAD_ROUNDING_CENTS = 1;
+
 export const WITHDRAWAL_FEE_TEXTS = {
   fee: "Taxa de secagem e limpeza",
   perSack: "por saca",
@@ -71,20 +73,29 @@ export function defaultFeeHelp(fee: number): string {
   return `A taxa padrão da companhia é ${formatMoney(fee)} por saca. Mude só nesta retirada, por exemplo para não cobrar o grão que o produtor comprou para retirar.`;
 }
 
-export function feeLine(quantity: number, fee: number, date: string): string {
+function valueLine({ charged_quantity: charged, quantity, withdrawn_on }: Withdrawal, fee: number, amount: string): string {
+  if (charged < quantity) return `Valor: ${sacksText(charged)} × ${formatMoney(fee)} = ${amount}.`;
   if (fee === 0) return WITHDRAWAL_FEE_TEXTS.zero;
-  return `Valor: ${formatMoney(valueOf(quantity, fee))}. A conta a receber vence em ${formatCalendarDate(date)}.`;
+  return `Valor: ${amount}. A conta a receber vence em ${formatCalendarDate(withdrawn_on)}.`;
 }
 
-export function waivedFeeLine(charged: number, fee: number): string {
-  return `Valor: ${sacksText(charged)} × ${formatMoney(fee)} = ${formatMoney(valueOf(charged, fee))}.`;
-}
-
-export function billChangeLine({ title_id, title_amount }: Pick<Withdrawal, "title_id" | "title_amount">, value: number): string {
-  if (title_id === null || title_amount === null || title_amount === value) return "";
-  return value === 0
-    ? `A conta a receber de ${formatMoney(title_amount)} será removida.`
-    : `A conta a receber muda de ${formatMoney(title_amount)} para ${formatMoney(value)}.`;
+function feeLines(withdrawal: Withdrawal, fee: number): string[] {
+  const { charge, charged_quantity, ticket_id, title_id, title_amount } = withdrawal;
+  const computed = valueOf(charged_quantity, fee);
+  const saved =
+    charge?.fee_per_sack === fee && Math.abs(charge.value - computed) <= SPLIT_LOAD_ROUNDING_CENTS
+      ? charge.value
+      : null;
+  const value = saved ?? computed;
+  const amount = `${ticket_id !== null && saved === null && value > 0 ? "cerca de " : ""}${formatMoney(value)}`;
+  const line = valueLine(withdrawal, fee, amount);
+  if (title_id === null || title_amount === null || title_amount === value) return [line];
+  return [
+    line,
+    value === 0
+      ? `A conta a receber de ${formatMoney(title_amount)} será removida.`
+      : `A conta a receber muda de ${formatMoney(title_amount)} para ${amount}.`,
+  ];
 }
 
 export function currentFeeText(fee: number): string {
@@ -130,6 +141,7 @@ function FeeForm({
   const [current, setCurrent] = useState(savedFee(withdrawal));
   const [rereadFee, setRereadFee] = useState<number | null>(null);
   const [latest, setLatest] = useState(withdrawal);
+  const [given, setGiven] = useState(withdrawal);
   const seen = useRef(current);
   const form = useForm<WithdrawalFeeInput, unknown, WithdrawalFeeValues>({
     resolver: zodResolver(withdrawalFeeSchema),
@@ -141,15 +153,13 @@ function FeeForm({
   const [typed, setTyped] = useState(false);
   const typedNow = useRef(false);
   const waived = withdrawal.waived_quantity > 0;
-  const newFee = typeof fee === "number" && fee >= 0 ? fee : null;
-  const line =
-    newFee === null
-      ? ""
-      : withdrawal.charged_quantity < withdrawal.quantity
-        ? waivedFeeLine(withdrawal.charged_quantity, newFee)
-        : feeLine(withdrawal.quantity, newFee, withdrawal.withdrawn_on);
-  const billLine = newFee === null ? "" : billChangeLine(latest, valueOf(withdrawal.charged_quantity, newFee));
-  const polite = usePoliteText([line, billLine].filter(Boolean).join(" "));
+  const lines = typeof fee === "number" && fee >= 0 ? feeLines(latest, fee) : [];
+  const polite = usePoliteText(lines.join(" "));
+
+  if (withdrawal !== given) {
+    setGiven(withdrawal);
+    setLatest(withdrawal);
+  }
 
   useEffect(() => {
     form.setFocus("fee");
@@ -162,7 +172,6 @@ function FeeForm({
 
   const takeReread = useCallback(
     (fresh: Withdrawal) => {
-      setLatest(fresh);
       const next = savedFee(fresh);
       if (next === seen.current) return;
       const kept = typedNow.current && form.getValues("fee") !== seen.current;
@@ -187,7 +196,9 @@ function FeeForm({
       return;
     }
     try {
-      takeReread(await queryClient.fetchQuery({ ...withdrawalQueryOptions(withdrawal.id), staleTime: 0 }));
+      const fresh = await queryClient.fetchQuery({ ...withdrawalQueryOptions(withdrawal.id), staleTime: 0 });
+      setLatest(fresh);
+      takeReread(fresh);
     } catch {
       setBlocking(shown);
     }
@@ -272,8 +283,11 @@ function FeeForm({
           />
         )}
       />
-      {line ? <p className="text-sm tabular-nums">{line}</p> : null}
-      {billLine ? <p className="text-sm tabular-nums">{billLine}</p> : null}
+      {lines.map((line) => (
+        <p key={line} className="text-sm tabular-nums">
+          {line}
+        </p>
+      ))}
       {waived ? <p className="text-sm tabular-nums">{`${sacksText(withdrawal.waived_quantity)} saíram com isenção e não entram no valor.`}</p> : null}
       {withdrawal.uncovered_quantity > 0 ? (
         <p className="text-sm tabular-nums">{`${sacksText(withdrawal.uncovered_quantity)} são grão a comprar e não entram no valor.`}</p>

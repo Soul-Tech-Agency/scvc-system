@@ -9,6 +9,7 @@ use sqlx::pool::PoolConnection;
 
 use super::fix_invoice_detail_matching::{World, access_key, note_xml_of};
 use super::qa_78_s1a::{Person, person};
+use super::qa_fix_invoice_detail::{BOUNDARY, multipart};
 use super::*;
 
 const CREATE: &str = "/titles/from-fiscal-note";
@@ -362,6 +363,68 @@ async fn link_to(world: &World, note: &str, purchase: Uuid) -> (StatusCode, Valu
         .await
 }
 
+/// `POST /invoices`, the form that keeps a note by hand.
+async fn attach(world: &World, parts: &[(&str, Option<&str>, &[u8])]) -> (StatusCode, Value) {
+    let body = multipart(parts);
+    world
+        .send(
+            Request::builder()
+                .method("POST")
+                .uri("/invoices")
+                .header("origin", "https://app.example.com")
+                .header("cookie", format!("session={}", world.token))
+                .header("x-company-id", &world.company)
+                .header(
+                    "content-type",
+                    format!("multipart/form-data; boundary={BOUNDARY}"),
+                )
+                .header("content-length", body.len())
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+}
+
+/// A note typed from its PDF, without an XML.
+async fn typed_note(world: &World) -> String {
+    let (status, body) = attach(
+        world,
+        &[
+            ("pdf", Some("nota.pdf"), b"%PDF-1.4"),
+            ("kind", None, b"other"),
+            ("number", None, b"89"),
+            ("issuer_name", None, b"Agropecuaria Sao Joao"),
+            ("issuer_document", None, SUPPLIER_CNPJ.as_bytes()),
+            ("issued_on", None, b"2026-10-01"),
+            ("total", None, b"1000000"),
+        ],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    body["data"]["id"].as_str().unwrap().to_string()
+}
+
+async fn remove(world: &World, note: &str) {
+    let (status, body) = world
+        .call("DELETE", &format!("/invoices/{note}"), None)
+        .await;
+    assert!(status.is_success(), "{body}");
+}
+
+/// Sends the XML of the removed note again, now with the purchase it belongs to.
+async fn restore_linked(world: &World, purchase: Uuid) -> (StatusCode, Value) {
+    let xml = note_xml_of(&access_key(81), "10000.00", DUPLICATAS);
+    attach(
+        world,
+        &[
+            ("xml", Some("nota.xml"), &xml),
+            ("operation", None, b"purchase"),
+            ("operation_id", None, purchase.to_string().as_bytes()),
+        ],
+    )
+    .await
+}
+
 #[sqlx::test]
 async fn a_note_with_its_account_cannot_be_linked_to_a_purchase(pool: PgPool) {
     let (world, note) = start(pool).await;
@@ -388,6 +451,55 @@ async fn a_note_linked_to_a_purchase_makes_no_account(pool: PgPool) {
     assert_eq!(previewed, StatusCode::UNPROCESSABLE_ENTITY, "{draft}");
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["error"]["code"], "invoice_operation_has_title");
+}
+
+#[sqlx::test]
+async fn a_removed_note_with_its_account_does_not_come_back_linked(pool: PgPool) {
+    let (world, note) = start(pool).await;
+    let confirmation = confirmation(&world, &note).await;
+    let (status, created) = world.call("POST", CREATE, Some(confirmation)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    remove(&world, &note).await;
+    let purchase = world.purchase().await;
+
+    let (status, body) = restore_linked(&world, purchase).await;
+    let (found, _) = world.call("GET", &format!("/invoices/{note}"), None).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "invoice_has_title");
+    assert_eq!(found, StatusCode::NOT_FOUND);
+}
+
+/// `PATCH /invoices/{id}` with typed fields and a link asks for the note's account without the
+/// note's lock. No account can appear meanwhile: the duplicatas come with the XML, and a note
+/// with an XML refuses typed fields.
+#[sqlx::test]
+async fn a_note_that_takes_typed_fields_makes_no_account(pool: PgPool) {
+    let (world, imported) = start(pool).await;
+    let typed = typed_note(&world).await;
+    let mut confirmation = confirmation(&world, &imported).await;
+    confirmation["invoice_id"] = json!(typed);
+    let purchase = world.purchase().await;
+    let change = json!({ "number": "90", "operation": "purchase", "operation_id": purchase });
+
+    let (previewed, draft) = world.call("GET", &draft_of(&typed), None).await;
+    let (confirmed, refused) = world.call("POST", CREATE, Some(confirmation)).await;
+    let (changed, linked) = world
+        .call("PATCH", &format!("/invoices/{typed}"), Some(change.clone()))
+        .await;
+    let (kept, from_xml) = world
+        .call("PATCH", &format!("/invoices/{imported}"), Some(change))
+        .await;
+
+    assert_eq!(previewed, StatusCode::UNPROCESSABLE_ENTITY, "{draft}");
+    assert_eq!(draft["error"]["code"], "fiscal_note_without_duplicatas");
+    assert_eq!(confirmed, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["code"], "fiscal_note_without_duplicatas");
+    assert_eq!(changed, StatusCode::OK, "{linked}");
+    assert_eq!(linked["data"]["number"], "90");
+    assert_eq!(linked["data"]["operation_id"], purchase.to_string());
+    assert_eq!(kept, StatusCode::UNPROCESSABLE_ENTITY, "{from_xml}");
+    assert_eq!(from_xml["error"]["code"], "invoice_read_from_xml");
 }
 
 #[sqlx::test]
@@ -446,6 +558,22 @@ async fn a_note_is_linked_with_a_single_free_connection(pool: PgPool) {
 
     assert_eq!(status, StatusCode::OK, "{linked}");
     assert_eq!(linked["data"]["operation_id"], purchase.to_string());
+}
+
+/// Restoring by hand asks finance the same way when the note comes back with a link.
+#[sqlx::test]
+async fn a_removed_note_comes_back_linked_with_a_single_free_connection(pool: PgPool) {
+    let (world, note) = start(pool).await;
+    remove(&world, &note).await;
+    let purchase = world.purchase().await;
+    let _taken = leave_one_connection(&world.api.pool).await;
+
+    let (status, restored) = restore_linked(&world, purchase).await;
+
+    assert_eq!(status, StatusCode::OK, "{restored}");
+    assert_eq!(restored["restored"], true);
+    assert_eq!(restored["data"]["id"], note.as_str());
+    assert_eq!(restored["data"]["operation_id"], purchase.to_string());
 }
 
 #[sqlx::test]

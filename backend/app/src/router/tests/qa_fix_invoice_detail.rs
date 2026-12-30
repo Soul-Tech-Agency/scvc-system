@@ -9,7 +9,7 @@ use shared_kernel::nfe::{AccessKey, check_digit};
 use super::*;
 
 const SUPPLIER_CNPJ: &str = "45723174000110";
-const BOUNDARY: &str = "qa-fix-invoice-detail-boundary";
+pub(super) const BOUNDARY: &str = "qa-fix-invoice-detail-boundary";
 const INTERNAL: &str =
     r#"{"error":{"code":"internal","message":"Erro interno. Tente novamente."}}"#;
 
@@ -46,7 +46,7 @@ fn note_xml(key: &AccessKey, cobr: bool) -> Vec<u8> {
     .into_bytes()
 }
 
-fn multipart(parts: &[(&str, Option<&str>, &[u8])]) -> Vec<u8> {
+pub(super) fn multipart(parts: &[(&str, Option<&str>, &[u8])]) -> Vec<u8> {
     let mut body = Vec::new();
     for (name, filename, content) in parts {
         let disposition = match filename {

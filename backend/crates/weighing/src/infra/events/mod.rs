@@ -731,6 +731,13 @@ mod tests {
             delivery.posted().await;
             let other = PgWorld::new(delivery.pg.pool.clone()).await;
             other.import(other.request()).await;
+            sqlx::query(
+                "INSERT INTO weighing.discount_moisture_changes (alias_id, changed_at, moisture_before)
+                 SELECT id, created_at, false FROM weighing.discount_aliases",
+            )
+            .execute(&delivery.pg.pool)
+            .await
+            .unwrap();
 
             delivery
                 .deliver(&CompanyPurged {
