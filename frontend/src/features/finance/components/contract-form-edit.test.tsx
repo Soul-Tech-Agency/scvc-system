@@ -426,6 +426,10 @@ describe("contract changes", () => {
       rate: { kind: "per_sack", value: 10 },
       due_on: "2026-06-30",
     });
+    const onNet = aBrokerage({ rate: { kind: "percentage", value: "0.5" }, on_net: true });
+    const percent = { ...same, rate: { kind: "percentage" as const, percent: "0.50" }, broker_id: "other" };
+    expect(brokerageChanges(onNet, { ...percent, on_net: true })).not.toHaveProperty("on_net");
+    expect(brokerageChanges(onNet, percent)).toHaveProperty("on_net", false);
     expect(
       brokerageChanges(aBrokerage({ rate: { kind: "percentage", value: "0.5" } }), {
         ...same,

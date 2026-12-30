@@ -436,15 +436,15 @@ export function brokerageChanges(
 ): BrokerageBody | null | undefined {
   if (!current) return next ? brokerageBody(next) : undefined;
   if (!next) return null;
-  const full = brokerageBody(next);
-  if (next.broker_id !== current.broker_id) {
-    return { ...full, on_net: Boolean(next.on_net), due_on: dateLocked ? current.due_on : next.due_on };
-  }
+  const { broker_id, rate } = brokerageBody(next);
   const body: BrokerageBody = {};
   if (next.rate.kind === "percentage" && Boolean(next.on_net) !== Boolean(current.on_net)) {
     body.on_net = Boolean(next.on_net);
   }
-  if (!sameRate(current.rate, next.rate)) body.rate = full.rate;
+  if (next.broker_id !== current.broker_id) {
+    return { ...body, broker_id, rate, due_on: dateLocked ? current.due_on : next.due_on };
+  }
+  if (!sameRate(current.rate, next.rate)) body.rate = rate;
   if (!dateLocked && next.due_on !== current.due_on) body.due_on = next.due_on;
   return Object.keys(body).length > 0 ? body : undefined;
 }
