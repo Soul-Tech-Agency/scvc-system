@@ -30,6 +30,8 @@ pub struct NamedPartnerCredit {
     /// Whether the caller may pay this bill with what is left of it, or give it back, now.
     pub can_use: bool,
     pub can_return: bool,
+    /// The returns are entries of an account: only who reads those sees them. The balance counts them.
+    pub sees_returns: bool,
 }
 
 /// Who may act on a credit: a user with the permission, never an integration key nor the assistant.
@@ -115,6 +117,7 @@ pub async fn credits_of_title(
     if lines.is_empty() {
         return Ok(Vec::new());
     }
+    let sees_returns = actor.has("transaction:read");
     if !actor.has("change_record:read")
         || actor.user_id().is_none()
         || actor.caller().assistant_connection_id().is_some()
@@ -133,6 +136,7 @@ pub async fn credits_of_title(
                     names: HashMap::new(),
                     can_use: false,
                     can_return: false,
+                    sees_returns,
                 }
             })
             .collect());
@@ -160,6 +164,7 @@ pub async fn credits_of_title(
             line,
             can_use: false,
             can_return: false,
+            sees_returns,
         })
         .collect())
 }

@@ -4,7 +4,7 @@ import { HttpResponse, http as rawHttp } from "msw";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { aDocument, URL_OF } from "@/test/finance-documents/factories";
+import { aDocument, aProof, aSettlementBlock, documentsOf, serveDocuments, URL_OF } from "@/test/finance-documents/factories";
 import { XhrOverFetch } from "@/test/finance-documents/xhr-over-fetch";
 import { errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
@@ -51,6 +51,7 @@ function aMove(overrides: Partial<CustomerCreditMove> = {}): CustomerCreditMove 
     moved_on: "2026-12-01",
     title_id: "01960000-0000-7000-8000-0000000c0005",
     title_description: "Venda de soja",
+    document_ids: [],
     created_by_name: "João",
     undone: null,
     ...overrides,
@@ -247,8 +248,80 @@ describe("the customer's credit used, returned and undone", () => {
     await userEvent.click(submit);
 
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({ account_id: ACCOUNT_ID, amount: 97_000 });
+    expect(sent[0]).toMatchObject({ account_id: ACCOUNT_ID, amount: 97_000, refund_document_id: "new" });
     expect(uploads[0]).toMatch(/name="refund"\r\n\r\ntrue/);
+  });
+
+  it("returns on a proof already attached only when the person picks it, never one in use", async () => {
+    serveAccounts([anAccount()]);
+    const credit = aCredit({
+      can_return: true,
+      moves: [
+        aMove({
+          kind: "return",
+          title_id: null,
+          title_description: null,
+          document_ids: ["free"],
+          undone: { at: "2026-12-03T12:00:00Z", by_name: null, reason: null },
+        }),
+      ],
+    });
+    const aRefund = (id: string, name: string, used: boolean) =>
+      aProof({
+        id,
+        refund: true,
+        original_name: name,
+        links: [
+          {
+            id: `link-${id}`,
+            target: "settlement",
+            title_id: credit.title_id,
+            settlement_id: credit.settlement_id,
+            settlement_reversed: true,
+            proves_refund: used,
+          },
+        ],
+      });
+    serveDocuments(() =>
+      documentsOf({
+        own: [],
+        settlements: [
+          aSettlementBlock({
+            settlement_id: credit.settlement_id ?? "",
+            reversed: true,
+            documents: [aRefund("free", "livre.pdf", false), aRefund("used", "usado.pdf", true), aProof({ original_name: "pagamento.pdf" })],
+          }),
+        ],
+      }),
+    );
+    server.use(
+      http.post("/partner-credits/{id}/return", async ({ request, response }) => {
+        sent.push(await request.json());
+        return response(201).json(moved);
+      }),
+    );
+    await open(credit);
+    await userEvent.click(screen.getByRole("button", { name: /^Devolver o crédito/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Devolver o crédito ao cliente" });
+    const free = await within(dialog).findByRole("radio", { name: "livre.pdf" });
+    expect(free).not.toBeChecked();
+    expect(free).toHaveAccessibleDescription(/Já usado em uma devolução desfeita\./);
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(2);
+    expect(within(dialog).getByRole("radio", { name: "Anexar outro arquivo" })).toBeChecked();
+
+    await userEvent.click(within(dialog).getByRole("combobox", { name: /Conta de onde/ }));
+    await userEvent.click(await screen.findByRole("option", { name: new RegExp(anAccount().name) }));
+    await userEvent.click(free);
+    expect(within(dialog).queryByLabelText("Comprovante da devolução", { selector: "input" })).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Devolver dinheiro" }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ amount: 97_000, refund_document_id: "free" });
+  });
+
+  it("says what is left even when the returns are hidden from the reader", async () => {
+    await open(aCredit({ balance: 47_000 }));
+    expect(screen.getByText(/^Resta R\$\s470,00\.$/)).toBeInTheDocument();
   });
 
   it("lists what was used, returned and undone, and undoes with a reason", async () => {

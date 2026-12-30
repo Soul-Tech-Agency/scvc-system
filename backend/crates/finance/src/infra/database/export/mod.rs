@@ -6,6 +6,7 @@ mod intercompany_settlements;
 mod labels;
 mod paid_by_other;
 mod partner_attachments;
+mod partner_credits;
 mod repeating_salary_lines;
 mod sale_allocations;
 mod service;
@@ -182,6 +183,7 @@ pub async fn export_company(
         paid_by_other::labels(&mut tx, company_id).await?,
         paid_by_other::uses(&mut tx, company_id).await?,
         paid_by_other::reimbursements(&mut tx, company_id).await?,
+        partner_credits::moves(&mut tx, company_id).await?,
     ];
     let attachments = contract_attachments::attachments(&mut tx, company_id).await?;
     let partner_attachments = partner_attachments::attachments(&mut tx, company_id).await?;

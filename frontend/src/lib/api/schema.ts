@@ -12300,6 +12300,8 @@ export interface components {
             /** Format: date-time */
             linked_at: string;
             linked_by: components["schemas"]["DocumentMemberData"];
+            /** @description Of a proof of a refund: the money came back on it, so it is not unlinked, replaced nor edited */
+            proves_refund: boolean;
             /** Format: uuid */
             settlement_id: string | null;
             /** @description "baixa estornada": the receipt stays, and no longer counts */
@@ -20224,6 +20226,11 @@ export interface components {
             /** @description The proof's amount is not this one and the person saw it */
             confirm_refund_amount?: boolean;
             /**
+             * Format: uuid
+             * @description The proof of this return: a `refund` document of the credit's payment no live return uses
+             */
+            refund_document_id: string;
+            /**
              * Format: date
              * @description Today (Brasília) or earlier, not before the money came in
              * @example 2026-12-14
@@ -23318,7 +23325,10 @@ export interface components {
             created_by_name: string | null;
             /** Format: uuid */
             id: string;
-            /** @description What was used and returned of it, oldest first, undone ones included */
+            /**
+             * @description What was used and returned of it, oldest first, undone ones included; the returns only with
+             *     `transaction:read`
+             */
             moves: components["schemas"]["TitleCustomerCreditMoveData"][];
             /** @description `null` without `change_record:read`, as `created_by_name` */
             reason: string | null;
@@ -23343,6 +23353,8 @@ export interface components {
             /** Format: int64 */
             amount: number;
             created_by_name: string | null;
+            /** @description The proof of a return */
+            document_ids: string[];
             /** Format: uuid */
             id: string;
             /**
@@ -37275,7 +37287,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof of a reversed payment) */
+            /** @description `invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof a refund was made on) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -37531,7 +37543,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The proof of the refund of a reversed payment (`refund_proof_kept`) */
+            /** @description The proof a refund was made on (`refund_proof_kept`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -37707,7 +37719,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof of a reversed payment) */
+            /** @description `invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof a refund was made on) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -56621,7 +56633,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What was returned: one transaction (`credit_return`) out of the account, with the proofs attached to the credit's payment that no other return used */
+            /** @description What was returned: one transaction (`credit_return`) out of the account, with the chosen proof */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -56675,7 +56687,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `customer_credit_unavailable`; `invalid` on `amount` or `returned_on`; `customer_credit_exceeded` (above the balance); `refund_proof_required`: no proof that the money was given back (`POST /documents`, `refund=true`, on the credit's `settlement_id`), or `refund_proof_is_payment_proof`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`) */
+            /** @description `customer_credit_unavailable`; `invalid` on `amount`, `returned_on` or `refund_document_id` (not attached to the credit's payment, or of another live return); `customer_credit_exceeded` (above the balance); `refund_proof_required`: no proof that the money was given back (`POST /documents`, `refund=true`, on the credit's `settlement_id`), or `refund_proof_is_payment_proof`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;

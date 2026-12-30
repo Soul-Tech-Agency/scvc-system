@@ -1,4 +1,5 @@
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
+import { todayInBrasilia } from "@/lib/period";
 
 import type { CustomerCredit, CustomerCreditMove } from "../api/customer-credits";
 
@@ -23,6 +24,9 @@ export const CUSTOMER_CREDIT_TEXTS = {
   returnedDone: "Devolução registrada. O valor saiu da conta.",
   account: "Conta de onde o dinheiro saiu",
   date: "Data da devolução",
+  proofs: "Comprovante da devolução",
+  otherProof: "Anexar outro arquivo",
+  undoneProof: "Já usado em uma devolução desfeita.",
   notReturned: "A devolução não foi registrada.",
   duplicate:
     "Este arquivo já está anexado em outro lugar. Se é mesmo o comprovante da devolução, confirme de novo.",
@@ -46,6 +50,10 @@ export function spendDescription(balance: number, open: number): string {
 
 export function returnDescription(balance: number): string {
   return `O crédito tem ${formatMoney(balance)}. O valor devolvido sai da conta escolhida, e o comprovante é obrigatório.`;
+}
+
+export function proofSentText(uploadedAt: string): string {
+  return `Anexado em ${formatCalendarDate(todayInBrasilia(new Date(uploadedAt)))}.`;
 }
 
 export function moveText(move: CustomerCreditMove): string {

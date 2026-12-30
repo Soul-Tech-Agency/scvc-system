@@ -3898,6 +3898,31 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn a_part_leaves_a_closed_contract_too_and_the_contract_stays_closed() {
+            let kit = Kit::new();
+            let split = split_sale(&kit).await;
+            let bill = bill_of(&kit, TitleOrigin::SaleAllocation(split.brokered));
+            let payment = receive(&kit, &bill, 1_000).await;
+            let brokered = kit.store.state().sales[0].allocations().active()[1].target_id();
+            apply(&kit, reversal_of(&split.exit)).await.unwrap();
+            kit.store.seed(|state| {
+                let contracts = state.contracts.iter_mut();
+                contracts
+                    .filter(|contract| contract.id() == brokered)
+                    .for_each(|contract| contract.close());
+            });
+
+            reverse_payment(&kit, payment).await.unwrap();
+
+            assert_eq!(delivered(&kit, brokered).await, 0);
+            assert_eq!(kit.commissions()[0].status(), CommissionStatus::Reversed);
+            let state = kit.store.state();
+            assert!(state.sales[0].allocations().active().is_empty());
+            let contract = state.contracts.iter().find(|one| one.id() == brokered);
+            assert!(contract.unwrap().closed_at().is_some());
+        }
+
+        #[tokio::test]
         async fn a_paid_commission_of_that_part_becomes_a_proposal_and_never_a_charge() {
             let kit = Kit::new();
             let split = split_sale(&kit).await;

@@ -67,6 +67,8 @@ pub struct LinkView {
     /// The title: the target itself or the settlement's; `None` for a bill's payment.
     pub title_id: Option<Uuid>,
     pub settlement_reversed: bool,
+    /// Of a proof of a refund: a reversal, or a live return of a credit, was made on it.
+    pub proves_refund: bool,
     pub visible: bool,
     /// The title's kind (`payable`/`receivable`) and description, to name the target; a bill's
     /// payment is named by its transaction.

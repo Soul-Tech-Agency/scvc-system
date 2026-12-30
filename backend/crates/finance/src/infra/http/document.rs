@@ -106,6 +106,8 @@ pub struct DocumentLinkData {
     settlement_id: Option<Uuid>,
     /// "baixa estornada": the receipt stays, and no longer counts
     settlement_reversed: bool,
+    /// Of a proof of a refund: the money came back on it, so it is not unlinked, replaced nor edited
+    proves_refund: bool,
     /// The title's description, to name the target
     label: String,
     #[schema(example = "payable")]
@@ -309,6 +311,7 @@ impl DocumentData {
                     title_id: link.title_id?,
                     settlement_id: link.link.target.settlement_id(),
                     settlement_reversed: link.settlement_reversed,
+                    proves_refund: link.proves_refund,
                     label: link.title_description.clone(),
                     title_kind: link.title_kind.clone(),
                     linked_by: member(link.link.linked_by, answer),
@@ -1053,7 +1056,7 @@ pub async fn create(
         (status = 404, description = "No such document the caller may see, or no such upload of the caller (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`), or, for `upload_id`, `upload_incomplete` or `upload_in_use`", body = ErrorBody),
         (status = 410, description = "The upload named by `upload_id` ended (`upload_expired`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof of a reversed payment)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof a refund was made on)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The file storage failed (`gateway`)", body = ErrorBody),
         (status = 503, description = "The body arrived too slowly (`timeout`)", body = ErrorBody),
@@ -1424,7 +1427,7 @@ fn patch_value(value: &Value) -> Result<Option<String>, ()> {
         (status = 403, description = "Missing `settlement:create`, or the Folha permission (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document the caller may see (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`), the key held by another note (`access_key_in_use`) or by a restricted one (`restricted_note`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof of a reversed payment)", body = ErrorBody),
+        (status = 422, description = "`invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof a refund was made on)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1560,7 +1563,7 @@ pub struct UnlinkBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create`, or the Folha permission (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document or visible link (`not_found`)", body = ErrorBody),
-        (status = 422, description = "The proof of the refund of a reversed payment (`refund_proof_kept`)", body = ErrorBody),
+        (status = 422, description = "The proof a refund was made on (`refund_proof_kept`)", body = ErrorBody),
         (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

@@ -15809,7 +15809,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof of a reversed payment)",
+            "description": "`invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof a refund was made on)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16140,7 +16140,7 @@
             }
           },
           "422": {
-            "description": "The proof of the refund of a reversed payment (`refund_proof_kept`)",
+            "description": "The proof a refund was made on (`refund_proof_kept`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16369,7 +16369,7 @@
             }
           },
           "422": {
-            "description": "`invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof of a reversed payment)",
+            "description": "`invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof a refund was made on)",
             "content": {
               "application/json": {
                 "schema": {
@@ -42528,7 +42528,7 @@
         },
         "responses": {
           "201": {
-            "description": "What was returned: one transaction (`credit_return`) out of the account, with the proofs attached to the credit's payment that no other return used",
+            "description": "What was returned: one transaction (`credit_return`) out of the account, with the chosen proof",
             "content": {
               "application/json": {
                 "schema": {
@@ -42588,7 +42588,7 @@
             }
           },
           "422": {
-            "description": "`customer_credit_unavailable`; `invalid` on `amount` or `returned_on`; `customer_credit_exceeded` (above the balance); `refund_proof_required`: no proof that the money was given back (`POST /documents`, `refund=true`, on the credit's `settlement_id`), or `refund_proof_is_payment_proof`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`)",
+            "description": "`customer_credit_unavailable`; `invalid` on `amount`, `returned_on` or `refund_document_id` (not attached to the credit's payment, or of another live return); `customer_credit_exceeded` (above the balance); `refund_proof_required`: no proof that the money was given back (`POST /documents`, `refund=true`, on the credit's `settlement_id`), or `refund_proof_is_payment_proof`; the account of a credit card (`card_has_bills`); in a closed month (`period_closed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -93812,6 +93812,7 @@
           "title_id",
           "settlement_id",
           "settlement_reversed",
+          "proves_refund",
           "label",
           "title_kind",
           "linked_by",
@@ -93832,6 +93833,10 @@
           },
           "linked_by": {
             "$ref": "#/components/schemas/DocumentMemberData"
+          },
+          "proves_refund": {
+            "type": "boolean",
+            "description": "Of a proof of a refund: the money came back on it, so it is not unlinked, replaced nor edited"
           },
           "settlement_id": {
             "type": [
@@ -116505,7 +116510,8 @@
         "required": [
           "account_id",
           "amount",
-          "returned_on"
+          "returned_on",
+          "refund_document_id"
         ],
         "properties": {
           "account_id": {
@@ -116523,6 +116529,11 @@
           "confirm_refund_amount": {
             "type": "boolean",
             "description": "The proof's amount is not this one and the person saw it"
+          },
+          "refund_document_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The proof of this return: a `refund` document of the credit's payment no live return uses"
           },
           "returned_on": {
             "type": "string",
@@ -125934,7 +125945,7 @@
             "items": {
               "$ref": "#/components/schemas/TitleCustomerCreditMoveData"
             },
-            "description": "What was used and returned of it, oldest first, undone ones included"
+            "description": "What was used and returned of it, oldest first, undone ones included; the returns only with\n`transaction:read`"
           },
           "reason": {
             "type": [
@@ -125975,6 +125986,7 @@
           "moved_on",
           "title_id",
           "title_description",
+          "document_ids",
           "created_by_name",
           "undone"
         ],
@@ -125988,6 +126000,14 @@
               "string",
               "null"
             ]
+          },
+          "document_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The proof of a return"
           },
           "id": {
             "type": "string",
