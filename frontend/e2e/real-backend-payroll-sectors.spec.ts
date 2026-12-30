@@ -221,7 +221,7 @@ test("warns only an owner that a partner's payment account changed", async ({ pa
   await bell.click();
   const notices = page.getByRole("dialog", { name: "Avisos" });
   const notice = notices.getByRole("link", { name: /Conta de pagamento alterada: Fornecedor Inventado/ }).first();
-  await expect(notice).toContainText(/Pix, .+ por você em .+ Confira antes de pagar\./);
+  await expect(notice).toContainText(/PIX, .+ por você em .+ Confira antes de pagar\./);
   await checkAccessible(page);
   await picture(page, "21-aviso-conta-de-pagamento");
   await notice.click();
