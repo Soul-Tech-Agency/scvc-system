@@ -168,20 +168,23 @@ describe("A conta de uma carga dividida entre duas safras", () => {
     expect(line(/^Valor: /)).toBe("Valor: R$ 4,16. A conta a receber vence em 14/10/2026.");
     expect(line(/^A conta a receber/)).toBeNull();
 
-    await type("300");
-    expect(line(/^Valor: /)).toBe("Valor: cerca de R$ 5,00. A conta a receber vence em 14/10/2026.");
-    expect(line(/^A conta a receber/)).toBe("A conta a receber muda de R$ 4,16 para cerca de R$ 5,00.");
+    await type("260");
+    expect(line(/^Valor: /)).toBe("Valor: cerca de R$ 4,33. A conta a receber vence em 14/10/2026.");
+    expect(line(/^A conta a receber/)).toBe("A conta a receber muda de R$ 4,16 para cerca de R$ 4,33.");
 
     await type("250");
     expect(line(/^Valor: /)).toBe("Valor: R$ 4,16. A conta a receber vence em 14/10/2026.");
     expect(line(/^A conta a receber/)).toBeNull();
   });
 
-  it("gives the exact value when the retirada did not come from a ticket", async () => {
-    const { line, type } = await openFee({ ...secondPart, ticket_id: null, ticket_scale_code: null });
-    await type("300");
-    expect(line(/^Valor: /)).toBe("Valor: R$ 5,00. A conta a receber vence em 14/10/2026.");
-    expect(line(/^A conta a receber/)).toBe("A conta a receber muda de R$ 4,16 para R$ 5,00.");
+  it.each([
+    ["the fee gives whole cents", secondPart, "300", "R$ 5,00"],
+    ["the retirada did not come from a ticket", { ...secondPart, ticket_id: null, ticket_scale_code: null }, "260", "R$ 4,33"],
+  ])("gives the exact value when %s", async (_when, withdrawal, fee, value) => {
+    const { line, type } = await openFee(withdrawal);
+    await type(fee);
+    expect(line(/^Valor: /)).toBe(`Valor: ${value}. A conta a receber vence em 14/10/2026.`);
+    expect(line(/^A conta a receber/)).toBe(`A conta a receber muda de R$ 4,16 para ${value}.`);
   });
 });
 
@@ -211,7 +214,7 @@ describe("A retirada maior que o saldo do produtor", () => {
   });
 
   it.each([
-    ["changes", { ...beyond, charge: { fee_per_sack: 250, value: 125_000 }, title_amount: 125_000 }, "A conta a receber muda de R$ 1.250,00 para cerca de R$ 1.000,00."],
+    ["changes", { ...beyond, charge: { fee_per_sack: 250, value: 125_000 }, title_amount: 125_000 }, "A conta a receber muda de R$ 1.250,00 para R$ 1.000,00."],
     ["is removed", charged, "A conta a receber de R$ 250,00 será removida."],
   ])("says in Definir taxa that the conta %s, even with the fee it already has", async (_what, withdrawal, text) => {
     const user = userEvent.setup();
@@ -238,7 +241,7 @@ describe("A retirada maior que o saldo do produtor", () => {
     const line = () => plain(within(dialog).getByText(/^A conta a receber/, { ignore: "[role=status]" }).textContent);
     await user.clear(fee);
     await user.type(fee, "150");
-    expect(line()).toBe("A conta a receber muda de R$ 800,00 para cerca de R$ 600,00.");
+    expect(line()).toBe("A conta a receber muda de R$ 800,00 para R$ 600,00.");
     await user.clear(fee);
     await user.type(fee, "0");
     expect(line()).toBe("A conta a receber de R$ 800,00 será removida.");
