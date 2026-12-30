@@ -14,9 +14,9 @@ use uuid::Uuid;
 
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::usecases::attach_target::{
-    AttachTarget, AttachTargets, AttachTargetsRequest, LIMIT, ListAttachTargetsUseCase,
-    TargetLabelData,
+    AttachTarget, AttachTargets, AttachTargetsRequest, ListAttachTargetsUseCase, TargetLabelData,
 };
+use crate::enterprise::entities::document::LIMIT_PER_TARGET;
 use crate::infra::database::repositories;
 
 pub fn attach_targets_router(
@@ -177,7 +177,7 @@ fn target_of(target: AttachTarget) -> AttachTargetData {
         message: target.message,
         offset: target.offset,
         documents_count: target.documents_count,
-        limit: LIMIT,
+        limit: LIMIT_PER_TARGET,
         partner_ids: target.partner_ids,
         label: target.label.map(label_of),
     }
