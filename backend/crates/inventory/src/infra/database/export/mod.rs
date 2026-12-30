@@ -402,10 +402,13 @@ async fn grain_debt_actions(
         "SELECT a.id, a.kind, a.owner_id, a.product_id, a.harvest_id, a.from_harvest_id,
                 a.quantity, a.price_per_sack, a.due_on, a.reference_price_per_sack, a.reason,
                 a.movement_id, a.created_by, a.created_at, a.reversal_movement_id,
-                a.reversed_by, a.reversed_at, a.reversal_reason,
+                a.reversed_by, a.reversed_at,
+                COALESCE(a.reversal_reason, r.reason) AS reversal_reason,
                 p.category, p.subcategory, p.unit
          FROM inventory.grain_debt_actions a
          LEFT JOIN inventory.products p ON p.id = a.product_id AND p.company_id = a.company_id
+         LEFT JOIN inventory.movements r
+           ON r.id = a.reversal_movement_id AND r.company_id = a.company_id
          WHERE a.company_id = $1
          ORDER BY a.created_at, a.id",
     )
@@ -1847,6 +1850,34 @@ mod tests {
         .await
         .unwrap();
 
+        let charge_reversal = seed
+            .movement(MovementSeed {
+                company_id: company,
+                kind: "reversal",
+                origin: "reversal",
+                origin_id: Some(movements[0]),
+                reason: Some("+Preço digitado errado"),
+                occurred_at: "2026-03-05T12:00:00Z",
+                lines: vec![
+                    (company, soy, None, Some(harvest), 600_000, 0),
+                    (company, soy, Some(partner), Some(harvest), -600_000, 0),
+                ],
+                ..MovementSeed::default()
+            })
+            .await;
+        sqlx::query(
+            "UPDATE inventory.grain_debt_actions
+             SET reversal_movement_id = $2, reversed_by = $3,
+                 reversed_at = '2026-03-08T12:01:00Z'
+             WHERE id = $1",
+        )
+        .bind(charge_action)
+        .bind(charge_reversal)
+        .bind(reverser)
+        .execute(&pool)
+        .await
+        .unwrap();
+
         let files = export_company(&pool, company).await.unwrap();
         let foreign_files = export_company(&pool, other).await.unwrap();
 
@@ -1860,7 +1891,8 @@ mod tests {
                     .to_string(),
                 format!(
                     "{charge_action};Cobrada;{partner};{soy};{harvest};;kg;600;60,00;\
-                     10/04/2026;65,00;;{user};05/03/2026 09:01;{};;;;",
+                     10/04/2026;65,00;;{user};05/03/2026 09:01;{};{charge_reversal};\
+                     {reverser};08/03/2026 09:01;'+Preço digitado errado",
                     movements[0]
                 ),
                 format!(

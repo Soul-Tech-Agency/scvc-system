@@ -71,7 +71,9 @@ describe("undoing the charge of a grain debt", () => {
     const table = await openHistory();
     await userEvent.click(within(table).getByRole("button", { name: UNDO }));
     const dialog = await screen.findByRole("alertdialog", { name: TITLE });
-    expect(dialog).toHaveTextContent("A conta a receber fica como «Estornada» e nada é apagado.");
+    expect(dialog).toHaveTextContent(
+      "100,00 sc voltam ao estoque da companhia e saem do saldo de P1 em Milho 2025/26. Se faltar saldo, a dívida reabre. A conta a receber fica como «Estornada» e nada é apagado.",
+    );
     expect(await seriousAxeViolations(dialog, { modalOpen: true })).toEqual([]);
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
@@ -85,7 +87,7 @@ describe("undoing the charge of a grain debt", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
-  it("keeps the window open and says what to do first when the bill was already received", async () => {
+  it("keeps the window open and says what to do first when the bill is already settled", async () => {
     serveUndo(apiError(422, "title_has_settlements", "A conta já tem baixas. Estorne as baixas antes."));
     const table = await openHistory();
     await userEvent.click(within(table).getByRole("button", { name: UNDO }));
@@ -95,7 +97,9 @@ describe("undoing the charge of a grain debt", () => {
 
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent("A conta já tem baixas. Estorne as baixas antes.");
-    expect(alert).toHaveTextContent("com o comprovante da devolução do dinheiro");
+    expect(alert).toHaveTextContent(
+      "Estorne primeiro o que baixou a conta. Se houve dinheiro, com o comprovante da devolução.",
+    );
   });
 
   it("is not offered to a clerk", async () => {
@@ -103,14 +107,14 @@ describe("undoing the charge of a grain debt", () => {
     expect(within(clerk).queryByRole("button", { name: UNDO })).toBeNull();
   });
 
-  it("is not offered twice", async () => {
+  it("is not offered twice and shows the reason of the undo", async () => {
     serveHistory(() => [
       aHistoryEntry({
-        reversed: { at: "2026-12-20T10:00:00-03:00", by_name: "Dono 1", reason: null, reversal_movement_id: "m9" },
+        reversed: { at: "2026-12-20T10:00:00-03:00", by_name: "Dono 1", reason: REASON, reversal_movement_id: "m9" },
       }),
     ]);
     const table = await openHistory();
-    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("Estornado por Dono 1");
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent(`Estornado por Dono 1 em 20/12/2026: ${REASON}`);
     expect(within(table).queryByRole("button", { name: UNDO })).toBeNull();
   });
 

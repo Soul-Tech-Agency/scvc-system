@@ -30,13 +30,18 @@ use crate::enterprise::entities::movement::Movement;
 use crate::enterprise::value_objects::grain_debt_action_kind::GrainDebtActionKind;
 use crate::enterprise::value_objects::grain_debt_reason::FORGOTTEN_REASON;
 
+/// The table keeps only a waiver's reversal reason; a charge's is on its reversal movement.
 macro_rules! select_actions {
     () => {
         "SELECT a.id, a.kind, a.owner_id, a.product_id, a.harvest_id,
                 a.from_harvest_id, a.quantity, a.price_per_sack, a.due_on,
                 a.reference_board_price_id, a.reference_price_per_sack, a.reason,
                 a.movement_id, a.created_by, a.created_at, a.reversal_movement_id,
-                a.reversed_by, a.reversed_at, a.reversal_reason"
+                a.reversed_by, a.reversed_at,
+                COALESCE(a.reversal_reason,
+                         (SELECT r.reason FROM inventory.movements r
+                          WHERE r.id = a.reversal_movement_id
+                            AND r.company_id = a.company_id)) AS reversal_reason"
     };
 }
 
@@ -2212,6 +2217,47 @@ mod tests {
             panic!("unexpected {outcome:?}");
         };
         movement
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_history_shows_the_reason_of_an_undone_charge(pool: PgPool) {
+        let stock = stock(&pool).await;
+        let ana = Uuid::now_v7();
+        let charge = charged(&pool, &stock, ana).await;
+        let reversal = Movement::reversal(&charge, charge.occurred_at())
+            .unwrap()
+            .with_reason(Some("Preço digitado errado"))
+            .unwrap()
+            .reversing_as(Some(Uuid::now_v7()));
+        PgMovementRepository::with_open_months(pool.clone())
+            .register_reversal(
+                std::slice::from_ref(&reversal),
+                None,
+                &records,
+                &UndoAccounts::default(),
+            )
+            .await
+            .unwrap();
+        let repository = PgGrainDebtRepository::with_open_months(pool.clone());
+
+        let history = repository
+            .history(
+                stock.company_id,
+                &GrainDebtHistoryFilter::default(),
+                &PageRequest::new(None, None).unwrap(),
+            )
+            .await
+            .unwrap();
+        let found = repository
+            .find_action(stock.company_id, history.items[0].id())
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(history.items, std::slice::from_ref(&found));
+        let undone = found.reversal().unwrap();
+        assert_eq!(undone.movement_id, reversal.id());
+        assert_eq!(undone.reason.as_deref(), Some("Preço digitado errado"));
     }
 
     #[sqlx::test(migrations = false)]
