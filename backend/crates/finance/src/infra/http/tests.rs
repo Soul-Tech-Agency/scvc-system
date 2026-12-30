@@ -3085,6 +3085,12 @@ fn routes() -> Vec<Route> {
             None,
             Some("purchase:read"),
         ),
+        route(
+            Method::GET,
+            "/withholding-notices",
+            None,
+            Some("title:read"),
+        ),
         route(Method::GET, "/commissions", None, Some("commission:read")),
         route(
             Method::GET,
@@ -10251,4 +10257,82 @@ async fn a_whole_load_past_its_contract_answers_the_excess_and_is_saved_with_the
         .await;
     assert_eq!(saved["data"]["contract_id"], contract["id"]);
     assert_eq!(saved["data"]["allocations"][0]["over_contract"], true);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_note_still_to_come_is_shown_and_never_saved_by_this_release(pool: PgPool) {
+    let api = api(&pool).await;
+    api.stock.set(
+        api.company_id,
+        api.soybean,
+        Some(api.producer),
+        Some(api.harvest),
+        500 * SACK,
+    );
+    let body = json!({
+        "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
+        "quantity": 100 * SACK, "purchased_on": "2026-03-10"
+    });
+    let mut to_come = body.clone();
+    to_come["producer_note"] = json!("note_to_come");
+
+    let (status, refused) = api.owner(Method::POST, "/purchases", Some(to_come)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "producer_note");
+    assert_eq!(
+        api.ok(Method::GET, "/purchases", None).await["meta"]["total"],
+        0
+    );
+
+    let purchase = api.created("/purchases", body).await;
+    let uri = format!("/purchases/{}", id(&purchase));
+    let (status, refused) = api
+        .owner(
+            Method::PATCH,
+            &uri,
+            Some(json!({ "producer_note": "note_to_come" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["error"]["field"], "producer_note");
+    assert!(api.ok(Method::GET, &uri, None).await["data"]["producer_note"].is_null());
+
+    sqlx::query("UPDATE finance.purchases SET producer_note = 'note_to_come'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        api.ok(Method::GET, &uri, None).await["data"]["producer_note"],
+        "note_to_come"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_bell_answers_a_notice_the_next_release_writes_only_to_its_company(pool: PgPool) {
+    let api = api(&pool).await;
+    sqlx::query(
+        "INSERT INTO finance.withholding_notices
+           (id, company_id, kind, tax_name, reason, created_at, producer_id)
+         VALUES (gen_random_uuid(), $1, 'producer_stopped', 'Funrural',
+                 'Produtor paga na folha', now(), $2)",
+    )
+    .bind(api.company_id)
+    .bind(api.producer)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let told = api.ok(Method::GET, "/withholding-notices", None).await;
+
+    let notice = &told["data"][0];
+    assert_eq!(told["data"].as_array().unwrap().len(), 1);
+    assert_eq!(notice["kind"], "producer_stopped");
+    assert_eq!(notice["producer_id"], json!(api.producer));
+    assert_eq!(notice["producer_name"], "João da Silva");
+    assert_eq!(notice["reason"], "Produtor paga na folha");
+    let foreign = api
+        .another_company()
+        .ok(Method::GET, "/withholding-notices", None)
+        .await;
+    assert_eq!(foreign["data"], json!([]));
 }

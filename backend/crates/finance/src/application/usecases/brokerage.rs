@@ -1571,7 +1571,7 @@ mod basis_tests {
         let kit = Kit::new();
         let (mut book, delivery) = net_book(&kit);
 
-        book.undo(delivery.origin).unwrap();
+        book.undo(delivery.origin);
 
         assert_eq!(book.total(), 0);
     }

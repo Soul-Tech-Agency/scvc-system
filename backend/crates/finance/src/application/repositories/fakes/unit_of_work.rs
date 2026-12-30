@@ -1437,7 +1437,6 @@ impl UnitOfWork for FakeFinance {
             events,
             inbox,
             salary_month: _,
-            closed_months_confirmed: _,
             repeating_lines,
         } = changes;
         if let Some(change) = repeating_lines.and_then(|guard| guard.change) {

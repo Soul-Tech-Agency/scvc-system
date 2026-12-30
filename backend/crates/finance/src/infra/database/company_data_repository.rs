@@ -46,7 +46,7 @@ const PAYMENT_PAYROLL_KEPT: &str = "UPDATE finance.intercompany_payments pay SET
      WHERE pay.expense_company_id = $1 AND s.company_id = $1 AND s.id = pay.settlement_id
        AND pay.payroll IS FALSE";
 
-const PURGE_ORDER: [&str; 110] = [
+const PURGE_ORDER: [&str; 112] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -96,6 +96,7 @@ const PURGE_ORDER: [&str; 110] = [
     "DELETE FROM finance.bank_statements WHERE company_id = $1",
     "DELETE FROM finance.bank_statement_files WHERE company_id = $1",
     "DELETE FROM finance.account_close_settings WHERE company_id = $1",
+    "DELETE FROM finance.month_close_marks WHERE company_id = $1",
     "DELETE FROM finance.month_closes WHERE company_id = $1",
     "DELETE FROM finance.account_period_closes WHERE company_id = $1",
     "DELETE FROM finance.transaction_cards WHERE company_id = $1",
@@ -133,6 +134,7 @@ const PURGE_ORDER: [&str; 110] = [
      WHERE i.sale_id = s.id AND s.company_id = $1",
     "DELETE FROM finance.sale_allocations WHERE company_id = $1",
     "DELETE FROM finance.sales WHERE company_id = $1",
+    "DELETE FROM finance.withholding_notices WHERE company_id = $1",
     "DELETE FROM finance.purchases WHERE company_id = $1",
     "DELETE FROM finance.monthly_withholdings WHERE company_id = $1",
     "DELETE FROM finance.producer_withholdings WHERE company_id = $1",

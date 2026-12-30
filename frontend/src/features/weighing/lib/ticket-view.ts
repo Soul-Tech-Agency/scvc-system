@@ -55,6 +55,11 @@ const REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> = {
     short: "possível duplicado de outro ticket.",
     fix: null,
   },
+  period_closed: {
+    text: "O mês deste ticket está fechado no financeiro. Peça a um dono para reabrir o mês e relance o ticket.",
+    short: "o mês estava fechado no financeiro.",
+    fix: null,
+  },
 };
 
 const OWN_STOCK_REFUSAL: Omit<RejectionCause, "code"> = {
@@ -92,6 +97,8 @@ const UNKNOWN_REJECTION =
 const REVERSAL_REJECTIONS: Readonly<Record<string, string>> = {
   insufficient_stock:
     "O estoque já não tem a quantidade deste ticket. Por exemplo, o grão já foi vendido. Registre o que falta no estoque e tente de novo.",
+  period_closed:
+    "O mês deste lançamento está fechado no financeiro. Peça a um dono para reabrir o mês e tente de novo.",
   product_not_found: "O produto deste ticket não existe mais no estoque.",
   movement_not_found: "O estoque não achou o movimento deste ticket. Avise quem cuida do sistema.",
   title_has_settlements:

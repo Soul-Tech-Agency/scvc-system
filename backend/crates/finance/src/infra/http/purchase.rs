@@ -55,11 +55,12 @@ impl ContractPriceBody {
     }
 }
 
-/// Whether the purchase has the producer's note, issued or to be issued; without it nothing is withheld
+/// Whether the purchase has the producer's note, issued or to be issued; without it nothing is withheld. `note_to_come` is only answered, never accepted, in this release
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProducerNoteData {
     WithNote,
+    NoteToCome,
     WithoutNote,
 }
 
@@ -67,6 +68,7 @@ impl From<ProducerNote> for ProducerNoteData {
     fn from(note: ProducerNote) -> Self {
         match note {
             ProducerNote::WithNote => Self::WithNote,
+            ProducerNote::NoteToCome => Self::NoteToCome,
             ProducerNote::WithoutNote => Self::WithoutNote,
         }
     }
@@ -76,6 +78,7 @@ impl From<ProducerNoteData> for ProducerNote {
     fn from(note: ProducerNoteData) -> Self {
         match note {
             ProducerNoteData::WithNote => Self::WithNote,
+            ProducerNoteData::NoteToCome => Self::NoteToCome,
             ProducerNoteData::WithoutNote => Self::WithoutNote,
         }
     }

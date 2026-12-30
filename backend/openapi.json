@@ -78271,6 +78271,79 @@
         ]
       }
     },
+    "/withholding-notices": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_withholding_notices",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The changes of the last 7 days in what is withheld, at most the 100 newest: for an owner, the taxes taken off a purchase, the rates changed, and the taxes and producers no longer withheld, by somebody else, and the withholdings a note moved to another month; for any other member, only these. Not paged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithholdingNoticesBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `title:read`, an integration key, or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
     "/withholding-taxes": {
       "get": {
         "tags": [
@@ -104412,9 +104485,10 @@
       },
       "ProducerNoteData": {
         "type": "string",
-        "description": "Whether the purchase has the producer's note, issued or to be issued; without it nothing is withheld",
+        "description": "Whether the purchase has the producer's note, issued or to be issued; without it nothing is withheld. `note_to_come` is only answered, never accepted, in this release",
         "enum": [
           "with_note",
+          "note_to_come",
           "without_note"
         ]
       },
@@ -114766,7 +114840,8 @@
           "direction_change",
           "third_party_change",
           "date_other_harvest",
-          "harvest_unknown"
+          "harvest_unknown",
+          "month_closed"
         ]
       },
       "ScaleReviewSummaryBody": {
@@ -127036,6 +127111,127 @@
           "run": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "WithholdingNoticeData": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "purchase_id",
+          "producer_id",
+          "producer_name",
+          "tax_name",
+          "reason",
+          "previous_rate",
+          "rate",
+          "previous_month",
+          "month",
+          "changed_by_name",
+          "occurred_at"
+        ],
+        "properties": {
+          "changed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when a key or the system made the change"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`tax_removed`, `rate_changed`, `month_moved`, `tax_stopped` or `producer_stopped`",
+            "example": "month_moved"
+          },
+          "month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-10"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "previous_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`yyyy-MM`, only in `month_moved`",
+            "example": "2026-09"
+          },
+          "previous_rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only in `rate_changed`",
+            "example": "1.50"
+          },
+          "producer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only in `producer_stopped`"
+          },
+          "producer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "João da Silva"
+          },
+          "purchase_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only in `tax_removed` and `month_moved`"
+          },
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.63"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Personal field; null in `month_moved`",
+            "example": "Produtor isento por liminar"
+          },
+          "tax_name": {
+            "type": "string",
+            "description": "The tax, or the taxes separated by commas",
+            "example": "Funrural"
+          }
+        }
+      },
+      "WithholdingNoticesBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WithholdingNoticeData"
+            },
+            "description": "Newest first"
           }
         }
       },

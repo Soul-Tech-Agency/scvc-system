@@ -8,6 +8,7 @@ use super::corrupt;
 use crate::application::repositories::traits::withholding_tax_repository::{
     ProducerTax, WithholdingTaxFilter, WithholdingTaxRepository,
 };
+use crate::enterprise::entities::withholding_notice::WithholdingNotice;
 use crate::enterprise::entities::withholding_tax::{WithholdingTax, WithholdingTaxRecord};
 use crate::enterprise::value_objects::withholding_rate::WithholdingRate;
 
@@ -215,5 +216,14 @@ impl WithholdingTaxRepository for PgWithholdingTaxRepository {
             })
         })
         .collect()
+    }
+
+    async fn notices(
+        &self,
+        company_id: Uuid,
+        since: DateTime<Utc>,
+        only_moves: bool,
+    ) -> Result<Vec<WithholdingNotice>, RepositoryError> {
+        super::withholding_notices::notices_since(&self.pool, company_id, since, only_moves).await
     }
 }

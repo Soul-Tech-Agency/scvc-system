@@ -3,14 +3,16 @@ use shared_kernel::events::ActionPerformed;
 use sqlx::PgPool;
 
 use super::*;
+use crate::application::repositories::traits::company_data_repository::CompanyDataRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
-use crate::application::usecases::fixtures::date;
+use crate::application::usecases::fixtures::{date, inbox};
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::category::Category;
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::category_kind::CategoryKind;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
+use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use crate::infra::database::testing::migrate;
 use crate::infra::database::unit_of_work::PgUnitOfWork;
 
@@ -183,4 +185,58 @@ async fn the_record_reads_the_live_accounts_their_settings_and_the_closes_of_the
     let reopen = record.month_closes[0].reopen.as_ref().unwrap();
     assert_eq!(reopen.reason, "Nota de julho chegou atrasada.");
     assert_eq!(record.month_closes[0].cause, MonthCloseCause::LastAccount);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_mark_the_next_release_writes_is_read_back_and_leaves_only_with_the_company(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let (company_id, other) = (Uuid::now_v7(), Uuid::now_v7());
+    let mut closes = Vec::new();
+    for company in [company_id, other] {
+        let close = month_close(&pool, company, "2026-07-01").await;
+        closes.push(close);
+        sqlx::query(
+            "INSERT INTO finance.month_close_marks
+               (id, company_id, month_close_id, month, kind, invoice_id, invoice_number,
+                occurred_at)
+             VALUES ($1, $2, $3, '2026-07-01', 'sefaz_cancellation', $1, 12, now())",
+        )
+        .bind(Uuid::now_v7())
+        .bind(company)
+        .bind(close)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    let record = PgMonthCloseRepository::new(pool.clone())
+        .record(company_id, date("2026-07-01"))
+        .await
+        .unwrap();
+    let marks: Vec<_> = record
+        .live_marks()
+        .map(|mark| (mark.month_close_id, mark.month, mark.invoice_number))
+        .collect();
+    assert_eq!(marks, [(closes[0], date("2026-07-01"), Some(12))]);
+
+    let refused = sqlx::query("DELETE FROM finance.month_close_marks WHERE company_id = $1")
+        .bind(company_id)
+        .execute(&pool)
+        .await;
+    assert!(refused.is_err());
+    PgCompanyDataRepository::new(pool.clone())
+        .purge(
+            company_id,
+            &action(company_id),
+            &inbox("finance.CompanyPurged"),
+        )
+        .await
+        .unwrap();
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT company_id FROM finance.month_close_marks")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, [other]);
 }

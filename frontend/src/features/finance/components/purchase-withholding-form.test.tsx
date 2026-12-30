@@ -231,6 +231,16 @@ describe("PurchaseWithholdingPage", () => {
     await waitFor(() => expect(bodies).toEqual([{ producer_note: "with_note", withholding_tax_ids: [] }]));
   });
 
+  it("shows a note still to come as a yes and never sends it back", async () => {
+    const { bodies } = setup({ ...priced, withholdings: [], producer_note: "note_to_come" });
+    renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);
+    expect(await screen.findByRole("radio", { name: "Sim, tem nota" })).toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Funrural/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty("producer_note");
+  });
+
   it("turns a purchase into one without a note only after the confirmation, paying the gross", async () => {
     const { bodies } = setup({ ...priced, producer_note: "with_note" });
     renderPage(<PurchaseWithholdingPage id={PURCHASE_ID} />);

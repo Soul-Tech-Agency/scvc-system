@@ -2,6 +2,8 @@ import { formatMoney } from "@/lib/formatters";
 
 export type ProducerNote = "with_note" | "without_note";
 
+export type SavedProducerNote = ProducerNote | "note_to_come";
+
 export const PRODUCER_NOTE_CHOICES = ["here", "coming", "without"] as const;
 export type ProducerNoteChoice = (typeof PRODUCER_NOTE_CHOICES)[number];
 
@@ -22,12 +24,13 @@ export const PRODUCER_NOTE_TEXTS = {
   nothingToGuide: "Nada vai para a guia do governo.",
 };
 
-const PRODUCER_NOTE_LABELS: Record<ProducerNote, string> = {
+const PRODUCER_NOTE_LABELS: Record<SavedProducerNote, string> = {
   with_note: "Tem nota",
+  note_to_come: "A nota ainda vai chegar",
   without_note: "Não tem nota",
 };
 
-export function producerNoteLabel(note: ProducerNote | null | undefined): string {
+export function producerNoteLabel(note: SavedProducerNote | null | undefined): string {
   return note ? PRODUCER_NOTE_LABELS[note] : "Não informado";
 }
 

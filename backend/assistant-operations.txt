@@ -349,6 +349,7 @@ finance_withdrawal_list                    read       -        Listar retiradas
 finance_withdrawal_partner_contract_link   closed     -        -
 finance_withdrawal_partner_contract_unlink closed     soft     -
 finance_withdrawal_update                  write      -        Atualizar retirada
+finance_withholding_notices                closed     -        -
 finance_withholding_tax_get                read       -        Consultar imposto retido
 finance_withholding_tax_list               read       -        Listar impostos retidos
 finance_withholding_tax_register           write      -        Cadastrar imposto retido
