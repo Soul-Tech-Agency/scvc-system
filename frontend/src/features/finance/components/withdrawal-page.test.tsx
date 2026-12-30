@@ -255,7 +255,8 @@ describe("WithdrawalPage on a farm", () => {
       screen.getByText("Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver o movimento" })).toHaveAttribute("href", `/estoque/movimentos/${MOVEMENT_ID}`);
-    expect(document.body).not.toHaveTextContent(/taxa|cobra|conta a receber|contrato de sócio|R\$/i);
+    expect(screen.getByText("Além do saldo")).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/taxa|cobra|conta a receber|contrato de sócio|a comprar|R\$/i);
     expect(settings).not.toHaveBeenCalled();
     expect(await seriousAxeViolations()).toEqual([]);
 

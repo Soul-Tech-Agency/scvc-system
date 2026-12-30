@@ -52,6 +52,7 @@ Phone (360 px): the period and the situation inline; the other three filters ins
 - the description is "Quando o grão de outro dono sai do estoque da fazenda, a saída aparece aqui.", and the empty list says the same plus "Escolha um período maior para ver mais.";
 - no attention strip, no columns "Taxa" and "Valor", no sócio badges, no filter "Sócio"; `GET /finance/settings` and the count of the waiting ones are not asked;
 - the situation is **Registrada** (`success`, `CircleCheck`), **Cancelada** (`outline`, `Ban`) or **Desfeita**; the filter "Situação" has Todas and Canceladas;
+- a farm buys no grain: "{x} sc a comprar" is "{x} sc além do saldo", and the badge **Grão a comprar** is **Além do saldo**;
 - the row menu has only the links ("Ver retirada", "Ver conta a receber" when there is one, "Ver movimento", "Ver histórico").
 
 ## Components

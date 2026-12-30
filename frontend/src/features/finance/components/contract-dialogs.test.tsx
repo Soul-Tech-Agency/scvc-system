@@ -330,6 +330,51 @@ describe("CloseContractDialog charging the difference (CON-32)", () => {
     expect(success).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["typed another amount", "400000", { charge: { amount: 400_000, due_on: todayInBrasilia() } }],
+    ["didn't mark the charge", null, null],
+  ])("says there is already a charge when another person's stands and this one %s", async (_case, typed, sent) => {
+    const success = vi.spyOn(notify, "success");
+    const { dialog, onDone } = await openShort();
+    const bodies = serveClose(() => Response.json({ data: closedWith(450_000) }));
+    if (typed) {
+      await userEvent.click(option(dialog));
+      await retype(amountOf(dialog), typed);
+    }
+    await userEvent.click(await confirmOf(dialog));
+
+    await waitFor(() =>
+      expect(success).toHaveBeenCalledWith(
+        expect.stringMatching(/^Contrato encerrado\. Já há uma cobrança de R\$\s4\.500,00\.$/),
+      ),
+    );
+    expect(success).toHaveBeenCalledTimes(1);
+    expect(bodies).toEqual([sent]);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["is loading", () => new Promise<never>(() => undefined), "Carregando a lousa…"],
+    [
+      "can't be read",
+      async () => Response.json(errorBody("internal", "Erro."), { status: 500 }),
+      "Não foi possível ler a lousa. Digite o valor.",
+    ],
+  ])("says why no value is suggested while the lousa %s", async (_case, answer, text) => {
+    serveContract(() => short);
+    serveBoardPrices(() => []);
+    server.use(http.get("/board-prices", async ({ response }) => response.untyped(await answer())));
+    renderPage(<Harness target={short} onDone={vi.fn()} />);
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.click(option(dialog));
+
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+    expect(amountOf(dialog)).toHaveValue("");
+    expect(amountOf(dialog)).toHaveAccessibleDescription(expect.stringContaining(text));
+    await userEvent.type(amountOf(dialog), "10000");
+    expect(await confirmOf(dialog)).toBeEnabled();
+  });
+
   it("comes unmarked again, with nothing typed, each time it opens", async () => {
     const { dialog } = await openShort();
     await userEvent.click(option(dialog));

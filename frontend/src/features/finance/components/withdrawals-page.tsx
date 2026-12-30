@@ -59,8 +59,10 @@ function WaivedLine({ withdrawal }: { withdrawal: Withdrawal }) {
 }
 
 function GrainToBuyLine({ withdrawal }: { withdrawal: Withdrawal }) {
+  const isFarm = useActiveCompany()?.company.kind === "farm";
   if (grainToBuy(withdrawal) === 0) return null;
-  return <span className="block text-sm text-muted-foreground">{`${sacksText(withdrawal.uncovered_quantity)} a comprar`}</span>;
+  const text = `${sacksText(withdrawal.uncovered_quantity)} ${isFarm ? "além do saldo" : "a comprar"}`;
+  return <span className="block text-sm text-muted-foreground">{text}</span>;
 }
 
 function TitleCell({ withdrawal }: { withdrawal: Withdrawal }) {

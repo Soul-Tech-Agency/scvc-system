@@ -169,10 +169,16 @@ export const CHARGE_TEXTS = {
   dueOn: "Vencimento",
   advances: "Adiantamentos já pagos não são descontados aqui.",
   notCreated: "O contrato já estava encerrado e a cobrança não foi criada. Para cobrar, registre uma conta a receber.",
+  boardLoading: "Carregando a lousa…",
+  boardFailed: "Não foi possível ler a lousa. Digite o valor.",
 };
 
 export function chargeCreatedText(amount: number): string {
   return `Contrato encerrado. Cobrança de ${formatMoney(amount)} criada.`;
+}
+
+export function chargeExistsText(amount: number): string {
+  return `Contrato encerrado. Já há uma cobrança de ${formatMoney(amount)}.`;
 }
 
 type TypedCharge = { on: boolean; amount?: NumberFieldValue; dueOn: string };
@@ -296,6 +302,7 @@ export function CloseContractDialog({
   const offersCharge = canCharge && now !== null && kindOfContract(now.kind) === "purchase" && missing !== sacks(0);
   const board = useBoardPricesInEffectNow({ enabled: open && offersCharge && canSeeBoardPrice });
   const boardPrice = board.data?.data.find((entry) => entry.product_id === now?.product_id)?.price_per_sack;
+  const boardProblem = board.isLoading ? CHARGE_TEXTS.boardLoading : board.isError ? CHARGE_TEXTS.boardFailed : null;
   const suggestion = shortfallSuggestion(now?.missing ?? 0, now?.price_per_sack, boardPrice);
   const [typedCharge, setTypedCharge] = useState(newCharge);
   const [wasOpen, setWasOpen] = useState(open);
@@ -357,7 +364,7 @@ export function CloseContractDialog({
               account={
                 suggestion !== null && boardPrice !== undefined
                   ? `${missing} × (${formatMoney(boardPrice)} da lousa − ${formatMoney(now.price_per_sack ?? 0)} do contrato)`
-                  : null
+                  : boardProblem
               }
               amount={amount}
               amountProblem={chargeProblem("amount")}
@@ -371,17 +378,20 @@ export function CloseContractDialog({
       codes={["conflict", "contract_shortfall_unavailable", "invalid", PERIOD_CLOSED]}
       onConfirm={async () => {
         if (!target) return;
+        const sent = charging ? charge.data : undefined;
         let closed: Contract;
         try {
           if (asksDate && dueOn !== "") await update.mutateAsync({ brokerage: { due_on: dueOn } });
-          closed = await close.mutateAsync({ id: target.id, charge: charging ? charge.data : undefined });
+          closed = await close.mutateAsync({ id: target.id, charge: sent });
         } catch (error) {
           if (!isNotFound(error)) throw error;
           onGone();
           return;
         }
-        if (closed.shortfall) notify.success(chargeCreatedText(closed.shortfall.amount));
-        else if (charging) notify.error(CHARGE_TEXTS.notCreated);
+        const charged = closed.shortfall?.amount;
+        if (charged !== undefined) {
+          notify.success(charged === sent?.amount ? chargeCreatedText(charged) : chargeExistsText(charged));
+        } else if (charging) notify.error(CHARGE_TEXTS.notCreated);
         else notify.success(CONTRACT_DIALOG_TEXTS.closed);
         onDone();
       }}
