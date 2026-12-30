@@ -25,6 +25,14 @@ use crate::application::ports::member_directory::MemberDirectory;
 use crate::application::repositories::traits::area_repository::AreaRepository;
 use crate::enterprise::value_objects::people::not_a_member;
 
+fn not_an_active_area() -> UseCaseError {
+    DomainError::Invalid {
+        field: "area_id",
+        message: "Escolha uma área ativa.".to_string(),
+    }
+    .into()
+}
+
 async fn require_active_area(
     areas: &dyn AreaRepository,
     company_id: Uuid,
@@ -37,11 +45,7 @@ async fn require_active_area(
     if active {
         Ok(())
     } else {
-        Err(DomainError::Invalid {
-            field: "area_id",
-            message: "Escolha uma área ativa.".to_string(),
-        }
-        .into())
+        Err(not_an_active_area())
     }
 }
 

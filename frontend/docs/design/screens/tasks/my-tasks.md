@@ -55,14 +55,18 @@ Desktop (a clerk checking his own list, or a manager who is also a responsible):
 | Part | Content | API field |
 |---|---|---|
 | Title | the task's title as a link to `/tarefas/{id}`; up to 3 lines, then ellipsis (the full title is on the task page) | `title` |
-| Line 2 | "nº {número} · {área}{ · setor}" in `text-sm text-muted-foreground` | `number`, `area.name`, `sector.name` |
-| Badges | the situation with the days ("Atrasada · 2 dias", "Vence hoje", "Em dia"; nothing for a task without a deadline); "Alta" when the priority is Alta (Média and Baixa are not drawn on the card, to keep it quiet); "Em andamento" when the status is Em andamento ("A fazer" is the normal state and is not drawn). At most three | `situation`, `days_late`, `priority`, `status` |
+| Line 2 | "nº {número} · {área}{ · setor}" in `text-sm text-muted-foreground`; "Sem área" for a task without one | `number`, `area.name`, `sector.name` |
+| Badges | "Nova" (`info`, `Sparkles`) first, until the person opens the task; the situation with the days ("Atrasada · 2 dias", "Vence hoje", "Em dia"; nothing for a task without a deadline); "Alta" when the priority is Alta (Média and Baixa are not drawn on the card, to keep it quiet); "Em andamento" when the status is Em andamento ("A fazer" is the normal state and is not drawn). At most four | `is_new`, `situation`, `days_late`, `priority`, `status` |
 | Deadline | "Prazo 15/10/2026" or "Sem prazo" (`text-sm`) | `deadline` |
 | Action | one full-width `outline` button, 44 px: **Iniciar** when A fazer, **Concluir** when Em andamento | `status` |
 
 Concluding straight from A fazer is possible (the API allows it); it is on the task page ("Concluir"), not on the card, so the card offers one next step and no choice. The person who knows the task is done opens it.
 
 Plural: "1 dia", "2 dias". Dates `dd/MM/yyyy`. A removed member in "Quem pediu" is not shown on the card.
+
+## The notice (#147, S4)
+
+On top of the page, the attention strip (6.16) with one line per count above 0: "{n} tarefa nova para você", "{n} tarefa sua vence hoje", "{n} tarefa sua está atrasada" (plurals in `task-with-quotes.md`). Its title, "Tarefas que precisam de você", is the one of `tasks.md` (**proposal**). It has no buttons: the tasks are below. It loads and fails on its own; when it can't be read, nothing is drawn. No sound.
 
 ## Actions
 
@@ -71,7 +75,8 @@ Plural: "1 dia", "2 dias". Dates `dd/MM/yyyy`. A removed member in "Quem pediu" 
 | Open the screen | reads the person's open tasks | `GET /tasks/mine?per_page=100` (`tasks_task_list_mine`) → `{ data: [Task], meta }` in the order above; the pager shows only past 100 |
 | Iniciar | `simple` confirm, then the call | `POST /tasks/{id}/status` `{ status: "in_progress" }`; dialogs in `task-status-dialogs.md` |
 | Concluir | the dialog with "Concluída em" | `POST /tasks/{id}/status` `{ status: "done" }` (and `concluded_on` when changed) |
-| Open a task | goes to `/tarefas/{id}` | none |
+| Notice | read on opening, every minute, when the window gets focus and after each change | `GET /tasks/mine/notice` (`tasks_task_notice`) |
+| Open a task | goes to `/tarefas/{id}`, which marks it as seen (`task.md`) | none |
 | Registrar tarefa (`task:create`) | goes to `/tarefas/nova`; an `outline` button under the title | none |
 
 The list is read again when the window gets focus (the person comes back from the task page or from WhatsApp), and after each change. A card that was changed shows its new state at once: an Iniciar becomes "Em andamento" with "Concluir"; a Concluir leaves the list and the counts in the headings drop.

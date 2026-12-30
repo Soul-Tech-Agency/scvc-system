@@ -153,6 +153,28 @@ pub async fn require_current(
     Ok(())
 }
 
+/// The employees (partner ids) among `people` who have no login today.
+pub async fn without_login(
+    lookups: &Lookups,
+    company_id: Uuid,
+    people: &[PersonRef],
+    today: NaiveDate,
+) -> Result<Vec<Uuid>, UseCaseError> {
+    let mut partner_ids: Vec<Uuid> = people.iter().filter_map(|p| p.partner_id()).collect();
+    if !partner_ids.is_empty() {
+        let employees = lookups
+            .employees
+            .people(company_id, &partner_ids, today)
+            .await?;
+        partner_ids.retain(|id| {
+            employees
+                .get(id)
+                .is_none_or(|person| person.user_id.is_none())
+        });
+    }
+    Ok(partner_ids)
+}
+
 pub async fn me(
     lookups: &Lookups,
     actor: &Actor,

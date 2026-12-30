@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::events::{ActionPerformed, InboxEntry};
-use shared_kernel::{Page, PageRequest, RepositoryError};
+use shared_kernel::{CallerKind, Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::area_repository::AreaRepository;
@@ -16,7 +16,9 @@ use crate::application::repositories::traits::observation_repository::{
     ObservationFilter, ObservationRepository, RecordKind,
 };
 use crate::application::repositories::traits::sector_repository::{SectorFilter, SectorRepository};
-use crate::application::repositories::traits::task_repository::{TaskFilter, TaskRepository};
+use crate::application::repositories::traits::task_repository::{
+    TaskFilter, TaskNotice, TaskRepository,
+};
 use crate::application::repositories::traits::task_step_repository::TaskStepRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::enterprise::entities::area::Area;
@@ -33,8 +35,17 @@ use crate::enterprise::value_objects::record_of::RecordOf;
 use crate::enterprise::value_objects::task_origin::TaskOrigin;
 use crate::enterprise::value_objects::task_status::TaskStatus;
 
+/// A responsible given to a task through `commit`; one added by a fixture has none.
+struct Assignment {
+    task_id: Uuid,
+    person: PersonRef,
+    by: Option<Uuid>,
+    seen: bool,
+}
+
 #[derive(Default)]
 pub struct FakeStore {
+    assignments: Mutex<Vec<Assignment>>,
     areas: Mutex<Vec<Area>>,
     sectors: Mutex<Vec<Sector>>,
     tasks: Mutex<Vec<Task>>,
@@ -144,6 +155,82 @@ impl FakeStore {
         self.actions.lock().unwrap().clone()
     }
 
+    fn assign(&self, task: &Task, people: &[PersonRef], by: Option<Uuid>, without_login: &[Uuid]) {
+        self.assignments.lock().unwrap().extend(
+            people
+                .iter()
+                .filter(|person| {
+                    person
+                        .partner_id()
+                        .is_none_or(|id| !without_login.contains(&id))
+                })
+                .map(|person| Assignment {
+                    task_id: task.id(),
+                    person: *person,
+                    by,
+                    seen: false,
+                }),
+        );
+    }
+
+    fn reassign(
+        &self,
+        task: &Task,
+        by: Option<Uuid>,
+        linked: &[(Uuid, Uuid)],
+        without_login: &[Uuid],
+    ) {
+        let now = |person: PersonRef| match person {
+            PersonRef::Member(id) if !task.responsibles().contains(&person) => linked
+                .iter()
+                .find(|(user_id, _)| *user_id == id)
+                .map_or(person, |(_, partner_id)| PersonRef::Employee(*partner_id)),
+            _ => person,
+        };
+        let stored: Vec<PersonRef> = self
+            .task(task.id())
+            .iter()
+            .flat_map(|task| task.responsibles().iter().copied().map(now))
+            .collect();
+        self.assignments.lock().unwrap().retain_mut(|assignment| {
+            if assignment.task_id != task.id() {
+                return true;
+            }
+            assignment.person = now(assignment.person);
+            task.responsibles().contains(&assignment.person)
+        });
+        let added: Vec<PersonRef> = task
+            .responsibles()
+            .iter()
+            .filter(|person| !stored.contains(person))
+            .copied()
+            .collect();
+        self.assign(task, &added, by, without_login);
+    }
+
+    fn unseen_by(&self, me: &Me) -> HashSet<Uuid> {
+        self.assignments
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|assignment| {
+                !assignment.seen && assignment.by != Some(me.user_id) && me.is(assignment.person)
+            })
+            .map(|assignment| assignment.task_id)
+            .collect()
+    }
+
+    fn open_tasks_of(&self, company_id: Uuid, me: &Me) -> Vec<Task> {
+        self.tasks()
+            .into_iter()
+            .filter(|task| {
+                task.company_id() == company_id
+                    && task.status().is_open()
+                    && task.is_responsible(me)
+            })
+            .collect()
+    }
+
     fn area_name(&self, id: Uuid) -> String {
         self.area(id)
             .map(|area| area.name().to_lowercase())
@@ -157,7 +244,7 @@ impl FakeStore {
                 .record_of()
                 .task_id()
                 .and_then(|task_id| self.task(task_id))
-                .map(|task| task.area_id()),
+                .and_then(|task| task.area_id()),
         }
     }
 
@@ -339,10 +426,21 @@ impl UnitOfWork for FakeStore {
                 *last
             };
             let (task, action) = new.numbered(number);
+            let by = match action.actor {
+                CallerKind::User(user_id) => Some(user_id),
+                _ => None,
+            };
+            self.assign(&task, task.responsibles(), by, &changes.without_login);
             self.tasks.lock().unwrap().push(task);
             actions.push(action);
         }
         for mut task in changes.tasks {
+            self.reassign(
+                &task,
+                changes.assigned_by,
+                &changes.linked,
+                &changes.without_login,
+            );
             task.bump_version();
             upsert(
                 &mut self.tasks.lock().unwrap(),
@@ -510,7 +608,8 @@ fn matches_task(task: &Task, filter: &TaskFilter) -> bool {
         && filter.situation.is_none_or(|situation| {
             task.reading(filter.today).map(|reading| reading.situation) == Some(situation)
         })
-        && filter.area_id.is_none_or(|id| task.area_id() == id)
+        && filter.area_id.is_none_or(|id| task.area_id() == Some(id))
+        && (!filter.without_area || task.area_id().is_none())
         && filter
             .sector_id
             .is_none_or(|id| task.sector_id() == Some(id))
@@ -577,15 +676,7 @@ impl TaskRepository for FakeStore {
         me: &Me,
         page: &PageRequest,
     ) -> Result<Page<Task>, RepositoryError> {
-        let mut tasks: Vec<Task> = self
-            .tasks()
-            .into_iter()
-            .filter(|task| {
-                task.company_id() == company_id
-                    && task.status().is_open()
-                    && task.is_responsible(me)
-            })
-            .collect();
+        let mut tasks = self.open_tasks_of(company_id, me);
         tasks.sort_by_key(|task| {
             (
                 task.deadline().is_none(),
@@ -642,6 +733,61 @@ impl TaskRepository for FakeStore {
                     && matches!(task.origin(), TaskOrigin::Observation(id) if observation_ids.contains(&id))
             })
             .collect())
+    }
+
+    async fn notice(
+        &self,
+        company_id: Uuid,
+        me: &Me,
+        today: NaiveDate,
+    ) -> Result<TaskNotice, RepositoryError> {
+        let unseen = self.unseen_by(me);
+        let mut notice = TaskNotice::default();
+        for task in self.open_tasks_of(company_id, me) {
+            let new = unseen.contains(&task.id());
+            let due_today = task.deadline() == Some(today);
+            let overdue = task.deadline().is_some_and(|deadline| deadline < today);
+            notice.new += i64::from(new);
+            notice.due_today += i64::from(due_today);
+            notice.overdue += i64::from(overdue);
+            notice.total += i64::from(new || due_today || overdue);
+        }
+        Ok(notice)
+    }
+
+    async fn new_among(
+        &self,
+        company_id: Uuid,
+        me: &Me,
+        ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        let unseen = self.unseen_by(me);
+        Ok(self
+            .open_tasks_of(company_id, me)
+            .iter()
+            .map(Task::id)
+            .filter(|id| ids.contains(id) && unseen.contains(id))
+            .collect())
+    }
+
+    async fn mark_seen(
+        &self,
+        company_id: Uuid,
+        id: Uuid,
+        me: &Me,
+        action: ActionPerformed,
+    ) -> Result<(), RepositoryError> {
+        let his = TaskRepository::find(self, company_id, id).await?.is_some()
+            && self.unseen_by(me).contains(&id);
+        if his {
+            for assignment in self.assignments.lock().unwrap().iter_mut() {
+                if assignment.task_id == id && me.is(assignment.person) {
+                    assignment.seen = true;
+                }
+            }
+            self.actions.lock().unwrap().push(action);
+        }
+        Ok(())
     }
 }
 
@@ -1028,7 +1174,7 @@ mod tests {
             title_text: "Fixar a escada",
             description: None,
             notes: None,
-            area_id: Uuid::now_v7(),
+            area_id: Some(Uuid::now_v7()),
             sector_id: None,
             requester_id: world.ana,
             rules: &RESPONSIBLES,
