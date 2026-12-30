@@ -208,8 +208,6 @@ mod competence_tests;
 #[cfg(test)]
 mod contract_attachment_tests;
 #[cfg(test)]
-mod encontro_tests;
-#[cfg(test)]
 mod contract_buyer_tests;
 #[cfg(test)]
 mod contract_by_value_migration_tests;
@@ -227,6 +225,8 @@ mod dashboard_queries_tests;
 mod document_explain_tests;
 #[cfg(test)]
 pub(crate) mod document_tests;
+#[cfg(test)]
+mod encontro_tests;
 #[cfg(test)]
 mod expense_report_tests;
 #[cfg(test)]
