@@ -418,6 +418,9 @@ async fn a_payment_is_never_after_today_and_its_reversal_keeps_the_reason_in_bot
         state.settlements[0].reversal_reason(),
         Some("Pago pela conta errada.")
     );
+    assert!(state.transactions.iter().any(|entry| {
+        entry.is_removed() && entry.reversal_reason() == Some("Pago pela conta errada.")
+    }));
     let copies: Vec<_> = state
         .actions
         .iter()
@@ -919,6 +922,14 @@ async fn either_side_states_that_no_money_moved_and_both_audits_tell_it() {
         let state = kit.store.state();
         assert!(state.intercompany_payments[0].is_reversed());
         assert!(state.settlements[0].is_removed() && state.settlements[0].no_money_moved());
+        let told =
+            "Digitado por engano, nenhum dinheiro saiu nem entrou: Digitei na compra errada.";
+        assert!(
+            state
+                .transactions
+                .iter()
+                .any(|entry| entry.is_removed() && entry.reversal_reason() == Some(told))
+        );
         let copies: Vec<_> = state
             .actions
             .iter()

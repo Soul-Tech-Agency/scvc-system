@@ -19,6 +19,7 @@ use crate::application::usecases::refund_proof::{
 use crate::application::usecases::reversal::retire_undone;
 use crate::application::usecases::sharing::{SHARED_ACCOUNT_USE, Sharing, both_companies};
 use crate::enterprise::entities::intercompany_payment::PaymentSide;
+use crate::enterprise::entities::settlement::told_reversal;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 pub struct RemoveIntercompanyPaymentRequest {
@@ -184,7 +185,7 @@ impl RemoveIntercompanyPaymentUseCase {
         if self.no_money_moved {
             settlement.state_no_money_moved();
         }
-        transaction.remove();
+        transaction.reverse(Some(told_reversal(reason.clone(), self.no_money_moved)));
         payable.remove();
         receivable.remove();
         payment.reverse(user_id, Utc::now());

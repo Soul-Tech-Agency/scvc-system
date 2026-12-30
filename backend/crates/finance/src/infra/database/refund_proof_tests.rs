@@ -645,6 +645,13 @@ async fn a_payment_between_two_companies_is_reversed_with_the_proof(pool: PgPool
     docs.attach(refund(&settlement), pdf("devolucao")).await;
     reverse(farm).await.unwrap();
     assert!(!is_live(&docs, &settlement).await);
+    let files = export_company(&pool, farm).await.unwrap();
+    let entries = files
+        .iter()
+        .find(|entry| entry.path() == "financeiro/lancamentos.csv")
+        .unwrap();
+    let text = String::from_utf8(entries.bytes().to_vec()).unwrap();
+    assert!(text.contains(REASON), "{text}");
 }
 
 #[sqlx::test(migrations = false)]
