@@ -221,6 +221,7 @@ macro_rules! filter_tickets {
                   AND k.stock_rejection IS NOT DISTINCT FROM 'period_closed') = $32)
             AND ($33::boolean IS NULL OR (t.direction = 'inbound'
                   AND t.single_discount_approved_at IS NULL
+                  AND (t.warns_single_discount OR t.warns_no_discount)
                   AND CASE (SELECT count(*) FROM weighing.ticket_discounts d
                             WHERE d.ticket_id = t.id AND d.weight_grams > 0)
                         WHEN 1 THEN t.warns_single_discount

@@ -5,7 +5,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::repost::reposted;
-use super::{AliasReaders, TicketAliasMap};
+use super::{AliasReaders, TicketAliasMap, stock_json};
 use crate::application::repositories::traits::ticket_repository::TicketRepository;
 use crate::application::usecases::require_system;
 use crate::enterprise::entities::ticket::Ticket;
@@ -49,7 +49,6 @@ impl RepostSurplusTicketsUseCase {
                 .await?
                 .filter(|ticket| {
                     ticket.stock().status() == StockStatus::Rejected
-                        && !ticket.stock().without_harvest()
                         && matches!(
                             ticket.stock().rejection(),
                             Some("insufficient_stock" | "period_closed")
@@ -73,7 +72,14 @@ impl RepostSurplusTicketsUseCase {
         .await?;
         let reposts = tickets
             .into_iter()
-            .map(|ticket| reposted(actor, ticket, Some(request.harvest_id), &aliases))
+            .map(|mut ticket| {
+                // The closing counted these loads, so a "Sem safra" chosen after it gives way.
+                let before = stock_json(&ticket);
+                ticket.forget_without_harvest();
+                let mut repost = reposted(actor, ticket, Some(request.harvest_id), &aliases)?;
+                repost.action.before = Some(before);
+                Ok::<_, UseCaseError>(repost)
+            })
             .collect::<Result<Vec<_>, _>>()?;
 
         let applied = self
@@ -183,7 +189,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn leaves_a_ticket_chosen_without_harvest_as_it_is() {
+    async fn a_choice_made_after_the_closing_counted_the_load_gives_way_to_it() {
         let world = World::new().linked();
         let chosen = ticket(&world, "1", StockStatus::Rejected).await;
         world.store.update_ticket(chosen.id(), |ticket| {
@@ -204,11 +210,17 @@ mod tests {
             .unwrap()
             .data;
 
-        assert!(reposted.is_empty());
+        assert_eq!(reposted.len(), 1);
         let stored = world.store.ticket(chosen.id()).unwrap();
-        assert!(stored.stock().without_harvest());
-        assert_eq!(stored.stock().status(), StockStatus::Rejected);
-        assert!(world.store.published::<TicketStockRequested>().is_empty());
+        assert!(!stored.stock().without_harvest());
+        assert_eq!(stored.stock().status(), StockStatus::Requested);
+        let requested = world.store.published::<TicketStockRequested>();
+        assert_eq!(requested.len(), 1);
+        assert_eq!(requested[0].harvest_id, Some(world.harvest));
+        assert!(!requested[0].without_harvest);
+        let action = &world.store.actions()[0];
+        assert_eq!(action.before.as_ref().unwrap()["without_harvest"], true);
+        assert_eq!(action.after.as_ref().unwrap()["without_harvest"], false);
     }
 
     #[tokio::test]

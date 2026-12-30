@@ -72,6 +72,21 @@ User, 2026-12-30 (replaces Q-6 and Q-16 (manual)): an inbound manual ticket take
 - **Kilograms,** as the scale app works them out (`map_discounts`, `desktop/scale-app/crates/source-bj/src/mapping.rs`): each percentage is taken from the net weight, never from what another discount left. The final weight is rounded once, to the gram, half away from zero. Each discount is rounded to the gram, and the largest one (the first in the order above, when equal) takes the gram left over. 30.000 kg with 4% and 1% ends in 28.500 kg.
 - **Storage:** each kind is a `discount_aliases` row of the manual scale, with the kind's code and name and its mark, created with the first ticket that uses it and shared by every later one. So `drying` and the drying and cleaning fee count a manual ticket's Umidade as they count a scale's code marked moisture. The scale's alias routes never list these rows, and nobody unmarks them.
 - **Measured value:** never asked, always `null`. A service contract billed per moisture point has no point to read on a manual ticket.
+- **After going back to a version before these discounts:** it reads the tickets, but a weight or direction corrected through it keeps the old kilograms, so the final weight is wrong. To notice it once the newer version is back, this read-only query lists the tickets whose kilograms don't match their percentages; expected none:
+
+  ```sql
+  SELECT t.company_id, t.id, m.number
+  FROM weighing.tickets t
+  JOIN weighing.manual_tickets m ON m.ticket_id = t.id
+  JOIN weighing.ticket_discounts d ON d.ticket_id = t.id
+  WHERE t.deleted_at IS NULL
+  GROUP BY t.id, m.number
+  HAVING t.direction = 'outbound'
+      OR abs(t.discount_weight_grams
+             - (t.gross_weight_kg - t.tare_weight_kg) * 10 * sum(d.discount_percentage)) > 1;
+  ```
+
+  A person fixes each one in "Corrigir": any change to a weight or a percentage works all the kilograms out again (undo the posting first if it is in the stock).
 - The screen shows the same kilograms while the person types (`frontend/src/features/weighing/lib/manual-discounts.ts`, the same cases in both tests); the API's are the ones stored.
 
 ## Correcting (`UpdateTicketUseCase`, `PATCH /tickets/{id}`)
