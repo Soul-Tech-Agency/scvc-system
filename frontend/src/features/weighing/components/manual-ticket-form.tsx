@@ -841,6 +841,9 @@ function ManualTicketForm() {
           <div className="grid gap-4 md:grid-cols-2">
             <WeighingPair form={form} which="second" />
           </div>
+          <p role="status" className="sr-only">
+            {overlapWarning}
+          </p>
           <MoreData
             form={form}
             fields={moreFields}

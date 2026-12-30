@@ -562,9 +562,13 @@ describe("ManualTicketPage", () => {
       await userEvent.clear(date);
       await userEvent.type(date, "01122026");
       expect(moreData()).toHaveAttribute("aria-expanded", "false");
+      const regions = screen.getAllByRole("status");
+      const isSaid = () => regions.some((region) => region.textContent?.includes("Esta data cai em mais de uma safra de soja."));
+      expect(isSaid()).toBe(false);
       await userEvent.clear(date);
       await userEvent.type(date, "14122026");
       expect(moreData()).toHaveAttribute("aria-expanded", "true");
+      expect(isSaid()).toBe(true);
       expect(date).toHaveFocus();
     });
 
