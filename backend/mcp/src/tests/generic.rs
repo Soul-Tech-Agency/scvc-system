@@ -1124,9 +1124,6 @@ fn the_full_scope_reaches_no_assistant_protocol_operation_and_no_purge() {
                 "{id} is reachable by full"
             );
         }
-        if id == "party_company_cancel_purge" {
-            continue;
-        }
         assert!(
             !id.ends_with("_purge")
                 && !id.contains("_purge_")
@@ -1680,20 +1677,17 @@ async fn a_list_only_removal_shows_the_listed_record() {
 }
 
 #[tokio::test]
-async fn cancelling_a_purge_names_the_company_and_the_date() {
-    let (server, _) = full().await;
+async fn a_scheduled_company_purge_is_not_cancelled_by_the_assistant() {
+    let (server, ledger) = full().await;
     let (error, answer) = preview(
         &server,
         FULL,
         json!([{ "operation_id": "party_company_cancel_purge" }]),
     )
     .await;
-    assert!(!error, "{answer}");
-    let lines = answer["items"][0]["lines"].to_string();
-    assert!(
-        lines.contains("Fazenda Boa") && lines.contains("2026-10-29"),
-        "{lines}"
-    );
+    assert!(error, "{answer}");
+    assert!(answer.as_str().unwrap().contains("Operação não disponível"));
+    assert!(ledger.lock().unwrap().previews.is_empty());
 }
 
 #[tokio::test]

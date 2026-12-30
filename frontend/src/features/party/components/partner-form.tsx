@@ -519,6 +519,7 @@ function PartnerForm({
       if (isFirstAnswerLost(error)) answerLost.current = true;
       if (!isLostAnswer(error)) confirmed.current = null;
       if (outcome.refusedAfterLeaving(error)) return;
+      setRegistered(null);
       if (
         source &&
         isApiError(error) &&

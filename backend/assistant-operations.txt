@@ -463,7 +463,7 @@ monitoring_camera_register                 closed     -        Cadastrar câmera
 monitoring_camera_remove                   closed     soft     Remover câmera
 monitoring_camera_rotate_key               closed     -        Gerar nova chave da câmera
 monitoring_camera_update                   closed     -        Atualizar câmera
-party_company_cancel_purge                 write      -        Cancelar pedido de exclusão da empresa
+party_company_cancel_purge                 closed     -        -
 party_company_cancel_purge_removed         closed     -        -
 party_company_get                          read       -        Consultar empresa
 party_company_link_list                    read       -        Listar vínculos entre empresas

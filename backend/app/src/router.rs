@@ -8873,7 +8873,10 @@ mod tests {
                 StatusCode::FORBIDDEN,
                 "{id} {method} {path} {answer}"
             );
-            if id.ends_with("_purge") && !id.starts_with("fiscal_") {
+            if id.ends_with("_purge")
+                && !id.starts_with("fiscal_")
+                && id != "party_company_cancel_purge"
+            {
                 assert_eq!(
                     answer["error"]["message"],
                     "O assistente não apaga nada de forma definitiva. Para excluir de vez, faça pelo sistema.",

@@ -122,7 +122,6 @@ inventory_movement_reverse movement:create
 inventory_product_register product:create
 inventory_product_remove product:delete
 inventory_product_update product:update
-party_company_cancel_purge owner
 party_company_link_register usecase
 party_company_link_remove owner
 party_company_remove owner
