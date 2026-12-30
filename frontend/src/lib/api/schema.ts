@@ -37853,7 +37853,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
+        /** @description `{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateDiscountAliasBody"];

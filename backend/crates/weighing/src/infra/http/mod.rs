@@ -2839,6 +2839,49 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn a_moisture_mark_counts_only_for_the_tickets_received_after_the_change(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let (status, first) = api.send(&scale["id"], api.ticket()).await;
+        assert_eq!(status, StatusCode::CREATED, "{first}");
+        api.link(&first).await;
+        let uri = format!(
+            "/discount-aliases/{}",
+            first["data"]["discounts"][0]["alias_id"].as_str().unwrap()
+        );
+        let mut received: Vec<Uuid> = vec![first["data"]["id"].as_str().unwrap().parse().unwrap()];
+        for (external_id, moisture) in [("9002", true), ("9003", false), ("9004", true)] {
+            let (status, marked) = api
+                .owner(Method::PATCH, &uri, Some(json!({ "moisture": moisture })))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{marked}");
+            let ticket = send_ticket(&api, &scale, external_id).await;
+            received.push(ticket.parse().unwrap());
+        }
+
+        let company_id = api.world.company_id;
+        let service = crate::find_service_tickets(&pool, company_id, &received)
+            .await
+            .unwrap();
+        let measured: Vec<usize> = received
+            .iter()
+            .map(|id| {
+                let ticket = service.iter().find(|ticket| ticket.id == *id).unwrap();
+                ticket.moisture_values.len()
+            })
+            .collect();
+        let day = "2026-10-13".parse().unwrap();
+        let totals = crate::find_inbound_totals(&pool, company_id, day, day)
+            .await
+            .unwrap();
+
+        assert_eq!(measured, [0, 1, 0, 1]);
+        assert_eq!(totals.len(), 1);
+        assert_eq!(totals[0].final_kg, 4 * 17_460);
+        assert_eq!(totals[0].final_kg_with_moisture, 2 * 17_460);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn only_owners_purge_a_scale_whatever_permissions_a_user_or_a_key_holds(pool: PgPool) {
         let api = api(&pool).await;
         let seed = seeded(&api).await;
