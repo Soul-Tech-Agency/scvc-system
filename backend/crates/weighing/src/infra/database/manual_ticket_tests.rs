@@ -727,17 +727,29 @@ async fn an_own_stock_exit_refused_for_lack_of_stock_is_part_of_the_surplus_and_
     .execute(&pool)
     .await
     .unwrap();
+    let find = || {
+        find_refused_own_stock_exits(
+            &pool,
+            pg.company_id(),
+            std::slice::from_ref(&pg.world.soybean),
+            pg.world.harvest,
+            at("2026-10-01T00:00:00-03:00"),
+            at("2026-10-31T00:00:00-03:00"),
+        )
+    };
+    let without_harvest = async |chosen: bool| {
+        sqlx::query("UPDATE weighing.ticket_stock SET without_harvest = $2 WHERE ticket_id = $1")
+            .bind(ticket.id())
+            .bind(chosen)
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
 
-    let refused = find_refused_own_stock_exits(
-        &pool,
-        pg.company_id(),
-        &[pg.world.soybean],
-        pg.world.harvest,
-        at("2026-10-01T00:00:00-03:00"),
-        at("2026-10-31T00:00:00-03:00"),
-    )
-    .await
-    .unwrap();
+    without_harvest(true).await;
+    assert!(find().await.unwrap().is_empty());
+    without_harvest(false).await;
+    let refused = find().await.unwrap();
     assert_eq!(refused.len(), 1);
     assert_eq!(refused[0].id, ticket.id());
     assert_eq!(refused[0].customer_id, Some(pg.world.joao));

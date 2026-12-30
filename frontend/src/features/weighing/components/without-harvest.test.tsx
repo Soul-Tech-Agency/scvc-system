@@ -72,6 +72,58 @@ describe("tickets left without a harvest", () => {
     await waitFor(() => expect(screen.getByRole("region", { name: "Tickets marcados" })).toHaveFocus());
   });
 
+  it("keeps the title while the list reloads after saving", async () => {
+    let saved = false;
+    serveTickets(() => [saved ? { ...waiting, without_harvest: true } : waiting]);
+    server.use(
+      http.post("/tickets/without-harvest", ({ response }) => {
+        saved = true;
+        return response(200).json({
+          data: [{ ticket_id: "t1", scale_code: "48211", ok: true, code: null, message: null }],
+        });
+      }),
+    );
+    renderPage(<TicketsPage />);
+
+    await mark("48211");
+    await userEvent.click(screen.getByRole("button", { name: LEAVE_WITHOUT_HARVEST }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Deixar 1 ticket sem safra?" });
+    const texts = new Set<string | null>();
+    const observer = new MutationObserver(() => texts.add(dialog.textContent));
+    observer.observe(dialog, { subtree: true, childList: true, characterData: true });
+    await userEvent.click(within(dialog).getByRole("button", { name: LEAVE_WITHOUT_HARVEST }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    observer.disconnect();
+    expect(await screen.findByText("Sem safra")).toBeInTheDocument();
+    expect(texts.size).toBeGreaterThan(0);
+    expect([...texts].filter((text) => !text?.includes("Deixar 1 ticket sem safra?"))).toEqual([]);
+  });
+
+  it("names each ticket the batch did not confirm", async () => {
+    serveTickets(() => [waiting, rejected]);
+    const message = "Algo deu errado antes de confirmar este ticket. Confira na lista e tente novamente.";
+    server.use(
+      http.post("/tickets/without-harvest", ({ response }) =>
+        response(200).json({
+          data: [
+            { ticket_id: "t1", scale_code: "48211", ok: true, code: null, message: null },
+            { ticket_id: "t2", scale_code: null, ok: false, code: "internal", message },
+          ],
+        }),
+      ),
+    );
+    renderPage(<TicketsPage />);
+
+    await mark("48211");
+    await mark("48212");
+    await userEvent.click(screen.getByRole("button", { name: LEAVE_WITHOUT_HARVEST }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Deixar 2 tickets sem safra?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: LEAVE_WITHOUT_HARVEST }));
+
+    expect(await screen.findByText(`48212: ${message}`)).toBeInTheDocument();
+  });
+
   it("undoes the choice of the tickets that have it", async () => {
     serveTickets(() => [waiting, without]);
     const bodies: unknown[] = [];

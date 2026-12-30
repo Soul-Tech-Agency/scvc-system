@@ -49,6 +49,7 @@ impl RepostSurplusTicketsUseCase {
                 .await?
                 .filter(|ticket| {
                     ticket.stock().status() == StockStatus::Rejected
+                        && !ticket.stock().without_harvest()
                         && matches!(
                             ticket.stock().rejection(),
                             Some("insufficient_stock" | "period_closed")
@@ -179,6 +180,35 @@ mod tests {
                     && action.before.as_ref().unwrap()["stock_status"] == "rejected"
                     && action.after.as_ref().unwrap()["stock_status"] == "requested")
         );
+    }
+
+    #[tokio::test]
+    async fn leaves_a_ticket_chosen_without_harvest_as_it_is() {
+        let world = World::new().linked();
+        let chosen = ticket(&world, "1", StockStatus::Rejected).await;
+        world.store.update_ticket(chosen.id(), |ticket| {
+            ticket.choose_without_harvest(true).unwrap();
+        });
+        world.store.forget_writes();
+
+        let reposted = usecase(&world)
+            .handle(
+                &system(world.company_id),
+                request(
+                    &world,
+                    vec![chosen.id()],
+                    inbox("weighing.HarvestSurplusRecorded"),
+                ),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        assert!(reposted.is_empty());
+        let stored = world.store.ticket(chosen.id()).unwrap();
+        assert!(stored.stock().without_harvest());
+        assert_eq!(stored.stock().status(), StockStatus::Rejected);
+        assert!(world.store.published::<TicketStockRequested>().is_empty());
     }
 
     #[tokio::test]

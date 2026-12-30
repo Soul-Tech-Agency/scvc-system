@@ -79062,7 +79062,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description One result per ticket, in the order sent. A ticket with `ok` false was not changed: `ticket_in_stock`, `ticket_removed_at_scale`, `manual_ticket_harvest_closed`, `conflict` or `not_found` */
+            /** @description One result per ticket, in the order sent. A ticket with `ok` false was not changed: `ticket_in_stock`, `ticket_removed_at_scale`, `manual_ticket_harvest_closed`, `conflict` or `not_found`; `internal`: not confirmed, an error stopped the batch */
             200: {
                 headers: {
                     [name: string]: unknown;

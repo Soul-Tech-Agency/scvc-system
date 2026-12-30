@@ -17,7 +17,10 @@ use super::list::{ListTicketsRequest, ListTicketsUseCase};
 use super::redo::{
     PairScaleRedosRequest, PairScaleRedosUseCase, RejectScaleRedoRequest, RejectScaleRedoUseCase,
 };
-use super::register::{RegisterTicketRequest, RegisterTicketResponse, RegisterTicketUseCase};
+use super::register::{
+    ImportedParticipantRequest, RegisterTicketRequest, RegisterTicketResponse,
+    RegisterTicketUseCase,
+};
 use super::resolve_scale_changes::{ResolveScaleChangesRequest, ResolveScaleChangesUseCase};
 use super::scale_review_summary::{ScaleReviewSummaryRequest, ScaleReviewSummaryUseCase};
 use super::set_scale_removal_reason::{SetScaleRemovalReasonRequest, SetScaleRemovalReasonUseCase};
@@ -399,6 +402,44 @@ async fn driver_and_plate_are_applied_at_once_and_only_the_weight_waits() {
     let change = stored.pending_scale_change().unwrap();
     assert_eq!(change.changes().len(), 1);
     assert_eq!(change.changes()[0].field, "gross_weight_kg");
+}
+
+#[tokio::test]
+async fn only_plate_driver_and_carrier_changed_on_a_posted_ticket_enter_without_a_person() {
+    let bench = Bench::new();
+    bench.posted().await;
+
+    let updated = bench
+        .send(bench.version("e-2", |request| {
+            request.tractor_plate = Some("XYZ9A88".to_string());
+            request.participants[1].external_id = "8".to_string();
+            request.participants.push(ImportedParticipantRequest {
+                partner_type: "carrier".to_string(),
+                external_id: "9".to_string(),
+                name: "Transportadora Exemplo".to_string(),
+            });
+        }))
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(updated.stock().status(), StockStatus::Posted);
+    assert!(updated.pending_scale_change().is_none());
+    assert_eq!(updated.tractor_plate().unwrap().as_str(), "XYZ9A88");
+    assert_eq!(
+        updated
+            .participant(shared_kernel::value_objects::PartnerType::Carrier)
+            .unwrap()
+            .name(),
+        Some("Transportadora Exemplo")
+    );
+    assert!(
+        bench
+            .world
+            .store
+            .published::<TicketStockReversalRequested>()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
