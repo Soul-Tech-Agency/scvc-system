@@ -1023,6 +1023,20 @@ pub async fn price(
     Ok(books)
 }
 
+/// A delivery whose net changed must not keep a commission that was taken on the net.
+pub async fn refuse_on_net_change(
+    repositories: &Repositories,
+    company_id: Uuid,
+    origin: CommissionOrigin,
+) -> Result<(), UseCaseError> {
+    for book in books_of_deliveries(repositories, company_id, &[origin]).await? {
+        if book.live_index(origin).is_some() {
+            book.refuse_on_net()?;
+        }
+    }
+    Ok(())
+}
+
 /// Undoes the commissions of deliveries, under any of the origins each may have. With a cause (a
 /// sale's) they are reversed; without one (a purchase's) they are canceled, or reverted when paid.
 pub async fn undo(
@@ -1126,6 +1140,11 @@ pub async fn change_brokerage(
                 .brokerages
                 .of_contract(contract.company_id(), contract.id())
                 .await?;
+            if matches!(terms.rate, CommissionRate::Percentage(_))
+                && earlier.iter().any(Brokerage::on_net)
+            {
+                return Err(rule("brokerage_on_net_unavailable", ON_NET_UNAVAILABLE));
+            }
             if earlier.is_empty() {
                 for delivery in
                     uncovered_deliveries(repositories, contract, book.brokerage.id()).await?
@@ -1174,6 +1193,9 @@ pub async fn change_brokerage(
     }
     if terms.rate.is_fixed() && input.rate.is_none() {
         return Err(missing_rate().into());
+    }
+    if matches!(terms.rate, CommissionRate::Percentage(_)) {
+        book.refuse_on_net()?;
     }
     book.end();
     let mut next = Book::start(contract, terms);
@@ -1239,8 +1261,109 @@ mod tests {
     use super::*;
     use crate::application::usecases::fixtures::Kit;
     use crate::enterprise::entities::brokerage::BrokerageRecord;
+    use crate::enterprise::entities::title::TitleDraft;
     use crate::enterprise::value_objects::payment_modality::PaymentModality;
     use crate::enterprise::value_objects::pricing::Pricing;
+
+    fn seed_on_net(kit: &Kit, contract: &Contract, ended: bool) -> Brokerage {
+        let rate = CommissionRate::Percentage(100);
+        let brokerage = kit.brokerage(contract, rate, Some("2026-06-30"));
+        let on_net = Brokerage::restore(BrokerageRecord {
+            id: brokerage.id(),
+            company_id: brokerage.company_id(),
+            contract_id: brokerage.contract_id(),
+            broker_id: brokerage.broker_id(),
+            rate,
+            due_on: brokerage.due_on(),
+            ended_at: ended.then(|| "2026-03-02T12:00:00Z".parse().unwrap()),
+            created_at: brokerage.created_at(),
+            on_net: true,
+        });
+        kit.store.seed(|state| state.brokerages[0] = on_net.clone());
+        on_net
+    }
+
+    fn purchase_contract(kit: &Kit) -> Contract {
+        kit.contract(
+            ContractKind::Purchase,
+            2_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        )
+    }
+
+    async fn refused_change(kit: &Kit, contract: &Contract, input: BrokerageInput) {
+        let result = change_brokerage(
+            &kit.repositories,
+            &kit.ports,
+            &kit.owner(),
+            contract,
+            &BrokeragePatch::Set(input),
+        )
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(shared_kernel::DomainError::Rule {
+                code: "brokerage_on_net_unavailable",
+                ..
+            }))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_paid_brokerage_on_the_net_is_not_replaced_by_one_on_the_gross() {
+        let kit = Kit::new();
+        let contract = purchase_contract(&kit);
+        let brokerage = seed_on_net(&kit, &contract, false);
+        let payable = Title::new(TitleDraft {
+            company_id: kit.company_id,
+            kind: TitleKind::Payable,
+            partner_id: Some(kit.broker),
+            description: "Comissão de corretagem",
+            category_id: kit.expense().id(),
+            origin: TitleOrigin::Brokerage(brokerage.id()),
+            installments: vec![InstallmentDraft {
+                due_on: "2026-06-30".parse().unwrap(),
+                amount: 5_000,
+            }],
+        })
+        .unwrap();
+        kit.pay(&payable, 1_000);
+
+        refused_change(
+            &kit,
+            &contract,
+            BrokerageInput {
+                broker_id: Some(kit.buyer),
+                ..BrokerageInput::default()
+            },
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn an_ended_brokerage_on_the_net_is_not_followed_by_one_on_the_gross() {
+        let kit = Kit::new();
+        let contract = purchase_contract(&kit);
+        seed_on_net(&kit, &contract, true);
+
+        refused_change(
+            &kit,
+            &contract,
+            BrokerageInput {
+                broker_id: Some(kit.broker),
+                rate: Some(RateInput {
+                    kind: "percentage".to_string(),
+                    value: Some(RateValueInput::Text("0.50".to_string())),
+                }),
+                ..BrokerageInput::default()
+            },
+        )
+        .await;
+    }
 
     #[test]
     fn a_percentage_on_the_net_is_refused_instead_of_computed_on_the_gross() {

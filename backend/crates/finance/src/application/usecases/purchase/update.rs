@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::{ContractInput, SpotPriceInput, label_ids, purchase_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    books_json, brokers, earn, purchase_delivery, settle_books, write_books,
+    books_json, brokers, earn, purchase_delivery, refuse_on_net_change, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
     check_net_total, price_purchase, purchase_title, title_of,
@@ -24,6 +24,7 @@ use crate::enterprise::entities::purchase::Purchase;
 use crate::enterprise::entities::title::{InstallmentDraft, Title};
 use crate::enterprise::value_objects::calendar::today;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::competence::{Competence, Resolved};
 use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
@@ -204,6 +205,18 @@ impl UpdatePurchaseUseCase {
             };
             (title, deltas)
         };
+
+        if stored.value().is_some()
+            && (stored.value(), stored.withheld_value())
+                != (purchase.value(), purchase.withheld_value())
+        {
+            refuse_on_net_change(
+                &self.repositories,
+                actor.company_id(),
+                CommissionOrigin::Purchase(purchase.id()),
+            )
+            .await?;
+        }
 
         if purchase != stored || title.is_some() {
             let months = month_changes(
@@ -652,6 +665,66 @@ mod tests {
                 amount,
             },
         ])
+    }
+
+    #[tokio::test]
+    async fn the_taxes_of_a_purchase_with_a_commission_on_the_net_do_not_change() {
+        use crate::enterprise::entities::brokerage::{Brokerage, BrokerageRecord};
+        use crate::enterprise::entities::commission::{Commission, Delivery};
+        use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+        use crate::enterprise::value_objects::contract_kind::ContractKind;
+
+        let kit = withholding_kit();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        let purchase = registered(&kit, "2026-03-10", Some(vec![]), None).await;
+        let contract = kit.contract(
+            ContractKind::Purchase,
+            2_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        let rate = CommissionRate::Percentage(100);
+        let brokerage = kit.brokerage(&contract, rate, None);
+        let on_net = Brokerage::restore(BrokerageRecord {
+            id: brokerage.id(),
+            company_id: brokerage.company_id(),
+            contract_id: brokerage.contract_id(),
+            broker_id: brokerage.broker_id(),
+            rate,
+            due_on: None,
+            ended_at: None,
+            created_at: brokerage.created_at(),
+            on_net: true,
+        });
+        let commission = Commission::on_delivery(
+            &on_net,
+            &Delivery {
+                origin: CommissionOrigin::Purchase(purchase.id()),
+                date: purchase.purchased_on(),
+                quantity: purchase.quantity(),
+                gross: purchase.value(),
+                alternate: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        kit.store.seed(|state| {
+            state.brokerages[0] = on_net;
+            state.commissions.push(commission);
+        });
+
+        let result = update(&kit, taxes(&purchase, vec![funrural.id()])).await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "brokerage_on_net_unavailable",
+                ..
+            }))
+        ));
     }
 
     #[tokio::test]
