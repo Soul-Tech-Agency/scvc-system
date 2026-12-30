@@ -158,7 +158,7 @@ impl World {
     }
 
     /// A purchase of the company, straight in finance's table.
-    async fn purchase(&self) -> Uuid {
+    pub(super) async fn purchase(&self) -> Uuid {
         let id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO finance.purchases

@@ -6,7 +6,7 @@
 
 - An ordinary **manual** title (`origin = manual`, editable and removable as any other) with `fiscal_invoice_id` naming the note. No `TitleOrigin` variant is added.
 - `Title::name_fiscal_invoice(invoice_id)` sets it: only on a manual title (`invalid`, field `fiscal_invoice_id`), and never to another note. Only this usecase sets it; `update` keeps it.
-- Kind: `Payable` when the company is the note's recipient, `Receivable` when it is the issuer. Partner: the company's partner with the note's counterpart document (`FiscalNoteReader`). Installments: the duplicatas sorted by due date, numbered 1..n, with their amounts. Description: the one sent, or "NF-e {número} – {parceiro}".
+- Kind: `Payable` when the company is the note's recipient, `Receivable` when it is the issuer. An entry note (`tpNF` 0) is its issuer's purchase and makes no title, whether the company issued it (the grain it bought) or a customer did (what the company sold); the direction is never inverted. Partner: the company's partner with the note's counterpart document (`FiscalNoteReader`). Installments: the duplicatas sorted by due date, numbered 1..n, with their amounts. Description: the one sent, or "NF-e {número} – {parceiro}".
 - One live title per note and company: `UNIQUE (company_id, fiscal_invoice_id) WHERE fiscal_invoice_id IS NOT NULL AND deleted_at IS NULL` (`titles_fiscal_invoice_key`). A removed title frees the note and keeps its `fiscal_invoice_id` as history.
 - "Sem nota fiscal" is false for a title whose note is active in `finance.fiscal_notes` (see `docs/documents.md`).
 
@@ -14,23 +14,33 @@
 
 | Usecase | Who | What |
 |---|---|---|
-| `TitleDraftFromFiscalNoteUseCase` (`GET /fiscal-notes/{invoice_id}/title-draft`) | owner, or both `title:create` and `invoice:read` (user decision 3a) | a pure read: `kind`, `partner { id, name }` or `null` with `partner_missing: true`, `installments [ { number, due_on, amount } ]`, `total`, `note_total`, `description` (the default), `note_mark` (`verified`, `signature_not_verified`, or `without_xml`: the mark shown next to the installments, L6), `warnings { total_differs, past_due: { count } \| null }`, `existing_title` (`{ id, kind, description }`, `{ hidden: true }` without `title:read` or for a payroll title without `payroll:read`, or `null`), and `draft_sha256` |
-| `CreateTitleFromFiscalNoteUseCase` (`POST /titles/from-fiscal-note` `{ invoice_id, category_id, description?, draft_sha256 }`) | the same | 201 `{ created: true, data: title }`; a note with a live title answers **200** `{ created: false, data }` with that title (`data` is `null` when the caller may not see it, as above), never a second one |
+| `TitleDraftFromFiscalNoteUseCase` (`GET /fiscal-notes/{invoice_id}/title-draft`) | owner, or both `title:create` and `invoice:read` (user decision 3a) | a pure read: `kind`, `partner { id, name }` or `null` with `partner_missing: true`, `installments [ { number, due_on, amount } ]`, `total`, `note_total`, `description` (the default), `note_mark` (`verified`, `signature_not_verified`, or `without_xml`: the mark shown next to the installments, L6), `warnings { total_differs, past_due: { count } \| null, registered, from_producer, file_unread }` (see What the draft warns about), `existing_title` (`{ id, kind, description }`, `{ hidden: true }` without `title:read` or for a payroll title without `payroll:read`, or `null`), and `draft_sha256` |
+| `CreateTitleFromFiscalNoteUseCase` (`POST /titles/from-fiscal-note` `{ invoice_id, category_id, description?, draft_sha256, confirm_duplicate? }`) | the same | 201 `{ created: true, data: title }`; a note with a live title answers **200** `{ created: false, data }` with that title (`data` is `null` when the caller may not see it, as above), never a second one |
 
 `draft_sha256` is the SHA-256 (hex) of what the title is made of: the note's id, the kind, the partner, the note's total, its mark, and each installment's number, due date, and amount. The existing title, the warnings, and the description are left out, so a second confirm with the same hash answers the existing title.
+
+### What the draft warns about
+
+A warning never stops the draft. Besides the sum and the due dates:
+
+- `registered`: what the same partner already has for exactly the note's total or the installments' sum (net of what was withheld), up to 30 days before or after the note's date (`SAME_BILL_DAYS`): a purchase, sale, input purchase, freight, or an account typed by hand, each `{ kind, id, label, date, amount }`, from `find_matching_operations` (at most 20 per amount, the closest first). One that already has another note is listed too. An account has no `id` nor `label` without `title:read`, and a payroll one is left out without `payroll:read`.
+- `from_producer`: a payable whose partner has the type `producer`. The title comes out without the Funrural, which only a purchase withholds.
+- `file_unread`: the kept XML is gone, altered, or unreadable, so nothing says whether this is an entry note.
+
+`registered` and `file_unread` also stop the create until `confirm_duplicate: true` (step 6). A purchase registered after the title isn't compared with it; linking the note to that purchase is refused by fiscal (`invoice_has_title`).
 
 ### The create, in order
 
 1. The permission check.
-1a. Before the lock, the reads it does not need (CR-L2: the locked transaction never waits for a second pool connection on them): the category, and the partner the note names now (exists, and its name when no description is sent). Nothing is refused here; the results are used in step 6. The note itself is read again under the lock.
+1a. Before the lock, the reads it does not need (CR-L2: the locked transaction never waits for a second pool connection on them): the category, the note with the partner it names now (exists, and its name when no description is sent), its direction from the kept XML (file storage, so never under the lock), and, without `confirm_duplicate`, what may be the same bill. Nothing is refused here; the results are used in steps 5 and 6. The note itself is read again under the lock.
 2. A transaction holding `pg_advisory_xact_lock(hashtextextended('nfe-title:' || invoice_id, 0))`, the lock fiscal's `PATCH /invoices/{id}` takes before reading finance (`title_by_fiscal_invoice`) and linking. Neither side reads the other until the first commits: a note linked at the same time refuses the title, and a title made at the same time refuses the link (fiscal's `invoice_has_title`).
 3. The note, read through `FiscalNoteReader` under the lock: unknown, of another company, or removed answers 404 `not_found`.
 4. A live title of the note, read under the lock: answered with `created: false`.
-5. The refusals, in this order (all 422 but the hash): `invoice_linked_to_title` "Esta nota já está ligada a uma conta." (the note's operation is a manual title); `invoice_operation_has_title` "Esta nota está ligada a uma compra/venda/frete que já gera a conta." (any other operation: a purchase, sale, input purchase, or freight); `fiscal_note_without_duplicatas` "A nota não tem duplicatas para criar a conta."; `partner_missing` "Cadastre o parceiro da nota antes de criar a conta."; 409 `fiscal_note_draft_changed` "A nota mudou desde a prévia. Confira as parcelas e confirme de novo." when the hash differs, or when the note's partner is not the one read in step 1a (the note changed in between).
-6. The category (404 `not_found`; `category_kind_mismatch` as for any title), the partner (404), and the title's own rules, from step 1a's reads. Then the warning of a bill that looks repeated (409 `possible_duplicate_title`, `titles-and-settlements.md`, Routes), also read in step 1a; `confirm_duplicate: true` saves anyway.
+5. The refusals, in this order (all 422 but the hash): `invoice_linked_to_title` "Esta nota já está ligada a uma conta." (the note's operation is a manual title); `invoice_operation_has_title` "Esta nota está ligada a uma compra/venda/frete que já gera a conta." (any other operation: a purchase, sale, input purchase, or freight); `fiscal_note_without_duplicatas` "A nota não tem duplicatas para criar a conta."; `fiscal_note_is_entry`, "Esta é uma nota de entrada da própria empresa. Registre a compra do grão em vez de criar uma conta por aqui." or, issued by the other side, "Esta nota é da compra que o cliente fez de você. Registre a venda em vez de criar uma conta por aqui."; `partner_missing` "Cadastre o parceiro da nota antes de criar a conta."; 409 `fiscal_note_draft_changed` "A nota mudou desde a prévia. Confira as parcelas e confirme de novo." when the hash differs, or when the note, its kept XML included (`xml_sha256`), is not the one read in step 1a (it changed in between).
+6. The category (404 `not_found`; `category_kind_mismatch` as for any title), the partner (404), and the title's own rules, from step 1a's reads. Then the first of these 409, also read in step 1a; `confirm_duplicate: true` saves anyway: a live title that looks the same (`possible_duplicate_title` with `duplicates`, `titles-and-settlements.md`, Routes); something in `registered` (`possible_duplicate_title` without `duplicates`, "Este parceiro já tem um registro com este valor, perto da data da nota. Confira antes de salvar."); the kept XML that can't be read (`fiscal_note_unread`, "O arquivo guardado desta nota não pode mais ser lido. Confira se ela não é uma nota de entrada antes de salvar.").
 7. The title, its installments, and the audit in the locked transaction. A `23505` on `titles_fiscal_invoice_key` (a race past step 4) rolls back and answers the winner's title with `created: false`.
 
-Money (SEC-L1): fiscal keeps each `vDup` as read (any positive i64). The draft and the confirm both sum the duplicatas in i128 and refuse a total past i64 with `invalid` on `installments` ("A soma das duplicatas da nota passa do valor máximo aceito."), and refuse a duplicata above the money cap with `invalid` on `installments`, right after `fiscal_note_without_duplicatas` and before `partner_missing`.
+Money (SEC-L1): fiscal keeps each `vDup` as read (any positive i64). The draft and the confirm both sum the duplicatas in i128 and refuse a total past i64 with `invalid` on `installments` ("A soma das duplicatas da nota passa do valor máximo aceito."), and refuse a duplicata above the money cap with `invalid` on `installments`, right after `fiscal_note_without_duplicatas` and before `fiscal_note_is_entry`.
 
 The draft refuses the same way as step 5 except for `partner_missing` (it shows the partner as missing) and the hash.
 
@@ -42,7 +52,7 @@ The payroll rules of `docs/documents.md` apply to the title as to any other; a p
 
 ## Ports and queries
 
-- `FiscalNoteReader::note_for_title(company_id, invoice_id)` (see `docs/integration.md`).
+- `FiscalNoteReader::note_for_title(company_id, invoice_id)` and `direction(company_id, invoice_id)` (see `docs/integration.md`).
 - `find_title_by_fiscal_invoice`, `find_matching_operations`, and `find_operation_ids` with `OperationKind::Title`, for fiscal (see `docs/integration.md`).
 
 ## Table

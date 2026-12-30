@@ -3,11 +3,16 @@
 //! `finance::fiscal_note_titles_router` was never merged, so both routes answered 404.
 #![allow(clippy::unwrap_used)]
 
+use shared_kernel::nfe::{AccessKey, check_digit};
+
 use super::fix_invoice_detail_matching::{World, access_key, note_xml_of};
 use super::qa_78_s1a::{Person, person};
 use super::*;
 
 const CREATE: &str = "/titles/from-fiscal-note";
+const COMPANY_CNPJ: &str = "11222333000181";
+const SUPPLIER_CNPJ: &str = "45723174000110";
+const DUPLICATAS: &str = "<cobr><dup><nDup>001</nDup><dVenc>2026-11-15</dVenc><vDup>5000.00</vDup></dup><dup><nDup>002</nDup><dVenc>2026-12-15</dVenc><vDup>5000.00</vDup></dup></cobr>";
 const ANA: [&str; 4] = [
     "Ana",
     "ana@example.com",
@@ -28,12 +33,28 @@ fn draft_of(note: &str) -> String {
 /// Imports the supplier's note of R$ 10.000,00, in two duplicatas of R$ 5.000,00.
 async fn import(world: &World) -> String {
     let key = access_key(81);
-    let xml = note_xml_of(
-        &key,
-        "10000.00",
-        "<cobr><dup><nDup>001</nDup><dVenc>2026-11-15</dVenc><vDup>5000.00</vDup></dup><dup><nDup>002</nDup><dVenc>2026-12-15</dVenc><vDup>5000.00</vDup></dup></cobr>",
-    );
+    let xml = note_xml_of(&key, "10000.00", DUPLICATAS);
     world.import(&key, &xml).await
+}
+
+/// Imports the same note as an entry (`tpNF` 0) that `issuer` issued for what it bought from
+/// `seller`.
+async fn import_entry(world: &World, issuer: &str, seller: &str) -> String {
+    let body = format!("412610{issuer}55001{:09}1{:08}", 82, 82);
+    let digit = check_digit(body.as_bytes());
+    let key = AccessKey::new(&format!("{body}{digit}")).unwrap();
+    let xml = String::from_utf8(note_xml_of(&key, "10000.00", DUPLICATAS))
+        .unwrap()
+        .replace("<tpNF>1</tpNF>", "<tpNF>0</tpNF>")
+        .replace(
+            &format!("<emit><CNPJ>{SUPPLIER_CNPJ}"),
+            &format!("<emit><CNPJ>{issuer}"),
+        )
+        .replace(
+            &format!("<dest><CNPJ>{COMPANY_CNPJ}"),
+            &format!("<dest><CNPJ>{seller}"),
+        );
+    world.import(&key, xml.as_bytes()).await
 }
 
 async fn start(pool: PgPool) -> (World, String) {
@@ -131,6 +152,9 @@ async fn the_preview_shows_the_account_the_duplicatas_would_make(pool: PgPool) {
     assert_eq!(draft["description"], "NF-e 81 – Agropecuária São João");
     assert_eq!(draft["note_mark"], "signature_not_verified");
     assert_eq!(draft["warnings"]["total_differs"], false);
+    assert_eq!(draft["warnings"]["registered"], json!([]));
+    assert_eq!(draft["warnings"]["from_producer"], false);
+    assert_eq!(draft["warnings"]["file_unread"], false);
     assert!(draft["existing_title"].is_null(), "{draft}");
 }
 
@@ -319,4 +343,174 @@ async fn the_history_names_the_member_who_made_the_account_from_the_note(pool: P
     assert_eq!(record["actor_id"], ana.id.to_string());
     assert_eq!(record["actor_name"], "Ana");
     assert_eq!(record["after"]["fiscal_invoice_id"], note.as_str());
+}
+
+async fn link_to_purchase(world: &World, note: &str) -> (StatusCode, Value) {
+    let purchase = world.purchase().await;
+    world
+        .call(
+            "PATCH",
+            &format!("/invoices/{note}"),
+            Some(json!({ "operation": "purchase", "operation_id": purchase })),
+        )
+        .await
+}
+
+#[sqlx::test]
+async fn a_note_with_its_account_cannot_be_linked_to_a_purchase(pool: PgPool) {
+    let (world, note) = start(pool).await;
+    let confirmation = confirmation(&world, &note).await;
+    let (status, created) = world.call("POST", CREATE, Some(confirmation)).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+
+    let (status, body) = link_to_purchase(&world, &note).await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "invoice_has_title");
+}
+
+#[sqlx::test]
+async fn a_note_linked_to_a_purchase_makes_no_account(pool: PgPool) {
+    let (world, note) = start(pool).await;
+    let confirmation = confirmation(&world, &note).await;
+    let (status, linked) = link_to_purchase(&world, &note).await;
+    assert_eq!(status, StatusCode::OK, "{linked}");
+
+    let (previewed, draft) = world.call("GET", &draft_of(&note), None).await;
+    let (status, body) = world.call("POST", CREATE, Some(confirmation)).await;
+
+    assert_eq!(previewed, StatusCode::UNPROCESSABLE_ENTITY, "{draft}");
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["code"], "invoice_operation_has_title");
+}
+
+#[sqlx::test]
+async fn the_closed_month_of_the_note_refuses_the_account_with_open_due_months(pool: PgPool) {
+    let (world, note) = start(pool).await;
+    let confirmation = confirmation(&world, &note).await;
+    sqlx::query(
+        "INSERT INTO finance.month_closes (id, company_id, month, closed_by, closed_at, close_cause)
+         VALUES (gen_random_uuid(), $1, DATE '2026-10-01', gen_random_uuid(), now(), 'manual')",
+    )
+    .bind(world.company_id())
+    .execute(&world.api.pool)
+    .await
+    .unwrap();
+
+    let (_, body) = world.call("POST", CREATE, Some(confirmation)).await;
+
+    assert_eq!(body["error"]["code"], "period_closed", "{body}");
+}
+
+#[sqlx::test]
+async fn an_entry_note_makes_no_account_whoever_issued_it(pool: PgPool) {
+    let world = World::start(pool).await;
+    world.supplier().await;
+    let category = qa_category(&world.api, &world.token, &world.company, "Energia").await;
+    for (issuer, seller, message) in [
+        (
+            COMPANY_CNPJ,
+            SUPPLIER_CNPJ,
+            "Esta é uma nota de entrada da própria empresa. Registre a compra do grão em vez de criar uma conta por aqui.",
+        ),
+        (
+            SUPPLIER_CNPJ,
+            COMPANY_CNPJ,
+            "Esta nota é da compra que o cliente fez de você. Registre a venda em vez de criar uma conta por aqui.",
+        ),
+    ] {
+        let note = import_entry(&world, issuer, seller).await;
+        let confirmation = json!({
+            "invoice_id": note,
+            "category_id": category,
+            "draft_sha256": "x",
+            "confirm_duplicate": true
+        });
+
+        for (method, path, body) in [
+            ("GET", draft_of(&note), None),
+            ("POST", CREATE.to_string(), Some(confirmation)),
+        ] {
+            let (status, answer) = world.call(method, &path, body).await;
+
+            assert_eq!(
+                status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{method} {answer}"
+            );
+            assert_eq!(answer["error"]["code"], "fiscal_note_is_entry", "{method}");
+            assert_eq!(answer["error"]["message"], message, "{method}");
+        }
+    }
+
+    let (_, titles) = world.call("GET", "/titles", None).await;
+    assert_eq!(titles["meta"]["total"], 0, "{titles}");
+}
+
+#[sqlx::test]
+async fn a_purchase_with_the_notes_amount_waits_for_the_confirmation(pool: PgPool) {
+    let (world, note) = start(pool).await;
+    let mut confirmation = confirmation(&world, &note).await;
+    let (_, draft) = world.call("GET", &draft_of(&note), None).await;
+    let supplier = draft["data"]["partner"]["id"].as_str().unwrap();
+    let purchase = world.purchase().await;
+    sqlx::query("UPDATE finance.purchases SET producer_id = $2 WHERE id = $1")
+        .bind(purchase)
+        .bind(supplier.parse::<Uuid>().unwrap())
+        .execute(&world.api.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.purchase_items (purchase_id, line, quantity, price_per_sack, value)
+         VALUES ($1, 1, 1000, 60000, 1000000)",
+    )
+    .bind(purchase)
+    .execute(&world.api.pool)
+    .await
+    .unwrap();
+
+    let (_, draft) = world.call("GET", &draft_of(&note), None).await;
+    let (refused, body) = world.call("POST", CREATE, Some(confirmation.clone())).await;
+    confirmation["confirm_duplicate"] = json!(true);
+    let (status, created) = world.call("POST", CREATE, Some(confirmation)).await;
+
+    assert_eq!(
+        draft["data"]["warnings"]["registered"],
+        json!([{
+            "kind": "purchase",
+            "id": purchase,
+            "label": "Compra de 01/10/2026",
+            "date": "2026-10-01",
+            "amount": 1_000_000
+        }]),
+        "{draft}"
+    );
+    assert_eq!(refused, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "possible_duplicate_title");
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+}
+
+#[sqlx::test]
+async fn a_note_whose_kept_file_is_gone_waits_for_the_confirmation(pool: PgPool) {
+    let (world, note) = start(pool).await;
+    let mut confirmation = confirmation(&world, &note).await;
+    let key: String = sqlx::query_scalar(
+        "SELECT storage_key FROM fiscal.invoice_files
+         WHERE invoice_id = $1 AND kind = 'received_xml'",
+    )
+    .bind(note.parse::<Uuid>().unwrap())
+    .fetch_one(&world.api.pool)
+    .await
+    .unwrap();
+    world.api.file_storage.delete(&key).await.unwrap();
+
+    let (_, draft) = world.call("GET", &draft_of(&note), None).await;
+    let (refused, body) = world.call("POST", CREATE, Some(confirmation.clone())).await;
+    confirmation["confirm_duplicate"] = json!(true);
+    let (status, created) = world.call("POST", CREATE, Some(confirmation)).await;
+
+    assert_eq!(draft["data"]["warnings"]["file_unread"], true, "{draft}");
+    assert_eq!(refused, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "fiscal_note_unread");
+    assert_eq!(status, StatusCode::CREATED, "{created}");
 }

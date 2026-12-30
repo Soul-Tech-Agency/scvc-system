@@ -40,7 +40,13 @@ const draft = {
   note_total: 2_196_000,
   description: "NF-e 4821 – Agro Insumos Ltda",
   note_mark: "signature_not_verified",
-  warnings: { total_differs: true, past_due: { count: 1 } },
+  warnings: {
+    total_differs: true,
+    past_due: { count: 1 },
+    registered: [],
+    from_producer: false,
+    file_unread: false,
+  },
   existing_title: null,
   draft_sha256: "abc",
 };

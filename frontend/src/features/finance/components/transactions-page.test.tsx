@@ -14,6 +14,7 @@ import {
   ACCOUNT_ID,
   CARD_ID,
   CASH_ID,
+  CONTRACT_ID,
   CREDIT_CARD_ID,
   PLANTING_ID,
   aCard,
@@ -365,6 +366,59 @@ describe("TransactionsPage", () => {
     );
     const remove = within(menu).getByRole("menuitem", { name: /Remover/ });
     expect(remove).toHaveAttribute("aria-disabled", "true");
+  });
+
+  describe("a lançamento of a contract's advance", () => {
+    const entryOf = (linked: boolean) => ({
+      ...aTransaction({ description: "Adiantamento ao produtor" }),
+      contract_advance: { contract_id: CONTRACT_ID, linked },
+    });
+
+    it.each([
+      [false, "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato."],
+      [true, "Este lançamento é de um adiantamento. Desligue o lançamento do contrato antes."],
+    ])("is not removed here, and leads to its contract (already existing: %s)", async (linked, hint) => {
+      setup([entryOf(linked)]);
+      renderPage(<TransactionsPage />);
+      const menu = await openMenu("Adiantamento ao produtor");
+      expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+        "Editar",
+        "Ver o contrato",
+        "Ver histórico",
+        `Remover${hint}`,
+      ]);
+      expect(within(menu).getByRole("menuitem", { name: "Ver o contrato" })).toHaveAttribute(
+        "href",
+        `/comercial/contratos/${CONTRACT_ID}`,
+      );
+      expect(within(menu).getByRole("menuitem", { name: /Remover/ })).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("leaves the link out for who can't read contracts", async () => {
+      setup([entryOf(false)]);
+      renderPage(<TransactionsPage />, {
+        membership: restrictedTo("transaction:read", "transaction:delete", "account:read"),
+      });
+      const menu = await openMenu("Adiantamento ao produtor");
+      expect(within(menu).queryByRole("menuitem", { name: "Ver o contrato" })).not.toBeInTheDocument();
+      expect(within(menu).getByRole("menuitem", { name: /Remover/ })).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("shows the API's refusal while the list doesn't know it", async () => {
+      const message = "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato.";
+      setup([fee]);
+      server.use(
+        http.delete("/transactions/{id}", ({ response }) =>
+          response(422).json(errorBody("transaction_of_contract_advance", message)),
+        ),
+      );
+      renderPage(<TransactionsPage />);
+      const menu = await openMenu("Tarifa bancária");
+      await userEvent.click(within(menu).getByRole("menuitem", { name: "Remover" }));
+      const dialog = await screen.findByRole("alertdialog");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    });
   });
 
   it("opens the other account's extrato from a transfer", async () => {

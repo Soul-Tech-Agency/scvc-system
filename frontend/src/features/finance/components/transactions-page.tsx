@@ -32,6 +32,7 @@ import { useTransactions, type Transaction } from "../api/transactions";
 import { useCards } from "../api/cards";
 import { CARD_BILL_TEXTS } from "../lib/card-bill-texts";
 import { withCard } from "../lib/card-texts";
+import { ADVANCE_TEXTS, advanceOfEntry, entryAdvanceHint } from "../lib/contract-advances";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
 import { CREDIT_RETURN, CUSTOMER_CREDIT_TEXTS } from "../lib/customer-credit-texts";
 import {
@@ -45,7 +46,7 @@ import {
 import { useCategoryChipName, usePlantingChipName } from "../lib/filter-names";
 import { hiddenChips, phoneChips } from "../lib/phone-chips";
 import { isForbidden } from "../lib/page-errors";
-import { FINANCE_PATHS, cardBillsPath, historyPath, titlePath, transactionEditPath } from "../lib/paths";
+import { FINANCE_PATHS, cardBillsPath, contractPath, historyPath, titlePath, transactionEditPath } from "../lib/paths";
 import { REDO_TEXTS } from "../lib/settlement-redo";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AccountSelect } from "./account-select";
@@ -237,6 +238,7 @@ function useTransactionActions(selectAccount: (id: string) => void) {
   const canReadCards = useCan("account:read");
   const creditCards = useCards({ enabled: canReadCards && CREDIT_CARDS_OFFERED }).data?.data ?? [];
   const canSeeTitles = useCan("title:read");
+  const canSeeContracts = useCan("contract:read");
   const canSeeHistory = useCan("change_record:read");
   const canDelete = useCan("transaction:delete");
   const canReverse = useCan("settlement:delete");
@@ -257,6 +259,7 @@ function useTransactionActions(selectAccount: (id: string) => void) {
     const isCharge = transaction.origin === "manual" && cardOf(transaction.account_id) !== undefined;
     const billsCard = isCharge || fromCard ? (cardOf(transaction.account_id) ?? cardOf(counterpart)) : undefined;
     const intercompany = intercompanyTransactionOf(transaction);
+    const advance = advanceOfEntry(transaction);
     return [
       ...(!fromSettlement && !fromCard && !fromCredit && !isCharge && !intercompany && canEditTransactions
         ? [{ kind: "link" as const, label: TRANSACTIONS_TEXTS.edit, href: transactionEditPath(transaction.id, here) }]
@@ -266,6 +269,9 @@ function useTransactionActions(selectAccount: (id: string) => void) {
         : []),
       ...(fromSettlement && titleHrefOf && canSeeTitles
         ? [{ kind: "link" as const, label: "Ver a conta", href: titleHrefOf }]
+        : []),
+      ...(advance && canSeeContracts
+        ? [{ kind: "link" as const, label: ADVANCE_TEXTS.seeContract, href: contractPath(advance.contract_id) }]
         : []),
       ...(fromSettlement && canEditTransactions && !canRedo
         ? [
@@ -320,7 +326,9 @@ function useTransactionActions(selectAccount: (id: string) => void) {
                     ? CARD_BILL_TEXTS.changedInBill
                     : fromCredit
                       ? CUSTOMER_CREDIT_TEXTS.changedInCredit
-                      : null,
+                      : advance
+                        ? entryAdvanceHint(advance)
+                        : null,
             },
           ]
         : []),

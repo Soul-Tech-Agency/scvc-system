@@ -61,7 +61,7 @@ The search finds names containing the term ("joao" finds "JOÃO") and documents 
 |---|---|---|
 | Editar (or "Ver" without `partner:update`) | the viewer can open it (always, for who sees the list) | goes to `/parceiros/{id}` |
 | Contas para pagamento | owner or `partner_payment_account:read` | goes to `/parceiros/{id}/contas-para-pagamento` (`payment-accounts.md`) |
-| Impostos retidos | owner or `withholding_tax:read` | goes to `/parceiros/{id}/impostos-retidos` (`producer-withholdings.md`) |
+| Impostos retidos | grain merchant only: owner or `withholding_tax:read` | goes to `/parceiros/{id}/impostos-retidos` (`producer-withholdings.md`) |
 | Remover | owner or `partner:delete` | `ConfirmDialog` then `DELETE /partners/{id}` (`party_partner_remove`) → 200 with the partner, removed; 404 `not_found` (already gone: the list is read again), 409 `conflict` (a toast) |
 
 **Remover confirmation (`simple`):** title "Remover o parceiro {nome}?"; text "Ele sai da lista de parceiros. Esta ação não pode ser desfeita."; buttons "Cancelar" and "Remover". Success: toast "Parceiro removido." and the list reloads; if it was the only row on the last page, the page goes back by one.

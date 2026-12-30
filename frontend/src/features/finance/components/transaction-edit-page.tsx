@@ -37,9 +37,10 @@ import { plantingKeys } from "@/lib/records/plantings";
 import type { UpdateTransactionBody, VersionedTransaction } from "../api/correction-contract";
 import { categoryKeys } from "../api/keys";
 import { transactionQueryOptions, useTransaction, useUpdateTransaction } from "../api/transactions";
-import { CATEGORIES_NO_PERMISSION, REMOVED_ACCOUNT_LABEL } from "../lib/labels";
+import { ADVANCE_TEXTS, advanceOfEntry, entryAdvanceHint, type EntryAdvance } from "../lib/contract-advances";
+import { CATEGORIES_NO_PERMISSION, REMOVED_ACCOUNT_LABEL, REMOVED_CATEGORY_LABEL } from "../lib/labels";
 import { isForbidden, isNotFound } from "../lib/page-errors";
-import { FINANCE_PATHS, historyPath, titlePath } from "../lib/paths";
+import { FINANCE_PATHS, contractPath, historyPath, titlePath } from "../lib/paths";
 import { monthPeriodQuery } from "../lib/period";
 import {
   transactionFormSchema,
@@ -93,6 +94,7 @@ const API_ERRORS: ApiErrorOptions<TransactionFormInput> = {
     transaction_edit_ended: "alert",
     transaction_on_card: "alert",
     transaction_of_card_bill: "alert",
+    transaction_of_contract_advance: "category",
     conflict: "none",
     not_found: "none",
     forbidden: "alert",
@@ -205,6 +207,23 @@ function KindValue({ kind }: { kind: EditKind }) {
   );
 }
 
+function AdvanceCategory({ name, advance }: { name: string | null; advance: EntryAdvance }) {
+  const canSeeContracts = useCan("contract:read");
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <LabeledValueList className="w-full">
+        <LabeledValue label="Categoria" value={name ?? REMOVED_CATEGORY_LABEL} />
+      </LabeledValueList>
+      <p className="text-sm text-muted-foreground">{entryAdvanceHint(advance)}</p>
+      {canSeeContracts ? (
+        <TextLink href={contractPath(advance.contract_id)} className="text-sm">
+          {ADVANCE_TEXTS.seeContract}
+        </TextLink>
+      ) : null}
+    </div>
+  );
+}
+
 function EditForm({
   transaction,
   back,
@@ -231,7 +250,8 @@ function EditForm({
   const [conflict, setConflict] = useState(false);
   const alertRef = useRef<HTMLDivElement>(null);
   const plantingHidden = kind === "saida" && !showsPlanting && saved.planting_id !== null;
-  const blockers = !transfer && !canReadCategories ? [CATEGORIES_NO_PERMISSION] : [];
+  const advance = advanceOfEntry(saved);
+  const blockers = !transfer && !advance && !canReadCategories ? [CATEGORIES_NO_PERMISSION] : [];
   const sides = sidesOf(saved);
 
   useInitialFocus(true, () => form.setFocus("description"));
@@ -342,7 +362,8 @@ function EditForm({
           <Input {...controlProps} {...field} autoComplete="off" maxLength={200} />
         )}
       />
-      {transfer ? null : (
+      {advance ? <AdvanceCategory name={saved.category_name} advance={advance} /> : null}
+      {transfer || advance ? null : (
         <FormField
           control={form.control}
           name="category"

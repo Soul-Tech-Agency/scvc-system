@@ -8,6 +8,10 @@ Feature: `docs/product/features/contract-advances.md` (its 2026-12-30 decisions 
 
 **API names of slices 4 and later are proposals**; those of slices 1 to 3 are the ones built. The Architect's names win; the screen shows the API's error message as it comes.
 
+**Built: slice 3** (sections 1, 2, 3, 9 and 10, and the contract's removal), with two parts waiting for the API: the strip of section 9 and the field of section 10. The wireframes show the buttons of every slice; only those of a built slice are drawn.
+
+**Switch:** "Registrar adiantamento" is offered only while `CONTRACT_ADVANCES_OFFERED` (`src/features/finance/lib/contract-advances.ts`) is `true`. It goes on in the same release as the server's `CONTRACT_ADVANCE_ACTIVE`. While it is off, the block shows only on a contract that already has an advance, with its "Estornar", which the server accepts either way.
+
 ## Slices
 
 | Slice | Screen part (section) |
@@ -43,7 +47,7 @@ flowchart TD
 
 **Position:** `h2` section. When the contract has any advance (live or reversed), it comes right after the notices, before "O contrato". With none, after "Andamento".
 
-**Visible:** only with `contract:read` and `title:read` (otherwise not drawn at all, no line, no figure; AC-12).
+**Visible:** only with `contract:read` and `title:read` (otherwise not drawn at all, no line, no figure; AC-12). While the switch is off, only on a contract that has an advance.
 
 ```
 Adiantamentos                [ Registrar adiantamento ] [ Ligar lançamento que já existe ]
@@ -68,6 +72,7 @@ Adiantamentos                [ Registrar adiantamento ] [ Ligar lançamento que 
 - "Saldo a abater" is the largest figure. All are `Money`, `tabular-nums`, computed by the API.
 - Closed contract with a balance: the fourth label is "Saldo do produtor" or "Saldo do comprador", with a second line "O produtor precisa devolver este valor." or "A devolver ao comprador." (question 2).
 - Advances are listed oldest first (the order they are used). Each is a `li` with its movements as a nested list, not a nested table.
+- "Registrado por {nome}", then the note in quotes. Someone who left the company is "(não é mais membro)", also in a reversed row.
 
 **Components:** `section`, `dl`/`LabeledValue`, `Money`, `Badge`, `Button`, `Checkbox` ("Mostrar estornados"), `Alert`, `Skeleton`, `Dialog`, `ConfirmDialog`. Local to `features/finance`: `ContractAdvancesSection`.
 
@@ -87,15 +92,15 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 | Ligar lançamento que já existe | open contract, `settlement:create`, `transaction:read` (slice 4) |
 | Abater adiantamento | balance above 0 and an open bill of the contract accepts it, `settlement:create` (also on a closed contract) |
 | Registrar devolução | balance above 0, `settlement:create`, `account:read` (open or closed; slice 8) |
-| Estornar / Desligar do contrato | `settlement:delete` |
+| Estornar / Desligar do contrato | `settlement:delete`; open or closed contract. A linked advance has no button until slice 4 |
 
 | State | What the person sees |
 |---|---|
-| Loading | the heading and a skeleton of the four figures and two rows |
-| Empty | "Nenhum adiantamento neste contrato." and the two buttons (none on a closed contract) |
-| Error | `Alert` destructive "Não foi possível carregar os adiantamentos." with "Tentar de novo"; the rest of the page works |
-| Only reversed ones | the empty line and the checkbox |
-| Reloading after an action | old figures at `opacity-60`, `aria-busy` |
+| Loading | the page's own skeleton: the block comes in the contract's answer |
+| Empty | "Nenhum adiantamento neste contrato." and "Registrar adiantamento" (no button on a closed contract) |
+| Error | the contract is on screen and reading it again failed: `Alert` destructive "Não foi possível carregar os adiantamentos." with "Tentar de novo" in place of the figures and rows; the rest of the page works |
+| Only reversed ones | the empty line and the checkbox, no figure |
+| Reading again, after an action or by itself | old figures at `opacity-60`, `aria-busy` |
 
 **Also on the contract page** (header menu and notices): with a live advance, "Remover" in "Mais ações" is disabled with the second line "Tem adiantamento." (AC-34); a `contract_in_use` from the API shows in the dialog.
 
@@ -121,24 +126,25 @@ A reversed row, shown only with "Mostrar estornados", keeps its values struck th
 | Label | Type and mask | Required | Default | Validation message | API field |
 |---|---|---|---|---|---|
 | Valor | `MoneyInput` | yes | empty | "Informe o valor." · "Informe um valor maior que zero." | `amount` |
-| Data | `DateInput` | yes | today | "Informe a data." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser depois de hoje." · "A data não pode ser antes da abertura da conta." | `paid_on` |
+| Data | `DateInput` | yes | today | "Informe a data." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser depois de hoje." · the API's "A data não pode ser antes da abertura da conta (dd/mm/aaaa)." | `paid_on` |
 | Pago com a conta (sale: Recebido na conta) | `AccountSelect`, own bank and cash only (no card, no other company) | yes | the only account, else empty | "Escolha a conta." | `account_id` |
-| Observação (opcional) | `Textarea`, 200 | no | empty | "Use no máximo 200 caracteres." | `notes` |
+| Observação (opcional) | `Textarea`, 200; a line break becomes a space, because the API refuses it | no | empty | "Use no máximo 200 caracteres." | `notes` |
 
 - Effect line (`role="status"`): "Sai da conta {conta}: R$ …" or "Entra na conta {conta}: R$ …".
 - Contract a fixar with sacas still without a price: under "Valor", "Contrato sem preço definido: confira o valor."
 - Submit: `POST /contracts/{id}/advances` with `Idempotency-Key`; "Sending again" as in `settlement-dialog.md` (AC-7). Pending "Registrando…", dialog locked.
 - **Above the contract (warning, never a refusal; AC-5):** the API answers `advance_above_contract`. A second confirmation (the existing `useOverContractConfirm`): title "Adiantamento acima do contrato", text "Este adiantamento passa em R$ 10.000,00 o que falta do contrato. Confirme para registrar assim.", buttons "Cancelar" and "Registrar assim". Confirming sends the same values with `confirm_above_contract: true`; cancelling returns to the form with everything typed.
-- Success: toast "Adiantamento registrado."; block, list and balances reload.
+- Success: toast "Adiantamento registrado."; block, list and balances reload; focus on the heading "Adiantamentos".
 
 | Error | Where |
 |---|---|
 | 422 `invalid` | under the field |
 | 422 `period_closed` | under "Data", API's message (the month of the account or of the company) |
-| 422 `contract_closed` | `Alert` at the top; the contract reloads, only "Fechar" |
+| 422 `card_has_bills` | under the account |
+| 422 `contract_closed`, or 404 of the contract | the form gives way to an `Alert` with the API's message and "Fechar"; the contract reloads |
 | 409 `conflict` | `Alert` with "Atualizar"; typed values stay |
-| 403 | `Alert`; permissions refreshed |
-| 404 account | field cleared, "Esta conta não está disponível para esta companhia." |
+| 403, 422 `contract_advance_unavailable` | `Alert`; on a 403 the permissions are refreshed |
+| 404 of the account (the contract, read again, is still there) | field cleared, "Esta conta não está disponível para esta companhia."; no other account is chosen by itself |
 | No answer | the "Não recebemos a resposta do servidor…" `Alert` of the baixa dialog |
 | Without `account:read` | the button is not drawn |
 
@@ -293,16 +299,18 @@ Under the partner and number, one line with tabular money, only with `contract:r
 - open: "Adiantamento a abater: R$ 20.000,00"
 - closed: "Saldo do produtor: R$ 8.000,00" (sale: "Saldo do comprador: …")
 
-Same line in the phone item. No new column. Above the list, the attention strip (6.16) "Contratos encerrados com saldo de adiantamento: N", with a button that filters them; it needs a filter in the API, which slice 3 brings.
+Same line in the phone item. No new column. Above the list, the attention strip (6.16) "Contratos encerrados com saldo de adiantamento: N", with a button that filters them. **Not built:** `GET /contracts` has no filter for it (proposal: `advance_balance=true`; the count is its `meta.total` with `status=closed`).
+
+"Remover" in the row's menu is disabled as in section 1, with "Tem adiantamento.", while `advance_balance` is above 0. An advance deducted to the last cent is not told by the list: there the API's `contract_in_use` shows in the dialog.
 
 ## 10. Lançamentos (slice 3)
 
-For an entry of a live advance (`contract_advance: { contract_id, linked }`), "Remover" and the change of category are disabled with the reason visible, as the intercompany hints do, and the link "Ver o contrato":
+For an entry of a live advance (`contract_advance: { contract_id, linked }`), "Remover" is disabled with the reason visible, as the intercompany hints do; in "Editar lançamento" the category is text with the same reason under it, and the description is still corrected. Both have the link "Ver o contrato" (`contract:read`):
 
 - registered here: "Este lançamento é de um adiantamento. Estorne o adiantamento no contrato."
-- linked: "Este lançamento é de um adiantamento. Desligue o lançamento no contrato." (the spec gives only the first text)
+- linked: "Este lançamento é de um adiantamento. Desligue o lançamento do contrato antes."
 
-A `422` from a stale screen shows the API's message.
+**The API doesn't send `contract_advance` yet** (proposal: in `GET /transactions` and `GET /transactions/{id}`, only with `contract:read` and `title:read`). Until it does, and on a stale screen, "Remover" and the category are offered and the API's `422` `transaction_of_contract_advance` shows its message: in the confirmation of "Remover", and under "Categoria".
 
 Broker (AC-42): adding one to a contract with a live advance shows the API's refusal in the form. No new text.
 
@@ -378,7 +386,7 @@ No screen: 38 to 40, 48, 50 to 52 (rules of the API; AC-39 changes a figure the 
 
 ## Changes to existing design docs when built
 
-`contract.md` (block, loads' columns, "Remover"), `contracts.md`, `title.md`, `settlement-dialog.md`, `purchase.md`, `sale.md`, `transactions.md`, `shareholder-position.md`, `cash-forecast.md`, `system/screen-index.md`. No new pattern.
+Done in slice 3: `contract.md` (block, "Remover"), `contracts.md`, `transactions.md`, `transaction-edit.md`, `system/screen-index.md`. In the later ones: `contract.md` (loads' columns), `title.md`, `settlement-dialog.md`, `purchase.md`, `sale.md`, `shareholder-position.md`, `cash-forecast.md`. No new pattern.
 
 ## Decided (2026-12-30)
 

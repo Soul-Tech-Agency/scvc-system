@@ -1574,8 +1574,8 @@ mod tests {
             ),
             Arc::new(
                 FakeMembershipDirectory::default()
-                    .allowing(matriz, member_of_both, "movement:create")
-                    .allowing(filial, member_of_both, "movement:create"),
+                    .allowing(matriz, member_of_both, "stock_entry_exit:create")
+                    .allowing(filial, member_of_both, "stock_entry_exit:create"),
             ),
             Arc::new(
                 FakeCompanyDirectory::default()

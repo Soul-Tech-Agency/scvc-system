@@ -4,7 +4,6 @@ import { CREDIT_CARDS_OFFERED } from "@/features/finance/lib/credit-cards";
 import { PARTNER_CONTRACT_ID, aLoad, aPartnerContract } from "@/features/finance/partner-contracts/test/factories";
 import { aServiceContract, aShortfallCharge } from "@/features/finance/service-contracts/test/factories";
 import { aCardPayment } from "@/features/finance/shared-accounts/test/card-payment";
-import { aPosition } from "@/features/finance/test/shareholder";
 import {
   ACCOUNT_ID,
   CARD_BILL_ID,
@@ -74,6 +73,7 @@ const debt = {
   open_quantity: 18_000_000,
   status: "open",
   actions: { charge: true, offset: true, waive: true },
+  offset_sources: [],
 };
 const RUN = aRunData({ id: RUN_ID });
 const employee = anEmployee({
@@ -166,24 +166,6 @@ const FORMS: Form[] = [
       await dialog.getByRole("textbox", { name: /Preço por saca/ }).fill("120,00");
     },
     opens: (page) => calendarOf(dialogOf(page)),
-    saves: (page) => sendsIn(dialogOf(page)),
-  },
-  {
-    title: "a conta marked as a sócio's",
-    room: true,
-    start: async (page, keep) => {
-      const paid = aTitle({ id: TITLE_ID, settled_amount: 100_000, status: "settled", open_amount: 0, has_settlements: true, installments: [anInstallment({ settled: 100_000, open: 0, status: "settled" })] });
-      await open(page, `/financeiro/contas-a-pagar/${TITLE_ID}`, SHORT, {
-        ...money,
-        "GET /titles/*": one(paid),
-        "GET /shareholder-positions": one([aPosition()]),
-        "POST /shareholder-bill-marks": keep,
-      });
-      await page.getByRole("button", { name: /Mais ações/ }).click();
-      await page.getByRole("menuitem", { name: /sócio/ }).click();
-      await choose(page, /Sócio/, dialogOf(page));
-    },
-    opens: (page) => dialogOf(page).getByRole("combobox"),
     saves: (page) => sendsIn(dialogOf(page)),
   },
   {

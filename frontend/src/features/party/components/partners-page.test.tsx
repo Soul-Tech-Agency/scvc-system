@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActiveCompany } from "@/lib/account/active-company-context";
 import { notify } from "@/lib/notify";
-import { aPartner, aPartnerListItem, errorBody } from "@/test/factories";
+import { aCompany, aPartner, aPartnerListItem, errorBody } from "@/test/factories";
 import { setViewportWidth } from "@/test/match-media";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -47,10 +47,12 @@ function servePartners(
 }
 
 function renderPartners({
+  company,
   membership,
   searchParams = "",
   onUrlUpdate,
 }: {
+  company?: ActiveCompany["company"];
   membership?: ActiveCompany["membership"];
   searchParams?: string;
   onUrlUpdate?: OnUrlUpdateFunction;
@@ -59,7 +61,7 @@ function renderPartners({
     <NuqsTestingAdapter searchParams={searchParams} onUrlUpdate={onUrlUpdate} hasMemory>
       <PartnersPage />
     </NuqsTestingAdapter>,
-    membership ? { membership } : {},
+    { ...(company ? { company } : {}), ...(membership ? { membership } : {}) },
   );
 }
 
@@ -234,6 +236,18 @@ describe("PartnersPage", { timeout: 20_000 }, () => {
     const editor = await openActions("João da Silva");
     expect(within(editor).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
       "Editar",
+      "Remover",
+    ]);
+  });
+
+  it("leaves the withheld taxes out of the menu in a farm, which has none", async () => {
+    servePartners();
+    renderPartners({ company: aCompany({ kind: "farm" }) });
+
+    const menu = await openActions("João da Silva");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Editar",
+      "Contas para pagamento",
       "Remover",
     ]);
   });

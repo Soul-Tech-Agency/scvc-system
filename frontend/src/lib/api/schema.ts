@@ -11719,7 +11719,10 @@ export interface components {
              * @description An expense category for a payable, an income one for a receivable
              */
             category_id: string;
-            /** @description `true`: the person saw the titles of `possible_duplicate_title` and saves anyway */
+            /**
+             * @description `true`: the person saw what `possible_duplicate_title` or `fiscal_note_unread` warns about
+             *     and saves anyway
+             */
             confirm_duplicate?: boolean;
             /**
              * @description Defaults to "NF-e {número} – {parceiro}"
@@ -12787,8 +12790,48 @@ export interface components {
              */
             count: number;
         };
+        /** @description A purchase, sale, input purchase, freight or account the note's partner already has */
+        DraftRegisteredData: {
+            /**
+             * Format: int64
+             * @example 300000
+             */
+            amount: number;
+            /**
+             * Format: date
+             * @example 2026-12-10
+             */
+            date: string;
+            /**
+             * Format: uuid
+             * @description `null` for an account the caller may not see (no `title:read`)
+             */
+            id: string | null;
+            /**
+             * @description `purchase`, `sale`, `input_purchase`, `freight`, or `title` for an account typed by hand
+             * @example purchase
+             */
+            kind: string;
+            /**
+             * @description `null` for an account the caller may not see (no `title:read`)
+             * @example Compra de 10/12/2026
+             */
+            label: string | null;
+        };
         DraftWarningsData: {
+            /**
+             * @description The kept file can't be read any more, so nothing says whether this is an entry note:
+             *     creating the account needs `confirm_duplicate`
+             */
+            file_unread: boolean;
+            /** @description The bill of a producer: the account comes out without the Funrural */
+            from_producer: boolean;
             past_due: components["schemas"]["DraftPastDueData"] | null;
+            /**
+             * @description Registered with the same partner for the note's amount, up to 30 days from its date: maybe
+             *     the same bill, so creating the account needs `confirm_duplicate`
+             */
+            registered: components["schemas"]["DraftRegisteredData"][];
             /** @description The installments' sum differs from the note's total */
             total_differs: boolean;
         };
@@ -44570,7 +44613,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The note has no duplicatas (`fiscal_note_without_duplicatas`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`) */
+            /** @description The note has no duplicatas (`fiscal_note_without_duplicatas`), is an entry note, its issuer's purchase (`fiscal_note_is_entry`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -58085,7 +58128,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `settlement:delete` or `transaction:read`, or not a person on screen (`forbidden`) */
+            /** @description Missing `settlement:delete`, or not a person on screen (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -83964,7 +84007,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The draft changed since the preview (`fiscal_note_draft_changed`), a live title looks the same and `confirm_duplicate` was not sent (`possible_duplicate_title`, with `duplicates`), or the category was removed at the same time (`conflict`) */
+            /** @description The draft changed since the preview (`fiscal_note_draft_changed`), `confirm_duplicate` was not sent and a live title looks the same (`possible_duplicate_title`, with `duplicates`), something is already registered with the note's amount (`possible_duplicate_title`) or the note's kept file can't be read (`fiscal_note_unread`), or the category was removed at the same time (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -83973,7 +84016,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`) */
+            /** @description No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), an entry note, its issuer's purchase (`fiscal_note_is_entry`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

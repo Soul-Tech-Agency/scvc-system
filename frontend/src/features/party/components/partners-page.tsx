@@ -139,7 +139,8 @@ function PartnerActions({
   onRemove: (partner: Partner) => void;
 }) {
   const canReadAccounts = useCan("partner_payment_account:read");
-  const canReadWithholdings = useCan("withholding_tax:read");
+  const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
+  const canReadWithholdings = useCan("withholding_tax:read") && isGrainMerchant;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

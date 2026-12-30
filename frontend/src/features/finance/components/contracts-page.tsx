@@ -33,8 +33,8 @@ import { GRAIN_CATEGORY } from "@/lib/product-categories";
 import { contractListQueryOptions, useContracts, type Contract } from "../api/contracts";
 import { ContractsTabs } from "./contracts-tabs";
 import type { ContractListParams, ContractsTotalsParams } from "../api/keys";
+import { advanceBalanceText, contractRemovalHint } from "../lib/contract-advances";
 import {
-  CONTRACT_HAS_DELIVERIES,
   CONTRACT_KIND_TEXTS,
   MODALITY_TEXTS,
   NO_NUMBER_TEXT,
@@ -243,6 +243,11 @@ function BrokerLine({ contract }: { contract: Contract }) {
   );
 }
 
+function AdvanceLine({ contract }: { contract: Contract }) {
+  const text = advanceBalanceText(contract);
+  return text ? <span className="text-sm tabular-nums wrap-anywhere">{text}</span> : null;
+}
+
 const SITUATION_OPTIONS = [
   { value: "closed", label: "Encerrados" },
   { value: "todos", label: "Todos" },
@@ -320,7 +325,7 @@ export function useContractActions() {
         kind: "destructive",
         label: "Remover",
         onSelect: handlers.remove,
-        disabledHint: contract.delivered > 0 || contract.fixed > 0 ? CONTRACT_HAS_DELIVERIES : null,
+        disabledHint: contractRemovalHint(contract),
       });
     }
     return actions;
@@ -458,6 +463,7 @@ function ContractsList() {
             <span className="wrap-anywhere">{productLine(info.row.original)}</span>
           </span>
           <BrokerLine contract={info.row.original} />
+          <AdvanceLine contract={info.row.original} />
         </span>
       ),
     }),
@@ -785,6 +791,7 @@ function ContractsList() {
               {[contract.number ? null : NO_NUMBER_TEXT, productLine(contract)].filter(Boolean).join(" · ")}
             </span>
             <BrokerLine contract={contract} />
+            <AdvanceLine contract={contract} />
             <span className="flex flex-wrap items-center gap-1.5 text-sm tabular-nums">
               <span>{`${contract.agreed_value != null ? formatMoney(contract.agreed_value) : sacks(contract.quantity)} · `}</span>
               <ContractPrice contract={contract} />

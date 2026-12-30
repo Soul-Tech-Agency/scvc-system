@@ -182,7 +182,7 @@ A sale contract paid, in whole or in part, in inputs (the troca): the buyer deli
 
 ## Advances
 
-Money paid to the producer (purchase contract) or received from the buyer (sale contract) before the bill it pays exists (user, 2026-12-29 and 2026-12-30; spec `docs/product/features/contract-advances.md`). Built: register, reverse, reading, export. Not built: linking an old entry, deducting, returning, the screens.
+Money paid to the producer (purchase contract) or received from the buyer (sale contract) before the bill it pays exists (user, 2026-12-29 and 2026-12-30; spec `docs/product/features/contract-advances.md`). Built: register, reverse, reading, export. Not built: linking an old entry, deducting, returning.
 
 - `ContractAdvance` (`enterprise/entities/contract_advance.rs`): `contract_id`, `transaction_id` (one manual entry, `Out` on a purchase contract and `In` on a sale one, in "Compra de grão" or "Venda de grão"), `linked` (the entry already existed), `amount`, `notes` (at most 200 characters), `created_by`, and the reversal (`reversed_by`, `reversed_at`, `reversal_reason`). No bill is created.
 - `ContractAdvanceMove`: a part deducted from a bill (`offset_id`, an offset of purpose `contract_advance`) or returned (`transaction_id`). The balance is the amount less the live moves, computed, never stored; it never becomes a bill and never moves to another contract.

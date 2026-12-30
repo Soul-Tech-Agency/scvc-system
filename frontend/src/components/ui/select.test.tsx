@@ -2,8 +2,6 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { giveUpAndPress, neverFinishLeaving } from "@/test/leaving-layers";
-
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 
 describe("SelectTrigger", () => {
@@ -45,8 +43,7 @@ describe("SelectContent", () => {
     expect(screen.getByRole("listbox")).toHaveFocus();
   });
 
-  it.each(["{Enter}", " "])("keeps the value with %j while the list is still leaving after Esc", async (key) => {
-    neverFinishLeaving();
+  it.each(["{Enter}", " "])("closes at once on Esc, and %j pressed then keeps the value", async (key) => {
     const onValueChange = vi.fn();
     render(
       <Select defaultOpen defaultValue="supplier" onValueChange={onValueChange}>
@@ -59,10 +56,11 @@ describe("SelectContent", () => {
         </SelectContent>
       </Select>,
     );
-    const item = screen.getByRole("option", { name: "Cliente" });
-    act(() => item.focus());
+    act(() => screen.getByRole("option", { name: "Cliente" }).focus());
 
-    await giveUpAndPress(item, key);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    await userEvent.keyboard(key);
 
     expect(onValueChange).not.toHaveBeenCalled();
   });
