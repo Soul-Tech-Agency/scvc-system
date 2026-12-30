@@ -33,6 +33,9 @@ pub enum RateValueInput {
 }
 
 pub const NO_LEFTOVER: &str = "Só há sobra quando um corretor já pago sai ou é trocado.";
+pub const LEFTOVER_REQUIRED: &str = "O corretor atual já recebeu parte. Escolha o que fazer com o que falta. Se a pergunta não apareceu, atualize a página.";
+pub const LEFTOVER_NEEDS_BILLS: &str = "O corretor atual já recebeu parte. Quem tem acesso às contas e às comissões precisa decidir o que fazer com o que falta.";
+pub const LEFTOVER_ON_SCREEN: &str = "O corretor atual já recebeu parte. Essa decisão é feita na tela: abra o contrato e troque o corretor por lá.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RateInput {
@@ -265,6 +268,12 @@ impl Book {
 
     pub fn paid(&self) -> i64 {
         self.payable.as_ref().map_or(0, Title::settled)
+    }
+
+    /// A fixed amount partly paid: what is left is decided by a person when its broker leaves.
+    pub fn owes_a_choice(&self) -> bool {
+        matches!(self.brokerage.rate(), CommissionRate::Fixed(total)
+            if self.has_settlements() && self.paid() < total)
     }
 
     pub fn total(&self) -> i64 {
@@ -932,6 +941,23 @@ pub async fn change_brokerage(
     keeps: Option<i64>,
 ) -> Result<Vec<Book>, UseCaseError> {
     let mut current = current_book(repositories, contract).await?;
+    if current
+        .as_ref()
+        .is_some_and(|book| book.owes_a_choice() && leaves(book, patch))
+    {
+        let refused = if actor.caller().assistant_connection_id().is_some() {
+            Some(LEFTOVER_ON_SCREEN)
+        } else if actor.user_id().is_some()
+            && !(actor.has("title:read") && actor.has("commission:read"))
+        {
+            Some(LEFTOVER_NEEDS_BILLS)
+        } else {
+            keeps.is_none().then_some(LEFTOVER_REQUIRED)
+        };
+        if let Some(message) = refused {
+            return Err(invalid("brokerage_leftover", message));
+        }
+    }
     if let Some(keeps) = keeps {
         let book = current
             .as_mut()

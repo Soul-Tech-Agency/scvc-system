@@ -87,7 +87,8 @@ export function BrokerLeftoverDialog({
         ) : null
       }
       onConfirm={() => {
-        if (!reduces || open === null || total === null) return onAnswer("keep");
+        if (open === null || total === null || open === 0) return onAnswer("keep");
+        if (!reduces) return onAnswer({ keeps: total, reason: LEFTOVER_TEXTS.pay, passes: null });
         onAnswer({ keeps: total - open, reason: reason.trim(), passes: choice === "pass" ? open : null });
       }}
     />
