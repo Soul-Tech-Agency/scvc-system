@@ -42,6 +42,7 @@ pub mod do_not_post;
 pub mod manual_ticket;
 pub mod negative_balance;
 pub mod normalized_name;
+pub mod open_ticket;
 pub mod participant_link;
 pub mod period;
 pub mod plate;

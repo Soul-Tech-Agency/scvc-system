@@ -5,11 +5,20 @@ import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
 import type { components } from "@/lib/api/schema";
 
-import { harvestComparisonKeys, harvestRecordKeys, plantingCostKeys, type HarvestRecordListParams } from "./keys";
+import {
+  harvestComparisonKeys,
+  harvestRecordKeys,
+  plantingCostKeys,
+  type GrainMerchantTicketParams,
+  type HarvestRecordListParams,
+} from "./keys";
 
 export const REGISTER_HARVEST_RECORD_PATH = "/harvest-records";
 
 export type HarvestRecord = components["schemas"]["HarvestRecordData"];
+export type HarvestRecordTicket = components["schemas"]["HarvestRecordTicketData"];
+export type GrainMerchantTickets = components["schemas"]["GrainMerchantTicketsData"];
+export type GrainMerchantTicket = components["schemas"]["GrainMerchantTicketData"];
 export type HarvestRecordPage = components["schemas"]["HarvestRecordListBody"];
 export type RegisterHarvestRecordBody = components["schemas"]["RegisterHarvestRecordBody"];
 export type UpdateHarvestRecordBody = components["schemas"]["UpdateHarvestRecordBody"];
@@ -56,11 +65,21 @@ export function useHarvestRecords(params: HarvestRecordListParams, enabled = tru
   return useQuery({ ...harvestRecordListQueryOptions(params), placeholderData: keepPreviousData, enabled });
 }
 
+export function useGrainMerchantTickets(params: GrainMerchantTicketParams, enabled: boolean) {
+  return useQuery({
+    queryKey: harvestRecordKeys.merchantTicketList(params),
+    queryFn: async ({ signal }) =>
+      dataOf(await api.GET("/harvest-records/grain-merchant-tickets", { params: { query: params }, signal })).data,
+    enabled,
+  });
+}
+
 function useInvalidateAfterChange() {
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: harvestRecordKeys.lists() }),
+      queryClient.invalidateQueries({ queryKey: harvestRecordKeys.merchantTickets() }),
       queryClient.invalidateQueries({ queryKey: plantingCostKeys.all }),
       queryClient.invalidateQueries({ queryKey: harvestComparisonKeys.all }),
     ]);

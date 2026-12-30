@@ -88,6 +88,7 @@ farming_field_purge                        purge      physical Excluir talhão d
 farming_field_register                     write      -        Cadastrar talhão
 farming_field_remove                       write      soft     Remover talhão
 farming_field_update                       write      -        Atualizar talhão
+farming_grain_merchant_ticket_list         closed     -        -
 farming_harvest_comparison                 read       -        Comparar colheitas
 farming_harvest_record_get                 read       -        Consultar registro de colheita
 farming_harvest_record_list                read       -        Listar registros de colheita
@@ -637,6 +638,8 @@ weighing_discount_alias_list               read       -        Listar apelidos d
 weighing_discount_alias_update             write      -        Atualizar apelido de desconto
 weighing_manual_ticket_duplicate_check     full_read  -        Verificar possível ticket duplicado
 weighing_manual_ticket_register            closed     -        Criar ticket manual
+weighing_open_ticket_list                  full_read  -        Listar tickets em andamento na balança
+weighing_open_ticket_report                closed     -        -
 weighing_participant_alias_get             read       -        Consultar apelido de participante
 weighing_participant_alias_list            read       -        Listar apelidos de participantes
 weighing_participant_alias_update          write      -        Atualizar apelido de participante

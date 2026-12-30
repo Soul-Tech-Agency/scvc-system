@@ -2768,6 +2768,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/harvest-records/grain-merchant-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["farming_grain_merchant_ticket_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/harvest-records/{id}": {
         parameters: {
             query?: never;
@@ -3854,6 +3870,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["finance_offset_reverse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/open-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_open_ticket_list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6021,6 +6053,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scales/{id}/open-tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["weighing_open_ticket_report"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scales/{id}/purge": {
         parameters: {
             query?: never;
@@ -7915,6 +7963,10 @@ export interface components {
             /** Format: uuid */
             id: string;
             items: components["schemas"]["ApplicationItemData"][];
+            /** Format: uuid */
+            machine_id: string | null;
+            /** @example Trator azul */
+            machine_name: string | null;
             notes: string | null;
             operation: components["schemas"]["FieldOperationData"] | null;
             /** Format: uuid */
@@ -12933,6 +12985,46 @@ export interface components {
             /** Format: int64 */
             total: number | null;
         };
+        /** @enum {string} */
+        GrainMerchantAccessData: "ok" | "forbidden" | "partner_removed";
+        GrainMerchantTicketData: {
+            /** @example 4521 */
+            code: string;
+            /**
+             * Format: int64
+             * @example 28500000
+             */
+            final_grams: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            net_grams: number;
+            /** @example Soja */
+            product_name: string | null;
+            /** @description Already linked to a colheita of the farm */
+            used: boolean;
+            /**
+             * Format: date
+             * @example 2026-03-10
+             */
+            weighed_on: string;
+        };
+        GrainMerchantTicketListBody: {
+            data: components["schemas"]["GrainMerchantTicketsData"][];
+        };
+        GrainMerchantTicketsData: {
+            access: components["schemas"]["GrainMerchantAccessData"];
+            /** Format: uuid */
+            grain_merchant_id: string;
+            /** @example Cerealista Boa Safra */
+            grain_merchant_name: string;
+            /** @description The period has more than the 100 newest tickets listed */
+            more: boolean;
+            tickets: components["schemas"]["GrainMerchantTicketData"][];
+        };
         HarvestBody: {
             data: components["schemas"]["HarvestData"];
         };
@@ -13176,6 +13268,7 @@ export interface components {
             planting_id: string;
             /** @example Paraúna */
             property_name: string | null;
+            ticket: null | components["schemas"]["HarvestRecordTicketData"];
             /** @example 4521 */
             ticket_code: string | null;
         };
@@ -13183,6 +13276,43 @@ export interface components {
             data: components["schemas"]["HarvestRecordData"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /** @description A ticket of the grain merchant linked to the farm */
+        HarvestRecordTicketBody: {
+            /** Format: uuid */
+            grain_merchant_id: string;
+            /** Format: uuid */
+            id: string;
+        };
+        /** @description The grain merchant's ticket the colheita is linked to, as it was when it was chosen */
+        HarvestRecordTicketData: {
+            /** @example 4521 */
+            code: string;
+            /**
+             * Format: int64
+             * @example 28500000
+             */
+            final_grams: number;
+            /** Format: uuid */
+            grain_merchant_id: string;
+            /** @example Cerealista Boa Safra */
+            grain_merchant_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @example 30000000
+             */
+            net_grams: number;
+            /** @description The ticket now, against the one chosen; `null` for who doesn't read the grain merchant's tickets */
+            state: null | components["schemas"]["HarvestRecordTicketStateData"];
+            /**
+             * Format: date
+             * @example 2026-03-10
+             */
+            weighed_on: string;
+        };
+        /** @enum {string} */
+        HarvestRecordTicketStateData: "same" | "changed" | "gone";
         HealthBody: {
             data: components["schemas"]["HealthData"];
         };
@@ -14850,6 +14980,76 @@ export interface components {
             total: number;
             truncated: boolean;
         };
+        OpenTicketBody: {
+            /** @example Cliente Um */
+            customer_name?: string | null;
+            /** @example inbound */
+            direction?: string | null;
+            /** @example 9001 */
+            external_id: string;
+            /** Format: date-time */
+            first_weighing_at?: string | null;
+            /**
+             * Format: int32
+             * @example 33000
+             */
+            gross_weight_kg?: number | null;
+            /** @example Produtor Um */
+            producer_name?: string | null;
+            /** @example SOJA EM GRAO */
+            product_name?: string | null;
+            /** @example 48213 */
+            scale_code?: string | null;
+            /** @example weighing */
+            situation: string;
+            /**
+             * Format: int32
+             * @example 15000
+             */
+            tare_weight_kg?: number | null;
+            /** @example ABC1D23 */
+            tractor_plate?: string | null;
+        };
+        OpenTicketData: {
+            /** @example Cliente Um */
+            customer_name: string | null;
+            direction: components["schemas"]["DirectionData"] | null;
+            /** @example 9001 */
+            external_id: string;
+            /** Format: date-time */
+            first_weighing_at: string | null;
+            /**
+             * Format: int32
+             * @example 33000
+             */
+            gross_weight_kg: number | null;
+            /** @example Produtor Um */
+            producer_name: string | null;
+            /** @example SOJA EM GRAO */
+            product_name: string | null;
+            /** Format: date-time */
+            reported_at: string;
+            /** @example 48213 */
+            scale_code: string | null;
+            /** Format: uuid */
+            scale_id: string;
+            /** @example Balança da matriz */
+            scale_name: string;
+            situation: components["schemas"]["OpenTicketSituationData"];
+            /**
+             * Format: int32
+             * @example 15000
+             */
+            tare_weight_kg: number | null;
+            /** @example ABC1D23 */
+            tractor_plate: string | null;
+        };
+        OpenTicketListBody: {
+            data: components["schemas"]["OpenTicketData"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        /** @enum {string} */
+        OpenTicketSituationData: "weighing" | "awaiting_final_weight";
         OpenedTaskData: {
             caller_is_responsible: boolean;
             /** Format: date */
@@ -17211,6 +17411,11 @@ export interface components {
              */
             ended_on?: string | null;
             items: components["schemas"]["ApplicationItemBody"][];
+            /**
+             * Format: uuid
+             * @description An active machine of the company
+             */
+            machine_id?: string | null;
             /** @example Vento fraco pela manhã */
             notes?: string | null;
             operation?: components["schemas"]["FieldOperationData"] | null;
@@ -17610,6 +17815,7 @@ export interface components {
             notes?: string | null;
             /** Format: uuid */
             planting_id: string;
+            ticket?: null | components["schemas"]["HarvestRecordTicketBody"];
             /** @example 4521 */
             ticket_code?: string | null;
             ticket_code_confirmed?: boolean | null;
@@ -18707,6 +18913,9 @@ export interface components {
             record_of: components["schemas"]["ReportRecordData"];
             situation: components["schemas"]["ObservationSituationData"];
             text: string;
+        };
+        ReportOpenTicketsBody: {
+            tickets: components["schemas"]["OpenTicketBody"][];
         };
         ReportPointData: {
             observations: components["schemas"]["ReportObservationData"][];
@@ -22599,6 +22808,7 @@ export interface components {
              */
             net_grams?: number | null;
             notes?: string | null;
+            ticket?: null | components["schemas"]["HarvestRecordTicketBody"];
             /** @example 4521 */
             ticket_code?: string | null;
             ticket_code_confirmed?: boolean | null;
@@ -40066,7 +40276,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such plantio (or it was removed) or product in the company, or the company is not a farm (`not_found`) */
+            /** @description No such plantio (or it was removed), machine, or product in the company, or the company is not a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -40084,7 +40294,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, no items); the `Idempotency-Key` already saved an application with another body (`idempotency_key_reused`), or that application was canceled since (`idempotency_record_removed`) */
+            /** @description The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, an inactive machine on `machine_id`, no items); the `Idempotency-Key` already saved an application with another body (`idempotency_key_reused`), or that application was canceled since (`idempotency_record_removed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -43476,6 +43686,89 @@ export interface operations {
             503: components["responses"]["Timeout"];
         };
     };
+    farming_grain_merchant_ticket_list: {
+        parameters: {
+            query: {
+                /** @example 2026-03-01 */
+                weighed_from: string;
+                /** @example 2026-03-31 */
+                weighed_to: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Per grain merchant linked to the farm, the farm's own inbound tickets in its stock weighed in the period, newest first, at most 100; none for who has no `ticket:read` there (`access` `forbidden`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrainMerchantTicketListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `field_harvest:create` and `field_harvest:update`, or not a person: an integration key or the assistant (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The company is not a farm (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The end before the start (`invalid`, `field` `weighed_to`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
     farming_harvest_record_register: {
         parameters: {
             query?: never;
@@ -43530,7 +43823,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `field_harvest:create` (`forbidden`) */
+            /** @description Missing `field_harvest:create`, or a `ticket` from an integration key, the assistant, or who has no `ticket:read` in the grain merchant (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -43539,7 +43832,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such plantio or partner in the company, the plantio was removed, or the company is not a farm (`not_found`) */
+            /** @description No such plantio or partner in the company, no such ticket of the farm in the linked grain merchant, the plantio was removed, or the company is not a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -43744,7 +44037,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change (`null` clears the destination, the ticket code, and the notes); the plantio cannot change, and any other field answers 400 */
+        /** @description Only the fields that change (`null` clears the destination, the ticket code, the linked ticket, and the notes); the plantio cannot change, and any other field answers 400 */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateHarvestRecordBody"];
@@ -43778,7 +44071,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `field_harvest:update` (`forbidden`) */
+            /** @description Missing `field_harvest:update`, or a `ticket` from an integration key, the assistant, or who has no `ticket:read` in the grain merchant (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -43787,7 +44080,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No such colheita or partner in the company, the colheita was removed, or the company is not a farm (`not_found`) */
+            /** @description No such colheita or partner in the company, no such ticket of the farm in the linked grain merchant, the colheita was removed, or the company is not a farm (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -51676,6 +51969,79 @@ export interface operations {
                 };
             };
             /** @description `invalid` on `reason` (10 to 200 characters, no control or invisible character); `offset_is_intercompany` (an `intercompany_not_charged` offset: reverse it through the pair between the companies); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `period_closed` (the month of its date is closed) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_open_ticket_list: {
+        parameters: {
+            query?: {
+                scale_id?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets; the oldest first weighing first. Empty for a scale whose program does not report them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenTicketListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -67802,6 +68168,90 @@ export interface operations {
                 };
             };
             /** @description The automatic reversal ended and can only be turned off (`auto_reversal_ended`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_open_ticket_report: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The scale's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Every ticket the scale has not finished now, at most 200: it takes the place of the last list, so a ticket that ended or was deleted at the scale is left out, and `[]` empties it. `external_id` is the id `POST /tickets` will send; `situation` is `weighing` or `awaiting_final_weight`; the rest is what the scale knows so far (a weight of 0 is one not taken yet) */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportOpenTicketsBody"];
+            };
+        };
+        responses: {
+            /** @description The scale's list was replaced. Nothing here reaches the tickets, the stock, a total or an export */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed request (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:create` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The scale does not exist, belongs to another company, or was removed (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description An invalid value, a repeated ticket or more than 200 (`invalid`, with `field`): the last list stays */
             422: {
                 headers: {
                     [name: string]: unknown;

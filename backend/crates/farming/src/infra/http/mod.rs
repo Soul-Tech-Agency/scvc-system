@@ -24,6 +24,7 @@ use utoipa::openapi::{Ref, RefOr};
 use utoipa::{Modify, OpenApi};
 
 use crate::application::ports::finance_directory::FinanceDirectory;
+use crate::application::ports::grain_merchant_tickets::GrainMerchantTickets;
 use crate::application::ports::harvest_catalog::HarvestCatalog;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::product_catalog::ProductCatalog;
@@ -46,6 +47,7 @@ use crate::application::usecases::harvest_comparison::HarvestComparisonUseCase;
 use crate::application::usecases::harvest_record::HarvestRecordDeps;
 use crate::application::usecases::harvest_record::get::GetHarvestRecordUseCase;
 use crate::application::usecases::harvest_record::list::ListHarvestRecordsUseCase;
+use crate::application::usecases::harvest_record::merchant_tickets::ListMerchantTicketsUseCase;
 use crate::application::usecases::harvest_record::purge::PurgeHarvestRecordUseCase;
 use crate::application::usecases::harvest_record::register::RegisterHarvestRecordUseCase;
 use crate::application::usecases::harvest_record::remove::RemoveHarvestRecordUseCase;
@@ -112,6 +114,7 @@ struct UseCases {
     cancel_application: CancelApplicationUseCase,
     register_harvest_record: RegisterHarvestRecordUseCase,
     list_harvest_records: ListHarvestRecordsUseCase,
+    list_merchant_tickets: ListMerchantTicketsUseCase,
     get_harvest_record: GetHarvestRecordUseCase,
     update_harvest_record: UpdateHarvestRecordUseCase,
     remove_harvest_record: RemoveHarvestRecordUseCase,
@@ -127,6 +130,7 @@ pub struct Ports {
     pub products: Arc<dyn ProductCatalog>,
     pub stock: Arc<dyn StockDirectory>,
     pub partners: Arc<dyn PartnerDirectory>,
+    pub tickets: Arc<dyn GrainMerchantTickets>,
 }
 
 pub fn router(pool: PgPool, ports: Ports) -> Router {
@@ -152,11 +156,13 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         harvest_records: harvest_records.clone(),
         harvests: ports.harvests.clone(),
         partners: ports.partners,
+        tickets: ports.tickets,
     };
     let application_deps = ApplicationDeps {
         properties: properties.clone(),
         fields: fields.clone(),
         plantings,
+        machines: machines.clone(),
         applications,
         harvests: ports.harvests,
         products: ports.products,
@@ -198,6 +204,7 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         cancel_application: CancelApplicationUseCase::new(application_deps),
         register_harvest_record: RegisterHarvestRecordUseCase::new(harvest_record_deps.clone()),
         list_harvest_records: ListHarvestRecordsUseCase::new(harvest_record_deps.clone()),
+        list_merchant_tickets: ListMerchantTicketsUseCase::new(harvest_record_deps.clone()),
         get_harvest_record: GetHarvestRecordUseCase::new(harvest_record_deps.clone()),
         update_harvest_record: UpdateHarvestRecordUseCase::new(harvest_record_deps.clone()),
         remove_harvest_record: RemoveHarvestRecordUseCase::new(harvest_record_deps.clone()),
@@ -242,6 +249,10 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
             post(harvest_record::register).get(harvest_record::list),
         )
         .route(
+            "/harvest-records/grain-merchant-tickets",
+            get(harvest_record::list_grain_merchant_tickets),
+        )
+        .route(
             "/harvest-records/{id}",
             get(harvest_record::get)
                 .patch(harvest_record::update)
@@ -284,6 +295,7 @@ pub fn router(pool: PgPool, ports: Ports) -> Router {
         application::cancel,
         harvest_record::register,
         harvest_record::list,
+        harvest_record::list_grain_merchant_tickets,
         harvest_record::get,
         harvest_record::update,
         harvest_record::remove,

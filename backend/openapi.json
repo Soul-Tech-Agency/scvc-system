@@ -22205,7 +22205,7 @@
             }
           },
           "404": {
-            "description": "No such plantio (or it was removed) or product in the company, or the company is not a farm (`not_found`)",
+            "description": "No such plantio (or it was removed), machine, or product in the company, or the company is not a farm (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -22225,7 +22225,7 @@
             }
           },
           "422": {
-            "description": "The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, no items); the `Idempotency-Key` already saved an application with another body (`idempotency_key_reused`), or that application was canceled since (`idempotency_record_removed`)",
+            "description": "The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, an inactive machine on `machine_id`, no items); the `Idempotency-Key` already saved an application with another body (`idempotency_key_reused`), or that application was canceled since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27076,7 +27076,7 @@
             }
           },
           "403": {
-            "description": "Missing `field_harvest:create` (`forbidden`)",
+            "description": "Missing `field_harvest:create`, or a `ticket` from an integration key, the assistant, or who has no `ticket:read` in the grain merchant (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27086,7 +27086,7 @@
             }
           },
           "404": {
-            "description": "No such plantio or partner in the company, the plantio was removed, or the company is not a farm (`not_found`)",
+            "description": "No such plantio or partner in the company, no such ticket of the farm in the linked grain merchant, the plantio was removed, or the company is not a farm (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27135,6 +27135,119 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/harvest-records/grain-merchant-tickets": {
+      "get": {
+        "tags": [
+          "farming"
+        ],
+        "operationId": "farming_grain_merchant_ticket_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "weighed_from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-01"
+          },
+          {
+            "name": "weighed_to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-03-31"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Per grain merchant linked to the farm, the farm's own inbound tickets in its stock weighed in the period, newest first, at most 100; none for who has no `ticket:read` there (`access` `forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrainMerchantTicketListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `field_harvest:create` and `field_harvest:update`, or not a person: an integration key or the assistant (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The company is not a farm (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The end before the start (`invalid`, `field` `weighed_to`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -27401,7 +27514,7 @@
             }
           },
           "403": {
-            "description": "Missing `field_harvest:update` (`forbidden`)",
+            "description": "Missing `field_harvest:update`, or a `ticket` from an integration key, the assistant, or who has no `ticket:read` in the grain merchant (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -27411,7 +27524,7 @@
             }
           },
           "404": {
-            "description": "No such colheita or partner in the company, the colheita was removed, or the company is not a farm (`not_found`)",
+            "description": "No such colheita or partner in the company, no such ticket of the farm in the linked grain merchant, the colheita was removed, or the company is not a farm (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -38147,6 +38260,124 @@
         "security": [
           {
             "session": []
+          }
+        ]
+      }
+    },
+    "/open-tickets": {
+      "get": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_open_ticket_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "scale_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            },
+            "example": 20
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets; the oldest first weighing first. Empty for a scale whose program does not report them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenTicketListBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid page (`invalid`, with `field`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
           }
         ]
       }
@@ -60147,6 +60378,116 @@
         ]
       }
     },
+    "/scales/{id}/open-tickets": {
+      "put": {
+        "tags": [
+          "weighing"
+        ],
+        "operationId": "weighing_open_ticket_report",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The scale's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Every ticket the scale has not finished now, at most 200: it takes the place of the last list, so a ticket that ended or was deleted at the scale is left out, and `[]` empties it. `external_id` is the id `POST /tickets` will send; `situation` is `weighing` or `awaiting_final_weight`; the rest is what the scale knows so far (a weight of 0 is one not taken yet)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportOpenTicketsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The scale's list was replaced. Nothing here reaches the tickets, the stock, a total or an export"
+          },
+          "400": {
+            "description": "Malformed request (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `ticket:create` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The scale does not exist, belongs to another company, or was removed (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid value, a repeated ticket or more than 200 (`invalid`, with `field`): the last list stays",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/scales/{id}/purge": {
       "post": {
         "tags": [
@@ -78703,6 +79044,8 @@
           "area_per_pump_m2",
           "pumps",
           "operation",
+          "machine_id",
+          "machine_name",
           "notes",
           "items",
           "cost",
@@ -78780,6 +79123,20 @@
             "items": {
               "$ref": "#/components/schemas/ApplicationItemData"
             }
+          },
+          "machine_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "machine_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Trator azul"
           },
           "notes": {
             "type": [
@@ -93260,6 +93617,109 @@
           }
         }
       },
+      "GrainMerchantAccessData": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "forbidden",
+          "partner_removed"
+        ]
+      },
+      "GrainMerchantTicketData": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "product_name",
+          "weighed_on",
+          "net_grams",
+          "final_grams",
+          "used"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "4521"
+          },
+          "final_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 28500000
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "net_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 30000000
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Soja"
+          },
+          "used": {
+            "type": "boolean",
+            "description": "Already linked to a colheita of the farm"
+          },
+          "weighed_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-03-10"
+          }
+        }
+      },
+      "GrainMerchantTicketListBody": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrainMerchantTicketsData"
+            }
+          }
+        }
+      },
+      "GrainMerchantTicketsData": {
+        "type": "object",
+        "required": [
+          "grain_merchant_id",
+          "grain_merchant_name",
+          "access",
+          "tickets",
+          "more"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/GrainMerchantAccessData"
+          },
+          "grain_merchant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "grain_merchant_name": {
+            "type": "string",
+            "example": "Cerealista Boa Safra"
+          },
+          "more": {
+            "type": "boolean",
+            "description": "The period has more than the 100 newest tickets listed"
+          },
+          "tickets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrainMerchantTicketData"
+            }
+          }
+        }
+      },
       "HarvestBody": {
         "type": "object",
         "required": [
@@ -93911,6 +94371,7 @@
           "destination_id",
           "destination_name",
           "ticket_code",
+          "ticket",
           "notes",
           "created_at",
           "deleted_at"
@@ -94005,6 +94466,16 @@
             ],
             "example": "Paraúna"
           },
+          "ticket": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HarvestRecordTicketData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ticket_code": {
             "type": [
               "string",
@@ -94031,6 +94502,93 @@
             "$ref": "#/components/schemas/PageMeta"
           }
         }
+      },
+      "HarvestRecordTicketBody": {
+        "type": "object",
+        "description": "A ticket of the grain merchant linked to the farm",
+        "required": [
+          "grain_merchant_id",
+          "id"
+        ],
+        "properties": {
+          "grain_merchant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "HarvestRecordTicketData": {
+        "type": "object",
+        "description": "The grain merchant's ticket the colheita is linked to, as it was when it was chosen",
+        "required": [
+          "grain_merchant_id",
+          "grain_merchant_name",
+          "id",
+          "code",
+          "weighed_on",
+          "net_grams",
+          "final_grams",
+          "state"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "4521"
+          },
+          "final_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 28500000
+          },
+          "grain_merchant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "grain_merchant_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Cerealista Boa Safra"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "net_grams": {
+            "type": "integer",
+            "format": "int64",
+            "example": 30000000
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HarvestRecordTicketStateData",
+                "description": "The ticket now, against the one chosen; `null` for who doesn't read the grain merchant's tickets"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weighed_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-03-10"
+          }
+        }
+      },
+      "HarvestRecordTicketStateData": {
+        "type": "string",
+        "enum": [
+          "same",
+          "changed",
+          "gone"
+        ]
       },
       "HealthBody": {
         "type": "object",
@@ -99016,6 +99574,221 @@
             "type": "boolean"
           }
         }
+      },
+      "OpenTicketBody": {
+        "type": "object",
+        "required": [
+          "external_id",
+          "situation"
+        ],
+        "properties": {
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Cliente Um"
+          },
+          "direction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "inbound"
+          },
+          "external_id": {
+            "type": "string",
+            "example": "9001"
+          },
+          "first_weighing_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "gross_weight_kg": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 33000
+          },
+          "producer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Produtor Um"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "SOJA EM GRAO"
+          },
+          "scale_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "48213"
+          },
+          "situation": {
+            "type": "string",
+            "example": "weighing"
+          },
+          "tare_weight_kg": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 15000
+          },
+          "tractor_plate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ABC1D23"
+          }
+        }
+      },
+      "OpenTicketData": {
+        "type": "object",
+        "required": [
+          "scale_id",
+          "scale_name",
+          "external_id",
+          "situation",
+          "scale_code",
+          "direction",
+          "product_name",
+          "producer_name",
+          "customer_name",
+          "tractor_plate",
+          "gross_weight_kg",
+          "tare_weight_kg",
+          "first_weighing_at",
+          "reported_at"
+        ],
+        "properties": {
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Cliente Um"
+          },
+          "direction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DirectionData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "external_id": {
+            "type": "string",
+            "example": "9001"
+          },
+          "first_weighing_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "gross_weight_kg": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 33000
+          },
+          "producer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Produtor Um"
+          },
+          "product_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "SOJA EM GRAO"
+          },
+          "reported_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scale_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "48213"
+          },
+          "scale_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scale_name": {
+            "type": "string",
+            "example": "Balança da matriz"
+          },
+          "situation": {
+            "$ref": "#/components/schemas/OpenTicketSituationData"
+          },
+          "tare_weight_kg": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 15000
+          },
+          "tractor_plate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ABC1D23"
+          }
+        }
+      },
+      "OpenTicketListBody": {
+        "type": "object",
+        "required": [
+          "data",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenTicketData"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "OpenTicketSituationData": {
+        "type": "string",
+        "enum": [
+          "weighing",
+          "awaiting_final_weight"
+        ]
       },
       "OpenedTaskData": {
         "type": "object",
@@ -106117,6 +106890,14 @@
               "$ref": "#/components/schemas/ApplicationItemBody"
             }
           },
+          "machine_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "An active machine of the company"
+          },
           "notes": {
             "type": [
               "string",
@@ -106996,6 +107777,16 @@
           "planting_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "ticket": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HarvestRecordTicketBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "ticket_code": {
             "type": [
@@ -109975,6 +110766,20 @@
           },
           "text": {
             "type": "string"
+          }
+        }
+      },
+      "ReportOpenTicketsBody": {
+        "type": "object",
+        "required": [
+          "tickets"
+        ],
+        "properties": {
+          "tickets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenTicketBody"
+            }
           }
         }
       },
@@ -121783,6 +122588,16 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "ticket": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HarvestRecordTicketBody"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "ticket_code": {

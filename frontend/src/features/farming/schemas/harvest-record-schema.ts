@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import type { components } from "@/lib/api/schema";
 import { DATE_MESSAGES, dateSchema, isInvalidNumber, type NumberFieldValue } from "@/lib/form-schemas";
 import { GRAMS_PER_KG } from "@/lib/units";
 
@@ -25,12 +26,15 @@ export const CONFIRM_FROM_NET_GRAMS = 60 * 1_000 * GRAMS_PER_KG;
 export const WEIGHT_UNITS = ["kg", "sc"] as const;
 export type WeightUnit = (typeof WEIGHT_UNITS)[number];
 
+export type ChosenTicket = Omit<components["schemas"]["HarvestRecordTicketData"], "state">;
+
 export type HarvestRecordFormInput = {
   harvest: string | null;
   planting: string | null;
   harvestedOn: string;
   destination: string | null;
   ticketCode: string;
+  ticket: ChosenTicket | null;
   netWeight: NumberFieldValue;
   netUnit: WeightUnit;
   finalWeight: NumberFieldValue;
@@ -43,6 +47,7 @@ export type HarvestRecordFormValues = {
   harvested_on: string;
   destination_id: string | null;
   ticket_code: string | null;
+  ticket: ChosenTicket | null;
   net_grams: number;
   final_grams: number;
   notes: string | null;
@@ -71,6 +76,7 @@ export function harvestRecordFormSchema(today: string, { savedNetGrams }: { save
       harvestedOn: z.string(),
       destination: z.string().nullable(),
       ticketCode: z.string(),
+      ticket: z.custom<ChosenTicket | null>(),
       netWeight: z.custom<NumberFieldValue>(),
       netUnit: z.enum(WEIGHT_UNITS),
       finalWeight: z.custom<NumberFieldValue>(),
@@ -118,6 +124,7 @@ export function harvestRecordFormSchema(today: string, { savedNetGrams }: { save
         harvested_on: date.data,
         destination_id: values.destination,
         ticket_code: ticketCode || null,
+        ticket: values.ticket,
         net_grams: typeof values.netWeight === "number" ? values.netWeight : 0,
         final_grams: typeof values.finalWeight === "number" ? values.finalWeight : 0,
         notes: notes || null,

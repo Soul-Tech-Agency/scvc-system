@@ -138,6 +138,8 @@ pub struct RegisterApplicationBody {
     #[schema(example = 242_000)]
     area_per_pump_m2: Option<i64>,
     operation: Option<FieldOperationData>,
+    /// An active machine of the company
+    machine_id: Option<Uuid>,
     #[schema(example = "Vento fraco pela manhã")]
     notes: Option<String>,
     items: Vec<ApplicationItemBody>,
@@ -194,6 +196,10 @@ pub struct ApplicationData {
     #[schema(required = true)]
     operation: Option<FieldOperationData>,
     #[schema(required = true)]
+    machine_id: Option<Uuid>,
+    #[schema(required = true, example = "Trator azul")]
+    machine_name: Option<String>,
+    #[schema(required = true)]
     notes: Option<String>,
     items: Vec<ApplicationItemData>,
     #[schema(example = 50_000)]
@@ -228,6 +234,8 @@ impl From<&ApplicationDetails> for ApplicationData {
             area_per_pump_m2: application.area_per_pump_m2(),
             pumps: application.pumps(),
             operation: application.operation().map(Into::into),
+            machine_id: application.machine_id(),
+            machine_name: details.machine_name.clone(),
             notes: application.notes().map(str::to_string),
             items: application
                 .items()
@@ -316,9 +324,9 @@ pub struct ApplicationListQuery {
         (status = 400, description = "Malformed request or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `field_application:create` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such plantio (or it was removed) or product in the company, or the company is not a farm (`not_found`)", body = ErrorBody),
+        (status = 404, description = "No such plantio (or it was removed), machine, or product in the company, or the company is not a farm (`not_found`)", body = ErrorBody),
         (status = 409, description = "The plantio changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, no items); the `Idempotency-Key` already saved an application with another body (`idempotency_key_reused`), or that application was canceled since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "The talhão was removed (`field_removed`), the farm's own stock doesn't hold an item's quantity (`insufficient_stock`), or invalid data (`invalid`, with `field`: a date in the future, an end before the start, an applied area above the planted area, a `Grain` product or a product twice on `items.<index>.product_id`, an inactive machine on `machine_id`, no items); the `Idempotency-Key` already saved an application with another body (`idempotency_key_reused`), or that application was canceled since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -339,6 +347,7 @@ pub async fn register(
                 applied_area_m2: body.applied_area_m2,
                 area_per_pump_m2: body.area_per_pump_m2,
                 operation: body.operation.map(Into::into),
+                machine_id: body.machine_id,
                 notes: body.notes,
                 items: body
                     .items

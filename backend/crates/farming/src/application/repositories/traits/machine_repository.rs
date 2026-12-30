@@ -16,6 +16,12 @@ pub struct MachineFilter {
 pub trait MachineRepository: Send + Sync {
     async fn find(&self, company_id: Uuid, id: Uuid) -> Result<Option<Machine>, RepositoryError>;
 
+    async fn find_many(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<Machine>, RepositoryError>;
+
     async fn list(
         &self,
         company_id: Uuid,

@@ -2,8 +2,12 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{HarvestRecordDeps, HarvestRecordDetails, record_action, require_weight_confirmation};
+use super::{
+    HarvestRecordDeps, HarvestRecordDetails, TicketChoice, record_action,
+    require_weight_confirmation,
+};
 use crate::application::usecases::application::brasilia_today;
+use crate::enterprise::entities::harvest_record::HarvestRecord;
 
 pub struct UpdateHarvestRecordRequest {
     pub id: Uuid,
@@ -12,6 +16,7 @@ pub struct UpdateHarvestRecordRequest {
     pub final_grams: Option<i64>,
     pub destination_id: Option<Option<Uuid>>,
     pub ticket_code: Option<Option<String>>,
+    pub ticket: Option<Option<TicketChoice>>,
     pub notes: Option<Option<String>>,
     pub weight_confirmed: bool,
     pub ticket_code_confirmed: bool,
@@ -54,6 +59,13 @@ impl UpdateHarvestRecordUseCase {
         if let Some(ticket_code) = request.ticket_code {
             record.change_ticket_code(ticket_code.as_deref())?;
         }
+        match request.ticket {
+            Some(Some(choice)) => {
+                record.link_ticket(Some(self.deps.chosen_ticket(actor, choice).await?));
+            }
+            Some(None) => record.link_ticket(None),
+            None => {}
+        }
         if let Some(notes) = request.notes {
             record.change_notes(notes.as_deref())?;
         }
@@ -69,7 +81,10 @@ impl UpdateHarvestRecordUseCase {
             }
             let code_changed = record.ticket_code().map(str::to_lowercase)
                 != before.ticket_code().map(str::to_lowercase);
-            if code_changed && !request.ticket_code_confirmed {
+            let ticket_id = |record: &HarvestRecord| record.ticket().map(|ticket| ticket.id);
+            let chose_another =
+                record.ticket().is_some() && ticket_id(&record) != ticket_id(&before);
+            if (code_changed || chose_another) && !request.ticket_code_confirmed {
                 self.deps.require_new_ticket_code(actor, &record).await?;
             }
             let action = record_action(actor, "update", Some(&before), Some(&record));
@@ -77,7 +92,7 @@ impl UpdateHarvestRecordUseCase {
         }
 
         Ok(UpdateHarvestRecordResponse {
-            data: self.deps.one(actor.company_id(), record).await?,
+            data: self.deps.one(actor, record).await?,
         })
     }
 }
@@ -86,6 +101,8 @@ impl UpdateHarvestRecordUseCase {
 mod tests {
     use shared_kernel::DomainError;
 
+    use super::super::TicketState;
+    use super::super::get::{GetHarvestRecordRequest, GetHarvestRecordUseCase};
     use super::*;
     use crate::application::usecases::fixtures::World;
 
@@ -97,10 +114,64 @@ mod tests {
             final_grams: None,
             destination_id: None,
             ticket_code: None,
+            ticket: None,
             notes: None,
             weight_confirmed: false,
             ticket_code_confirmed: false,
         }
+    }
+
+    #[tokio::test]
+    async fn a_ticket_corrected_later_only_marks_the_colheita_until_it_is_chosen_again() {
+        let world = World::new();
+        let planting = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let merchant = world.tickets.link(world.company_id, "Cerealista A", true);
+        let at = "2026-03-10T12:00:00Z";
+        let id = world.tickets.ticket(&merchant, "4521", at, 30_000_000);
+        let record = world.harvest_record(&planting, 1_000, 900);
+        let update = UpdateHarvestRecordUseCase::new(world.harvest_record_deps());
+        let get = GetHarvestRecordUseCase::new(world.harvest_record_deps());
+        let choose = || UpdateHarvestRecordRequest {
+            ticket: Some(Some(TicketChoice {
+                grain_merchant_id: merchant.company_id,
+                id,
+            })),
+            ..request(record.id())
+        };
+        let read = async || {
+            let request = GetHarvestRecordRequest { id: record.id() };
+            get.handle(&world.owner(), request).await.unwrap().data
+        };
+        let state = async || read().await.ticket.unwrap().state;
+
+        update.handle(&world.owner(), choose()).await.unwrap();
+        let same = state().await;
+        world.tickets.correct(id, 31_000_000);
+        let changed = read().await;
+        update.handle(&world.owner(), choose()).await.unwrap();
+        let again = state().await;
+        world.tickets.undo(id);
+        let gone = state().await;
+        world.tickets.hide(&merchant);
+        let hidden = state().await;
+        update
+            .handle(
+                &world.owner(),
+                UpdateHarvestRecordRequest {
+                    ticket: Some(None),
+                    ..request(record.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(same, Some(TicketState::Same));
+        assert_eq!(changed.ticket.unwrap().state, Some(TicketState::Changed));
+        assert_eq!(changed.record.net_grams(), 1_000);
+        assert_eq!(again, Some(TicketState::Same));
+        assert_eq!(gone, Some(TicketState::Gone));
+        assert_eq!(hidden, None);
+        assert!(read().await.ticket.is_none());
     }
 
     #[tokio::test]
