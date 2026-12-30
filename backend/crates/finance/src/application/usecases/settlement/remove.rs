@@ -12,6 +12,7 @@ use crate::application::usecases::not_charged::reverse::offset_is_intercompany;
 use crate::application::usecases::paid_by_other::{check_reversal, settlement_paid_by_other};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{Labels, Ports, Repositories, rule};
+use crate::enterprise::entities::offset::reversal_is_final;
 use crate::enterprise::entities::settlement::{Settlement, settlement_intercompany};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
@@ -72,6 +73,9 @@ impl RemoveSettlementUseCase {
                 }
                 if offset.purpose() == OffsetPurpose::IntercompanyNotCharged {
                     return Err(offset_is_intercompany());
+                }
+                if offset.is_reversal() {
+                    return Err(reversal_is_final().into());
                 }
                 if offset.purpose() != OffsetPurpose::Barter {
                     return Err(rule("offset_reason_required", OFFSET_REASON_REQUIRED));

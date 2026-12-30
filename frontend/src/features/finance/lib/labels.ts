@@ -97,6 +97,7 @@ export const TITLE_ORIGINS = [
   "manual",
   "purchase",
   "sale",
+  "sale_allocation",
   "fixation",
   "withdrawal",
   "freight",
@@ -119,6 +120,7 @@ export const TITLE_ORIGIN_LABELS: Readonly<Record<TitleOrigin, string>> = {
   manual: "Manual",
   purchase: "Compra de grão",
   sale: "Venda",
+  sale_allocation: "Venda",
   fixation: "Fixação",
   withdrawal: "Retirada",
   freight: "Frete",
@@ -174,6 +176,7 @@ export const WITHHELD_TAX_HINTS = {
 const ORIGIN_WORDS: Readonly<Record<OperationOrigin, OriginWords>> = {
   purchase: { indefinite: "uma compra", definite: "a compra" },
   sale: { indefinite: "uma venda", definite: "a venda" },
+  sale_allocation: { indefinite: "uma venda", definite: "a venda" },
   fixation: { indefinite: "uma fixação", definite: "a fixação" },
   withdrawal: { indefinite: "uma retirada", definite: "a retirada" },
   freight: { indefinite: "um frete", definite: "o frete" },

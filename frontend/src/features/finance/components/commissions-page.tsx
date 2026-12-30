@@ -159,7 +159,12 @@ function BrokerName({ commission }: { commission: Commission }) {
   );
 }
 
+function isSale(commission: Commission): boolean {
+  return commission.origin === "sale" || commission.origin === "sale_allocation";
+}
+
 function deliveryHref(commission: Commission): string | null {
+  if (commission.origin === "sale_allocation") return commission.origin_sale_id ? salePath(commission.origin_sale_id) : null;
   if (!commission.origin_id) return null;
   if (commission.origin === "purchase") return purchasePath(commission.origin_id);
   if (commission.origin === "sale") return salePath(commission.origin_id);
@@ -168,14 +173,14 @@ function deliveryHref(commission: Commission): string | null {
 
 function deliveryWord(commission: Commission): string {
   if (commission.origin === "purchase") return COMMISSIONS_TEXTS.purchase;
-  if (commission.origin === "sale") return COMMISSIONS_TEXTS.sale;
+  if (isSale(commission)) return COMMISSIONS_TEXTS.sale;
   return COMMISSIONS_TEXTS.fixed;
 }
 
 function useDeliveryRead(commission: Commission): boolean {
   const canReadPurchases = useCan("purchase:read");
   const canReadSales = useCan("sale:read");
-  return commission.origin === "purchase" ? canReadPurchases : commission.origin === "sale" ? canReadSales : false;
+  return commission.origin === "purchase" ? canReadPurchases : isSale(commission) ? canReadSales : false;
 }
 
 function DeliveryCell({ commission }: { commission: Commission }) {
@@ -255,7 +260,7 @@ function useCommissionActions() {
   return (commission: Commission, onSetDate: () => void): RowAction[] => {
     const href = deliveryHref(commission);
     const canReadDelivery =
-      commission.origin === "purchase" ? canReadPurchases : commission.origin === "sale" ? canReadSales : false;
+      commission.origin === "purchase" ? canReadPurchases : isSale(commission) ? canReadSales : false;
     return [
       ...(canReadContracts
         ? [{ kind: "link" as const, label: COMMISSIONS_TEXTS.seeContract, href: contractPath(commission.contract_id) }]

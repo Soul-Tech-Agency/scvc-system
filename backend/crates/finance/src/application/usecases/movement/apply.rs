@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::application::ports::product_catalog::GRAIN;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    self, Book, books_json, brokers, settle_books, write_books,
+    self, Book, books_json, brokers, sale_commission_origins, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
     sale_title, sale_title_due_on, title_of, undo_sale, undo_title, withdrawal_title,
@@ -463,7 +463,7 @@ impl ApplyMovementUseCase {
                 .undo_commission(
                     actor,
                     purchase.status(),
-                    CommissionOrigin::Purchase(purchase.id()),
+                    &[CommissionOrigin::Purchase(purchase.id())],
                 )
                 .await?;
             let mut personal = withholding::name_paths(&stored, "");
@@ -513,7 +513,7 @@ impl ApplyMovementUseCase {
             }
             let sale = undo_sale(&self.repositories, actor, stored.clone(), changes).await?;
             let books = self
-                .undo_commission(actor, sale.status(), CommissionOrigin::Sale(sale.id()))
+                .undo_commission(actor, sale.status(), &sale_commission_origins(&sale))
                 .await?;
             let mut after = sale_json(&sale);
             if let Some(object) = after.as_object_mut()
@@ -776,12 +776,12 @@ impl ApplyMovementUseCase {
         &self,
         actor: &Actor,
         status: CommercialStatus,
-        origin: CommissionOrigin,
+        origins: &[CommissionOrigin],
     ) -> Result<Vec<Book>, UseCaseError> {
         if status != CommercialStatus::Canceled {
             return Ok(Vec::new());
         }
-        let mut books: Vec<Book> = brokerage::undo(&self.repositories, actor.company_id(), origin)
+        let mut books: Vec<Book> = brokerage::undo(&self.repositories, actor.company_id(), origins)
             .await?
             .into_iter()
             .collect();

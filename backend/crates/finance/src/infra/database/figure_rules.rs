@@ -57,7 +57,8 @@ macro_rules! is_charged {
     () => {
         "o.purpose IS DISTINCT FROM 'creditor_forgave'
               AND o.purpose IS DISTINCT FROM 'not_charged'
-              AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'"
+              AND o.purpose IS DISTINCT FROM 'intercompany_not_charged'
+              AND o.purpose IS DISTINCT FROM 'reversal'"
     };
 }
 

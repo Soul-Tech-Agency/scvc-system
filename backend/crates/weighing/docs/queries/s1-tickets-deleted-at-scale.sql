@@ -149,20 +149,23 @@ stock_line AS (
   WHERE s.stock_status IN ('posted', 'reversal_requested')
 ),
 title_totals AS (
-  SELECT t.origin,
-         t.origin_id,
+  SELECT CASE t.origin WHEN 'sale_allocation' THEN 'sale' ELSE t.origin END AS origin,
+         COALESCE(a.sale_id, t.origin_id) AS origin_id,
          sum(i.amount)::bigint AS amount,
          sum(i.settled)::bigint AS settled
   FROM finance.titles t
   JOIN finance.installments i ON i.title_id = t.id
+  LEFT JOIN finance.sale_allocations a
+    ON t.origin = 'sale_allocation' AND a.id = t.origin_id AND a.company_id = t.company_id
   WHERE t.deleted_at IS NULL
-    AND ((t.origin = 'sale'
-          AND t.origin_id IN (SELECT id FROM finance.sales WHERE ticket_id IN (SELECT id FROM missing)))
+    AND t.reversed_by_offset_id IS NULL
+    AND ((t.origin IN ('sale', 'sale_allocation')
+          AND COALESCE(a.sale_id, t.origin_id) IN (SELECT id FROM finance.sales WHERE ticket_id IN (SELECT id FROM missing)))
       OR (t.origin = 'withdrawal'
           AND t.origin_id IN (SELECT id FROM finance.withdrawals WHERE ticket_id IN (SELECT id FROM missing)))
       OR (t.origin = 'freight'
           AND t.origin_id IN (SELECT id FROM finance.freights WHERE ticket_id IN (SELECT id FROM missing))))
-  GROUP BY t.origin, t.origin_id
+  GROUP BY 1, 2
 ),
 sale_links AS (
   SELECT sa.ticket_id,

@@ -70,7 +70,11 @@ impl ExpenseReportRepository for FakeFinance {
                 let entry = lines.entry(key).or_default();
                 match purpose {
                     Some(OffsetPurpose::CreditorForgave) => entry.3 += settlement.net(),
-                    Some(OffsetPurpose::NotCharged | OffsetPurpose::IntercompanyNotCharged) => {}
+                    Some(
+                        OffsetPurpose::NotCharged
+                        | OffsetPurpose::IntercompanyNotCharged
+                        | OffsetPurpose::Reversal,
+                    ) => {}
                     Some(OffsetPurpose::PaidByOther) => {
                         entry.0 += settlement.net();
                         entry.4 += settlement.net();

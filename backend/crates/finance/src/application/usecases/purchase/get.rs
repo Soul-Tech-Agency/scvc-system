@@ -142,6 +142,7 @@ mod tests {
                 date: purchase.purchased_on(),
                 quantity: purchase.quantity(),
                 gross: None,
+                alternate: None,
             },
         )
         .unwrap()

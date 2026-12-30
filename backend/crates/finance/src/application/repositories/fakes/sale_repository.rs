@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::{Page, PageRequest, RepositoryError};
@@ -183,5 +185,29 @@ impl SaleRepository for FakeFinance {
         sales.sort_by_key(|sale| (sale.occurred_at(), sale.id()));
         sales.truncate(usize::try_from(limit).unwrap_or(0));
         Ok(sales)
+    }
+
+    async fn sales_of_allocations(
+        &self,
+        company_id: Uuid,
+        allocation_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Uuid>, RepositoryError> {
+        let state = self.state();
+        let mut found: HashMap<Uuid, Uuid> = state.allocation_sales.clone();
+        for sale in &state.sales {
+            for allocation in sale.allocations().active() {
+                found.insert(allocation.id(), sale.id());
+            }
+        }
+        let company_sales: Vec<Uuid> = state
+            .sales
+            .iter()
+            .filter(|sale| sale.company_id() == company_id)
+            .map(|sale| sale.id())
+            .collect();
+        found.retain(|allocation_id, sale_id| {
+            allocation_ids.contains(allocation_id) && company_sales.contains(sale_id)
+        });
+        Ok(found)
     }
 }
