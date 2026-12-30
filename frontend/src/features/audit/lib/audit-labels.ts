@@ -7,6 +7,7 @@ export const NOTHING_FOUND = "Nada encontrado.";
 
 export const ENTITY_LABELS: Readonly<Record<string, string>> = {
   partner: "Parceiro",
+  partner_payment_account: "Conta para pagamento do parceiro",
   member: "Membro",
   company: "Companhia",
   integration_key: "Chave de integração",
@@ -119,6 +120,7 @@ const KNOWN_ACTIONS: readonly (readonly [string, string, readonly string[]])[] =
   ["inventory", "product", ["register", "update", "remove", "purge"]],
   ["inventory", "harvest", ["register", "update", "remove", "purge"]],
   ["inventory", "movement", ["register", "reverse"]],
+  ["party", "partner_payment_account", ["register", "update", "remove"]],
   ["party", "company_purge_request", ["register", "confirm", "cancel", "start"]],
   ["notification", "delivery", ["register"]],
   ["weighing", "scale", ["register", "update", "remove", "purge"]],
