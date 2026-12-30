@@ -1806,6 +1806,8 @@ The whole request, with rules and acceptance examples, is in [improvement-round-
 
 - Allowed for any grain, soybean included, only when the closing's own maths shows that more went out than there was, and only with the owner's confirmation. Otherwise "Cobrir com entrada". Nothing is preselected.
 - Replaces "Soja não tem sobra técnica" (2026-12-29) and the setting per product, which is not built.
+- Departs from Q-13 (a) of 2026-12-19 ("refused loads keep becoming a sale at the closing, and the stock keeps the same negative"): with "Cobrir com entrada" the loads stay refused and without a sale. The company's own stock can't be taken below zero yet, so that answer can't be followed today. Open with the user: once it can, does "Cobrir com entrada" post the loads as sales and leave the negative balance, or do they wait for the entry?
+- The closing only takes the quantity beyond the stock that whoever closes saw; another one is shown first (AC-35).
 - Canonical doc: `backend/crates/finance/docs/harvest-position.md` (The sobra técnica).
 
 ## 2026-12-30: a closed harvest refuses the purchase typed by hand (EST-P6, user, 2026-12-29)

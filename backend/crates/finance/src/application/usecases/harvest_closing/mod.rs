@@ -86,6 +86,8 @@ fn product_field(index: Option<usize>, field: usize) -> &'static str {
 pub struct ClosingInput {
     pub product_id: Uuid,
     pub beyond_stock: Option<String>,
+    /// Grams beyond the stock whoever closes saw, without the loads left out: nothing else closes.
+    pub beyond_stock_quantity: Option<i64>,
     pub surplus_price_per_sack: Option<i64>,
     pub excluded_ticket_ids: Vec<Uuid>,
 }
@@ -210,6 +212,27 @@ pub async fn find_harvest(
         .into_iter()
         .find(|harvest| harvest.id == harvest_id)
         .ok_or(UseCaseError::NotFound("harvest"))
+}
+
+/// What whoever closes confirmed is the quantity on the screen: another one is shown first.
+fn check_seen(
+    input: Option<(usize, &ClosingInput)>,
+    beyond_stock: i64,
+    product_name: Option<&str>,
+) -> Result<(), UseCaseError> {
+    let Some((index, input)) = input else {
+        return Ok(());
+    };
+    if input.beyond_stock_quantity.unwrap_or(0) == beyond_stock {
+        return Ok(());
+    }
+    Err(UseCaseError::Domain(DomainError::Invalid {
+        field: product_field(Some(index), BEYOND_STOCK),
+        message: format!(
+            "O que saiu além do estoque de {} mudou. Atualize os números, confira e feche de novo.",
+            product_name.unwrap_or("um produto")
+        ),
+    }))
 }
 
 /// The sobra enters the harvest's result without money or grain coming in: only the owner says so.
@@ -352,6 +375,16 @@ pub async fn prepare(
         }
     }
 
+    for (index, input) in inputs.unwrap_or_default().iter().enumerate() {
+        if !position
+            .products
+            .iter()
+            .any(|line| line.product_id == input.product_id)
+        {
+            check_seen(Some((index, input)), 0, None)?;
+        }
+    }
+
     let mut board_prices = HashMap::new();
     let mut products = Vec::new();
     let mut owners = Vec::new();
@@ -377,6 +410,7 @@ pub async fn prepare(
             });
         let beyond_stock =
             ClosingSurplus::quantity_of(tickets_quantity, line.position.company_stock);
+        check_seen(input, beyond_stock, line.product_name.as_deref())?;
         let (surplus, missing_quantity) = match inputs {
             Some(_) if beyond_stock > 0 => {
                 match input.and_then(|(_, input)| input.beyond_stock.as_deref()) {

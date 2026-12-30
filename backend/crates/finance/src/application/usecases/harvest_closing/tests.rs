@@ -219,11 +219,43 @@ async fn preview(kit: &Kit, actor: &Actor) -> Result<ClosingView, UseCaseError> 
         .map(|response| response.data)
 }
 
+/// The quantities the screen shows and sends back, for the products that name none.
+async fn as_seen(kit: &Kit, actor: &Actor, mut products: Vec<ClosingInput>) -> Vec<ClosingInput> {
+    let Ok(view) = preview(kit, actor).await else {
+        return products;
+    };
+    for input in &mut products {
+        let Some(product) = view
+            .closing
+            .products()
+            .iter()
+            .find(|product| product.product_id == input.product_id)
+        else {
+            continue;
+        };
+        let loads: i64 = view
+            .closing
+            .tickets()
+            .iter()
+            .filter(|ticket| {
+                ticket.product_id == input.product_id
+                    && !input.excluded_ticket_ids.contains(&ticket.ticket_id)
+            })
+            .map(|ticket| ticket.quantity)
+            .sum();
+        input
+            .beyond_stock_quantity
+            .get_or_insert((loads - product.figures.company_stock).max(0));
+    }
+    products
+}
+
 async fn close(
     kit: &Kit,
     actor: &Actor,
     products: Vec<ClosingInput>,
 ) -> Result<ClosingView, UseCaseError> {
+    let products = as_seen(kit, actor, products).await;
     CloseHarvestUseCase::new(kit.repositories.clone(), kit.ports.clone())
         .handle(
             actor,
@@ -1968,6 +2000,118 @@ async fn grain_beyond_the_stock_without_a_choice_does_not_close() {
         assert!(kit.store.state().harvest_closings.is_empty());
         assert!(kit.store.events().is_empty());
     }
+}
+
+fn moved(result: Result<ClosingView, UseCaseError>) {
+    match result {
+        Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+            assert_eq!(field, "products.0.beyond_stock");
+            assert!(message.contains("mudou"), "{message}");
+        }
+        other => panic!("expected invalid, got {:?}", other.map(|view| view.closing)),
+    }
+}
+
+#[tokio::test]
+async fn a_load_refused_after_the_preview_closes_nothing_until_it_is_seen() {
+    for surplus in [true, false] {
+        let example = example_of("soybean");
+        let kit = &example.kit;
+        let commits = kit.store.commits();
+        let choice = || {
+            if surplus {
+                priced(kit, 12_000)
+            } else {
+                waiting_entry(kit)
+            }
+        };
+        let seen = as_seen(kit, &example.owner, choice()).await;
+        assert_eq!(seen[0].beyond_stock_quantity, Some(20_799_000));
+        refuse(
+            kit,
+            "1203",
+            3_000_000,
+            "2026-04-24T10:00:00Z",
+            Some(kit.harvest.id),
+        );
+
+        moved(close(kit, &example.owner, seen).await);
+
+        assert_eq!(kit.store.commits(), commits);
+        let closed = close(kit, &example.owner, choice()).await.unwrap();
+        let product = &closed.closing.products()[0];
+        assert_eq!(
+            product.surplus.quantity + product.missing_quantity.unwrap_or(0),
+            23_799_000
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_load_no_longer_refused_after_the_preview_closes_nothing_until_it_is_seen() {
+    for surplus in [true, false] {
+        let example = example_of("soybean");
+        let kit = &example.kit;
+        let commits = kit.store.commits();
+        let choice = || {
+            if surplus {
+                priced(kit, 12_000)
+            } else {
+                waiting_entry(kit)
+            }
+        };
+        let seen = as_seen(kit, &example.owner, choice()).await;
+
+        // The entry that was missing arrives: it covers both loads.
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            None,
+            Some(kit.harvest.id),
+            30_000_000,
+        );
+        moved(close(kit, &example.owner, seen.clone()).await);
+        kit.stock.set(
+            kit.company_id,
+            kit.soybean.id,
+            None,
+            Some(kit.harvest.id),
+            0,
+        );
+        kit.tickets.clear_refused();
+        moved(close(kit, &example.owner, seen).await);
+
+        assert_eq!(kit.store.commits(), commits);
+    }
+}
+
+#[tokio::test]
+async fn a_product_left_without_loads_or_figures_closes_nothing_until_it_is_seen() {
+    let kit = kit_of("soybean");
+    let owner = kit.owner();
+    refuse(&kit, "1201", 15_000_000, "2026-04-22T10:00:00Z", None);
+    let commits = kit.store.commits();
+    let seen = as_seen(&kit, &owner, waiting_entry(&kit)).await;
+    kit.tickets.clear_refused();
+
+    moved(close(&kit, &owner, seen).await);
+
+    assert_eq!(kit.store.commits(), commits);
+}
+
+#[tokio::test]
+async fn a_choice_without_the_quantity_seen_closes_nothing() {
+    let example = example_of("soybean");
+    let kit = &example.kit;
+    let commits = kit.store.commits();
+    let unseen = ClosingInput {
+        beyond_stock_quantity: Some(0),
+        ..priced(kit, 12_000).remove(0)
+    };
+
+    moved(close(kit, &example.owner, vec![unseen]).await);
+
+    assert_eq!(kit.store.commits(), commits);
 }
 
 #[tokio::test]

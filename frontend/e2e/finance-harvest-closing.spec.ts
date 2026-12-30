@@ -185,7 +185,7 @@ test.describe("Fechar safra", () => {
 
     await expect(page).toHaveURL(new RegExp(`/comercial/fechamentos-de-safra/${CLOSING_ID}$`));
     await expect(page.getByText("Safra fechada.")).toBeVisible();
-    expect(body).toMatchObject({ harvest_id: POSITION_HARVEST_ID, products: [{ beyond_stock: "technical_surplus", excluded_ticket_ids: [TICKET_1202] }] });
+    expect(body).toMatchObject({ harvest_id: POSITION_HARVEST_ID, products: [{ beyond_stock: "technical_surplus", beyond_stock_quantity: 15_000_000, excluded_ticket_ids: [TICKET_1202] }] });
   });
 
   test("gives the unpriced link a 44 px target on a phone", { tag: "@visual" }, async ({ page }) => {

@@ -7038,7 +7038,7 @@ async fn the_companys_own_negative_closes_discounted_from_the_house_and_in_the_s
         .created(
             "/harvest-closings",
             json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "beyond_stock": "technical_surplus", "surplus_price_per_sack": 12_000 }
+                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 21_000_000, "surplus_price_per_sack": 12_000 }
             ] }),
         )
         .await;
@@ -7122,20 +7122,31 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
                 Method::POST,
                 "/harvest-closings",
                 Some(json!({ "harvest_id": api.corn_harvest, "products": [
-                    { "product_id": api.corn, "beyond_stock": beyond_stock, "surplus_price_per_sack": 0 }
+                    { "product_id": api.corn, "beyond_stock": beyond_stock, "beyond_stock_quantity": 15_000_000, "surplus_price_per_sack": 0 }
                 ] })),
             )
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(body["error"]["field"], field);
     }
+    let (status, body) = api
+        .owner(
+            Method::POST,
+            "/harvest-closings",
+            Some(json!({ "harvest_id": api.corn_harvest, "products": [
+                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 14_000_000, "surplus_price_per_sack": 12_000 }
+            ] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["field"], "products.0.beyond_stock");
     let (refused, _) = api
         .call(
             Some(&["harvest_closing:create"]),
             Method::POST,
             "/harvest-closings",
             Some(json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "beyond_stock": "technical_surplus", "surplus_price_per_sack": 12_000 }
+                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 15_000_000, "surplus_price_per_sack": 12_000 }
             ] })),
         )
         .await;
@@ -7144,7 +7155,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
         .created(
             "/harvest-closings",
             json!({ "harvest_id": api.corn_harvest, "products": [
-                { "product_id": api.corn, "beyond_stock": "technical_surplus", "surplus_price_per_sack": 12_000 }
+                { "product_id": api.corn, "beyond_stock": "technical_surplus", "beyond_stock_quantity": 15_000_000, "surplus_price_per_sack": 12_000 }
             ] }),
         )
         .await;
@@ -7298,7 +7309,7 @@ async fn a_harvest_closes_naming_the_loads_that_wait_for_an_entry_and_asks_no_pr
         .created(
             "/harvest-closings",
             json!({ "harvest_id": api.harvest, "products": [
-                { "product_id": api.soybean, "beyond_stock": "missing_entry" }
+                { "product_id": api.soybean, "beyond_stock": "missing_entry", "beyond_stock_quantity": 15_000_000 }
             ] }),
         )
         .await;
