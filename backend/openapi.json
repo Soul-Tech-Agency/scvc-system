@@ -39964,7 +39964,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets and the lists not reported for 2 days; the oldest first weighing first. Empty for a scale whose program does not report them",
+            "description": "The tickets the company's scales have not finished, as last reported (`reported_at`), without the ones already registered as tickets and the lists not reported for 2 days; the oldest first weighing first. `last_reported_at` is the latest report of the scales asked for, an empty list included, and null while none of them ever reported",
             "content": {
               "application/json": {
                 "schema": {
@@ -103830,7 +103830,8 @@
         "type": "object",
         "required": [
           "data",
-          "meta"
+          "meta",
+          "last_reported_at"
         ],
         "properties": {
           "data": {
@@ -103838,6 +103839,13 @@
             "items": {
               "$ref": "#/components/schemas/OpenTicketData"
             }
+          },
+          "last_reported_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "meta": {
             "$ref": "#/components/schemas/PageMeta"

@@ -5,9 +5,10 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
-use crate::answer::{self, Outcome, PauseCause, PresenceOutcome};
-use crate::api::TicketApi;
+use crate::answer::{self, ApiAnswer, Outcome, PauseCause, PresenceOutcome};
+use crate::api::{TicketApi, TransportError};
 use crate::body;
+use crate::open_list::{self, OPEN_LIST_ROOM, OpenList};
 use crate::presence;
 use crate::source::{
     ChangeKind, ChangeMark, ReadNote, ScaleSource, SkipReason, SourceError, SourceRead,
@@ -259,6 +260,7 @@ pub struct Engine {
     space: Option<SpaceProbe>,
     stopped: bool,
     change_log: Option<bool>,
+    open_list: OpenList,
 }
 
 pub type SpaceProbe = Box<dyn Fn() -> Option<u64> + Send + Sync>;
@@ -286,6 +288,7 @@ impl Engine {
             space: None,
             stopped: false,
             change_log: None,
+            open_list: OpenList::default(),
         }
     }
 
@@ -357,6 +360,7 @@ impl Engine {
     }
 
     pub async fn read_cycle(&mut self, now: DateTime<Utc>) -> Result<(), EngineError> {
+        self.open_list.read(None);
         if self.disk_low(now)? {
             return Ok(());
         }
@@ -449,6 +453,7 @@ impl Engine {
                     .iter()
                     .map(|i| i.external_id().to_string())
                     .collect();
+                self.open_list.read(Some(open_list::body(&batch.items)));
                 for item in batch.items {
                     self.seen(item, now, false)?;
                 }
@@ -539,6 +544,7 @@ impl Engine {
             SourceRead::Open {
                 external_id,
                 closing_since,
+                ..
             } => {
                 self.store.mark_open(
                     &external_id,
@@ -1690,6 +1696,13 @@ impl Engine {
                 return;
             }
             let wait = self.wait_until(next_read);
+            let list = if wait >= OPEN_LIST_ROOM {
+                self.open_list_due(Utc::now())
+            } else {
+                None
+            };
+            let (api, scale_id) = (&self.api, self.config.scale_id);
+            let sending = list.clone();
             tokio::select! {
                 command = commands.recv() => match command {
                     Some(command) => {
@@ -1699,9 +1712,49 @@ impl Engine {
                     }
                     None => return,
                 },
-                _ = tokio::time::sleep(wait) => {}
+                result = async {
+                    match &sending {
+                        Some(list) => api.put_open_tickets(scale_id, list).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if let Some(list) = list {
+                        self.open_list_answered(list, Some(result), Utc::now());
+                    }
+                }
+                _ = tokio::time::sleep(wait) => {
+                    if let Some(list) = list {
+                        self.open_list_answered(list, None, Utc::now());
+                    }
+                }
             }
         }
+    }
+
+    /// The list of open tickets to send now, only while nothing else holds the sending.
+    pub fn open_list_due(&self, now: DateTime<Utc>) -> Option<Value> {
+        let state = self.store.sender_state().ok()?;
+        if state.manual_pause || state.paused_until.is_some_and(|until| until > now) {
+            return None;
+        }
+        self.open_list.due(now).cloned()
+    }
+
+    /// Takes the answer (`None`: cut by the next read or the next ticket). It never touches the
+    /// queue, its pauses, or the status screen.
+    pub fn open_list_answered(
+        &mut self,
+        list: Value,
+        result: Option<Result<ApiAnswer, TransportError>>,
+        now: DateTime<Utc>,
+    ) {
+        let answer = result.and_then(Result::ok);
+        tracing::info!(
+            tickets = list["tickets"].as_array().map_or(0, Vec::len),
+            status = answer.as_ref().map_or(0, |answer| answer.status),
+            "open list answered"
+        );
+        self.open_list.answered(list, answer.as_ref(), now);
     }
 
     fn after_send(&mut self, now: DateTime<Utc>, result: Result<(), EngineError>) {

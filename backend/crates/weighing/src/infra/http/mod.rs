@@ -3542,6 +3542,7 @@ mod tests {
         ] });
         let key = As::Key(&["ticket:create"]);
 
+        let (_, never) = api.owner(Method::GET, "/open-tickets", None).await;
         let (reported, _) = api.call(key, Method::PUT, &uri, Some(body.clone())).await;
         let (listed, open) = api.owner(Method::GET, "/open-tickets", None).await;
         let (_, tickets) = api.owner(Method::GET, "/tickets", None).await;
@@ -3560,8 +3561,10 @@ mod tests {
             )
             .await;
 
+        assert_eq!(never["last_reported_at"], Value::Null);
         assert_eq!(reported, StatusCode::NO_CONTENT);
         assert_eq!(listed, StatusCode::OK, "{open}");
+        assert_eq!(open["last_reported_at"], open["data"][0]["reported_at"]);
         assert_eq!(open["meta"]["total"], 2);
         assert_eq!(open["data"][0]["external_id"], "9001");
         assert_eq!(open["data"][0]["situation"], "weighing");
@@ -3573,6 +3576,7 @@ mod tests {
         assert_eq!(after["data"][0]["external_id"], "9002");
         assert_eq!(stranger, StatusCode::NOT_FOUND);
         assert_eq!(theirs["meta"]["total"], 0);
+        assert_eq!(theirs["last_reported_at"], Value::Null);
         assert_eq!(denied, StatusCode::FORBIDDEN);
     }
 

@@ -16,6 +16,16 @@ Implements ADR 0006 Decisions 4, 5, 11, and 16 in `crates/core` (`body.rs`, `sto
 
 `Open` tickets go into `open_tickets` and are passed to every `read_since` until they come back finished, skipped, or invalid. An `Open` read with `closing_since` (weighed, only waiting for the scale to close it: BJ inbound without `PesoFinalTotal`) keeps that time; the status screen shows "{n} tickets de entrada esperam o peso final da balança há mais de 24 horas. …" for those weighed more than `CLOSING_WARN_HOURS` (24, PROVISIONAL: my number and text, the spec has none) ago. An entry older than the edit window (30 days) is dropped. An open id that `read_since` does not return: if the system never accepted it (no 2xx), it leaves the open set and the ticket is `cancelled`, with no alert (AC-57); if the system accepted it, it stays open and follows the removal rules below (two absences in a row, or a delete row, then `present: false`).
 
+## Open list (tickets in progress, BAL-01)
+
+What the 10-second `read_since` returns as `Open` is also sent to `PUT /scales/{scale_id}/open-tickets`, so the system shows the trucks at the scale (`open_list.rs`; the server's rules are in `backend/crates/weighing/docs/scales-and-import.md`). No other query is made.
+
+- **Body:** each open ticket with what the adapter knows (`SourceRead::Open::details`); `awaiting_final_weight` when it has `closing_since`, else `weighing`; at most 200, the newest. A ticket with an excluded product has no details and is never sent. A held ticket (final weight, AC-18a) is finished at the scale, so it is not in the list.
+- **When:** once on start, when the list changes, and every 5 minutes. Never during the backlog, and never after a failed read: an old list would look current.
+- **Only the newest list, in memory:** no queue, no outbox row, no retry of an old one.
+- **It never holds a ticket.** It goes only when there is nothing to send and at least 2 seconds to the next read; the next read, a due ticket or a command cuts it. "Pausar envio" and every pause of the queue stop it too.
+- **A failure is silent:** no pause, no activity, no text on the status screen, one log line with the status and the count. Wait before the next try: 404, 405, 401, 403 and other refusals 1 hour (a server without the route); 400 and 422 5 minutes; 429 its `Retry-After`, 1 minute to 1 hour; 408, 5xx, no answer or cut 1 minute.
+
 ## Body, fingerprint, `event_id`
 
 - The body is `RegisterTicketBody`: absent fields are left out (never `null`), blank plates and blank codes are left out, decimals are strings without trailing zeros (`"857.5"`), times are ISO 8601 with the adapter's offset.

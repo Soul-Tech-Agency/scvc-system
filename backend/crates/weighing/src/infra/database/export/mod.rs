@@ -72,11 +72,12 @@ struct ScaleRow {
     responsible_user_id: Uuid,
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
+    open_tickets_reported_at: Option<DateTime<Utc>>,
 }
 
 async fn scales(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry, RepositoryError> {
     let rows: Vec<ScaleRow> = sqlx::query_as(
-        "SELECT id, name, responsible_user_id, created_at, deleted_at
+        "SELECT id, name, responsible_user_id, created_at, deleted_at, open_tickets_reported_at
          FROM weighing.scales
          WHERE company_id = $1 AND kind = 'scale'
          ORDER BY created_at, id",
@@ -91,6 +92,7 @@ async fn scales(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
         "Id do responsável",
         "Criada em",
         "Removida em",
+        "Tickets em andamento recebidos em",
     ]);
     for row in rows {
         csv.row([
@@ -99,6 +101,9 @@ async fn scales(conn: &mut PgConnection, company_id: Uuid) -> Result<ExportEntry
             CsvField::uuid(row.responsible_user_id),
             CsvField::date_time(row.created_at),
             row.deleted_at.map(CsvField::date_time).unwrap_or_default(),
+            row.open_tickets_reported_at
+                .map(CsvField::date_time)
+                .unwrap_or_default(),
         ]);
     }
     csv.finish(SCALES).map_err(corrupt)
@@ -1595,19 +1600,27 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn exports_the_scales_with_the_removed_ones(pool: PgPool) {
         let s = scenario(&pool).await;
+        sqlx::query("UPDATE weighing.scales SET open_tickets_reported_at = $2 WHERE id = $1")
+            .bind(s.matriz)
+            .bind(at("2026-03-21T12:00:00Z"))
+            .execute(&pool)
+            .await
+            .unwrap();
 
         let files = export_company(&pool, s.company).await.unwrap();
 
         assert_eq!(
             file(&files, "balanca/balancas.csv"),
             csv(&[
-                "Id;Nome;Id do responsável;Criada em;Removida em".to_string(),
+                "Id;Nome;Id do responsável;Criada em;Removida em;\
+                 Tickets em andamento recebidos em"
+                    .to_string(),
                 format!(
-                    "{};Balança da matriz;{};01/03/2026 09:00;",
+                    "{};Balança da matriz;{};01/03/2026 09:00;;21/03/2026 09:00",
                     s.matriz, s.responsible
                 ),
                 format!(
-                    "{};Balança velha;{};01/03/2026 09:05;20/03/2026 12:30",
+                    "{};Balança velha;{};01/03/2026 09:05;20/03/2026 12:30;",
                     s.old_scale, s.former
                 ),
             ])
@@ -2031,8 +2044,10 @@ mod tests {
         assert_eq!(
             file(&files, "balanca/balancas.csv"),
             csv(&[
-                "Id;Nome;Id do responsável;Criada em;Removida em".to_string(),
-                format!("{scale};'=Balança;{responsible};01/03/2026 09:00;"),
+                "Id;Nome;Id do responsável;Criada em;Removida em;\
+                 Tickets em andamento recebidos em"
+                    .to_string(),
+                format!("{scale};'=Balança;{responsible};01/03/2026 09:00;;"),
             ])
         );
         assert_eq!(

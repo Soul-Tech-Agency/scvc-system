@@ -68,6 +68,7 @@ async fn first_run_sends_every_ticket_since_the_start_date_oldest_first() {
         SourceRead::Open {
             external_id: "4".into(),
             closing_since: None,
+            details: None,
         },
     );
     source.put(5, finished(ticket(5, brt(2026, 10, 1, 0, 0))));
@@ -115,6 +116,7 @@ async fn following_picks_new_and_open_tickets_once_finished() {
         SourceRead::Open {
             external_id: "11".into(),
             closing_since: None,
+            details: None,
         },
     );
     e.read_cycle(now()).await.unwrap();
@@ -678,6 +680,7 @@ async fn an_open_ticket_never_sent_deleted_at_the_scale_leaves_the_open_set_unli
         SourceRead::Open {
             external_id: "2".into(),
             closing_since: None,
+            details: None,
         },
     );
     e.read_cycle(now()).await.unwrap();
@@ -945,6 +948,7 @@ async fn resend_texts_for_a_queued_a_skipped_an_open_and_an_unknown_ticket() {
         SourceRead::Open {
             external_id: "1".into(),
             closing_since: None,
+            details: None,
         },
     );
     assert_eq!(
@@ -1175,6 +1179,7 @@ async fn tickets_waiting_for_the_scale_to_close_them_are_warned_after_a_day() {
     let open = |id: u32, since: Option<DateTime<chrono::FixedOffset>>| SourceRead::Open {
         external_id: id.to_string(),
         closing_since: since,
+        details: None,
     };
     let at = |hours: i64| Some((now() - Duration::hours(hours)).fixed_offset());
     source.put(1, open(1, at(30)));

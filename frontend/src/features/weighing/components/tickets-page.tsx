@@ -77,6 +77,7 @@ import { CodeName } from "./code-text";
 import { CreateLink, FilteredEmpty, FoundAnnouncement } from "@/components/shared/list-parts";
 import { DirectionBadge, ManualBadge, SituationWithMarks } from "./ticket-badges";
 import { TicketDialogs, useTicketListEntries, type TicketDialog } from "./ticket-dialogs";
+import { TicketsInProgress } from "./tickets-in-progress";
 import { TextLink } from "@/components/shared/text-link";
 
 export const TICKETS_DESCRIPTION =
@@ -687,6 +688,7 @@ function TicketsList() {
       {countsSettled ? (
         <AttentionStrip title="Tickets que precisam de você" lines={lines} className="mb-4" />
       ) : null}
+      <TicketsInProgress showScale={showScaleLine} />
       <div ref={filtersRef} className="mb-4 flex flex-col gap-3">
         <FilterBar<FilterValues>
           search={

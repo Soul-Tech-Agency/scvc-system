@@ -45,6 +45,10 @@ export const ticketKeys = {
   coveringExits: (id: string) => [...ticketKeys.all, "covering-exits", id] as const,
 };
 
+export const openTicketKeys = {
+  all: [...ROOT, "open-tickets"] as const,
+};
+
 export const manualTicketKeys = {
   all: [...ROOT, "manual-tickets"] as const,
   duplicates: (body: DuplicateCheckBody) => [...manualTicketKeys.all, "duplicates", body] as const,

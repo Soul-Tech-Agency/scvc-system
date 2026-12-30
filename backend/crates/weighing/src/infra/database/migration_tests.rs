@@ -1385,7 +1385,8 @@ async fn the_scale_removals_go_up_down_and_up_again_and_leave_every_ticket_and_s
                            'single_discount_reason'])::text
                    FROM weighing.tickets t ORDER BY id";
     let scales = "SELECT (to_jsonb(s) - 'auto_resolve_since' - 'auto_resolve_enabled_by_user_id'
-                          - 'presence_first_accepted_at' - 'auto_cap_notified_at' - 'kind')::text
+                          - 'presence_first_accepted_at' - 'auto_cap_notified_at' - 'kind'
+                          - 'open_tickets_reported_at')::text
                   FROM weighing.scales s ORDER BY id";
     let before = (rows(&pool, tickets).await, rows(&pool, scales).await);
     episode(&pool, ticket, Episode::default()).await.unwrap();
@@ -1694,7 +1695,8 @@ async fn the_automatic_reversal_columns_are_additive_and_leave_every_episode_and
     episode(&pool, ticket, Episode::default()).await.unwrap();
     let episodes = "SELECT (to_jsonb(r) - 'links' - 'links_checked_at' - 'notified_at')::text
                     FROM weighing.ticket_scale_removals r ORDER BY id";
-    let scales = "SELECT (to_jsonb(s) - 'auto_cap_notified_at' - 'kind')::text
+    let scales = "SELECT (to_jsonb(s) - 'auto_cap_notified_at' - 'kind'
+                          - 'open_tickets_reported_at')::text
                   FROM weighing.scales s ORDER BY id";
     let tickets = "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
@@ -2043,4 +2045,33 @@ async fn the_open_tickets_table_is_additive_and_leaves_with_its_migration(pool: 
         .await
         .unwrap();
     assert_eq!(open, 0);
+}
+
+const OPEN_TICKETS_REPORTED_AT_VERSION: i64 = 20270213100000;
+
+#[sqlx::test(migrations = false)]
+async fn a_scale_registered_before_the_open_tickets_report_never_reported(pool: PgPool) {
+    use crate::infra::database::testing::PgWorld;
+
+    let _pg = PgWorld::new(pool.clone()).await;
+    let scales = "SELECT (to_jsonb(s) - 'open_tickets_reported_at')::text
+                  FROM weighing.scales s ORDER BY id";
+    let before = rows(&pool, scales).await;
+    assert!(!before.is_empty());
+
+    sqlx::migrate!()
+        .undo(&pool, OPEN_TICKETS_REPORTED_AT_VERSION - 1)
+        .await
+        .unwrap();
+    assert_eq!(rows(&pool, scales).await, before);
+    crate::migrate(&pool).await.unwrap();
+
+    assert_eq!(rows(&pool, scales).await, before);
+    let reported: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM weighing.scales WHERE open_tickets_reported_at IS NOT NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(reported, 0);
 }

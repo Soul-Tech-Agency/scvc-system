@@ -152,7 +152,7 @@ async fn manual_objects(pool: &PgPool) -> (i64, i64, i64) {
 }
 
 const SNAPSHOT: [&str; 10] = [
-    "SELECT (to_jsonb(s) - 'kind')::text FROM weighing.scales s ORDER BY id",
+    "SELECT (to_jsonb(s) - 'kind' - 'open_tickets_reported_at')::text FROM weighing.scales s ORDER BY id",
     "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
                            'single_discount_approved_at', 'single_discount_approved_by_user_id',
                            'single_discount_reason'])::text

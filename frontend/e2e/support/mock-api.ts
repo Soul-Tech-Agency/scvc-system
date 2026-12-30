@@ -105,6 +105,7 @@ export function signedIn({
       new URL(request.url()).searchParams.get("removed") === "true"
         ? { status: 200, body: pageOf([]) }
         : { status: 200, body: pageOf(companies) },
+    "GET /open-tickets": () => ({ status: 200, body: { ...pageOf([]), last_reported_at: null } }),
     "GET /company-exports": () => ({ status: 200, body: pageOf([]) }),
     "GET /dashboard": () => ({ status: 200, body: { data: { version: 0, cards: [] } } }),
     "GET /dashboard/catalog": () => ({

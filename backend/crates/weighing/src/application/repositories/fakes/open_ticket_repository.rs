@@ -23,6 +23,10 @@ impl OpenTicketRepository for FakeStore {
         let Some(scale) = ScaleRepository::find_by_id(self, company_id, scale_id).await? else {
             return Ok(false);
         };
+        self.open_tickets_reports
+            .lock()
+            .unwrap()
+            .insert(scale_id, reported_at);
         let mut stored = self.open_tickets.lock().unwrap();
         stored.retain(|entry| entry.scale_id != scale_id);
         stored.extend(tickets.iter().map(|ticket| OpenTicketEntry {
@@ -68,5 +72,24 @@ impl OpenTicketRepository for FakeStore {
             )
         });
         Ok(paginate(entries, page))
+    }
+
+    async fn last_reported_at(
+        &self,
+        company_id: Uuid,
+        scale_id: Option<Uuid>,
+    ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
+        Ok(self
+            .open_tickets_reports
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(id, _)| {
+                self.scale(**id)
+                    .is_some_and(|scale| scale.company_id() == company_id && !scale.is_removed())
+                    && scale_id.is_none_or(|wanted| wanted == **id)
+            })
+            .map(|(_, reported_at)| *reported_at)
+            .max())
     }
 }

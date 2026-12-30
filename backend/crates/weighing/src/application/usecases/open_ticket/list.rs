@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use shared_kernel::{Actor, PageMeta, PageRequest, UseCaseError};
 use uuid::Uuid;
 
@@ -18,6 +18,7 @@ pub struct ListOpenTicketsRequest {
 pub struct ListOpenTicketsResponse {
     pub data: Vec<OpenTicketEntry>,
     pub meta: PageMeta,
+    pub last_reported_at: Option<DateTime<Utc>>,
 }
 
 pub struct ListOpenTicketsUseCase {
@@ -48,9 +49,14 @@ impl ListOpenTicketsUseCase {
                 &page,
             )
             .await?;
+        let last_reported_at = self
+            .open_ticket_repository
+            .last_reported_at(actor.company_id(), request.scale_id)
+            .await?;
         Ok(ListOpenTicketsResponse {
             data: entries.items,
             meta: PageMeta::new(&page, entries.total),
+            last_reported_at,
         })
     }
 }
@@ -137,7 +143,35 @@ mod tests {
                 .unwrap();
 
             assert_eq!(listed.data.len(), shown);
+            assert!(listed.last_reported_at.is_some());
         }
+    }
+
+    #[tokio::test]
+    async fn tells_a_scale_that_reported_an_empty_list_from_one_that_never_reported() {
+        let world = World::new();
+        let usecase = ListOpenTicketsUseCase::new(world.store.clone());
+        let actor = owner(world.company_id);
+
+        let never = usecase.handle(&actor, all()).await.unwrap();
+        assert_eq!(never.last_reported_at, None);
+
+        let at = moment("2026-10-13T15:00:00-03:00");
+        world
+            .store
+            .replace(world.company_id, world.scale.id(), &[], at)
+            .await
+            .unwrap();
+        let empty = usecase.handle(&actor, all()).await.unwrap();
+        assert!(empty.data.is_empty());
+        assert_eq!(empty.last_reported_at, Some(at));
+
+        let another_scale = ListOpenTicketsRequest {
+            scale_id: Some(Uuid::now_v7()),
+            ..all()
+        };
+        let filtered = usecase.handle(&actor, another_scale).await.unwrap();
+        assert_eq!(filtered.last_reported_at, None);
     }
 
     #[tokio::test]
@@ -164,5 +198,6 @@ mod tests {
         let other = usecase.handle(&owner(Uuid::now_v7()), all()).await.unwrap();
         assert!(other.data.is_empty());
         assert_eq!(other.meta.total, 0);
+        assert_eq!(other.last_reported_at, None);
     }
 }

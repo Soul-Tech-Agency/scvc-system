@@ -2,6 +2,7 @@ import type { components } from "@/lib/api/schema";
 
 type ScaleData = components["schemas"]["ScaleData"];
 type TicketData = components["schemas"]["TicketData"];
+type OpenTicketData = components["schemas"]["OpenTicketData"];
 type TicketParticipantData = components["schemas"]["TicketParticipantData"];
 type TicketProductData = components["schemas"]["TicketProductData"];
 type TicketDiscountData = components["schemas"]["TicketDiscountData"];
@@ -146,6 +147,26 @@ export function aTicket({ corrections = [], ...overrides }: TicketFixture = {}):
     origin: "scale",
     manual: null,
     do_not_post: null,
+    ...overrides,
+  };
+}
+
+export function anOpenTicket(overrides: Partial<OpenTicketData> = {}): OpenTicketData {
+  return {
+    scale_id: SCALE_ID,
+    scale_name: "Balança da matriz",
+    external_id: "9101",
+    situation: "weighing",
+    scale_code: "48300",
+    direction: "inbound",
+    product_name: "SOJA",
+    producer_name: "Produtor Um",
+    customer_name: null,
+    tractor_plate: "ABC1D23",
+    gross_weight_kg: 33_000,
+    tare_weight_kg: null,
+    first_weighing_at: "2026-10-13T17:20:00Z",
+    reported_at: new Date().toISOString(),
     ...overrides,
   };
 }

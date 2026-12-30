@@ -48,7 +48,7 @@ Reads `dbo.TicketsLog` as a feed of `ChangeMark`s: `external_id` = `Id` (the tic
 
 | Case | `SourceRead` |
 |---|---|
-| `PesoTara`, `PesoBruto` or `PesoLiquido` ≤ 0, or empty `Codigo` | `Open` (watched, re-read each cycle) |
+| `PesoTara`, `PesoBruto` or `PesoLiquido` ≤ 0, or empty `Codigo` | `Open` (watched, re-read each cycle), with what is known in `details` (Open list in `queue.md`); no details when every product is excluded |
 | product id in `skip_product_ids` (default `[2]`) | `Skipped` (reason shown on the status screen) |
 | no product row | `Finished` without product (SA-3, until answered) |
 | `TicketType` 3 or 4 | `Skipped` (reason `UnsupportedTicketType`) |

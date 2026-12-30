@@ -699,6 +699,7 @@ async fn a_brand_without_a_change_log_keeps_working() {
         SourceRead::Open {
             external_id: "2".into(),
             closing_since: None,
+            details: None,
         },
     );
     let mut e = engine(&source, &api);
@@ -715,6 +716,7 @@ async fn sent_then_open_again(source: &FakeSource, api: &FakeApi) -> Engine {
         SourceRead::Open {
             external_id: "1".into(),
             closing_since: None,
+            details: None,
         },
     );
     push_mark(source, mark(1, ChangeKind::Updated, 9, 20));
@@ -773,6 +775,7 @@ async fn an_open_ticket_never_accepted_that_is_gone_is_only_cancelled() {
         SourceRead::Open {
             external_id: "1".into(),
             closing_since: None,
+            details: None,
         },
     );
     let mut e = engine(&source, &api);

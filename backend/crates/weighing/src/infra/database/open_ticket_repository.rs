@@ -118,6 +118,11 @@ impl OpenTicketRepository for PgOpenTicketRepository {
         if scale.is_none() {
             return Ok(false);
         }
+        sqlx::query("UPDATE weighing.scales SET open_tickets_reported_at = $2 WHERE id = $1")
+            .bind(scale_id)
+            .bind(reported_at)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM weighing.open_tickets WHERE scale_id = $1")
             .bind(scale_id)
             .execute(&mut *tx)
@@ -200,6 +205,22 @@ impl OpenTicketRepository for PgOpenTicketRepository {
                 .collect::<Result<_, _>>()?,
             total,
         })
+    }
+
+    async fn last_reported_at(
+        &self,
+        company_id: Uuid,
+        scale_id: Option<Uuid>,
+    ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
+        let last = sqlx::query_scalar(
+            "SELECT max(open_tickets_reported_at) FROM weighing.scales
+             WHERE company_id = $1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR id = $2)",
+        )
+        .bind(company_id)
+        .bind(scale_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(last)
     }
 }
 
@@ -306,13 +327,25 @@ mod tests {
             .unwrap();
         assert_eq!(tickets, 1);
 
+        let later = at + TimeDelta::minutes(5);
         assert!(
             repository
-                .replace(company_id, scale_id, &[], at)
+                .replace(company_id, scale_id, &[], later)
                 .await
                 .unwrap()
         );
         assert_eq!(listed(&repository, company_id).await.total, 0);
+        assert_eq!(
+            repository.last_reported_at(company_id, None).await.unwrap(),
+            Some(later)
+        );
+        assert_eq!(
+            repository
+                .last_reported_at(company_id, Some(Uuid::now_v7()))
+                .await
+                .unwrap(),
+            None
+        );
     }
 
     #[sqlx::test(migrations = false)]
@@ -328,6 +361,14 @@ mod tests {
 
         let other = Uuid::now_v7();
         assert!(!repository.replace(other, scale_id, &[], at).await.unwrap());
+        assert_eq!(
+            repository.last_reported_at(other, None).await.unwrap(),
+            None
+        );
+        assert_eq!(
+            repository.last_reported_at(company_id, None).await.unwrap(),
+            Some(at)
+        );
         assert_eq!(listed(&repository, other).await.total, 0);
         assert_eq!(listed(&repository, company_id).await.total, 1);
 
@@ -337,6 +378,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(listed(&repository, company_id).await.total, 0);
+        assert_eq!(
+            repository.last_reported_at(company_id, None).await.unwrap(),
+            None
+        );
         assert!(
             !repository
                 .replace(company_id, scale_id, &[], at)
