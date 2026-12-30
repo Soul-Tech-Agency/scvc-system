@@ -683,7 +683,7 @@ impl ChangeScheduledSalaryAmountUseCase {
                 .await;
         }
 
-        if stored.with_lines(request.amount).is_err() {
+        if request.amount > 0 && stored.with_lines(request.amount).is_err() {
             return self
                 .refused(
                     actor,

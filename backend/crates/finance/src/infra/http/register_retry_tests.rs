@@ -626,7 +626,13 @@ async fn the_key_of_a_fixation_removed_since_is_refused(pool: PgPool) {
     let case = fixation(&http).await;
     let (clerk, key) = (case.clerk(&http), Uuid::now_v7());
     let saved = case.saved(&http, &clerk, Some(key)).await;
-    owner_calls(&http, Method::DELETE, &uri_of(case.uri, &saved), json!({})).await;
+    owner_calls(
+        &http,
+        Method::DELETE,
+        &uri_of(case.uri, &saved),
+        json!({ "reason": "Lançada em duplicidade." }),
+    )
+    .await;
 
     let refused = case.refused(&http, &clerk, key, &case.body).await;
 

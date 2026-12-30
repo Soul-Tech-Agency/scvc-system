@@ -715,30 +715,24 @@ mod tests {
             board_price_id: Uuid::now_v7(),
             board_price: 12_000,
         };
-        let mut purchase = Purchase::new(PurchaseDraft {
-            company_id: Uuid::now_v7(),
-            producer_id: Uuid::now_v7(),
-            product_id: Uuid::now_v7(),
-            quantity: 6_000_000,
-            purchased_on: today(),
-            purchased_at: None,
-            harvest_id: None,
-        })
-        .unwrap();
+        let typed = |price: i64, lousa: Option<LousaReference>| {
+            let mut purchase = purchase(6_000_000);
+            purchase.price_typed(price, lousa).map(|()| purchase)
+        };
 
-        purchase.price_typed(12_200, Some(lousa)).unwrap();
-        assert_eq!(purchase.spot_price().unwrap().premium(), 200);
-        assert_eq!(purchase.lousa_reference(), None);
+        let above = typed(12_200, Some(lousa)).unwrap();
+        assert_eq!(above.spot_price().unwrap().premium(), 200);
+        assert_eq!(above.lousa_reference(), None);
 
-        purchase.price_typed(11_000, Some(lousa)).unwrap();
-        assert_eq!(purchase.spot_price(), None);
-        assert_eq!(purchase.lousa_reference(), Some(lousa));
-        assert_eq!(purchase.value(), Some(1_100_000));
+        let below = typed(11_000, Some(lousa)).unwrap();
+        assert_eq!(below.spot_price(), None);
+        assert_eq!(below.lousa_reference(), Some(lousa));
+        assert_eq!(below.value(), Some(1_100_000));
 
-        purchase.price_typed(11_500, None).unwrap();
-        assert_eq!(purchase.lousa_reference(), None);
-        assert_eq!(purchase.item().board_price_id(), None);
-        assert!(purchase.price_typed(0, None).is_err());
+        let without = typed(11_500, None).unwrap();
+        assert_eq!(without.lousa_reference(), None);
+        assert_eq!(without.item().board_price_id(), None);
+        assert!(typed(0, None).is_err());
     }
 
     fn purchase(quantity: i64) -> Purchase {

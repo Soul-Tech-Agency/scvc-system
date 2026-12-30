@@ -2508,6 +2508,10 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/approve")
                 && !path.ends_with("/dismiss")
                 && !path.ends_with("/unmark")
+                && !path.ends_with("/notice-seen")
+                && !path.ends_with("/tolerance")
+                && !path.ends_with("/tolerance-percent")
+                && !path.ends_with("/deduct-advances")
             {
                 "201"
             } else if method == "delete"
@@ -2548,10 +2552,14 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/sharing-links"
                 && path != "/offered-accounts"
                 && path != "/intercompany-settlements/differing"
+                && path != "/input-purchases/alike"
+                && path != "/repeating-salary-lines/{employee_id}"
             {
                 assert!(statuses.contains(&"422"), "{context} lacks 422");
             }
-            if (method == "patch" && !path.ends_with("/attachments/{attachment_id}"))
+            if (method == "patch"
+                && path != "/settlements/{id}"
+                && !path.ends_with("/attachments/{attachment_id}"))
                 || (method == "delete"
                     && path != "/contract-links/{id}"
                     && !path.ends_with("/attachments/{attachment_id}"))
@@ -2631,7 +2639,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 200);
+    assert_eq!(total, 214);
 }
 
 impl Api {

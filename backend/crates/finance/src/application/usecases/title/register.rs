@@ -381,7 +381,10 @@ mod tests {
         let kit = Kit::new();
         let usecase = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
         let (owner, key) = (kit.owner(), Uuid::now_v7());
-        let request = keyed(&kit, key, 'a');
+        let request = RegisterTitleRequest {
+            confirm_duplicate: true,
+            ..keyed(&kit, key, 'a')
+        };
         let attempt = Attempt::new(&owner, request.retry.clone().unwrap()).unwrap();
         usecase.handle(&owner, keyed(&kit, key, 'a')).await.unwrap();
 

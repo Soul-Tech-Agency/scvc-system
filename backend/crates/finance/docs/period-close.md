@@ -142,7 +142,7 @@ Every writer of `finance.transactions` and `finance.accounts`, with its rule. Te
 | Transfer `update` (both sides) | locked, either side | `correcting_a_transfer_with_a_closed_side_is_refused` |
 | Transfer `remove` (both sides) | locked, either side | `removing_a_transfer_with_a_closed_side_is_refused` |
 | Settlement `register` | locked on `settled_on` | `a_settlement_on_a_closed_month_is_refused_and_leaves_the_title_open` |
-| Balance between two companies paid on both sides | locked on `settled_on`, by each account and by the month of both companies | `a_closed_month_in_either_company_or_a_wrong_account_leaves_both_as_they_were` |
+| Balance between two companies paid on both sides, and its reversal | locked on `settled_on`, by each account and by the month of both companies (`save_both`) | `a_closed_month_in_either_company_or_a_wrong_account_leaves_both_as_they_were`, `a_refused_undo_leaves_both_sides_paid` |
 | Settlement `update` | never writes (`settlement_edit_ended`) | `settlement/update.rs` |
 | Settlement `remove` (estorno) | locked | `the_estorno_of_a_settlement_in_a_closed_month_is_refused` |
 | Input purchase `register` paid at registration (`settle_paid`) | locked | `an_input_purchase_paid_from_a_closed_month_is_refused` |

@@ -532,7 +532,7 @@ async fn a_reversed_load_leaves_a_contract_by_quantity() {
 }
 
 #[tokio::test]
-async fn purchases_at_the_lousa_take_the_price_of_their_day_and_each_makes_its_account() {
+async fn purchases_at_the_lousa_take_the_last_one_of_the_company_and_each_makes_its_account() {
     let kit = Kit::new();
     let request = RegisterContractRequest {
         premium: Some(200),
@@ -541,13 +541,21 @@ async fn purchases_at_the_lousa_take_the_price_of_their_day_and_each_makes_its_a
     let id = register(&kit, request).await.unwrap().data.contract.id();
     assert!(kit.store.titles().is_empty());
     kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
-    kit.board_price(kit.soybean.id, "2026-03-12T11:00:00Z", 12_500);
+    kit.board_price_of(
+        Uuid::now_v7(),
+        kit.soybean.id,
+        "2026-03-20T11:00:00Z",
+        99_000,
+    );
 
     for (day, loaded, left) in [
         ("2026-03-10", 3_660_000, 6_340_000),
-        ("2026-03-11", 7_320_000, 2_680_000),
-        ("2026-03-12", 11_130_000, 0),
+        ("2026-03-12", 7_320_000, 2_680_000),
+        ("2026-03-11", 11_130_000, 0),
     ] {
+        if left == 0 {
+            kit.board_price(kit.soybean.id, "2026-03-12T11:00:00Z", 12_500);
+        }
         buy(&kit, id, day).await.unwrap();
         let figures = figures_of(&kit, id).await;
         assert_eq!(figures.delivered_value, Some(loaded));

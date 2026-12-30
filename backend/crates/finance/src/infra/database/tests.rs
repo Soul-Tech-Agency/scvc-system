@@ -2494,6 +2494,13 @@ mod purge_and_defaults {
             entry(soybean, "2026-03-11T02:59:59.999999Z", 12_200),
             entry(soybean, "2026-03-11T03:00:00Z", 12_300),
             entry(corn, "2026-03-10T12:00:00Z", 5_000),
+            BoardPrice::new(
+                Uuid::now_v7(),
+                soybean,
+                Some(moment("2026-03-10T17:30:00Z")),
+                99_000,
+            )
+            .unwrap(),
         ];
         let mut changes = pg.audited(pg.company_id());
         changes.board_prices.extend(entries.iter().cloned());
@@ -5256,7 +5263,17 @@ mod brokerages {
     }
 
     async fn change(pg: &Pg, contract_id: Uuid, patch: BrokeragePatch) {
+        change_keeping(pg, contract_id, patch, None).await.unwrap();
+    }
+
+    async fn change_keeping(
+        pg: &Pg,
+        contract_id: Uuid,
+        patch: BrokeragePatch,
+        keeps: Option<i64>,
+    ) -> Result<(), UseCaseError> {
         UpdateContractUseCase::new(pg.repositories.clone(), pg.ports())
+            .with_broker_leftover(keeps.map(|keeps| (keeps, "Troca de corretor.".to_string())))
             .handle(
                 &pg.owner(),
                 UpdateContractRequest {
@@ -5281,7 +5298,7 @@ mod brokerages {
                 },
             )
             .await
-            .unwrap();
+            .map(|_| ())
     }
 
     async fn payable(pg: &Pg, brokerage_id: Uuid) -> Option<Title> {
@@ -5750,17 +5767,25 @@ mod brokerages {
             )
             .await;
 
-        change(
-            &pg,
-            contract.id(),
+        let replaced = || {
             BrokeragePatch::Set(BrokerageInput {
                 broker_id: Some(other),
                 rate: fixed(20_000),
                 ..BrokerageInput::default()
-            }),
-        )
-        .await;
+            })
+        };
+        let unanswered = change_keeping(&pg, contract.id(), replaced(), None).await;
+        change_keeping(&pg, contract.id(), replaced(), Some(50_000))
+            .await
+            .unwrap();
 
+        assert!(matches!(
+            unanswered,
+            Err(UseCaseError::Domain(DomainError::Invalid {
+                field: "brokerage_leftover",
+                ..
+            }))
+        ));
         assert!(matches!(
             below,
             Err(UseCaseError::Domain(DomainError::Rule {
@@ -8406,7 +8431,7 @@ mod barter {
             .lines()
             .filter(|line| {
                 line.ends_with(&format!(
-                    ";Compensação na troca;{};;;Lançada em duplicidade.",
+                    ";Compensação na troca;{};;;Lançada em duplicidade.;",
                     offset.id()
                 ))
             })
