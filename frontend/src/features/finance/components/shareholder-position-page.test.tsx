@@ -97,7 +97,7 @@ describe("Posição do sócio (detail)", () => {
       "Fazenda Exemplo deve à Cerealista: R$ 12.500,00. Fora do total.",
       "Não ligada a nenhum sócio pelo CPF: Sítio Exemplo.",
       "Não ligada: Estância Exemplo tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela.",
-      "Não ligada: Granja Exemplo tem o CPF de um sócio, mas o sócio nas Configurações dela é outro.",
+      "Não ligada: Granja Exemplo tem o CPF de um sócio, mas o sócio nas Configurações dela não tem esse CPF no cadastro.",
     ]);
     const [his, ...others] = within(farms).getAllByRole("listitem");
     expect(farms).not.toHaveClass("print:hidden");

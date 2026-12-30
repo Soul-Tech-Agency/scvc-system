@@ -70,16 +70,18 @@ fn waits(sale: &Sale) -> bool {
 }
 
 /// An undone load waits in the bill for its payment to be reversed: reversing one only to register
-/// another would leave the load charged, with nothing left to take it out.
+/// another would leave the load charged, with nothing left to take it out. Answers whether every
+/// load there waits, and `None` when none does.
 pub async fn undone_load_waits(
     repositories: &Repositories,
     title: &Title,
-) -> Result<bool, UseCaseError> {
+) -> Result<Option<bool>, UseCaseError> {
     let TitleOrigin::Fixation(fixation_id) = title.origin() else {
-        return Ok(false);
+        return Ok(None);
     };
     let sales = sales_priced_by(repositories, title.company_id(), fixation_id).await?;
-    Ok(sales.iter().any(waits))
+    let undone = sales.iter().filter(|sale| waits(sale)).count();
+    Ok((undone > 0).then_some(undone == sales.len()))
 }
 
 /// The loads to choose from when a payment of this fixation's bill is reversed: none while no undone

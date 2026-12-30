@@ -98,10 +98,15 @@ impl finance::StockDirectory for InventoryStockDirectory {
     ) -> Result<HashSet<Uuid>, UseCaseError> {
         let harvest_ids: Vec<Uuid> = closed.iter().map(|closed| closed.harvest_id).collect();
         let closed_at: Vec<_> = closed.iter().map(|closed| closed.closed_at).collect();
-        let ticket_ids: Vec<Uuid> = closed
+        let (posted_in, ticket_ids): (Vec<Uuid>, Vec<Uuid>) = closed
             .iter()
-            .flat_map(|closed| closed.posted_ticket_ids.iter().copied())
-            .collect();
+            .flat_map(|closed| {
+                closed
+                    .posted_ticket_ids
+                    .iter()
+                    .map(move |id| (closed.harvest_id, *id))
+            })
+            .unzip();
         let moved: Vec<Uuid> = sqlx::query_scalar(
             "SELECT closed.harvest_id
              FROM unnest($2::uuid[], $3::timestamptz[]) AS closed (harvest_id, closed_at)
@@ -113,11 +118,14 @@ impl finance::StockDirectory for InventoryStockDirectory {
                  AND l.harvest_id = closed.harvest_id
                  AND m.created_at > closed.closed_at
                  AND m.origin <> 'harvest_closing'
-                 AND NOT (m.origin = 'ticket' AND m.origin_id = ANY($4)))",
+                 AND NOT (m.origin = 'ticket'
+                          AND (l.harvest_id, m.origin_id) IN
+                              (SELECT * FROM unnest($4::uuid[], $5::uuid[]))))",
         )
         .bind(company_id)
         .bind(harvest_ids)
         .bind(closed_at)
+        .bind(posted_in)
         .bind(ticket_ids)
         .fetch_all(&self.pool)
         .await
@@ -253,7 +261,8 @@ mod tests {
     async fn a_harvest_moved_after_its_closing_but_not_by_the_closing_itself(pool: PgPool) {
         inventory::migrate(&pool).await.unwrap();
         let company_id = Uuid::now_v7();
-        let (moved, own, before, foreign) = (
+        let (moved, own, again, before, foreign) = (
+            Uuid::now_v7(),
             Uuid::now_v7(),
             Uuid::now_v7(),
             Uuid::now_v7(),
@@ -263,6 +272,7 @@ mod tests {
         for (company, kind, origin, origin_id, harvest) in [
             (company_id, "exit", "ticket", other, moved),
             (company_id, "exit", "ticket", posted, own),
+            (company_id, "exit", "ticket", posted, again),
             (company_id, "adjustment", "harvest_closing", other, own),
             (company_id, "exit", "ticket", Uuid::now_v7(), before),
             (Uuid::now_v7(), "exit", "ticket", Uuid::now_v7(), foreign),
@@ -271,24 +281,25 @@ mod tests {
             line(&pool, company, id, harvest).await;
         }
         let now = chrono::Utc::now();
-        let closed = |harvest_id, minutes| finance::ClosedHarvest {
+        let closed = |harvest_id, minutes, posted_ticket_ids| finance::ClosedHarvest {
             harvest_id,
             closed_at: now + chrono::Duration::minutes(minutes),
-            posted_ticket_ids: vec![posted],
+            posted_ticket_ids,
         };
         let directory = InventoryStockDirectory::new(pool.clone());
         let all = [
-            closed(moved, -5),
-            closed(own, -5),
-            closed(before, 5),
-            closed(foreign, -5),
+            closed(moved, -5, vec![]),
+            closed(own, -5, vec![posted]),
+            closed(again, -5, vec![]),
+            closed(before, 5, vec![]),
+            closed(foreign, -5, vec![]),
         ];
 
         let found = directory
             .harvests_moved_since(company_id, &all)
             .await
             .unwrap();
-        assert_eq!(found, HashSet::from([moved]));
+        assert_eq!(found, HashSet::from([moved, again]));
 
         let undone = movement(&pool, company_id, "reversal", "reversal", Some(posted)).await;
         line(&pool, company_id, undone, own).await;
@@ -296,7 +307,7 @@ mod tests {
             .harvests_moved_since(company_id, &all)
             .await
             .unwrap();
-        assert_eq!(found, HashSet::from([moved, own]));
+        assert_eq!(found, HashSet::from([moved, own, again]));
     }
 
     #[sqlx::test]

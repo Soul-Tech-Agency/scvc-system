@@ -128,7 +128,7 @@ function UseCreditForm({
 
 function useAttachedProofs(credit: CustomerCredit) {
   const { data } = useTitleDocuments(credit.title_id);
-  const undone = new Set(credit.undone_proof_ids);
+  const undone = new Set(credit.moves.filter((move) => move.undone).flatMap((move) => move.document_ids));
   return (data?.settlements ?? [])
     .filter((block) => block.settlement_id === credit.settlement_id)
     .flatMap((block) => block.documents)

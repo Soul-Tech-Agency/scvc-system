@@ -109,7 +109,9 @@ describe("HarvestClosingPage", () => {
     expect(await screen.findByRole("heading", { name: "Cargas recusadas de Soja" })).toBeInTheDocument();
     expect(text(screen.getByText(/^Falta entrada:/))).toBe("Falta entrada: 346,65 sc (20.799 kg)");
     expect(screen.getByText(/^Quando a safra foi fechada, estas cargas estavam recusadas/)).toBeInTheDocument();
-    expect(screen.getByText(/um dono precisa reabrir a safra antes/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Se a entrada for uma compra ou um ticket manual, .* um dono precisa reabrir a safra antes/),
+    ).toBeInTheDocument();
     const lacking = screen.getByRole("table", { name: "Cargas que ficaram sem entrada, de Soja" });
     expect(within(lacking).getByRole("link", { name: "Ver o ticket 1202" })).toHaveAttribute(
       "href",

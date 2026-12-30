@@ -84,7 +84,7 @@ export const HARVEST_CLOSING_TEXTS = {
   missingThen:
     "Quando a safra foi fechada, estas cargas estavam recusadas por falta de entrada e sem venda. Veja a situação de cada uma no ticket.",
   missingHelp:
-    "Para virarem venda, registre a entrada que falta e relance cada ticket. Se a entrada ou a carga for um ticket manual, um dono precisa reabrir a safra antes: registre a entrada e feche de novo, e as cargas são lançadas no fechamento.",
+    "Para virarem venda, registre a entrada que falta e relance cada ticket. Se a entrada for uma compra ou um ticket manual, ou se a carga for um ticket manual, um dono precisa reabrir a safra antes: registre a entrada e feche de novo, e as cargas são lançadas no fechamento.",
   missingNegative:
     "Quando a safra foi fechada, o estoque da companhia estava negativo. O saldo volta ao certo quando a entrada que falta for registrada.",
   leftOut: "Deixadas de fora: continuam recusadas e sem venda.",

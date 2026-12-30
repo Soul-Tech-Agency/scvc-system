@@ -102,7 +102,7 @@ export function farmNotLinkedText(farm: { farm_name: string; reason: string }): 
     return `Não ligada: ${farm.farm_name} tem o CPF de um sócio, mas tem mais de um sócio nas Configurações dela.`;
   }
   if (farm.reason === "other_partner") {
-    return `Não ligada: ${farm.farm_name} tem o CPF de um sócio, mas o sócio nas Configurações dela é outro.`;
+    return `Não ligada: ${farm.farm_name} tem o CPF de um sócio, mas o sócio nas Configurações dela não tem esse CPF no cadastro.`;
   }
   return `Não ligada a nenhum sócio pelo CPF: ${farm.farm_name}.`;
 }

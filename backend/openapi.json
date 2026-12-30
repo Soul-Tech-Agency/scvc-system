@@ -127759,8 +127759,7 @@
           "created_at",
           "can_use",
           "can_return",
-          "moves",
-          "undone_proof_ids"
+          "moves"
         ],
         "properties": {
           "amount": {
@@ -127828,14 +127827,6 @@
             "type": "string",
             "format": "uuid",
             "description": "The bill it had paid"
-          },
-          "undone_proof_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "The proofs of its undone returns, also without `transaction:read`"
           }
         }
       },

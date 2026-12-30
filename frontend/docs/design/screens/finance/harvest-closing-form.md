@@ -13,7 +13,7 @@ The closing:
 - keeps the harvest's position as it is at the moment of the confirmation (bought, sold, averages, gain, result, coverage, and the balance of every owner as it was before the sobra) and never recomputes it;
 - finds the **sobra técnica** by itself, in the company's own loads that the stock refused for lack of balance (the grain that went out beyond the ledger), and records it as an increase of the company's own stock; then the refused loads are posted again and become sales to their buyers, like any sale;
 - saves the closing as **Parcial** when some purchase or sale still has no price;
-- blocks nothing afterwards: purchases, sales, withdrawals, fixations, and tickets of the harvest are accepted as before.
+- refuses, until an owner reopens it, only what is typed by hand: a purchase (the fixação of a purchase contract included), a withdrawal of a partner's grain, a manual ticket and the undoing of a movement typed by hand. Scale tickets, sales and the fixações of sale contracts are accepted as before.
 
 ## Flow
 
@@ -107,7 +107,7 @@ Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and
 
 **Tickets left out by a review.** When the preview's `tickets_in_review` is above 0, one `Alert` warning line comes after the unpriced one, before the products: "{n} tickets ficaram de fora: podem ser os refeitos de tickets excluídos na balança que ainda não foram revisados." (one: "1 ticket ficou de fora: pode ser o refeito de um ticket excluído na balança que ainda não foi revisado."), with the link "Ver os tickets" ("Ver o ticket"), in a new tab, to `/balanca/revisao?aba=mes-fechado`, for who has `ticket:read`.
 
-**Manual tickets waiting for approval.** When `tickets_awaiting_approval` is above 0, the same kind of line follows: "{n} tickets manuais desta safra esperam aprovação. Se você fechar agora, eles ficam fora do fechamento." (one: "1 ticket manual desta safra espera aprovação. Se você fechar agora, ele fica fora do fechamento."), with the same link words, to `/balanca/tickets?situacao=esperando_aprovacao&periodo=todos` (every harvest's: the list has no harvest filter). It blocks nothing.
+**Manual tickets waiting for approval.** When `tickets_awaiting_approval` is above 0, the same kind of line follows: "{n} tickets manuais desta safra esperam aprovação. Se você fechar agora, eles ficam fora do fechamento e só podem ser aprovados se um dono reabrir a safra." (one: "1 ticket manual desta safra espera aprovação. Se você fechar agora, ele fica fora do fechamento e só pode ser aprovado se um dono reabrir a safra."), with the same link words, to `/balanca/tickets?situacao=esperando_aprovacao&periodo=todos` (every harvest's: the list has no harvest filter). It blocks nothing.
 
 ## The confirmation
 
