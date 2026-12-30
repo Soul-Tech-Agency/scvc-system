@@ -24,6 +24,7 @@ import { isForbidden } from "../lib/page-errors";
 import { employeePaymentPath } from "../lib/paths";
 import { salaryParts } from "../lib/salary-lines";
 import { EmployeePaymentsNav } from "./employee-payments-nav";
+import { RepeatingLinesDialog } from "./repeating-lines-dialog";
 import { SalaryLinesDialog } from "./salary-lines-dialog";
 
 export const MONTH_SALARIES_TEXTS = {
@@ -32,6 +33,8 @@ export const MONTH_SALARIES_TEXTS = {
   month: "Mês do salário",
   caption: (month: string) => `Salários de ${formatYearMonth(month)}`,
   edit: (name: string) => `Acréscimos e descontos de ${name}`,
+  repeat: "Todo mês",
+  repeatOf: (name: string) => `Todo mês: acréscimos e descontos de ${name}`,
   paid: "Já tem pagamento: não muda",
   manual: "Registrado à mão",
   emptyTitle: "Nenhum salário neste mês",
@@ -40,7 +43,17 @@ export const MONTH_SALARIES_TEXTS = {
 
 const VALUE_HEADERS = ["Bruto", "Acréscimos", "Descontos", "Vales", "A pagar"];
 
-function SalaryRow({ payment, canWrite, onEdit }: { payment: EmployeePayment; canWrite: boolean; onEdit: () => void }) {
+function SalaryRow({
+  payment,
+  canWrite,
+  onEdit,
+  onRepeat,
+}: {
+  payment: EmployeePayment;
+  canWrite: boolean;
+  onEdit: () => void;
+  onRepeat: () => void;
+}) {
   const name = payment.employee_name ?? REMOVED_EMPLOYEE_LABEL;
   const parts = salaryParts(payment);
   const manual = payment.origin !== "scheduled_salary";
@@ -67,7 +80,22 @@ function SalaryRow({ payment, canWrite, onEdit }: { payment: EmployeePayment; ca
       <TableCell className="px-3 text-right font-semibold tabular-nums">
         <Money value={parts.net} />
       </TableCell>
-      <TableCell className="px-3 text-sm text-muted-foreground">{action}</TableCell>
+      <TableCell className="px-3 text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2">
+          {action}
+          {canWrite ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="max-md:h-11"
+              aria-label={MONTH_SALARIES_TEXTS.repeatOf(name)}
+              onClick={onRepeat}
+            >
+              {MONTH_SALARIES_TEXTS.repeat}
+            </Button>
+          ) : null}
+        </div>
+      </TableCell>
     </TableRow>
   );
 }
@@ -77,6 +105,7 @@ function MonthSalaries() {
   const canWrite = useCan("employee_payment:create");
   const [month, setMonth] = useState(() => currentMonthInBrasilia());
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [repeating, setRepeating] = useState<EmployeePayment | null>(null);
   const valid = isYearMonth(month) ? month : null;
   const salaries = useMonthSalaries(valid);
   const editing = salaries.data?.find((payment) => payment.id === editingId);
@@ -121,7 +150,13 @@ function MonthSalaries() {
               {[...salaries.data]
                 .sort((a, b) => (a.employee_name ?? "").localeCompare(b.employee_name ?? "", "pt-BR"))
                 .map((payment) => (
-                  <SalaryRow key={payment.id} payment={payment} canWrite={canWrite} onEdit={() => setEditingId(payment.id)} />
+                  <SalaryRow
+                    key={payment.id}
+                    payment={payment}
+                    canWrite={canWrite}
+                    onEdit={() => setEditingId(payment.id)}
+                    onRepeat={() => setRepeating(payment)}
+                  />
                 ))}
             </TableBody>
           </Table>
@@ -139,6 +174,9 @@ function MonthSalaries() {
         <MonthInput id={monthId} value={month} onChange={setMonth} className="max-md:h-11" />
       </div>
       {content}
+      {repeating && valid ? (
+        <RepeatingLinesDialog employee={repeating} month={valid} onClose={() => setRepeating(null)} />
+      ) : null}
       {editing ? <SalaryLinesDialog payment={editing} onClose={() => setEditingId(null)} /> : null}
     </div>
   );

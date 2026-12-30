@@ -1,11 +1,14 @@
 //! What the accountant adds to or takes off a month's automatic salary (FOL F3, FOL-23). The
-//! amount is always typed: no rate or tax comes with the system.
+//! amount or the rate is always typed: no rate or tax comes with the system. A line that repeats
+//! every month (FOL F5) may be a rate of the gross salary.
 
 use shared_kernel::DomainError;
 
 use super::text::{NAME, NOTES};
+use super::withholding_rate::WithholdingRate;
 
 pub const MAX_SALARY_LINES: usize = 30;
+pub const DEDUCTIONS_EXCEED: &str = "salary_deductions_exceed";
 const MAX_LINE_AMOUNT: i64 = 10_000_000_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +43,8 @@ pub struct SalaryLine {
     kind: SalaryLineKind,
     amount: i64,
     notes: Option<String>,
+    repeating: bool,
+    rate: Option<WithholdingRate>,
 }
 
 impl SalaryLine {
@@ -60,7 +65,51 @@ impl SalaryLine {
             kind,
             amount,
             notes: NOTES.optional(notes)?,
+            repeating: false,
+            rate: None,
         })
+    }
+
+    /// The same line, as one that came from the employee's repeating lines.
+    pub fn repeated(self) -> Self {
+        Self {
+            repeating: true,
+            ..self
+        }
+    }
+
+    /// A repeating line that is a rate of `gross`, half up to the cent.
+    pub fn of_rate(
+        name: &str,
+        kind: SalaryLineKind,
+        rate: WithholdingRate,
+        gross: i64,
+        notes: Option<&str>,
+    ) -> Result<Self, DomainError> {
+        Ok(Self {
+            name: NAME.required(Some(name))?,
+            kind,
+            amount: rate.amount_of(gross)?,
+            notes: NOTES.optional(notes)?,
+            repeating: true,
+            rate: Some(rate),
+        })
+    }
+
+    pub fn for_gross(&self, gross: i64) -> Result<Self, DomainError> {
+        let mut line = self.clone();
+        if let Some(rate) = self.rate {
+            line.amount = rate.amount_of(gross)?;
+        }
+        Ok(line)
+    }
+
+    pub fn is_repeating(&self) -> bool {
+        self.repeating
+    }
+
+    pub fn rate(&self) -> Option<WithholdingRate> {
+        self.rate
     }
 
     pub fn name(&self) -> &str {
@@ -91,7 +140,7 @@ impl SalaryLine {
 /// The deductions leave less than one cent: `excess` is what passes.
 pub fn deductions_exceed(excess: i64) -> DomainError {
     DomainError::Rule {
-        code: "salary_deductions_exceed",
+        code: DEDUCTIONS_EXCEED,
         message: format!(
             "Os descontos passam em R$ {},{:02} do que há para pagar. Pelo menos R$ 0,01 precisa sobrar.",
             grouped(excess / 100),

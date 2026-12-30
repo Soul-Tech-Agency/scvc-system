@@ -31,6 +31,9 @@ export type RegisterEmployeePaymentBody = components["schemas"]["RegisterEmploye
 export type RegisteredEmployeePayment = components["schemas"]["RegisteredEmployeePaymentBody"];
 export type SalaryDuplicate = components["schemas"]["SalaryDuplicateData"];
 export type SalaryLine = components["schemas"]["SalaryLineData"];
+export type RepeatingLine = components["schemas"]["RepeatingLineData"];
+export type RepeatingSalaryLines = components["schemas"]["RepeatingSalaryLinesData"];
+export type SetRepeatingSalaryLinesBody = components["schemas"]["SetRepeatingSalaryLinesBody"];
 export type SetSalaryLinesBody = components["schemas"]["SetSalaryLinesBody"];
 export type EmploymentKind = components["schemas"]["EmploymentKindData"];
 
@@ -77,6 +80,21 @@ export async function deductEmployeeAdvances(id: string): Promise<EmployeePaymen
 
 export async function setSalaryLines(id: string, body: SetSalaryLinesBody): Promise<EmployeePayment> {
   return dataOf(await api.PUT("/employee-payments/{id}/salary-lines", { params: { path: { id } }, body })).data;
+}
+
+export async function fetchRepeatingSalaryLines(employeeId: string, signal?: AbortSignal): Promise<RepeatingSalaryLines> {
+  return dataOf(
+    await api.GET("/repeating-salary-lines/{employee_id}", { params: { path: { employee_id: employeeId } }, signal }),
+  ).data;
+}
+
+export async function setRepeatingSalaryLines(
+  employeeId: string,
+  body: SetRepeatingSalaryLinesBody,
+): Promise<RepeatingSalaryLines> {
+  return dataOf(
+    await api.PUT("/repeating-salary-lines/{employee_id}", { params: { path: { employee_id: employeeId } }, body }),
+  ).data;
 }
 
 const SALARIES_PER_PAGE = 100;
@@ -207,6 +225,25 @@ export function useDeductEmployeeAdvances() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: deductEmployeeAdvances,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSettled: () => refreshAfterChange(queryClient),
+  });
+}
+
+/** Never refetched while a person types over it, only after a save. */
+export function useRepeatingSalaryLines(employeeId: string) {
+  return useQuery({
+    queryKey: [...employeePaymentKeys.all, "repeating-salary-lines", employeeId] as const,
+    queryFn: ({ signal }) => fetchRepeatingSalaryLines(employeeId, signal),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+}
+
+export function useSetRepeatingSalaryLines(employeeId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SetRepeatingSalaryLinesBody) => setRepeatingSalaryLines(employeeId, body),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => refreshAfterChange(queryClient),
   });

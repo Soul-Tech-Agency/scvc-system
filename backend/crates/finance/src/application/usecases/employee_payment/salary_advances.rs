@@ -73,7 +73,7 @@ pub fn amount_due(
     Ok(due.amount())
 }
 
-fn lines_json(lines: &[SalaryLine]) -> Value {
+pub fn lines_json(lines: &[SalaryLine]) -> Value {
     lines
         .iter()
         .map(|line| {
@@ -82,6 +82,8 @@ fn lines_json(lines: &[SalaryLine]) -> Value {
                 "kind": line.kind().as_str(),
                 "amount": line.amount(),
                 "notes": line.notes(),
+                "repeating": line.is_repeating(),
+                "rate": line.rate().map(|rate| rate.as_decimal()),
             })
         })
         .collect()
@@ -95,7 +97,7 @@ pub struct Recompute<'a> {
     pub advances: Vec<EmployeePayment>,
     /// The advance being recorded in the same commit.
     pub added: Option<EmployeePayment>,
-    /// The salary's new lines; `None` keeps them.
+    /// Every line of the salary from now on; `None` keeps them.
     pub lines: Option<Vec<SalaryLine>>,
     /// What made the salary change, for the audit.
     pub cause: Value,
