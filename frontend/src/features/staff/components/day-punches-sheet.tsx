@@ -158,7 +158,7 @@ function DayContent({
                           type="button"
                           size="sm"
                           className="max-md:h-11"
-                          disabled={closed === true || checkRole.isPending}
+                          disabled={checkRole.isPending}
                           aria-label={`Aceitar a escolha da marcação das ${time}`}
                           onClick={() => void accept(punch)}
                         >

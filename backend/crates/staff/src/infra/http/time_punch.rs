@@ -605,7 +605,7 @@ pub async fn disregard(
         (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such punch in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "Another `version`, or a month closed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The punch has no picked role to check (`role_not_to_check`), was disregarded (`punch_disregarded`), touches a closed month (`month_closed`), or has no reason to go back to the system's role (`invalid`, with `field` `reason`)", body = ErrorBody),
+        (status = 422, description = "The punch has no picked role to check (`role_not_to_check`), was disregarded (`punch_disregarded`), goes back to the order in a closed month (`month_closed`), or has no reason to go back to the system's role (`invalid`, with `field` `reason`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

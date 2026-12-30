@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useId, useState, type ReactNode } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, type Control } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
@@ -59,7 +59,7 @@ function Frame({ open, onOpenChange, children }: { open: boolean; onOpenChange: 
   );
 }
 
-const RELOAD_CODES = ["month_already_closed", "month_incomplete", "long_nights_unconfirmed", "long_days_unconfirmed"];
+const RELOAD_CODES = ["month_already_closed", "month_incomplete", "long_nights_unconfirmed", "long_days_unconfirmed", "roles_to_check_unconfirmed"];
 
 function MissingPunches({ month, dates, onOpenChange }: { month: string; dates: string[]; onOpenChange: (open: boolean) => void }) {
   return (
@@ -84,13 +84,47 @@ function MissingPunches({ month, dates, onOpenChange }: { month: string; dates: 
   );
 }
 
+function ConfirmField({
+  control,
+  name,
+  label,
+}: {
+  control: Control<CloseInput, unknown, CloseValues>;
+  name: "confirm_long_days" | "confirm_roles_to_check";
+  label: string;
+}) {
+  const errorId = useId();
+  return (
+    <Controller
+      control={control}
+      name={name}
+      render={({ field, fieldState }) => (
+        <Field data-invalid={fieldState.invalid || undefined}>
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm md:min-h-9">
+            <Checkbox
+              ref={field.ref}
+              checked={field.value}
+              onBlur={field.onBlur}
+              onCheckedChange={(checked) => field.onChange(checked === true)}
+              aria-invalid={fieldState.invalid || undefined}
+              aria-describedby={fieldState.invalid ? errorId : undefined}
+            />
+            <span>{label}</span>
+          </label>
+          {fieldState.error?.message ? <FieldErrorMessage id={errorId} message={fieldState.error.message} /> : null}
+        </Field>
+      )}
+    />
+  );
+}
+
 type ClosingDraft = { problem: Problem | null; alreadyClosed: boolean; typed: CloseInput | null };
 
 function CloseForm({
   employeeId,
   employeeName,
   month,
-  checks: { longDays, longNights },
+  checks: { longDays, longNights, rolesToCheck },
   draft: { problem, alreadyClosed, typed },
   onDraft,
   onOpenChange,
@@ -102,13 +136,13 @@ function CloseForm({
 }) {
   const close = useCloseTimeSheet(employeeId, month);
   const consequenceId = useId();
-  const longDaysErrorId = useId();
   const form = useForm<CloseInput, unknown, CloseValues>({
-    resolver: zodResolver(closeSchema(todayIn, { hasLongDays: longDays.length > 0 })),
+    resolver: zodResolver(closeSchema(todayIn, { hasLongDays: longDays.length > 0, hasRolesToCheck: rolesToCheck > 0 })),
     mode: "onTouched",
     defaultValues: {
       signed_on: typed?.signed_on ?? todayIn(),
       confirm_long_days: false,
+      confirm_roles_to_check: false,
       long_nights: longNights.map(({ pair: { entrada } }) => ({
         punch_id: entrada.punch_id,
         reason: typed?.long_nights.find((night) => night.punch_id === entrada.punch_id)?.reason ?? "",
@@ -183,25 +217,17 @@ function CloseForm({
           />
         ))}
         {longDays.length > 0 ? (
-          <Controller
+          <ConfirmField
             control={form.control}
             name="confirm_long_days"
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid || undefined}>
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm md:min-h-9">
-                  <Checkbox
-                    ref={field.ref}
-                    checked={field.value}
-                    onBlur={field.onBlur}
-                    onCheckedChange={(checked) => field.onChange(checked === true)}
-                    aria-invalid={fieldState.invalid || undefined}
-                    aria-describedby={fieldState.invalid ? longDaysErrorId : undefined}
-                  />
-                  <span>{`Conferi a jornada com mais de 12 horas em: ${longDays.map((date) => formatCalendarDate(date)).join(", ")}.`}</span>
-                </label>
-                {fieldState.error?.message ? <FieldErrorMessage id={longDaysErrorId} message={fieldState.error.message} /> : null}
-              </Field>
-            )}
+            label={`Conferi a jornada com mais de 12 horas em: ${longDays.map((date) => formatCalendarDate(date)).join(", ")}.`}
+          />
+        ) : null}
+        {rolesToCheck > 0 ? (
+          <ConfirmField
+            control={form.control}
+            name="confirm_roles_to_check"
+            label={`${rolesToCheck === 1 ? "1 marcação tem" : `${rolesToCheck} marcações têm`} Entrada ou Saída escolhida pelo funcionário sem conferir. Fechar o mês assim mesmo.`}
           />
         ) : null}
         <InfoLine id={consequenceId}>
@@ -303,7 +329,7 @@ function ReopenForm({ employeeId, month, closing, onOpenChange, onReload }: Omit
 function ClosingContent({ days, ...props }: Omit<DialogProps, "open"> & { days: readonly SheetDay[] }) {
   const [draft, setDraft] = useState<ClosingDraft>({ problem: null, alreadyClosed: false, typed: null });
   const checks = closingChecks(days);
-  const checked = [...checks.longDays, ...checks.longNights.map(({ pair }) => pair.entrada.punch_id)].join();
+  const checked = [...checks.longDays, ...checks.longNights.map(({ pair }) => pair.entrada.punch_id)].concat(String(checks.rolesToCheck)).join();
   return checks.missing.length > 0 ? (
     <MissingPunches month={props.month} dates={checks.missing} onOpenChange={props.onOpenChange} />
   ) : (

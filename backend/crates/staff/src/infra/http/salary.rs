@@ -145,7 +145,7 @@ pub struct SalaryLaunchData {
     due_on: NaiveDate,
     category_id: Uuid,
     status: SalaryLaunchStatusData,
-    /// While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`. While `canceling`:
+    /// While `failed`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`, `salary_deductions_exceed`, `another_salary_paid`. While `canceling`:
     /// `period_closed` when the cancellation waits for the reopen of a closed month.
     #[schema(required = true)]
     failure_code: Option<String>,

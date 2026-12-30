@@ -14,6 +14,7 @@ use crate::enterprise::entities::time_sheet_closing::{NewClosing, TimeSheetClosi
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::pairing::Pair;
 use crate::enterprise::value_objects::text::LONG_NIGHT_REASON;
+use crate::enterprise::value_objects::time_sheet::SheetDay;
 
 pub struct LongNight {
     pub punch_id: Uuid,
@@ -25,6 +26,7 @@ pub struct CloseTimeSheetRequest {
     pub month: String,
     pub signed_on: Option<NaiveDate>,
     pub confirm_long_days: bool,
+    pub confirm_roles_to_check: bool,
     pub long_nights: Vec<LongNight>,
 }
 
@@ -36,6 +38,28 @@ pub struct CloseTimeSheetResponse {
 pub struct CloseTimeSheetUseCase {
     employee_repository: Arc<dyn EmployeeRepository>,
     sources: SheetSources,
+}
+
+/// Whether a role the employee picked and nobody checked refuses the closing, confirmed or not
+/// (question open with the user; `false` only asks for the confirmation).
+const ROLES_TO_CHECK_REFUSE: bool = false;
+
+fn check_roles(pending: usize, name: &str, confirmed: bool) -> Result<(), UseCaseError> {
+    if pending == 0 || (confirmed && !ROLES_TO_CHECK_REFUSE) {
+        return Ok(());
+    }
+    let punches = if pending == 1 {
+        "1 marcação".to_string()
+    } else {
+        format!("{pending} marcações")
+    };
+    Err(rule(
+        "roles_to_check_unconfirmed",
+        &format!(
+            "{name} tem {punches} com Entrada ou Saída escolhida no ponto e ainda sem conferir. \
+             Confira ou confirme para fechar o mês."
+        ),
+    ))
 }
 
 fn days_text<'a>(pairs: impl IntoIterator<Item = &'a Pair>) -> String {
@@ -156,10 +180,22 @@ impl CloseTimeSheetUseCase {
             return Err(conflict("month_already_closed", "Este mês já foi fechado."));
         }
         let long_nights = check_days(&view, request.confirm_long_days, &request.long_nights)?;
+        let roles_to_check: usize = view.sheet.days().iter().map(SheetDay::roles_to_check).sum();
+        check_roles(
+            roles_to_check,
+            view.header
+                .employee_name
+                .as_deref()
+                .unwrap_or("uma pessoa removida"),
+            request.confirm_roles_to_check,
+        )?;
 
         let mut after = closing_json(&closing);
         if !long_nights.is_empty() {
             after["long_nights"] = Value::Array(long_nights);
+        }
+        if roles_to_check > 0 {
+            after["roles_to_check"] = json!(roles_to_check);
         }
         let action = ActionPerformed::new(
             actor,
@@ -199,6 +235,7 @@ mod tests {
         World, at, conflict_code, days_ago, integration, invalid_field, member, owner, rule_code,
     };
     use crate::enterprise::entities::time_punch::TimePunch;
+    use crate::enterprise::value_objects::pairing::PunchRole;
     use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 
     fn usecase(world: &World) -> CloseTimeSheetUseCase {
@@ -216,6 +253,7 @@ mod tests {
             month: month.label(),
             signed_on: Some(signed_on),
             confirm_long_days: false,
+            confirm_roles_to_check: false,
             long_nights: Vec::new(),
         }
     }
@@ -270,6 +308,33 @@ mod tests {
         );
         assert!(world.store.closings().is_empty());
         assert!(world.store.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_picked_role_not_checked_asks_for_a_confirmation_with_the_count() {
+        let world = World::new();
+        world.punch_choosing(&world.jose, at(day(10), "07:00"), PunchRole::Entrada);
+        world.punch(&world.jose, at(day(10), "11:00"));
+        let close = |confirm_roles_to_check| {
+            let request = CloseTimeSheetRequest {
+                confirm_roles_to_check,
+                ..request(&world, last_month(), days_ago(0))
+            };
+            let usecase = usecase(&world);
+            let manager = world.manager(&["time_punch:update"]);
+            async move { usecase.handle(&manager, request).await }
+        };
+
+        let asked = message(close(false).await);
+        let closed = close(true).await;
+
+        assert!(
+            asked.starts_with("José da Silva tem 1 marcação com"),
+            "{asked}"
+        );
+        assert!(closed.is_ok());
+        let action = &world.store.actions()[0];
+        assert_eq!(action.after.as_ref().unwrap()["roles_to_check"], 1);
     }
 
     #[tokio::test]

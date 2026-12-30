@@ -98,11 +98,35 @@ describe("EmployeeTimeSheetPage", () => {
           month: "2026-10",
           signed_on: "2026-11-03",
           confirm_long_days: true,
+          confirm_roles_to_check: false,
           long_nights: [{ punch_id: NIGHT.entrada.punch_id, reason: "Colheita até de manhã" }],
         },
       ]),
     );
     expect(notify.success).toHaveBeenCalledWith("Mês fechado.");
+  });
+
+  it("warns how many picked roles are still to check and closes only once confirmed", async () => {
+    const [first, ...others] = OCT_16_PAIRS;
+    const picked = { ...first, entrada: { ...first.entrada, to_check: true } };
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [picked, ...others])] }), NOVEMBER);
+    const closes: Record<string, unknown>[] = [];
+    server.use(
+      http.post("/employees/{id}/time-sheets/{month}/close", async ({ request, response }) => {
+        closes.push(await jsonOf(request));
+        return response(200).json({ data: aClosing({ month: "2026-10" }) });
+      }),
+    );
+    renderPage(<EmployeeTimeSheetPage id={EMPLOYEE_ID} />, { searchParams: "?mes=2026-10" });
+    const user = userEvent.setup();
+    const dialog = await openClosing(user);
+    await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
+    expect(await within(dialog).findByText("Confira as escolhas ou marque para fechar assim mesmo.")).toBeInTheDocument();
+    expect(closes).toEqual([]);
+
+    await user.click(within(dialog).getByRole("checkbox", { name: /^1 marcação tem Entrada ou Saída escolhida/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Fechar mês" }));
+    await waitFor(() => expect(closes).toEqual([expect.objectContaining({ confirm_roles_to_check: true })]));
   });
 
   it("lists the days with a missing punch instead of closing the month", async () => {

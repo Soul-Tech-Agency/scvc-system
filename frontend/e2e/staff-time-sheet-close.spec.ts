@@ -56,7 +56,7 @@ test("the month closes only after the missing punch is corrected, and the owner 
   await page.getByRole("button", { name: "Fechar o mês de outubro de 2026" }).click();
   await dialog.getByRole("button", { name: "Fechar mês" }).click();
   await expect(page.getByText("Folha de outubro: mês fechado")).toBeVisible();
-  expect(closes).toEqual([{ signed_on: "2026-11-04", confirm_long_days: false, long_nights: [] }]);
+  expect(closes).toEqual([{ signed_on: "2026-11-04", confirm_long_days: false, confirm_roles_to_check: false, long_nights: [] }]);
 
   await page.getByRole("button", { name: "Reabrir o mês de outubro de 2026" }).click();
   await dialog.getByLabel("Motivo").fill("Corrigir a saída");

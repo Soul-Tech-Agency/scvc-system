@@ -61,6 +61,12 @@ pub trait TimePunchRepository: Send + Sync {
         employee_id: Uuid,
     ) -> Result<Option<Uuid>, RepositoryError>;
 
+    /// When the oldest punch whose picked role the office hasn't checked was made.
+    async fn oldest_role_to_check(
+        &self,
+        company_id: Uuid,
+    ) -> Result<Option<DateTime<Utc>>, RepositoryError>;
+
     async fn for_pairing(
         &self,
         company_id: Uuid,
