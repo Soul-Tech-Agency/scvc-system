@@ -217,7 +217,7 @@ describe("RunImportPage", () => {
   it("validates an Excel file with the template's names, without the columns step", async () => {
     const served = serveImport(aValidatedImport());
     renderPayrollPage(<RunImportPage />);
-    expect(await screen.findByText("No Excel, só a primeira aba é lida, e as colunas precisam ter os nomes do modelo.")).toBeInTheDocument();
+    expect(await screen.findByText("No Excel, só a primeira aba visível é lida, com as linhas escondidas. As colunas precisam ter os nomes do modelo, e as horas vão como número (220,00), não como hora (220:00).")).toBeInTheDocument();
     await chooseFile(new File(["x"], "folha.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
     expect(await screen.findByText("Etapa 3 de 3")).toBeInTheDocument();
     expect(served.validations).toHaveLength(1);

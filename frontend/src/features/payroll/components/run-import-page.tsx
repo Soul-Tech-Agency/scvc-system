@@ -31,7 +31,7 @@ export const RUN_IMPORT_TEXTS = {
   back: "Folhas",
   progress: (step: number) => `Etapa ${step} de 3`,
   steps: ["O arquivo", "As colunas", "Conferir"] as const,
-  xlsxNote: "No Excel, só a primeira aba é lida, e as colunas precisam ter os nomes do modelo.",
+  xlsxNote: "No Excel, só a primeira aba visível é lida, com as linhas escondidas. As colunas precisam ter os nomes do modelo, e as horas vão como número (220,00), não como hora (220:00).",
   validating: "Conferindo o arquivo…",
   revalidateFile: "Validar o arquivo de novo",
   revalidate: "Validar de novo",

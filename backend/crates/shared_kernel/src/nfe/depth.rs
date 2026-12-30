@@ -2,11 +2,15 @@ pub const MAX_DEPTH: usize = 64;
 pub const MAX_ATTRIBUTES: usize = 64;
 pub const MAX_NAMESPACES_PER_ELEMENT: usize = 4;
 pub const MAX_NAMESPACES: usize = 16;
+/// The bytes of all the tags that declare a namespace: a parser compares its URI once for each pair
+/// of attributes that use it.
+pub const MAX_NAMESPACE_TAG_BYTES: usize = 4 * 1024;
 pub const MAX_ELEMENTS: usize = 100_000;
 
 #[derive(Clone, Copy)]
 struct Limits {
     attributes: usize,
+    namespace_tag_bytes: usize,
     namespaces_per_element: usize,
     namespaces: usize,
     elements: usize,
@@ -14,6 +18,7 @@ struct Limits {
 
 const STRICT: Limits = Limits {
     attributes: MAX_ATTRIBUTES,
+    namespace_tag_bytes: MAX_NAMESPACE_TAG_BYTES,
     namespaces_per_element: MAX_NAMESPACES_PER_ELEMENT,
     namespaces: MAX_NAMESPACES,
     elements: MAX_ELEMENTS,
@@ -22,6 +27,7 @@ const STRICT: Limits = Limits {
 pub const MAX_SPREADSHEET_ELEMENTS: usize = 300_000;
 
 const SPREADSHEET: Limits = Limits {
+    namespace_tag_bytes: 4 * MAX_NAMESPACE_TAG_BYTES,
     namespaces_per_element: 64,
     namespaces: 64,
     elements: MAX_SPREADSHEET_ELEMENTS,
@@ -106,6 +112,7 @@ pub fn within_spreadsheet_limits(bytes: &[u8]) -> bool {
 fn scan(bytes: &[u8], limits: Option<Limits>) -> bool {
     let mut depth = 0usize;
     let mut namespaces = 0usize;
+    let mut namespace_tag_bytes = 0usize;
     let mut elements = 0usize;
     let mut rest = bytes;
     while let Some(open) = rest.iter().position(|byte| *byte == b'<') {
@@ -127,11 +134,15 @@ fn scan(bytes: &[u8], limits: Option<Limits>) -> bool {
                     if let Some(limits) = limits {
                         let (attributes, declared) = attribute_counts(&markup[..end]);
                         namespaces += declared;
+                        if declared > 0 {
+                            namespace_tag_bytes += end;
+                        }
                         elements += 1;
                         if elements > limits.elements
                             || attributes > limits.attributes
                             || declared > limits.namespaces_per_element
                             || namespaces > limits.namespaces
+                            || namespace_tag_bytes > limits.namespace_tag_bytes
                         {
                             return false;
                         }
@@ -333,6 +344,33 @@ mod tests {
     }
 
     #[test]
+    fn a_long_namespace_is_refused_before_any_parse() {
+        let uses: String = (0..60).map(|index| format!(" p:a{index}=\"\"")).collect();
+        let hostile = |length: usize| {
+            format!(
+                "<r xmlns:p=\"{}\">{}</r>",
+                "u".repeat(length),
+                format!("<c{uses}/>").repeat(1_000)
+            )
+        };
+        let tag = "r xmlns:p=\"\"".len();
+        let spread =
+            |length: usize| format!("<c xmlns=\"{}\"/>", "u".repeat(length)).repeat(MAX_NAMESPACES);
+        let plain = format!("<r a=\"{}\"/>", "u".repeat(MAX_NAMESPACE_TAG_BYTES));
+
+        assert!(within_limits(
+            hostile(MAX_NAMESPACE_TAG_BYTES - tag).as_bytes()
+        ));
+        assert!(!within_limits(
+            hostile(MAX_NAMESPACE_TAG_BYTES - tag + 1).as_bytes()
+        ));
+        assert!(!within_limits(hostile(500_000).as_bytes()));
+        assert!(within_limits(spread(100).as_bytes()));
+        assert!(!within_limits(spread(300).as_bytes()));
+        assert!(within_limits(plain.as_bytes()));
+    }
+
+    #[test]
     fn the_number_of_elements_is_capped() {
         let elements = |count: usize| format!("<r>{}</r>", "<i/>".repeat(count - 1));
 
@@ -355,6 +393,9 @@ mod tests {
         assert!(!within_spreadsheet_limits(
             sheet(MAX_SPREADSHEET_ELEMENTS + 1).as_bytes()
         ));
+        let namespace = |length: usize| format!("<r xmlns=\"{}\"/>", "u".repeat(length));
+        assert!(within_spreadsheet_limits(namespace(16_000).as_bytes()));
+        assert!(!within_spreadsheet_limits(namespace(16_400).as_bytes()));
         assert!(!within_spreadsheet_limits(nested(MAX_DEPTH + 1).as_bytes()));
         assert!(!within_spreadsheet_limits(
             b"<!DOCTYPE r [<!ENTITY a \"b\">]><r/>"
