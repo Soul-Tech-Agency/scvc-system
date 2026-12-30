@@ -256,7 +256,7 @@ function RunDetail({ id }: { id: string }) {
                   </>
                 )}
               </span>
-              {detail.reason ? <span>{RUN_TEXTS.reason(detail.reason)}</span> : null}
+              {detail.reason ? <span className="wrap-anywhere">{RUN_TEXTS.reason(detail.reason)}</span> : null}
             </span>
           }
           primaryAction={

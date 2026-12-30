@@ -94,7 +94,7 @@ function DayDetail({ day, open, onOpenChange }: { day: SheetDay | null; open: bo
                         </span>
                         {punch.adjusted ? <MarkBadge mark="adjusted" /> : null}
                         {lines.map((line) => (
-                          <p key={line} className="text-sm">
+                          <p key={line} className="text-sm wrap-anywhere">
                             {line}
                           </p>
                         ))}

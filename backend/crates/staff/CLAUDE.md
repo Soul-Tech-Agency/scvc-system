@@ -60,7 +60,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 ## Text fields
 
-`job_title`, `notes`, and every `reason` are trimmed, and are `invalid` when empty where required, when they hold a control character, or above 200 characters (the platform's technical guard). They are free text, so they are personal data in the audit.
+`job_title`, `notes`, and every `reason` are trimmed, and are `invalid` when empty where required, when they hold a control character, or above the platform's technical guard: 200 characters for `job_title`, 10,000 for `notes` and reasons. They are free text, so they are personal data in the audit.
 
 ## This module's permissions
 

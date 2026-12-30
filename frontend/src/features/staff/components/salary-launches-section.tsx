@@ -203,7 +203,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
       {stops.length > 0 ? (
         <ul className="flex flex-col gap-1">
           {stops.map((stop) => (
-            <li key={stop.first_month}>{stopText(stop)}</li>
+            <li key={stop.first_month} className="wrap-anywhere">{stopText(stop)}</li>
           ))}
         </ul>
       ) : null}

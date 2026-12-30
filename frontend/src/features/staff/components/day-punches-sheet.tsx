@@ -148,7 +148,7 @@ function DayContent({
                     </span>
                     <MarkBadges marks={punchMarks(punch, day.pairs)} />
                     {managerLines(punch).map((line) => (
-                      <p key={line} className="text-sm text-muted-foreground">
+                      <p key={line} className="text-sm wrap-anywhere text-muted-foreground">
                         {line}
                       </p>
                     ))}
@@ -221,7 +221,7 @@ function DayContent({
                   {managerLines(punch)
                     .filter((line) => line.startsWith("Desconsiderada"))
                     .map((line) => (
-                      <p key={line} className="text-muted-foreground">
+                      <p key={line} className="wrap-anywhere text-muted-foreground">
                         {line}
                       </p>
                     ))}
