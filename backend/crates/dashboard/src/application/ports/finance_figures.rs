@@ -130,6 +130,8 @@ pub struct CategoryAmount {
     pub month: NaiveDate,
     pub payroll: bool,
     pub amount: i128,
+    /// The part of `amount` settled by an encontro de contas.
+    pub encontro: i128,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,6 +150,8 @@ pub type ByHarvest<V> = HashMap<Uuid, HashMap<Uuid, V>>;
 pub struct PartnerAmount {
     pub partner_id: Option<Uuid>,
     pub amount: i128,
+    /// The part of `amount` settled by an encontro de contas.
+    pub encontro: i128,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

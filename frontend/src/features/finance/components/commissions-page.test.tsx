@@ -122,6 +122,17 @@ describe("CommissionsPage", () => {
     expect(within(table).getByRole("link", { name: "Venda" })).toHaveAttribute("href", "/comercial/vendas/s1");
   });
 
+  it("reads Compensada when only an encontro de contas closed the conta", async () => {
+    const offset = aCommission({ title_status: "settled", title_offset_only: true, title_encontro_amount: 5_000 });
+    serveCommissions(() => [offset], totals);
+    renderPage(<CommissionsPage />);
+
+    const table = await screen.findByRole("table", { name: "Lista de comissões dos corretores" });
+
+    expect(within(table).getByText("Compensada")).toBeInTheDocument();
+    expect(within(table).queryByText("Paga")).not.toBeInTheDocument();
+  });
+
   it("sets the date of a brokerage without one from its row", async () => {
     const success = vi.spyOn(notify, "success");
     const served = serveCommissions(() => [waiting], totals);

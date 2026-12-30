@@ -51,6 +51,7 @@ import { ChangedAfterBillingBadge, StatementStatusBadge } from "./service-badges
 import { ReopenServiceContractDialog } from "./service-contract-dialogs";
 import { StatementItemsTable, billedGrams } from "./statement-items-table";
 import { ReverseStatementDialog, ticketCount } from "./statement-reverse-dialog";
+import { byEncontro } from "../../lib/encontro-texts";
 
 export const STATEMENT_TEXTS = {
   reverse: "Estornar medição",
@@ -108,13 +109,14 @@ function TitleBlock({ statement }: { statement: ServiceStatement }) {
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <TextLink href={receivablePath(statement.title_id)}>{statement.title_description ?? STATEMENT_TEXTS.seeTitle}</TextLink>
-          {statement.title_status ? <TitleStatusBadge status={statement.title_status} kind="receivable" /> : null}
+          {statement.title_status ? <TitleStatusBadge status={statement.title_status} kind="receivable" offsetOnly={statement.title_offset_only} /> : null}
           {statement.title_overdue ? <OverdueBadge /> : null}
         </div>
         <p className="text-sm tabular-nums">
           {[
             statement.title_next_due_on ? `Vence em ${formatCalendarDate(statement.title_next_due_on)}` : null,
             `Recebido ${formatMoney(statement.received_amount)} de ${formatMoney(statement.total)}`,
+            statement.received_by_encontro_amount ? byEncontro(statement.received_by_encontro_amount) : null,
           ]
             .filter(Boolean)
             .join(" · ")}

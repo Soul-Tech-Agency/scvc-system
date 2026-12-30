@@ -2,17 +2,150 @@ use async_trait::async_trait;
 use shared_kernel::{Page, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use super::shareholder_repository::is_payroll;
 use super::{FakeFinance, State, paginate};
 use crate::application::repositories::traits::settlement_repository::{
-    ForgivenPayables, NotChargedOfTitles, NotChargedShare, SettlementFilter, SettlementRepository,
+    EncontroFilter, EncontroLine, EncontroLineSide, EncontroStatus, ForgivenPayables,
+    NotChargedOfTitles, NotChargedShare, PayableAuthor, SettlementFilter, SettlementRepository,
 };
+use crate::application::repositories::traits::title_repository::TitleAuthor;
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::{Settlement, SettlementKind};
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 
+fn encontro_lines(state: &State, company_id: Uuid, filter: &EncontroFilter) -> Vec<EncontroLine> {
+    let side = |offset_id: Uuid, kind: TitleKind| {
+        state
+            .settlements
+            .iter()
+            .filter(|settlement| settlement.offset_id() == Some(offset_id))
+            .find_map(|settlement| {
+                let title = state.titles.iter().find(|title| {
+                    title.id() == settlement.title_id()
+                        && title.company_id() == company_id
+                        && title.kind() == kind
+                })?;
+                Some((title, settlement.installment_number()))
+            })
+    };
+    let mut lines: Vec<EncontroLine> = state
+        .offsets
+        .iter()
+        .filter(|offset| {
+            offset.company_id() == company_id && offset.purpose() == OffsetPurpose::Encontro
+        })
+        .filter_map(|offset| {
+            let (payable, payable_installment) = side(offset.id(), TitleKind::Payable)?;
+            let (receivable, receivable_installment) = side(offset.id(), TitleKind::Receivable)?;
+            if filter.hide_payroll && (is_payroll(state, payable) || is_payroll(state, receivable))
+            {
+                return None;
+            }
+            let (kind, user) = match state.title_authors.get(&payable.id()) {
+                Some(TitleAuthor::User(user)) => (Some("user"), Some(*user)),
+                Some(TitleAuthor::Assistant(user)) => (Some("assistant"), Some(*user)),
+                Some(TitleAuthor::Integration) => (Some("integration"), None),
+                None => (None, None),
+            };
+            let line = EncontroLine {
+                offset_id: offset.id(),
+                settled_on: offset.settled_on(),
+                amount: offset.amount(),
+                reason: offset.reason().map(str::to_string),
+                partner_id: payable.partner_id(),
+                payable: EncontroLineSide {
+                    title_id: payable.id(),
+                    description: payable.description().to_string(),
+                    installment_number: payable_installment,
+                },
+                receivable: EncontroLineSide {
+                    title_id: receivable.id(),
+                    description: receivable.description().to_string(),
+                    installment_number: receivable_installment,
+                },
+                created_by: offset.created_by(),
+                created_at: offset.created_at(),
+                payable_created_by_kind: kind.map(str::to_string),
+                payable_created_by: user,
+                payable_created_at: payable.created_at(),
+                reversed_at: offset.deleted_at(),
+                reversed_by: offset.reversed_by(),
+                reversal_reason: offset.reversal_reason().map(str::to_string),
+            };
+            let author = filter.payable_author.is_none_or(|wanted| match wanted {
+                PayableAuthor::Same => user.is_some() && user == line.created_by,
+                PayableAuthor::Different => user.is_some() && user != line.created_by,
+                PayableAuthor::Unknown => kind.is_none(),
+                PayableAuthor::System | PayableAuthor::Integration => kind == Some(wanted.as_str()),
+            });
+            let status = match filter.status {
+                EncontroStatus::Live => line.reversed_at.is_none(),
+                EncontroStatus::Reversed => line.reversed_at.is_some(),
+                EncontroStatus::All => true,
+            };
+            (author
+                && status
+                && filter.period.contains(line.settled_on)
+                && filter
+                    .partner_id
+                    .is_none_or(|id| line.partner_id == Some(id))
+                && filter
+                    .created_by
+                    .is_none_or(|id| line.created_by == Some(id))
+                && filter.payable_created_by.is_none_or(|id| user == Some(id)))
+            .then_some(line)
+        })
+        .collect();
+    lines.sort_by(|a, b| {
+        (b.settled_on, b.created_at, a.offset_id).cmp(&(a.settled_on, a.created_at, b.offset_id))
+    });
+    lines
+}
+
 #[async_trait]
 impl SettlementRepository for FakeFinance {
+    async fn encontros(
+        &self,
+        company_id: Uuid,
+        filter: &EncontroFilter,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<EncontroLine>, RepositoryError> {
+        Ok(encontro_lines(&self.state(), company_id, filter)
+            .into_iter()
+            .skip(usize::try_from(offset).unwrap_or(0))
+            .take(usize::try_from(limit).unwrap_or(0))
+            .collect())
+    }
+
+    async fn count_encontros(
+        &self,
+        company_id: Uuid,
+        filter: &EncontroFilter,
+    ) -> Result<i64, RepositoryError> {
+        Ok(encontro_lines(&self.state(), company_id, filter).len() as i64)
+    }
+
+    async fn encontro_authors(
+        &self,
+        company_id: Uuid,
+        hide_payroll: bool,
+    ) -> Result<Vec<Uuid>, RepositoryError> {
+        let filter = EncontroFilter {
+            hide_payroll,
+            ..EncontroFilter::default()
+        };
+        let mut ids: Vec<Uuid> = encontro_lines(&self.state(), company_id, &filter)
+            .into_iter()
+            .flat_map(|line| [line.created_by, line.payable_created_by])
+            .flatten()
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        Ok(ids)
+    }
+
     async fn find(
         &self,
         company_id: Uuid,

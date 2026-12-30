@@ -211,7 +211,7 @@ A payable and a receivable of one partner of one company settle each other (`POS
 - **Origin:** while the encontro is live, undoing the operation behind either title is refused as for any settled title, with "Estorne o encontro de contas antes.".
 - **Partner purged:** `finance.PartnerPurged` replaces the reason and the reversal reason with "Removido a pedido do titular"; a later reversal stores that text, not the typed one.
 - **Candidates:** `GET /titles/{id}/encontro-candidates` (owner, or `settlement:create` and `title:read`; assistant `closed`): paged by account (`page`, `per_page`), the open installments of the other kind of the same partner that pass every refusal above, each with `earliest_on` and `owner_reason` (`own`, `unknown`, `integration`).
-- **Reports and amounts:** titles and installments answer the encontro's share (`encontro_amount`, `encontro`); the category report's `done` includes it and `encontro_done` says how much (D10.3).
+- **Reports and amounts:** titles and installments answer the encontro's share (`encontro_amount`, `encontro`); the category report's `done` includes it and `encontro_done` says how much (D10.3). A status next to an operation also says when no money settled it (`title_offset_only`, `receivable_offset_only`, `fixation_receivable_offset_only`), and the received or paid totals say their encontro part (`received_by_encontro`, `received_by_encontro_amount`, commissions `settled_by_encontro`). Next to a status, `title_encontro_amount` (and the fixation's two names) says what an encontro settled of a mixed account; the sócio's position lines carry `encontro_amount`.
 - **Title read:** `can_encontro` and `encontros` (every encontro of the title, live and reversed, with the other side, the reason and who reversed it).
 - **Not built:** the list of operations undone in a race with an encontro (D6.4), the write-once trigger and the month backstop on `finance.offsets` (D9, D5).
 
@@ -222,3 +222,7 @@ A payable and a receivable of one partner of one company settle each other (`POS
 `GET /titles/{id}` answers `author` (`kind`, `name`): `name` comes only from the current members of the company (`MemberDirectory::company_names`): it is `null` for a removed member and for the member of the other company on a bill between companies. It is absent, for who lacks `payroll:read`, on a payroll title and on a bill between companies (or its refund) whose payment is, or may be, of payroll. The bill page shows it as "Criada por".
 
 Who settled is not stored on the settlement: the audit answers it, on the bill's "Histórico", for who may read it.
+
+## Encontros de contas, the list
+
+`GET /offsets?purpose=encontro`, its `export.csv` (cut at 10,000 lines, last line `truncado`) and `/offsets/encontro-authors` need `settlement:read` and `title:read`; an encontro with a payroll title is left out for who lacks `payroll:read` (and for the assistant). Filters: `from`/`to` on the agreement's date, `partner_id`, `created_by`, `payable_created_by`, `payable_author`, `status` (ADR 0048 D4.3). The company export's `compensacoes.csv` carries the two accounts and who entered the payable (the member's id, or `Autor desconhecido`, `Sistema`, `Integração`).

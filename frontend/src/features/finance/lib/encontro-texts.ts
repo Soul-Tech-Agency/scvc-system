@@ -9,6 +9,10 @@ export const ENCONTRO_SETTLED: Readonly<Record<TitleKind, string>> = {
   receivable: "Recebido por encontro de contas",
 };
 
+export const ENCONTRO_PART_LABEL = "Por encontro de contas";
+
+export const byEncontro = (amount: number) => `${formatMoney(amount)} por encontro de contas`;
+
 export const ENCONTRO_DIALOG_TEXTS = {
   title: (partner: string) => `Encontro de contas com ${partner}`,
   thisTitle: (description: string, installment: number, open: number) =>

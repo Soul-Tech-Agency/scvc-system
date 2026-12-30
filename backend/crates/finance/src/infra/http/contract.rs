@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, RateBody, RateData, present};
+use super::common::{FinanceState, RateBody, RateData, offset_only, present};
 use super::contract_attachment::{AttachmentMemberData, ContractAttachmentData};
 use super::quality_standard::{QualityItemBody, QualityItemData, item_inputs};
 use crate::application::usecases::Labels;
@@ -322,6 +322,12 @@ pub struct ContractBrokerageData {
     title_amount: Option<i64>,
     #[schema(required = true)]
     title_has_settlements: Option<bool>,
+    /// The payable is closed with no money, only by an encontro de contas
+    #[schema(required = false)]
+    title_offset_only: bool,
+    /// What an encontro de contas settled of the payable
+    #[schema(required = false)]
+    title_encontro_amount: i64,
 }
 
 impl ContractBrokerageData {
@@ -347,6 +353,15 @@ impl ContractBrokerageData {
                 .to_string()
             }),
             title_amount: payable.map(|title| title.amount()),
+            title_encontro_amount: owed.map_or(0, |owed| owed.payable_encontro),
+            title_offset_only: payable.is_some_and(|title| {
+                offset_only(
+                    title,
+                    owed.map_or(0, |owed| owed.payable_not_charged),
+                    owed.map_or(0, |owed| owed.payable_reversed),
+                    owed.map_or(0, |owed| owed.payable_encontro),
+                )
+            }),
             title_has_settlements: owed.map(|owed| {
                 owed.payable
                     .as_ref()

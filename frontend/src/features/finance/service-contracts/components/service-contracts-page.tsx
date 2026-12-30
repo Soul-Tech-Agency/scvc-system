@@ -58,6 +58,7 @@ import {
   RemoveServiceContractDialog,
   ReopenServiceContractDialog,
 } from "./service-contract-dialogs";
+import { byEncontro } from "../../lib/encontro-texts";
 
 export const SERVICE_CONTRACTS_TEXTS = {
   title: "Contratos de prestação de serviço",
@@ -373,6 +374,11 @@ function ServiceContractsList() {
       cell: (info) => (
         <span className="flex flex-col items-end gap-1">
           <Money value={info.row.original.figures.received} />
+          {info.row.original.figures.received_by_encontro ? (
+            <span className="text-sm text-muted-foreground">
+              {byEncontro(info.row.original.figures.received_by_encontro)}
+            </span>
+          ) : null}
           <span className="text-sm text-muted-foreground 2xl:hidden">
             {"A receber "}
             <Money value={info.row.original.figures.open} />
@@ -617,6 +623,11 @@ function ServiceContractsList() {
               <dt className="text-muted-foreground">Recebido</dt>
               <dd className="text-right">
                 <Money value={contract.figures.received} />
+                {contract.figures.received_by_encontro ? (
+                  <span className="block text-muted-foreground">
+                    {byEncontro(contract.figures.received_by_encontro)}
+                  </span>
+                ) : null}
               </dd>
               <dt className="text-muted-foreground">A receber</dt>
               <dd className="text-right">

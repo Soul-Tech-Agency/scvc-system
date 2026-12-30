@@ -17,6 +17,7 @@ mod contracts_totals;
 mod document;
 mod employee_payment;
 mod encontro;
+mod encontro_list;
 mod expense_report;
 mod fixation;
 mod freight;
@@ -219,7 +220,12 @@ pub fn router(
             get(title::get).patch(title::update).delete(title::remove),
         )
         .route("/titles/{id}/purge", post(title::purge))
-        .route("/offsets", post(encontro::register))
+        .route(
+            "/offsets",
+            post(encontro::register).get(encontro_list::list),
+        )
+        .route("/offsets/export.csv", get(encontro_list::export))
+        .route("/offsets/encontro-authors", get(encontro_list::authors))
         .route(
             "/titles/{id}/encontro-candidates",
             get(encontro::candidates),
@@ -999,6 +1005,9 @@ pub struct StatementsApiDoc;
         title::purge,
         encontro::register,
         encontro::candidates,
+        encontro_list::list,
+        encontro_list::export,
+        encontro_list::authors,
         settlement::register,
         settlement::list,
         settlement::get,

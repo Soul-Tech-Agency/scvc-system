@@ -121,7 +121,8 @@ pub async fn evaluate_chart(
                 .categories_by_month(CategoryKind::Income, window)
                 .await?;
             let amounts = own_categories(&read)?;
-            bars_chart(amounts, Some(window), vec![Note::OffsetsIncluded], false)
+            let chart = bars_chart(amounts, Some(window), vec![Note::OffsetsIncluded], false)?;
+            with_encontro(chart, own_encontro(&read))
         }
         ReadyChart::ExpensesByMonth { months } => expenses_by_month(reader, actor, months).await,
         ReadyChart::CategoryByMonth {
@@ -131,13 +132,15 @@ pub async fn evaluate_chart(
         ReadyChart::PaidBySupplier { period } => {
             let window = MonthWindow::of(reader.today(), period);
             let paid = reader.paid_by_partner(window).await?;
+            let encontro: Vec<i128> = paid.iter().map(|partner| partner.encontro).collect();
             let amounts = by_partner(reader, paid).await?;
             let notes = vec![
                 Note::PayrollLeftOut,
                 Note::GrainAndWithheldLeftOut,
                 Note::OffsetsIncluded,
             ];
-            bars_chart(amounts, Some(window), notes, true)
+            let chart = bars_chart(amounts, Some(window), notes, true)?;
+            with_encontro(chart, encontro.into_iter())
         }
         ReadyChart::ReceivableByClient => {
             let open = reader.open_by_partner(OpenSide::ToReceive).await?;
@@ -875,12 +878,13 @@ async fn expenses_by_category(
             amount: total(payroll)?,
         });
     }
-    bars_chart(
+    let chart = bars_chart(
         amounts,
         Some(window),
         expense_notes(sees_payroll),
         !sees_payroll,
-    )
+    )?;
+    with_encontro(chart, own_encontro(&read))
 }
 
 async fn expenses_by_month(
@@ -911,11 +915,28 @@ async fn expenses_by_month(
                 .map(|amount| Ok(amount.amount)))
         })
         .collect();
-    Ok(columns_chart(
+    let chart = columns_chart(
         past_months(window, reader.today()),
         expense_notes(sees_payroll),
         [(SeriesKey::Expenses, points)],
-    ))
+    );
+    with_encontro(chart, own_encontro(&read))
+}
+
+/// The encontro part of the ordinary categories; payroll never has one.
+fn own_encontro(read: &[CategoryMonths]) -> impl Iterator<Item = i128> {
+    read.iter()
+        .filter(|category| !category.outside)
+        .flat_map(|category| &category.amounts)
+        .map(|amount| amount.encontro)
+}
+
+fn with_encontro(mut chart: Chart, parts: impl Iterator<Item = i128>) -> Result<Chart, CardState> {
+    let settled = total(parts)?;
+    if settled != 0 {
+        chart.encontro = Some(MONEY.shown(settled)?);
+    }
+    Ok(chart)
 }
 
 fn expense_notes(sees_payroll: bool) -> Vec<Note> {
@@ -952,14 +973,20 @@ async fn category_by_month(
         })
         .collect();
     let left_out = (!category.is_payroll).then_some(Note::PayrollLeftOut);
-    Ok(columns_chart(
+    let chart = columns_chart(
         past_months(window, reader.today()),
         left_out
             .into_iter()
             .chain([Note::OffsetsIncluded])
             .collect(),
         [(SeriesKey::Category, points)],
-    ))
+    );
+    let encontro = category
+        .amounts
+        .iter()
+        .filter(|amount| category.is_payroll || !amount.payroll)
+        .map(|amount| amount.encontro);
+    with_encontro(chart, encontro)
 }
 
 /// A bill has no supplier and no category. Said only to a company with a credit card.
@@ -1154,6 +1181,7 @@ fn ranked_chart(
         })
         .collect::<Result<_, ArithmeticError>>()?;
     Ok(Chart {
+        encontro: None,
         unit: scale.unit,
         chosen: Chosen::default(),
         empty: is_zero,
@@ -1213,6 +1241,7 @@ fn drawn_columns(
     let shown =
         |point: Point| -> Result<String, Missing> { Ok(CardFormat::Auto.shown(point?, unit)?) };
     Chart {
+        encontro: None,
         unit,
         chosen: Chosen::default(),
         empty,

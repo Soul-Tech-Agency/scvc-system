@@ -186,6 +186,7 @@ mod tests {
                 without_due_date: 5_000,
                 open: 4_000,
                 settled: 6_000,
+                settled_by_encontro: 0,
             }
         );
     }

@@ -127,3 +127,5 @@ Rules:
 - **The stock and the lousa** are the queries of `own_stock_by_month` and `board_price_by_month`, with their rules: a reversed movement is read on the date of what it undoes. The current month's point equals `value`, since neither accepts a future date. The months come from `evaluated_at`, and the balances from the snapshot opened right after it: a movement of the new month registered between the two, at the very turn of a month, is in `value` and not in that point until the next read. `harvest: current` with a `season` uses today's harvest in every month.
 - **Calls:** two per distinct figure (today's and the months', once for one stock in two units) besides the products and the harvests, at most 24, in the charts' caps and log.
 - `uses` works as in `/dashboard/preview`. Nothing is stored.
+
+The charts of what was paid or received (categories, month series and suppliers) carry `encontro_amount`, the part of what they draw that was settled by encontro de contas; it is left out when zero (ADR 0048 D10.3).
