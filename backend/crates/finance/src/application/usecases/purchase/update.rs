@@ -10,7 +10,8 @@ use crate::application::usecases::brokerage::{
     books_json, brokers, earn, purchase_delivery, restate, settle_books, write_books,
 };
 use crate::application::usecases::commercial::{
-    check_net_total, check_over_purchase_contract, price_purchase, purchase_title, title_of,
+    check_negotiation, check_net_total, check_over_purchase_contract, price_purchase,
+    purchase_title, title_of,
 };
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::withholding::{
@@ -80,6 +81,7 @@ pub struct UpdatePurchaseUseCase {
     repositories: Repositories,
     ports: Ports,
     confirm_over_contract: bool,
+    typed_price: Option<i64>,
 }
 
 impl UpdatePurchaseUseCase {
@@ -88,7 +90,14 @@ impl UpdatePurchaseUseCase {
             repositories,
             ports,
             confirm_over_contract: false,
+            typed_price: None,
         }
+    }
+
+    /// The price a person typed in place of the lousa plus the premium.
+    pub fn typing_price(mut self, price_per_sack: Option<i64>) -> Self {
+        self.typed_price = price_per_sack;
+        self
     }
 
     /// The person confirmed the quantity above the purchase contract.
@@ -107,6 +116,9 @@ impl UpdatePurchaseUseCase {
             .spot_price
             .and_then(|spot| spot.premium)
             .map(|premium| capped_money("premium", premium))
+            .transpose()?;
+        self.typed_price
+            .map(|price| capped_money("price_per_sack", price))
             .transpose()?;
         capped_installments(request.installments.as_deref().unwrap_or_default())?;
 
@@ -163,8 +175,10 @@ impl UpdatePurchaseUseCase {
             name.as_deref(),
             request.spot_price.map(|spot| spot.request()),
             request.contract.map(|contract| contract.request()),
+            self.typed_price,
         )
         .await?;
+        check_negotiation(actor, &purchase, self.typed_price)?;
         let excess = match &contract {
             Some(contract) => {
                 check_over_purchase_contract(

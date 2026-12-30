@@ -1541,6 +1541,23 @@ async fn write_purchase_parts(
     conn: &mut PgConnection,
     purchase: &Purchase,
 ) -> Result<(), RepositoryError> {
+    sqlx::query("DELETE FROM finance.purchase_lousa_references WHERE purchase_id = $1")
+        .bind(purchase.id())
+        .execute(&mut *conn)
+        .await?;
+    if let Some(lousa) = purchase.lousa_reference() {
+        sqlx::query(
+            "INSERT INTO finance.purchase_lousa_references
+               (purchase_id, board_price_id, board_price)
+             VALUES ($1, $2, $3)",
+        )
+        .bind(purchase.id())
+        .bind(lousa.board_price_id)
+        .bind(lousa.board_price)
+        .execute(&mut *conn)
+        .await
+        .map_err(write_error)?;
+    }
     sqlx::query("DELETE FROM finance.purchase_spot_prices WHERE purchase_id = $1")
         .bind(purchase.id())
         .execute(&mut *conn)

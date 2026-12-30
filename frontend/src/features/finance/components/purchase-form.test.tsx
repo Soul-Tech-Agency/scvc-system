@@ -126,8 +126,9 @@ describe("PurchaseFormPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Usar tudo" }));
     expect(screen.getByRole("textbox", { name: "Quantidade" })).toHaveValue("600,00");
     expect(await screen.findByText(/^Lousa usada: R\$/)).toBeInTheDocument();
-    await userEvent.type(screen.getByRole("textbox", { name: "Adicional por saca" }), "100");
-    await waitFor(() => expect(plain(screen.getByText(/lousa R\$ 120,00 \+ adicional/, { ignore: "[role=status]" }))).toBe("(lousa R$ 120,00 + adicional R$ 1,00)"));
+    await userEvent.clear(screen.getByRole("textbox", { name: "Preço por saca" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Preço por saca" }), "12100");
+    await waitFor(() => expect(plain(screen.getByText(/^\(lousa R\$ 120,00\)$/))).toBe("(lousa R$ 120,00)"));
     expect(plain(screen.getByText(/^A conta a pagar vence em/))).toMatch(/^A conta a pagar vence em \d{2}\/\d{2}\/\d{4}\.$/);
 
     await userEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
@@ -142,7 +143,8 @@ describe("PurchaseFormPage", () => {
         purchased_on: todayInBrasilia(),
         purchased_at: expect.stringMatching(new RegExp(`^${todayInBrasilia()}T.*-03:00$`)),
         producer_note: "with_note",
-        spot_price: { board_price_id: BOARD_PRICE_ID, premium: 100 },
+        spot_price: { board_price_id: BOARD_PRICE_ID },
+        price_per_sack: 12_100,
         withholding_tax_ids: [],
       },
     ]);

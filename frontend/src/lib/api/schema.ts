@@ -17926,6 +17926,12 @@ export interface components {
              * @example 21600000
              */
             quantity: number;
+            /**
+             * Format: int64
+             * @description The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed
+             * @example 11800
+             */
+            price_per_sack?: number | null;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
             withholding_tax_ids?: string[] | null;
         };
@@ -22605,6 +22611,12 @@ export interface components {
             contract?: components["schemas"]["ContractPriceBody"] | null;
             installments?: components["schemas"]["InstallmentBody"][] | null;
             producer_note?: components["schemas"]["ProducerNoteData"] | null;
+            /**
+             * Format: int64
+             * @description The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed
+             * @example 11800
+             */
+            price_per_sack?: number | null;
             spot_price?: components["schemas"]["SpotPriceBody"] | null;
             withholding_tax_ids?: string[] | null;
         };

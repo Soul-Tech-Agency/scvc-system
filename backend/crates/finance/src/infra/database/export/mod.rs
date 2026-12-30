@@ -1158,7 +1158,12 @@ async fn purchases(
     each_row(
         conn,
         "SELECT p.id, p.producer_id, p.product_id, p.quantity, p.purchased_on, p.purchased_at,
-                p.harvest_id, s.board_price_id, s.board_price, s.premium, p.contract_id, p.status,
+                p.harvest_id, COALESCE(s.board_price_id, r.board_price_id) AS board_price_id,
+                COALESCE(s.board_price, r.board_price) AS board_price,
+                COALESCE(s.premium,
+                         (SELECT i.price_per_sack - r.board_price FROM finance.purchase_items i
+                          WHERE i.purchase_id = p.id AND i.line = 1)) AS premium,
+                p.contract_id, p.status,
                 p.stock_movement_id, p.rejection_code, p.created_at,
                 COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
                   AS competence,
@@ -1166,6 +1171,7 @@ async fn purchases(
                 p.competence_pending, p.producer_note
          FROM finance.purchases p
          LEFT JOIN finance.purchase_spot_prices s ON s.purchase_id = p.id
+         LEFT JOIN finance.purchase_lousa_references r ON r.purchase_id = p.id
          WHERE p.company_id = $1 AND p.id > $2
          ORDER BY p.id
          LIMIT $3",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 
@@ -8,6 +9,7 @@ import { FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
 import { Button } from "@/components/ui/button";
 import { useCan } from "@/lib/account/active-company-context";
+import { todayInBrasilia } from "@/lib/period";
 import { formatMoney } from "@/lib/formatters";
 
 import { useBoardPricesOfDay } from "../api/board-prices";
@@ -18,6 +20,7 @@ import { sacksText } from "../lib/commercial";
 import { productBoardPricesPath } from "../lib/paths";
 import type { BoardPriceMoment } from "../lib/purchase-moment";
 import {
+  lousaPriceOf,
   needsBoardPrice,
   pricePerSackOf,
   purchaseValueOf,
@@ -36,7 +39,7 @@ export const PURCHASE_PRICE_TEXTS = {
   contract: "Por um contrato",
   later: "Definir depois",
   boardPrice: "Lousa usada",
-  premium: "Adicional por saca",
+  price: "Preço por saca",
   perSack: "por saca",
   contractField: "Contrato",
   oneHarvest: "Contratos são de uma safra. Escolha a safra da compra.",
@@ -88,6 +91,13 @@ export function useChosenContract(id: string | null) {
   return useQuery({ ...contractQueryOptions(id ?? ""), enabled: canRead && id !== null, retry: false });
 }
 
+/** Off until the user says who starts with "Negociar preço" (CVR-04). */
+const LOCK_WITHOUT_PERMISSION: boolean = false;
+
+export function differenceLine(price: number, lousa: number): string {
+  return `${formatMoney(Math.abs(price - lousa))} por saca ${price > lousa ? "acima" : "abaixo"} da lousa.`;
+}
+
 export function announcementFor(pricing: PurchasePricing | null): string {
   if (pricing === "spot") return PURCHASE_PRICE_TEXTS.spotShown;
   if (pricing === "contract") return PURCHASE_PRICE_TEXTS.contractShown;
@@ -102,7 +112,6 @@ export type PurchasePriceFieldsProps = {
   withoutHarvest: boolean;
   date: string | null;
   at?: BoardPriceMoment;
-  time?: string;
   quantity: number | null;
   allowLater: boolean;
   insideDialog: boolean;
@@ -117,7 +126,6 @@ export function PurchasePriceFields({
   withoutHarvest,
   date,
   at,
-  time,
   quantity,
   allowLater,
   insideDialog,
@@ -144,10 +152,25 @@ export function PurchasePriceFields({
   const remaining = chosen ? toDeliverOf(chosen) : null;
   const exceeds = remaining !== null && quantity !== null && quantity > remaining;
   const boardPriceShown = needsBoardPrice({ pricing, contractPricing });
+  const mayNegotiate = useCan("price:negotiate");
+  const [typed, boardPricePrice, premium, contractPremium] = useWatch({
+    control: form.control,
+    name: ["price", "boardPricePrice", "premium", "contractPremium"],
+  });
+  const lousa = lousaPriceOf({
+    pricing,
+    contractPricing,
+    boardPrice: null,
+    boardPricePrice,
+    boardPriceSince: null,
+    premium,
+    contract: contractId,
+    contractPrice: null,
+    contractPremium,
+  });
   const boardPriceProduct = boardPriceShown && canReadBoardPrices ? productId : null;
-  const boardPrices = useBoardPricesOfDay(boardPriceProduct, date);
-  const boardPriceUnread =
-    at !== undefined && boardPriceProduct !== null && date !== null && boardPrices.data === undefined;
+  const boardPrices = useBoardPricesOfDay(boardPriceProduct, todayInBrasilia());
+  const boardPriceUnread = boardPriceProduct !== null && boardPrices.data === undefined;
 
   useEffect(() => {
     if ((form.getValues("boardPriceUnread") ?? false) === boardPriceUnread) return;
@@ -193,6 +216,7 @@ export function PurchasePriceFields({
         }
         onValueChange={(value) => {
           if (value !== "spot" && value !== "contract" && value !== "later") return;
+          form.setValue("price", undefined);
           if (value !== "contract") {
             form.setValue("contract", null);
             form.setValue("contractPricing", null);
@@ -261,8 +285,7 @@ export function PurchasePriceFields({
               productId={productId}
               productName={productName}
               date={date}
-              at={at}
-              time={time}
+              latest
               value={field.value}
               postHref={insideDialog && productId ? productBoardPricesPath(productId) : undefined}
               onChange={(next, entry) => {
@@ -281,20 +304,31 @@ export function PurchasePriceFields({
           )}
         />
       ) : null}
-      {pricing === "spot" ? (
+      {boardPriceShown ? (
         <FormField
           control={form.control}
-          name="premium"
-          label={PURCHASE_PRICE_TEXTS.premium}
+          name="price"
+          label={PURCHASE_PRICE_TEXTS.price}
+          note={
+            <span aria-live="polite" className="empty:hidden">
+              {typeof typed === "number" && boardPricePrice !== null && typed !== boardPricePrice ? (
+                <span className="flex items-center gap-1.5">
+                  <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-warning" />
+                  {differenceLine(typed, boardPricePrice)}
+                </span>
+              ) : null}
+            </span>
+          }
           render={({ field, controlProps }) => (
             <MoneyInput
               {...controlProps}
               ref={field.ref}
               name={field.name}
-              value={field.value}
+              value={field.value === undefined ? lousa : field.value}
               onChange={field.onChange}
               onBlur={field.onBlur}
               suffix={PURCHASE_PRICE_TEXTS.perSack}
+              readOnly={LOCK_WITHOUT_PERMISSION && !mayNegotiate}
               className="sm:max-w-60"
             />
           )}

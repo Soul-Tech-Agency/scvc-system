@@ -87,7 +87,7 @@ export function purchasePrice(purchase: Pick<Purchase, "items">): number | null 
 export function purchasePriceSource(purchase: Purchase): string | null {
   if (purchasePrice(purchase) === null) return null;
   if (purchase.spot_price) {
-    return `Lousa ${formatMoney(purchase.spot_price.board_price)} + ${formatMoney(purchase.spot_price.premium)}`;
+    return `Lousa ${formatMoney(purchase.spot_price.board_price)} ${purchase.spot_price.premium < 0 ? "-" : "+"} ${formatMoney(Math.abs(purchase.spot_price.premium))}`;
   }
   if (purchase.contract_pricing === "fixed") {
     return purchase.contract_number
@@ -105,7 +105,7 @@ export function purchasePriceOrigin(purchase: Purchase): string | null {
   if (purchasePrice(purchase) === null) return null;
   if (purchase.spot_price) {
     const since = momentText(purchase.spot_price.board_price_effective_at);
-    return `Lousa de ${formatMoney(purchase.spot_price.board_price)}${since ? ` (desde ${since})` : ""} mais adicional de ${formatMoney(purchase.spot_price.premium)}`;
+    return `Lousa de ${formatMoney(purchase.spot_price.board_price)}${since ? ` (desde ${since})` : ""} ${purchase.spot_price.premium < 0 ? "menos desconto" : "mais adicional"} de ${formatMoney(Math.abs(purchase.spot_price.premium))}`;
   }
   if (purchase.contract_pricing === "fixed") return "Preço do contrato";
   const item = purchase.items[0];

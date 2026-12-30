@@ -107522,6 +107522,15 @@
             "format": "int64",
             "example": 21600000
           },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed",
+            "example": 11800
+          },
           "spot_price": {
             "oneOf": [
               {
@@ -121903,6 +121912,15 @@
                 "type": "null"
               }
             ]
+          },
+          "price_per_sack": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The price typed in place of the lousa plus the premium; with `spot_price` or a contract to be fixed",
+            "example": 11800
           },
           "spot_price": {
             "oneOf": [

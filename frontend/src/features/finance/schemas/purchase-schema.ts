@@ -40,10 +40,11 @@ export const PURCHASE_MESSAGES = {
   futureMoment: "A data e a hora da compra não podem estar no futuro.",
   pricing: "Escolha como a compra será precificada.",
   boardPrice: "Escolha a lousa.",
-  noBoardPrice: "Lance a lousa ou mude a data ou a hora.",
-  noBoardPriceInDialog: "Lance a lousa.",
+  noBoardPrice: "Lance a lousa ou digite o preço.",
+  noBoardPriceInDialog: "Lance a lousa ou digite o preço.",
   boardPriceUnread: "A lousa ainda não foi carregada.",
   premium: "Informe o adicional. Use R$ 0,00 se não houver.",
+  price: "Informe o preço por saca.",
   contract: "Escolha o contrato.",
 };
 
@@ -62,6 +63,8 @@ export type PurchasePriceInput = {
   boardPriceSince: string | null;
   boardPriceUnread?: boolean;
   premium: NumberFieldValue;
+  /** The typed price per saca; undefined while the field follows the lousa. */
+  price?: NumberFieldValue;
   contract: string | null;
   contractPricing: Pricing | null;
   contractPrice: number | null;
@@ -99,7 +102,14 @@ export const EMPTY_PRICE: PurchasePriceInput = {
   contractPremium: null,
 };
 
+export function lousaPriceOf(input: PurchasePriceInput): number | null {
+  return pricePerSackOf({ ...input, price: undefined });
+}
+
 export function pricePerSackOf(input: PurchasePriceInput): number | null {
+  if (needsBoardPrice(input) && input.price !== undefined) {
+    return typeof input.price === "number" ? input.price : null;
+  }
   if (input.pricing === "spot") {
     return input.boardPricePrice !== null && typeof input.premium === "number"
       ? input.boardPricePrice + input.premium
@@ -134,13 +144,19 @@ export function priceIssues(input: PurchasePriceInput, missingBoardPrice = PURCH
   if (input.pricing === "contract" && input.contract === null) {
     issues.push({ path: ["contract"], message: PURCHASE_MESSAGES.contract });
   }
-  if (needsBoardPrice(input) && input.boardPrice === null) {
+  const typed = needsBoardPrice(input) && input.price !== undefined;
+  if (typed) {
+    if (input.price === null || input.price === undefined) issues.push({ path: ["price"], message: PURCHASE_MESSAGES.price });
+    else if (isInvalidNumber(input.price)) issues.push({ path: ["price"], message: input.price.invalid });
+    else if (input.price <= 0) issues.push({ path: ["price"], message: PURCHASE_MESSAGES.price });
+  }
+  if (needsBoardPrice(input) && input.boardPrice === null && !typed) {
     issues.push({
       path: ["boardPrice"],
       message: input.boardPriceUnread ? PURCHASE_MESSAGES.boardPriceUnread : missingBoardPrice,
     });
   }
-  if (input.pricing === "spot") {
+  if (input.pricing === "spot" && !typed) {
     if (input.premium === null) issues.push({ path: ["premium"], message: PURCHASE_MESSAGES.premium });
     else if (isInvalidNumber(input.premium)) issues.push({ path: ["premium"], message: input.premium.invalid });
     else if (input.premium < 0) issues.push({ path: ["premium"], message: PURCHASE_MESSAGES.premium });
@@ -149,6 +165,14 @@ export function priceIssues(input: PurchasePriceInput, missingBoardPrice = PURCH
 }
 
 export function priceBodyOf(input: PurchasePriceInput): UpdatePurchaseBody {
+  if (needsBoardPrice(input) && typeof input.price === "number") {
+    if (input.pricing === "spot") {
+      return { spot_price: { board_price_id: input.boardPrice }, price_per_sack: input.price };
+    }
+    if (input.contract !== null) {
+      return { contract: { contract_id: input.contract, board_price_id: input.boardPrice }, price_per_sack: input.price };
+    }
+  }
   if (input.pricing === "spot") {
     return {
       spot_price: {
@@ -175,6 +199,7 @@ const priceShape = {
   boardPriceSince: z.string().nullable(),
   boardPriceUnread: z.boolean().optional(),
   premium: z.custom<NumberFieldValue>(),
+  price: z.custom<NumberFieldValue | undefined>(),
   contract: z.string().nullable(),
   contractPricing: z.custom<Pricing | null>(),
   contractPrice: z.number().nullable(),

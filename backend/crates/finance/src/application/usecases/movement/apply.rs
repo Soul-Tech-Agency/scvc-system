@@ -411,7 +411,7 @@ impl ApplyMovementUseCase {
                 .in_effect_at(
                     actor.company_id(),
                     movement.product_id,
-                    movement.occurred_at,
+                    shared_kernel::now(),
                 )
                 .await?;
             let settings = self.repositories.settings.get(actor.company_id()).await?;
@@ -2063,7 +2063,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_sale_transfer_to_a_producer_takes_the_lousa_of_its_moment_plus_the_markup() {
+    async fn a_sale_transfer_to_a_producer_takes_the_last_lousa_plus_the_markup() {
         let kit = Kit::new();
         kit.board_price(kit.soybean.id, "2026-03-10T11:00:00Z", 12_000);
         kit.board_price(kit.soybean.id, "2026-03-10T17:00:00Z", 12_150);
@@ -2081,9 +2081,9 @@ mod tests {
 
         let sale = kit.store.state().sales[0].clone();
         assert_eq!(sale.buyer_id(), Some(kit.producer));
-        assert_eq!(sale.items()[0].price_per_sack(), Some(13_000));
+        assert_eq!(sale.items()[0].price_per_sack(), Some(13_150));
         assert_eq!(sale.status(), CommercialStatus::Priced);
-        assert_eq!(kit.store.live_titles()[0].amount(), 130_000);
+        assert_eq!(kit.store.live_titles()[0].amount(), 131_500);
     }
 
     fn typed_sale(kit: &Kit, price: i64) -> MovementRegistered {
