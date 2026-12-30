@@ -3,7 +3,20 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use shared_kernel::UseCaseError;
+use shared_kernel::value_objects::TicketStockKind;
 use uuid::Uuid;
+
+/// The load of a ticket that is out of the stock, as it would be sent now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TicketLoad {
+    pub ticket_id: Uuid,
+    pub kind: TicketStockKind,
+    pub product_id: Uuid,
+    pub owner_id: Option<Uuid>,
+    pub harvest_id: Option<Uuid>,
+    pub without_harvest: bool,
+    pub occurred_at: DateTime<Utc>,
+}
 
 #[async_trait]
 pub trait HarvestCatalog: Send + Sync {
@@ -26,4 +39,13 @@ pub trait HarvestCatalog: Send + Sync {
     ) -> Result<Option<Option<Uuid>>, UseCaseError> {
         Ok(None)
     }
+
+    /// What the stock has today, in grams, where `inventory` would post each load, in one read
+    /// for all of them, by ticket. A load whose product is gone or is not measured in kilograms
+    /// has no answer.
+    async fn balances(
+        &self,
+        company_id: Uuid,
+        loads: &[TicketLoad],
+    ) -> Result<HashMap<Uuid, i64>, UseCaseError>;
 }

@@ -1887,6 +1887,11 @@ impl Ticket {
         self.version
     }
 
+    /// What the ticket would ask of the stock if it were sent now. It changes nothing.
+    pub fn stock_request(&self, links: &TicketLinks) -> Option<StockRequest> {
+        self.clone().send_to_stock(links)
+    }
+
     fn send_to_stock(&mut self, links: &TicketLinks) -> Option<StockRequest> {
         self.stock.rejection = None;
         self.stock.negative_balance = None;

@@ -7495,6 +7495,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tickets/refused": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["weighing_ticket_refused_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tickets/without-harvest": {
         parameters: {
             query?: never;
@@ -18913,6 +18929,18 @@ export interface components {
              * @example 3
              */
             version: number;
+        };
+        RefusedTicketData: {
+            /** @example -7460 */
+            balance_after_kg: string | null;
+            /** @example 10000 */
+            balance_kg: string | null;
+            can_repost: boolean;
+            ticket: components["schemas"]["TicketData"];
+        };
+        RefusedTicketListBody: {
+            data: components["schemas"]["RefusedTicketData"][];
+            meta: components["schemas"]["PageMeta"];
         };
         RegisterAccountBody: {
             bank?: components["schemas"]["BankBody"] | null;
@@ -81395,6 +81423,80 @@ export interface operations {
                 };
             };
             /** @description Invalid data (`invalid`, with `field`, such as `discounts.0.weight_kg` for a discount weight that is negative or has more than 3 decimal places, or `event_id` blank, with a control character, or above 200 characters), also on a resend, which then changes nothing */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    weighing_ticket_refused_list: {
+        parameters: {
+            query?: {
+                /** @example 1 */
+                page?: number;
+                /** @example 20 */
+                per_page?: number;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tickets the stock refused (`ticket.stock_rejection`) and nobody removed, latest second weighing first (`second_weighing_at`, then `id`), each as in `GET /tickets`; the ones that wait for a person before going to the stock (`possible_duplicate`, `awaiting_approval`, `approval_refused`) are left out. `ticket.closed_month` is set while the ticket's month is closed: sent again, it waits and is posted by itself once the month reopens. `balance_kg` is what the stock has today of the ticket's product and owner where the ticket would be posted: the harvest chosen for it, sem safra when a person chose so, the harvest of its date for an inbound ticket, and sem safra plus the harvests started by its date for an outbound one. `balance_after_kg` is that balance once only this ticket is posted, by its `final_weight_kg`. Both are `null` unless the caller is an owner or has `stock_balance:read`, and while the product or the producer isn't linked, or the product isn't measured in kilograms. `can_repost` tells whether `POST /tickets/{id}/repost` takes it as it is: `false` while it is deleted at the scale, waits for the review of a ticket deleted at the scale, or may be a duplicate (`ticket.possible_duplicates`); a manual ticket of a closed harvest is still refused there */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefusedTicketListBody"];
+                };
+            };
+            /** @description Malformed query (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `ticket:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid page (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;

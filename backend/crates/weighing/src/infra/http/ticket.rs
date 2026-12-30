@@ -27,6 +27,7 @@ use crate::application::usecases::ticket::get::GetTicketRequest;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalRequest;
 use crate::application::usecases::ticket::links::{ListTicketLinksRequest, ListTicketLinksUseCase};
 use crate::application::usecases::ticket::list::ListTicketsRequest;
+use crate::application::usecases::ticket::list_refused::ListRefusedTicketsRequest;
 use crate::application::usecases::ticket::mark_do_not_post::MarkDoNotPostRequest;
 use crate::application::usecases::ticket::purge::refuse_purge;
 use crate::application::usecases::ticket::redo::RejectScaleRedoRequest;
@@ -2036,6 +2037,97 @@ pub async fn list(
                     &response.possible_duplicates,
                 ));
                 data
+            })
+            .collect(),
+        meta: response.meta,
+    }))
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RefusedTicketData {
+    ticket: TicketData,
+    #[schema(required = true, example = "10000")]
+    balance_kg: Option<String>,
+    #[schema(required = true, example = "-7460")]
+    balance_after_kg: Option<String>,
+    can_repost: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RefusedTicketListBody {
+    data: Vec<RefusedTicketData>,
+    meta: PageMeta,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RefusedTicketListQuery {
+    #[param(minimum = 1, example = 1)]
+    page: Option<u32>,
+    #[param(minimum = 1, maximum = 100, example = 20)]
+    per_page: Option<u32>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/tickets/refused",
+    operation_id = "weighing_ticket_refused_list",
+    tag = "weighing",
+    security(("session" = []), ("integration_key" = [])),
+    params(RefusedTicketListQuery),
+    responses(
+        (status = 200, description = "The tickets the stock refused (`ticket.stock_rejection`) and nobody removed, latest second weighing first (`second_weighing_at`, then `id`), each as in `GET /tickets`; the ones that wait for a person before going to the stock (`possible_duplicate`, `awaiting_approval`, `approval_refused`) are left out. `ticket.closed_month` is set while the ticket's month is closed: sent again, it waits and is posted by itself once the month reopens. `balance_kg` is what the stock has today of the ticket's product and owner where the ticket would be posted: the harvest chosen for it, sem safra when a person chose so, the harvest of its date for an inbound ticket, and sem safra plus the harvests started by its date for an outbound one. `balance_after_kg` is that balance once only this ticket is posted, by its `final_weight_kg`. Both are `null` unless the caller is an owner or has `stock_balance:read`, and while the product or the producer isn't linked, or the product isn't measured in kilograms. `can_repost` tells whether `POST /tickets/{id}/repost` takes it as it is: `false` while it is deleted at the scale, waits for the review of a ticket deleted at the scale, or may be a duplicate (`ticket.possible_duplicates`); a manual ticket of a closed harvest is still refused there", body = RefusedTicketListBody),
+        (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page (`invalid`, with `field`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn list_refused(
+    State(usecases): WeighingState,
+    actor: Actor,
+    ApiQuery(query): ApiQuery<RefusedTicketListQuery>,
+) -> Result<Json<RefusedTicketListBody>, UseCaseError> {
+    let response = usecases
+        .list_refused_tickets
+        .handle(
+            &actor,
+            ListRefusedTicketsRequest {
+                page: query.page,
+                per_page: query.per_page,
+            },
+        )
+        .await?;
+    let quantity_visible = sees_balance_quantity(&actor);
+    let amounts_visible = sees_title_amounts(&actor);
+    Ok(Json(RefusedTicketListBody {
+        data: response
+            .data
+            .iter()
+            .map(|refused| {
+                let mut ticket = TicketData::new(
+                    &refused.ticket,
+                    &response.labels,
+                    quantity_visible,
+                    amounts_visible,
+                    false,
+                    &actor,
+                );
+                ticket.possible_duplicates = Some(TicketPossibleDuplicateData::of(
+                    refused.ticket.id(),
+                    &response.possible_duplicates,
+                ));
+                RefusedTicketData {
+                    ticket,
+                    balance_kg: refused
+                        .balance
+                        .map(|balance| kilograms(balance.today).to_string()),
+                    balance_after_kg: refused
+                        .balance
+                        .map(|balance| kilograms(balance.after).to_string()),
+                    can_repost: refused.can_repost,
+                }
             })
             .collect(),
         meta: response.meta,

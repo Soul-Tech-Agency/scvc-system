@@ -63,6 +63,7 @@ use crate::application::usecases::ticket::get::GetTicketUseCase;
 use crate::application::usecases::ticket::keep_scale_removal::KeepScaleRemovalUseCase;
 use crate::application::usecases::ticket::links::ListTicketLinksUseCase;
 use crate::application::usecases::ticket::list::ListTicketsUseCase;
+use crate::application::usecases::ticket::list_refused::ListRefusedTicketsUseCase;
 use crate::application::usecases::ticket::mark_do_not_post::MarkDoNotPostUseCase;
 use crate::application::usecases::ticket::redo::RejectScaleRedoUseCase;
 use crate::application::usecases::ticket::register::RegisterTicketUseCase;
@@ -100,6 +101,7 @@ struct UseCases {
     list_open_tickets: ListOpenTicketsUseCase,
     register_ticket: RegisterTicketUseCase,
     list_tickets: ListTicketsUseCase,
+    list_refused_tickets: ListRefusedTicketsUseCase,
     get_ticket: GetTicketUseCase,
     update_ticket: UpdateTicketUseCase,
     remove_ticket: RemoveTicketUseCase,
@@ -188,6 +190,7 @@ pub fn router(
         register_ticket: RegisterTicketUseCase::new(tickets.clone(), sources.clone())
             .with_alert_mode(alert_mode),
         list_tickets: ListTicketsUseCase::new(tickets.clone(), sources.clone()),
+        list_refused_tickets: ListRefusedTicketsUseCase::new(tickets.clone(), sources.clone()),
         get_ticket: GetTicketUseCase::new(tickets.clone(), sources.clone()),
         update_ticket: UpdateTicketUseCase::new(tickets.clone(), sources.clone()),
         remove_ticket: RemoveTicketUseCase::new(tickets.clone(), sources.clone()),
@@ -268,6 +271,7 @@ pub fn router(
         .route("/open-tickets", get(open_ticket::list))
         .route("/scale-program", get(scale_program::get))
         .route("/tickets", post(ticket::register).get(ticket::list))
+        .route("/tickets/refused", get(ticket::list_refused))
         .route(
             "/tickets/without-harvest",
             post(ticket::choose_without_harvest),
@@ -396,6 +400,7 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         open_ticket::list,
         ticket::register,
         ticket::list,
+        ticket::list_refused,
         ticket::get,
         ticket::update,
         ticket::remove,
@@ -527,6 +532,8 @@ pub fn ticket_links_router(pool: PgPool, links: Arc<dyn TicketLinkDirectory>) ->
         ticket::TicketData,
         ticket::TicketBody,
         ticket::TicketListBody,
+        ticket::RefusedTicketData,
+        ticket::RefusedTicketListBody,
         participant_alias::UpdateParticipantAliasBody,
         participant_alias::ParticipantAliasData,
         participant_alias::ParticipantAliasBody,
@@ -2488,7 +2495,7 @@ mod tests {
     #[test]
     fn always_present_nullable_fields_are_required_and_nullable() {
         let spec = spec();
-        let expected: [(&str, &[&str]); 5] = [
+        let expected: [(&str, &[&str]); 6] = [
             (
                 "ScaleData",
                 &["responsible_name", "last_ticket_at", "deleted_at"],
@@ -2510,6 +2517,7 @@ mod tests {
                     "deleted_at",
                 ],
             ),
+            ("RefusedTicketData", &["balance_kg", "balance_after_kg"]),
             (
                 "TicketParticipantData",
                 &["name", "external_id", "partner_id", "partner_name"],
@@ -2643,6 +2651,12 @@ mod tests {
                 }),
             ),
             ("ticket:read", Method::GET, "/tickets".to_string(), None),
+            (
+                "ticket:read",
+                Method::GET,
+                "/tickets/refused".to_string(),
+                None,
+            ),
             (
                 "ticket:read",
                 Method::GET,
@@ -3838,6 +3852,80 @@ mod tests {
         ] {
             assert_eq!(listed(&api, query).await, expected, "{query}");
         }
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_refused_tickets_come_with_the_balance_only_for_who_reads_balances(pool: PgPool) {
+        let api = api(&pool).await;
+        let scale = api.scale().await;
+        let mut outbound = api.ticket();
+        outbound["direction"] = json!("outbound");
+        let (_, created) = api.send(&scale["id"], outbound).await;
+        api.link(&created).await;
+        send_ticket(&api, &scale, "9002").await;
+        let id = created["data"]["id"].as_str().unwrap();
+        sqlx::query(
+            "UPDATE weighing.ticket_stock
+             SET stock_status = 'rejected', stock_rejection = 'insufficient_stock'
+             WHERE ticket_id = $1::uuid",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        api.world.closed_months.close(
+            api.world.company_id,
+            chrono::NaiveDate::from_ymd_opt(2026, 10, 1).unwrap(),
+        );
+        let uri = "/tickets/refused";
+
+        let (status, by_owner) = api.owner(Method::GET, uri, None).await;
+        let (key, by_key) = api
+            .call(As::Key(&["ticket:read"]), Method::GET, uri, None)
+            .await;
+        let (_, by_stock_reader) = api
+            .call(
+                As::Key(&["ticket:read", "stock_balance:read"]),
+                Method::GET,
+                uri,
+                None,
+            )
+            .await;
+        let (denied, _) = api
+            .call(As::Member(&["stock_balance:read"]), Method::GET, uri, None)
+            .await;
+        let (_, elsewhere) = api.call(As::Stranger, Method::GET, uri, None).await;
+        let (invalid, why) = api
+            .owner(Method::GET, "/tickets/refused?per_page=101", None)
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{by_owner}");
+        assert_eq!(by_owner["meta"]["total"], 1);
+        let refused = &by_owner["data"][0];
+        assert_eq!(refused["ticket"]["id"], id);
+        assert_eq!(refused["ticket"]["scale_code"], "48213");
+        assert_eq!(refused["ticket"]["direction"], "outbound");
+        assert_eq!(refused["ticket"]["net_weight_kg"], 18_000);
+        assert_eq!(refused["ticket"]["final_weight_kg"], "17460");
+        assert_eq!(refused["ticket"]["stock_rejection"], "insufficient_stock");
+        assert_eq!(refused["ticket"]["closed_month"], "2026-10");
+        assert_eq!(refused["ticket"]["product"]["product_name"], "Soja");
+        assert_eq!(
+            refused["ticket"]["participants"][0]["partner_name"],
+            "Magno Antonio da Silva"
+        );
+        assert_eq!(refused["ticket"]["possible_duplicates"], json!([]));
+        assert_eq!(refused["balance_kg"], "10000");
+        assert_eq!(refused["balance_after_kg"], "-7460");
+        assert_eq!(refused["can_repost"], true);
+        assert_eq!(key, StatusCode::OK);
+        assert_eq!(by_key["data"][0]["balance_kg"], Value::Null);
+        assert_eq!(by_key["data"][0]["balance_after_kg"], Value::Null);
+        assert_eq!(by_stock_reader["data"][0]["balance_after_kg"], "-7460");
+        assert_eq!(denied, StatusCode::FORBIDDEN);
+        assert_eq!(elsewhere["meta"]["total"], 0);
+        assert_eq!(invalid, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(why["error"]["field"], "per_page");
     }
 
     #[sqlx::test(migrations = false)]
