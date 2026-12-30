@@ -303,6 +303,66 @@ async fn a_scale_that_goes_back_after_the_change_was_accepted_waits_as_a_new_cha
 }
 
 #[tokio::test]
+async fn a_scale_that_goes_back_on_a_weight_and_a_plate_takes_both_back() {
+    let bench = Bench::new();
+    let ticket = bench.posted().await;
+    let plate = ticket.tractor_plate().cloned();
+    let refused = bench
+        .send(bench.version("e-2", |request| {
+            request.gross_weight_kg = 33_100;
+            request.tractor_plate = Some("XYZ9A88".to_string());
+        }))
+        .await;
+    assert_eq!(conflict(refused), "ticket_in_stock");
+    let held = bench.stored(&ticket);
+    assert_eq!(held.tractor_plate().unwrap().as_str(), "XYZ9A88");
+
+    bench.send(bench.version("e-3", |_| {})).await.unwrap();
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.tractor_plate(), plate.as_ref());
+    assert_eq!(stored.gross_weight_kg(), 33_000);
+    assert!(stored.pending_scale_change().is_none());
+    assert_eq!(
+        stored.scale_changes()[0].status(),
+        ScaleChangeStatus::Superseded
+    );
+}
+
+#[tokio::test]
+async fn an_old_weight_sent_with_another_driver_while_reverting_is_not_lost() {
+    let bench = Bench::switched_off();
+    let ticket = bench.weight_change_held().await;
+    bench.resolve().await;
+    let reverting = bench
+        .decide(
+            &owner(bench.world.company_id),
+            &ticket,
+            ScaleChangeDecision::Apply,
+        )
+        .await
+        .unwrap();
+    let back = || {
+        bench.version("e-3", |request| {
+            request.participants[1].external_id = "8".to_string();
+            request.participants[1].name = "Outro Motorista".to_string();
+        })
+    };
+
+    assert_eq!(conflict(bench.send(back()).await), "ticket_in_stock");
+    assert!(bench.world.store.scale_events().is_empty());
+    bench.answer(&reverting, StockResult::Reversed).await;
+    assert_eq!(conflict(bench.send(back()).await), "ticket_in_stock");
+
+    let stored = bench.stored(&ticket);
+    assert_eq!(stored.gross_weight_kg(), 33_100);
+    assert_eq!(
+        stored.pending_scale_change().unwrap().changes()[0].after,
+        FieldValue::Kilograms(33_000)
+    );
+}
+
+#[tokio::test]
 async fn driver_and_plate_are_applied_at_once_and_only_the_weight_waits() {
     let bench = Bench::new();
     let ticket = bench.posted().await;
