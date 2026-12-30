@@ -119787,6 +119787,10 @@
                 "type": "string",
                 "format": "date-time"
               },
+              "grain_debt_charge": {
+                "type": "boolean",
+                "description": "Charges a grain debt: undone only in the debts' history, never here"
+              },
               "harvest_id": {
                 "type": [
                   "string",

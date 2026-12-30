@@ -21195,6 +21195,8 @@ export interface components {
             commission: components["schemas"]["DeliveryCommissionData"] | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Charges a grain debt: undone only in the debts' history, never here */
+            grain_debt_charge?: boolean;
             /** Format: uuid */
             harvest_id: string | null;
             /** @example Soja 2025/26 */

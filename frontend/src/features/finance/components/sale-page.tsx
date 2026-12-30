@@ -55,6 +55,7 @@ import { DELIVERY_COMMISSION_LABEL, DeliveryCommissionValue } from "./contract-b
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import {
   COMMERCIAL_PATHS,
+  GRAIN_DEBT_HISTORY_PATH,
   contractPath,
   historyPath,
   movementPath,
@@ -138,6 +139,8 @@ export const SALE_TEXTS = {
     "Esta venda veio de um ticket da balança. Para desfazer, desfaça o lançamento no ticket: o financeiro cancela a venda e estorna o valor dela na conta a receber, que continua no histórico.",
   fixTransfer:
     "Se esta venda foi registrada por engano, você pode estornar. O estoque volta ao que era, e o valor da venda é estornado na conta a receber, que continua no histórico.",
+  fixCharge:
+    "Esta venda veio da cobrança de uma dívida de grão e não é estornada por aqui. Veja a cobrança em Dívidas de grão, na aba Histórico.",
   fixManual:
     "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção.",
   fixSettled:
@@ -152,6 +155,7 @@ export const SALE_TEXTS = {
   fixCanceled: "Nada a corrigir: esta venda não vale.",
   fixReverted: "Estorne as baixas da conta a receber.",
   seeTicket: "Ver o ticket",
+  seeDebtHistory: "Ver o histórico das dívidas",
   registerAdjustment: "Registrar ajuste",
   registerTransfer: "Registrar transferência",
   cancel: "Cancelar venda",
@@ -609,6 +613,7 @@ function FixSection({
 }) {
   const canUpdate = useCan("sale:update");
   const canMove = useCan("movement:create");
+  const canSeeDebts = useCan("stock_balance:read");
   const canSeeTitles = useCan("title:read");
   const canOpenTickets = useTicketLinks();
   const canSplit = useCanSplit()(sale);
@@ -643,6 +648,9 @@ function FixSection({
       text = SALE_TEXTS.fixTicket;
       action =
         canOpenTickets && sale.ticket_id ? <TextLink href={ticketPath(sale.ticket_id)}>{SALE_TEXTS.seeTicket}</TextLink> : null;
+    } else if (sale.grain_debt_charge) {
+      text = SALE_TEXTS.fixCharge;
+      action = canSeeDebts ? <TextLink href={GRAIN_DEBT_HISTORY_PATH}>{SALE_TEXTS.seeDebtHistory}</TextLink> : null;
     } else if (origin === "transfer") {
       text = SALE_TEXTS.fixTransfer;
       action = canMove ? (
@@ -749,7 +757,8 @@ function SaleView({
   const title = operationTitle("Venda", sale.product_name);
   const description = `${buyerName(sale)} · ${formatCalendarDate(sale.sold_on)}`;
   const pending = sale.status === "pending";
-  const reversible = canMove && sale.status === "priced" && sale.movement_kind === "transfer";
+  const reversible =
+    canMove && sale.status === "priced" && sale.movement_kind === "transfer" && !sale.grain_debt_charge;
 
   const openReverse = () => setReversing(reverseTargetOf("sale", sale, sale.movement_id));
 
