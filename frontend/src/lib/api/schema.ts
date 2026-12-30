@@ -21384,6 +21384,19 @@ export interface components {
             from: components["schemas"]["TaskStatusData"];
             to: components["schemas"]["TaskStatusData"];
         };
+        TitleAuthor: {
+            /**
+             * @description `user`, `assistant`, `integration`, or `unknown` (written before this, or by the system)
+             * @example assistant
+             */
+            kind: string;
+            /**
+             * @description The member, or who asked the assistant; `null` when not a current member of this company,
+             *     or for the other kinds
+             * @example João
+             */
+            name: string | null;
+        };
         TitleBody: {
             data: components["schemas"]["TitleDetailData"];
         };
@@ -21689,6 +21702,8 @@ export interface components {
             data: components["schemas"]["TitleWithPaymentAccountData"];
         };
         TitleWithPaymentAccountData: components["schemas"]["TitleDetailData"] & {
+            /** @description Who created the title; absent on a payroll one for who lacks `payroll:read` */
+            author?: null | components["schemas"]["TitleAuthor"];
             /**
              * Format: int64
              * @description Only on a broker's payable of a sale contract, for who has `sale:read`: what the buyers of the contract's sales still owe, in cents

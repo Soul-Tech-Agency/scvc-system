@@ -911,8 +911,8 @@ function useBaixaParam(title: TitleDetail, canEdit: boolean) {
 }
 
 function authorText(author: NonNullable<TitleWithPaymentAccount["author"]>): string {
-  if (author.kind === "user") return author.name ?? "Um membro removido";
-  if (author.kind === "assistant") return `Pelo assistente, a pedido de ${author.name ?? "um membro removido"}`;
+  if (author.kind === "user") return author.name ?? "Alguém que não é membro desta empresa";
+  if (author.kind === "assistant") return `Pelo assistente, a pedido de ${author.name ?? "alguém que não é membro desta empresa"}`;
   if (author.kind === "integration") return "Por uma chave de integração";
   return "Autor desconhecido";
 }

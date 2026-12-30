@@ -620,11 +620,13 @@ pub struct TitleShareholderMarkData {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
+#[schema(as = TitleAuthor)]
 pub struct TitleAuthorData {
     /// `user`, `assistant`, `integration`, or `unknown` (written before this, or by the system)
     #[schema(example = "assistant")]
     kind: &'static str,
-    /// The member, or who asked the assistant; `null` when removed, or for the other kinds
+    /// The member, or who asked the assistant; `null` when not a current member of this company,
+    /// or for the other kinds
     #[schema(required = true, example = "João")]
     name: Option<String>,
 }

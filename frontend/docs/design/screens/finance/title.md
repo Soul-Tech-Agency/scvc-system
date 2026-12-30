@@ -264,4 +264,4 @@ Derived: `Installment.status` is computed (Open, Partial, Settled) and overdue w
 
 ## Who created the bill
 
-A "Criada por" line in the bill's data, from `author`, absent when the field is absent: the member's name; "Um membro removido"; "Pelo assistente, a pedido de {nome}" (or "a pedido de um membro removido"); "Por uma chave de integração"; "Autor desconhecido" for an old bill or one the system wrote. There is no "Pago em nome do sócio" action; "Desmarcar" stays for old marks.
+A "Criada por" line in the bill's data, from `author`, absent when the field is absent: the member's name; "Alguém que não é membro desta empresa"; "Pelo assistente, a pedido de {nome}" (or "a pedido de alguém que não é membro desta empresa"); "Por uma chave de integração"; "Autor desconhecido" for an old bill or one the system wrote. There is no "Pago em nome do sócio" action; "Desmarcar" stays for old marks.

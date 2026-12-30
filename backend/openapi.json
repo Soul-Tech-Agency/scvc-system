@@ -117935,6 +117935,28 @@
           }
         }
       },
+      "TitleAuthor": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`user`, `assistant`, `integration`, or `unknown` (written before this, or by the system)",
+            "example": "assistant"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member, or who asked the assistant; `null` when not a current member of this company,\nor for the other kinds",
+            "example": "João"
+          }
+        }
+      },
       "TitleBody": {
         "type": "object",
         "required": [
@@ -118808,6 +118830,17 @@
               "shareholder_mark"
             ],
             "properties": {
+              "author": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TitleAuthor",
+                    "description": "Who created the title; absent on a payroll one for who lacks `payroll:read`"
+                  }
+                ]
+              },
               "contract_sales_open_amount": {
                 "type": [
                   "integer",

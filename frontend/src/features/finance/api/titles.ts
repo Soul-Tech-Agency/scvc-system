@@ -34,6 +34,7 @@ export type TitleWithPaymentAccount = TitleDetail & {
   partner_payment_account?: TitlePaymentAccount | null;
   shareholder_mark?: components["schemas"]["TitleShareholderMark"] | null;
   contract_sales_open_amount?: number | null;
+  author?: components["schemas"]["TitleAuthor"] | null;
 };
 export type TitlePage = components["schemas"]["TitleListBody"];
 export type TitleRow = components["schemas"]["PayableData"];
