@@ -219,12 +219,14 @@ pub(crate) async fn month_closes(
         .collect()
 }
 
+type MonthMarkRow = (Uuid, NaiveDate, Uuid, Option<i64>, DateTime<Utc>);
+
 async fn month_marks(
     conn: &mut PgConnection,
     company_id: Uuid,
     from: NaiveDate,
 ) -> Result<Vec<MonthMarkEntry>, RepositoryError> {
-    let rows: Vec<(Uuid, NaiveDate, Uuid, Option<i64>, DateTime<Utc>)> = sqlx::query_as(
+    let rows: Vec<MonthMarkRow> = sqlx::query_as(
         "SELECT month_close_id, month, invoice_id, invoice_number, occurred_at
          FROM finance.month_close_marks
          WHERE company_id = $1 AND month >= $2
