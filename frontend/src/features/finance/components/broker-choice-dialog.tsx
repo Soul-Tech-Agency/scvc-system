@@ -29,10 +29,8 @@ export const BROKER_CHOICE_TEXTS = {
 export type AppliesTo = "new_loads" | "unpaid";
 export type BrokerChoice = "broker" | "rate";
 
-/** What there is to ask before saving a change of broker or commission with nothing paid. */
 export function brokerChoice(current: ContractBrokerage, next: BrokerageBody): BrokerChoice | null {
   if (current.title_has_settlements) return null;
-  // A percentage not priced yet adds up to zero and still belongs to the current broker.
   if (current.commissions_total === 0 && rateTerms(current.rate)?.kind !== "percentage") return null;
   if (next.broker_id && next.broker_id !== current.broker_id) return "broker";
   const changesRate = next.rate !== undefined || next.on_net !== undefined;
