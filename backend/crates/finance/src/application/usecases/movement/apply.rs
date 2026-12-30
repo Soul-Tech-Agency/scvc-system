@@ -91,6 +91,22 @@ fn grain_debt_charge(movement: &MovementRegistered) -> Result<Option<(Uuid, i64)
     }
 }
 
+/// The charge of a quirera debt or its undo (SOC-09, user, 2026-12-29): the only sale of a product
+/// that isn't grain.
+fn charges_a_debt(movement: &MovementRegistered) -> bool {
+    movement.grain_debt_action_id.is_some()
+        && match movement.kind {
+            MovementKind::Transfer => {
+                movement.transfer_purpose == Some(TransferPurpose::Sale)
+                    && movement.origin.as_deref() == Some(ORIGIN_GRAIN_DEBT)
+            }
+            MovementKind::Reversal => {
+                movement.reverses_transfer_purpose == Some(TransferPurpose::Sale)
+            }
+            _ => false,
+        }
+}
+
 fn charge_value_at_least_one_cent(
     movement: &MovementRegistered,
     sale: &Sale,
@@ -175,7 +191,7 @@ impl ApplyMovementUseCase {
             .filter(|change| change.company_id == actor.company_id())
             .collect();
         let mut changes = Changes::received(request.inbox);
-        let outcome = if movement.category != GRAIN {
+        let outcome = if movement.category != GRAIN && !charges_a_debt(movement) {
             match (movement.kind, movement.input_purchase_id) {
                 (MovementKind::Reversal, Some(id)) => {
                     self.undo_input_purchase(actor, id, movement.occurred_at, &mut changes)
@@ -3632,6 +3648,85 @@ mod tests {
         for event in [residue, reversal] {
             assert_eq!(apply(&kit, event).await.unwrap(), MovementOutcome::Ignored);
         }
+        assert!(kit.store.titles().is_empty());
+        assert!(kit.store.actions().is_empty());
+    }
+
+    fn quirera_charge(kit: &Kit) -> MovementRegistered {
+        let line = |owner_id, delta| BalanceChange {
+            harvest_id: None,
+            ..change(kit, owner_id, delta)
+        };
+        MovementRegistered {
+            category: "animal_feed".to_string(),
+            changes: vec![line(None, -sacks(20)), line(Some(kit.producer), sacks(20))],
+            ..charge(kit, Some(3_000), Some("2026-04-30"))
+        }
+    }
+
+    #[tokio::test]
+    async fn the_charge_of_a_quirera_debt_makes_a_bill_and_its_undo_reverses_it() {
+        let kit = Kit::new();
+        let sold = quirera_charge(&kit);
+        let undo = undone_by(Uuid::now_v7(), &sold);
+
+        assert!(matches!(
+            apply(&kit, undo.clone()).await,
+            Err(UseCaseError::NotFound("sale"))
+        ));
+        apply(&kit, sold.clone()).await.unwrap();
+
+        let sale = kit.store.state().sales[0].clone();
+        assert_eq!(sale.status(), CommercialStatus::Priced);
+        assert_eq!(sale.harvest_id(), None);
+        assert_eq!(sale.grain_debt_action_id(), sold.grain_debt_action_id);
+        let title = kit.store.live_titles()[0].clone();
+        assert_eq!(title.amount(), 60_000);
+        assert_eq!(title.partner_id(), Some(kit.producer));
+        assert_eq!(title.installments()[0].due_on(), date("2026-04-30"));
+
+        apply(&kit, undo).await.unwrap();
+
+        assert_eq!(
+            kit.store.state().sales[0].status(),
+            CommercialStatus::Canceled
+        );
+        assert!(kit.store.titles()[0].is_reversed());
+    }
+
+    #[tokio::test]
+    async fn nothing_else_of_a_product_that_is_not_grain_becomes_a_sale() {
+        let kit = Kit::new();
+        let sold = quirera_charge(&kit);
+        let given = MovementRegistered {
+            transfer_purpose: Some(TransferPurpose::DebtWaived),
+            price_per_sack: None,
+            ..sold.clone()
+        };
+        let typed = MovementRegistered {
+            origin: None,
+            grain_debt_action_id: None,
+            ..sold.clone()
+        };
+
+        for event in [
+            undone_by(Uuid::now_v7(), &given),
+            undone_by(Uuid::now_v7(), &typed),
+            given,
+            typed,
+            MovementRegistered {
+                origin: None,
+                ..sold.clone()
+            },
+            MovementRegistered {
+                kind: MovementKind::Exit,
+                transfer_purpose: None,
+                ..sold
+            },
+        ] {
+            assert_eq!(apply(&kit, event).await.unwrap(), MovementOutcome::Ignored);
+        }
+        assert!(kit.store.state().sales.is_empty());
         assert!(kit.store.titles().is_empty());
         assert!(kit.store.actions().is_empty());
     }

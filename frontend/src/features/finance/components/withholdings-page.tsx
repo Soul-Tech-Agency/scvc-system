@@ -36,14 +36,12 @@ import { isForbidden } from "../lib/page-errors";
 import { REMOVED_PRODUCT_LABEL } from "../lib/labels";
 import { WITHHOLDING_PATHS, purchasePath, titleHref } from "../lib/paths";
 import {
-  UNDONE_HELD_TEXT,
   competenceText,
   monthText,
-  pendingCompetenceHint,
-  pendingCompetenceText,
-  undoneHeldHint,
+  taxMonthNotice,
   withholdingCountText,
   withholdingLabel,
+  type TaxMonthNotice,
 } from "../lib/withholdings";
 import { TitleBadges, WithholdingStatusBadge } from "./finance-badges";
 import { FilteredEmpty } from "@/components/shared/list-parts";
@@ -117,30 +115,19 @@ type FilterValues = {
   situacao: StatusFilter | null;
 };
 
-function PendingMark({
-  month,
-  undone,
-  reason,
-  phone,
-}: {
-  month: string;
-  undone: boolean;
-  reason: string | null;
-  phone: boolean;
-}) {
-  const hint = undone ? undoneHeldHint(month, reason) : pendingCompetenceHint(month);
+function PendingMark({ notice, phone }: { notice: TaxMonthNotice; phone: boolean }) {
   return (
     <span className="flex flex-col items-start gap-1">
       <Tooltip>
         <TooltipTrigger asChild>
           <Badge variant="outline" tabIndex={0}>
             <Clock aria-hidden="true" data-icon="inline-start" />
-            {undone ? UNDONE_HELD_TEXT : pendingCompetenceText(month)}
+            {notice.mark}
           </Badge>
         </TooltipTrigger>
-        <TooltipContent className="max-w-xs">{hint}</TooltipContent>
+        <TooltipContent className="max-w-xs">{notice.sentence}</TooltipContent>
       </Tooltip>
-      {phone ? <span className="text-sm text-muted-foreground">{hint}</span> : null}
+      {phone ? <span className="text-sm text-muted-foreground">{notice.sentence}</span> : null}
     </span>
   );
 }
@@ -148,6 +135,7 @@ function PendingMark({
 function MonthGuide({ row, today, phone = false }: { row: WithheldAmount; today: string; phone?: boolean }) {
   const canRead = useCan("title:read");
   const competence = competenceText(row.competence);
+  const notice = taxMonthNotice(row);
   const sentence =
     row.due_on === null ? (
       <span className="whitespace-nowrap">{competence}</span>
@@ -180,14 +168,7 @@ function MonthGuide({ row, today, phone = false }: { row: WithheldAmount; today:
           <TitleBadges status={row.title_status} overdue={overdue} kind="payable" />
         ) : null}
       </span>
-      {row.competence_pending ? (
-        <PendingMark
-          month={row.competence_pending}
-          undone={row.competence_pending === row.competence}
-          reason={row.competence_pending_reason}
-          phone={phone}
-        />
-      ) : null}
+      {notice ? <PendingMark notice={notice} phone={phone} /> : null}
     </span>
   );
 }
@@ -541,13 +522,7 @@ function WithholdingsList() {
   const total = data?.meta.total;
   const totals = data?.meta.totals ?? [];
   const reverted = totals.some((line) => line.reverted > 0);
-  const pendingMonths = [
-    ...new Set(
-      (data?.data ?? []).flatMap((row) =>
-        row.competence_pending && row.competence_pending !== row.competence ? [row.competence_pending] : [],
-      ),
-    ),
-  ];
+  const pendingMonths = [...new Set((data?.data ?? []).flatMap((row) => taxMonthNotice(row)?.movesTo ?? []))];
   const status =
     announce && data && !withholdings.isFetching && total !== undefined ? withholdingCountText(total) : "";
 

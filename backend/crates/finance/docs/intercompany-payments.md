@@ -51,7 +51,7 @@ No refusal carries A's balance, kind, ids or other entries.
 | B | 403 permission → 404 (not B's, or already reversed) → 422 `intercompany_payment_side_purged` → 422 `account_not_offered` (no shared owner) → 422 `intercompany_title_has_settlements` |
 | A | 403 (an owner only; no permission grants it) → 404 → 422 side purged → 422 settled debt. **No shared-owner check** |
 
-One commit: B's settlement removed (its installment opens again), A's transaction removed, both inter-company titles removed, the payment row `deleted_at`/`deleted_by`. Allowed after the offer was withdrawn or the link removed. Audited `finance.intercompany_payment.remove` in both companies, each copy with its own ids and `side` = the side that reversed.
+One commit: B's settlement removed (its installment opens again), A's transaction reversed with the same reason (after "Digitado por engano, nenhum dinheiro saiu nem entrou: " when that was stated), which A's export shows, both inter-company titles removed, the payment row `deleted_at`/`deleted_by`. Allowed after the offer was withdrawn or the link removed. Audited `finance.intercompany_payment.remove` in both companies, each copy with its own ids and `side` = the side that reversed.
 
 When B's title comes from a purchase, sale, withdrawal or fixation, either side reverses only with the proof that the money came back, attached to B's settlement (`docs/titles-and-settlements.md`, `remove`): 422 `refund_proof_required` after every other check. A cannot attach it: its message names B. Off with `REFUND_PROOF_ACTIVE`. Either side may state instead that the payment was typed by mistake and no money moved (`no_money_moved: true`, with a reason of 10 characters or more; same doc): no proof is asked.
 

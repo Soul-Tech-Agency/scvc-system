@@ -77,6 +77,15 @@ pub fn explained_reversal(input: &str) -> Result<String, DomainError> {
     Ok(text)
 }
 
+/// The reason as the export and the other company's entry tell it, after what the person stated.
+pub fn told_reversal(reason: String, no_money_moved: bool) -> String {
+    if no_money_moved {
+        format!("Digitado por engano, nenhum dinheiro saiu nem entrou: {reason}")
+    } else {
+        reason
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settlement {
     id: Uuid,

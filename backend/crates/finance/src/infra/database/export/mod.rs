@@ -35,6 +35,7 @@ use super::corrupt;
 use super::salary_lines::SalaryLineRow;
 use crate::application::usecases::hundredths;
 use crate::enterprise::entities::settings::Settings;
+use crate::enterprise::entities::settlement::told_reversal;
 use crate::enterprise::value_objects::account_kind::AccountKind;
 use crate::enterprise::value_objects::calendar::{format_month, format_time};
 use crate::enterprise::value_objects::card_kind::CardKind;
@@ -74,8 +75,6 @@ const INSTALLMENTS: &str = "financeiro/parcelas.csv";
 const SETTLEMENTS: &str = "financeiro/baixas.csv";
 /// The "Tipo" of a reversed payment whose money the customer keeps as a credit.
 const KEPT_AS_CREDIT: &str = "Pagamento que ficou como crédito do cliente";
-/// Before the reason of a reversal with no proof: what the person who made it stated.
-const NO_MONEY_MOVED: &str = "Digitado por engano, nenhum dinheiro saiu nem entrou";
 const CONTRACTS: &str = "financeiro/contratos.csv";
 const FIXATIONS: &str = "financeiro/fixacoes.csv";
 const LINKS: &str = "financeiro/ligacoes_entre_contratos.csv";
@@ -880,13 +879,9 @@ async fn settlements(
         Uuid::nil(),
         |row: &SettlementRow| row.id,
         |row: SettlementRow| {
-            let reversal_reason = row.reversal_reason.map(|reason| {
-                if row.no_money_moved {
-                    format!("{NO_MONEY_MOVED}: {reason}")
-                } else {
-                    reason
-                }
-            });
+            let reversal_reason = row
+                .reversal_reason
+                .map(|reason| told_reversal(reason, row.no_money_moved));
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::uuid(row.title_id),

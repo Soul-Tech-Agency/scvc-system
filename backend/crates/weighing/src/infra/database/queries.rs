@@ -84,19 +84,6 @@ macro_rules! approved_or_not_required {
     };
 }
 
-/// Whether the code `da` was marked as moisture when the ticket `t` arrived: marking or unmarking it
-/// counts only for the tickets received afterwards.
-macro_rules! moisture_on_arrival {
-    () => {
-        "COALESCE((
-                    SELECT c.moisture_before FROM weighing.discount_moisture_changes c
-                    WHERE c.alias_id = da.id AND c.changed_at > t.created_at
-                    ORDER BY c.changed_at
-                    LIMIT 1
-                  ), da.moisture)"
-    };
-}
-
 pub async fn find_inbound_totals(
     pool: &PgPool,
     company_id: Uuid,

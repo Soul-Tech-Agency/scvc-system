@@ -675,6 +675,7 @@ tasks_task_timeline_list                   read       -        Listar histórico
 tasks_task_update                          write      -        Atualizar tarefa
 weighing_discount_alias_get                read       -        Consultar apelido de desconto
 weighing_discount_alias_list               read       -        Listar apelidos de desconto
+weighing_discount_alias_received_tickets   full_read  -        Contar tickets que a marca de umidade muda
 weighing_discount_alias_update             write      -        Atualizar apelido de desconto
 weighing_manual_ticket_approve             closed     -        -
 weighing_manual_ticket_duplicate_check     full_read  -        Verificar possível ticket duplicado

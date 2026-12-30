@@ -5366,6 +5366,58 @@ mod quality_standards {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn texts_longer_than_what_can_be_typed_are_read(pool: PgPool) {
+        let pg = Pg::new(&pool).await;
+        let soybean = pg.kit.soybean.id;
+        set_standard(&pg, soybean, soybean_standard()).await;
+        let contract = pg.sale_contract(100);
+        pg.save_contract(&contract).await;
+        let mut changes = pg.audited(contract.id());
+        changes.contract_qualities.push(
+            ContractQuality::new(
+                &contract,
+                quality_items("quality_items", &soybean_standard()).unwrap(),
+            )
+            .unwrap(),
+        );
+        pg.save(changes).await;
+        let long = "é".repeat(10_000);
+        for write in [
+            "UPDATE finance.contracts SET notes = $1",
+            "UPDATE finance.quality_standard_items SET text = $1 WHERE limit_kind = 'text'",
+            "UPDATE finance.contract_quality_items SET text = $1 WHERE limit_kind = 'text'",
+        ] {
+            sqlx::query(write).bind(&long).execute(&pool).await.unwrap();
+        }
+
+        let read = pg
+            .repositories
+            .contracts
+            .find(pg.company_id(), contract.id())
+            .await
+            .unwrap()
+            .unwrap();
+        let standard = pg
+            .repositories
+            .quality_standards
+            .find(pg.company_id(), soybean)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(read.notes(), Some(long.as_str()));
+        for items in [
+            standard.into_items(),
+            contract_items(&pg, contract.id()).await,
+        ] {
+            assert_eq!(items.items()[4].limit().text(), Some(long.as_str()));
+        }
+        let typed = [text("Tipo de produto", &long)];
+        assert!(quality_items("quality_items", &typed).is_err());
+        assert!(contract.clone().set_notes(Some(&long)).is_err());
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn the_items_of_another_company_are_never_read_or_replaced(pool: PgPool) {
         let pg = Pg::new(&pool).await;
         let contract = pg.sale_contract(100);

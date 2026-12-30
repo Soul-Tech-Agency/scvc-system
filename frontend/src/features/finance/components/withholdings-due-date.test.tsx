@@ -109,7 +109,7 @@ describe("WithholdingsPage: competence and due date", () => {
     const pending = aWithheldAmount({
       ...november,
       competence_pending: "2026-12-01",
-      competence_pending_reason: "held_leaving_settled",
+      competence_pending_reason: "awaiting_recompute",
     });
     servePurchaseWithholdings(() => [pending], [aTotal()]);
     renderPage(<WithholdingsPage />);
@@ -121,14 +121,31 @@ describe("WithholdingsPage: competence and due date", () => {
     ).toBeInTheDocument();
     act(() => badge.focus());
     expect(
-      (
-        await screen.findAllByText(
-          "As notas fiscais indicam a competência 12/2026, mas esta compra ainda não foi movida para lá.",
-        )
-      ).length,
+      (await screen.findAllByText("Pela nota, o mês é 12/2026. Falta o dono confirmar a mudança.")).length,
     ).toBeGreaterThan(0);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+  });
+
+  it("says why a tax stayed in a month already paid, without announcing a move (#172, AC-1)", async () => {
+    const held = aWithheldAmount({
+      ...november,
+      competence_pending: "2026-12-01",
+      competence_pending_reason: "held_leaving_settled",
+    });
+    servePurchaseWithholdings(() => [held], [aTotal()]);
+    renderPage(<WithholdingsPage />);
+    const rows = await firstRows();
+    const badge = within(rows[1]).getAllByText("Mantida no mês já pago")[0];
+    act(() => badge.focus());
+    expect(
+      (
+        await screen.findAllByText(
+          "O imposto desta compra continua em 11/2026, porque a guia desse mês já tem pagamento. Pela nota, o mês seria 12/2026.",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/Passa para/)).not.toBeInTheDocument();
   });
 
   it("keeps the sentence as plain text for a member who cannot read the contas", async () => {

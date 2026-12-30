@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, CircleCheck, Clock, TriangleAlert, Undo2 } from "lucide-react";
+import { Ban, CircleCheck, Clock, Info, TriangleAlert, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -15,7 +15,7 @@ import { OperationInvoices } from "@/components/shared/operation-invoices";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCan } from "@/lib/account/active-company-context";
@@ -56,7 +56,14 @@ import {
   titleHref,
 } from "../lib/paths";
 import { producerNoteLabel } from "../lib/producer-note";
-import { WITHHOLDING_REASON_TEXTS, WITHHOLDING_TEXTS, monthText, monthWithholdingsPath, withholdingLabel } from "../lib/withholdings";
+import {
+  WITHHOLDING_REASON_TEXTS,
+  WITHHOLDING_TEXTS,
+  monthText,
+  monthWithholdingsPath,
+  taxMonthNotice,
+  withholdingLabel,
+} from "../lib/withholdings";
 import { TitleSkeleton } from "./detail-parts";
 import { CommercialStatusBadge, WithholdingStatusBadge, commercialStatusLabel } from "./finance-badges";
 import {
@@ -126,6 +133,7 @@ export const PURCHASE_TEXTS = {
   grossLabel: "Valor da compra",
   withheldLabel: "Impostos retidos",
   netLabel: "A pagar ao produtor",
+  taxMonth: "Mês do imposto",
 };
 
 export function pricedSentence(
@@ -138,8 +146,8 @@ export function pricedSentence(
   return `A compra está registrada: ${formatMoney(purchase.value)} a pagar a ${producerName(purchase)}.`;
 }
 
-export function monthTaxesLinkText(purchasedOn: string): string {
-  return `Ver os impostos retidos de ${monthText(purchasedOn)}`;
+export function monthTaxesLinkText(competence: string): string {
+  return `Ver os impostos retidos de ${monthText(competence)}`;
 }
 
 function canChangeTaxes(purchase: Purchase): boolean {
@@ -401,6 +409,7 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
   if (purchase.withholdings.length === 0) return null;
   const pending = purchase.status === "pending";
   const reverted = purchase.withholdings.some((withholding) => withholding.status === "reverted");
+  const notice = taxMonthNotice(purchase);
   const statusTitle = (status: string) =>
     status === "reverted"
       ? WITHHOLDING_TEXTS.revertedExplained
@@ -419,6 +428,7 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
         <LabeledValue label={PURCHASE_TEXTS.grossLabel} value={<Money value={purchase.gross_value} />} />
         <LabeledValue label={PURCHASE_TEXTS.withheldLabel} value={<Money value={purchase.withheld_value} />} />
         <LabeledValue label={PURCHASE_TEXTS.netLabel} value={<Money value={purchase.net_value} />} />
+        <LabeledValue label={PURCHASE_TEXTS.taxMonth} value={monthText(purchase.competence)} />
       </LabeledValueList>
       {isDesktop ? (
         <div className="surface">
@@ -469,11 +479,18 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
           ))}
         </ul>
       )}
+      {notice ? (
+        <Alert variant="info" role="status">
+          <Info aria-hidden="true" />
+          <AlertTitle>{notice.mark}</AlertTitle>
+          <AlertDescription>{notice.sentence}</AlertDescription>
+        </Alert>
+      ) : null}
       <div className="flex max-w-prose flex-col items-start gap-1 text-sm text-muted-foreground">
         {pending ? <p>{WITHHOLDING_TEXTS.laterAmounts}</p> : null}
         {reverted ? <p>{WITHHOLDING_TEXTS.revertedExplained}</p> : null}
         <p>{PURCHASE_TEXTS.taxesGoToMonth}</p>
-        <TextLink href={monthWithholdingsPath(purchase.purchased_on)}>{monthTaxesLinkText(purchase.purchased_on)}</TextLink>
+        <TextLink href={monthWithholdingsPath(purchase.competence)}>{monthTaxesLinkText(purchase.competence)}</TextLink>
       </div>
     </section>
   );
@@ -644,7 +661,7 @@ function PurchaseView({
       ? [{ kind: "link" as const, label: PURCHASE_TEXTS.changeTaxes, href: purchaseWithholdingsEditPath(purchase.id) }]
       : []),
     ...(purchase.withholdings.length > 0
-      ? [{ kind: "link" as const, label: PURCHASE_TEXTS.monthTaxes, href: monthWithholdingsPath(purchase.purchased_on) }]
+      ? [{ kind: "link" as const, label: PURCHASE_TEXTS.monthTaxes, href: monthWithholdingsPath(purchase.competence) }]
       : []),
     ...(canSeeHistory
       ? [{ kind: "link" as const, label: "Ver histórico", href: historyPath("purchase", purchase.id) }]
