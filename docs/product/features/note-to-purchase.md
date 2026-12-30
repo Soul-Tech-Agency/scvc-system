@@ -1,6 +1,6 @@
 # From the note to the purchase or the account payable (backlog #154, number proposed)
 
-**Status:** specified (2026-12-30); slice 10 waits for Q-1, the others can start · **Track:** Full (money, stock, migrations) · **Modules:** `finance`, `fiscal`, `shared_kernel`, `app` (adapters), frontend (`fiscal`, `finance`, `weighing`, `party`); the backends of `weighing` and `inventory` don't change · **Company kinds:** grain merchant (purchase, scale ticket, account payable) and farm (account payable only) · **Input:** user, 2026-12-29, FIS-44 ("Concordo, mas pode haver uma opção que o usuário consiga sim mexer nessas áreas") and FIS-48 ("Acho interessante ter essa associação com o ticket também, isso auxilia o usuário com valores “pré-preenchidos”") · **Rules:** [fiscal, Invoices](../../../backend/crates/fiscal/docs/invoices.md), [finance, Titles from a note](../../../backend/crates/finance/docs/titles-from-fiscal-notes.md), [finance, Registering a purchase](../../../backend/crates/finance/docs/stock-and-pricing.md#registering-a-purchase), [finance, Taxes withheld](../../../backend/crates/finance/docs/withholdings.md), [weighing, Tickets](../../../backend/crates/weighing/docs/tickets.md) · Related: [invoice-import](invoice-import.md), [ADR 0018](../../adr/0018-invoice-import.md)
+**Status:** specified and slice 1 built (2026-12-30); slice 10 waits for Q-1, the others can start · **Track:** Full (money, stock, migrations) · **Modules:** `finance`, `fiscal`, `shared_kernel`, `app` (adapters), frontend (`fiscal`, `finance`, `weighing`, `party`); the backends of `weighing` and `inventory` don't change · **Company kinds:** grain merchant (purchase, scale ticket, account payable) and farm (account payable only) · **Input:** user, 2026-12-29, FIS-44 ("Concordo, mas pode haver uma opção que o usuário consiga sim mexer nessas áreas") and FIS-48 ("Acho interessante ter essa associação com o ticket também, isso auxilia o usuário com valores “pré-preenchidos”") · **Rules:** [fiscal, Invoices](../../../backend/crates/fiscal/docs/invoices.md), [finance, Titles from a note](../../../backend/crates/finance/docs/titles-from-fiscal-notes.md), [finance, Registering a purchase](../../../backend/crates/finance/docs/stock-and-pricing.md#registering-a-purchase), [finance, Taxes withheld](../../../backend/crates/finance/docs/withholdings.md), [weighing, Tickets](../../../backend/crates/weighing/docs/tickets.md) · Related: [invoice-import](invoice-import.md), [ADR 0018](../../adr/0018-invoice-import.md)
 
 All names and figures here are invented.
 
@@ -21,7 +21,7 @@ Read in the code on 2026-12-30, not run.
 | Piece | State |
 |---|---|
 | Importing or linking a note | writes only the note and its link: no stock, purchase, or account ([AC-24, AC-34](invoice-import.md)). It stays so |
-| "Criar conta a pagar a partir das duplicatas" ([AC-25](invoice-import.md)) | **built, but switched off by omission.** `finance` has the usecases and the routes, and the note's page has the button and the preview, but `app` neither implements `FiscalNoteReader` nor mounts `fiscal_note_titles_router`, the part of ADR 0018 S5 still missing. The routes are not in `openapi.json`, so the preview can only show an error. A note without duplicatas has no action at all |
+| "Criar conta a pagar a partir das duplicatas" ([AC-25](invoice-import.md)) | **built** (slice 1 mounted the routes that were missing). A note without duplicatas has no action at all |
 | Linking a note by hand | "Editar" on the note (`invoice:update`): one operation per note, a purchase included |
 | "Registrar compra" | already opens filled from the address (`produtor`, `produto`, `safra`, `contrato`), takes a price typed in place of the lousa, and asks "A compra tem nota do produtor?". The answer "Sim, a nota já está aqui" names no note |
 | The purchase's account | a purchase creates its own account payable, for the net value; another one from the note would be the same debt twice |
@@ -52,6 +52,7 @@ Read in the code on 2026-12-30, not run.
 - A reversed purchase frees its note.
 - The account of a note without duplicatas has one installment, of the note's total, and the person types the due date. Splitting it is editing the account, as today.
 - The note's duplicatas don't become the purchase's installments: the producer is paid the net value.
+- The account warns about what the partner already has registered for the note's amount up to 30 days before or after its date.
 
 ## User stories
 
@@ -79,7 +80,11 @@ Rules: [Titles from a note](../../../backend/crates/finance/docs/titles-from-fis
 - **AC-2** Given S, then the note offers "Criar conta a pagar a partir da nota". The preview shows the partner, "1 parcela de R$ 1.250,00, o total da nota.", the category, and "Vencimento", empty and required ("Informe o vencimento."). When it is confirmed with 10/11/2026, then one account of R$ 1.250,00, "NF-e 733 – Posto Estrada", due on 10/11/2026, exists and is tied to the note. When it is closed without confirming, nothing exists.
 - **AC-3** Given a note received by the company whose duplicatas could not be read, an older one where they were never looked for, one without an XML, or a CT-e, then AC-2 applies to it too. The first keeps the line "As duplicatas desta nota não puderam ser lidas.".
 - **AC-4** Given a note with duplicatas, then the due dates are theirs: a typed one is refused (422 `invalid` on `due_on`).
-- **AC-5** The refusals and warnings are the ones that exist: partner not registered, note changed since the preview, account that looks repeated, closed month.
+- **AC-5** The refusals and warnings are the ones that exist: partner not registered, note changed since the preview, account that looks repeated, closed month. And also:
+  - an entry note (`tpNF` 0) makes no account, neither one the company issued for the grain it bought nor one a customer issued for what it bought from the company: the preview and the confirmation refuse it and point to the purchase or to the sale;
+  - given a purchase, sale, freight, or account of the same partner with the note's amount and a near date, then the preview lists it, and creating the account asks for a confirmation;
+  - given a producer's note, then the preview says that the account comes out without the Funrural and that a grain purchase is registered in "Compras";
+  - given a note whose kept file can't be read any more, then the preview says so, and creating the account asks for a confirmation.
 
 ### What the note offers
 

@@ -1,6 +1,9 @@
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use finance::{NoteForTitle, NoteMark, NoteOperationKind};
-use shared_kernel::nfe::{CompanyRole, Duplicata};
+use shared_kernel::nfe::{CompanyRole, Duplicata, NoteDirection};
+use shared_kernel::storage::FileStorage;
 use shared_kernel::value_objects::Document;
 use shared_kernel::{RepositoryError, UseCaseError};
 use sqlx::PgPool;
@@ -10,11 +13,12 @@ use uuid::Uuid;
 /// Decision 9): the note "Criar conta a partir das duplicatas" reads.
 pub struct FiscalNoteReader {
     pool: PgPool,
+    file_storage: Arc<dyn FileStorage>,
 }
 
 impl FiscalNoteReader {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, file_storage: Arc<dyn FileStorage>) -> Self {
+        Self { pool, file_storage }
     }
 
     async fn partner_of(
@@ -98,8 +102,23 @@ impl finance::FiscalNoteReader for FiscalNoteReader {
                 .collect(),
             operation,
             mark: mark(note.source.as_deref(), note.signature.as_deref()),
+            xml_sha256: note.xml_sha256,
             active: note.active,
         }))
+    }
+
+    async fn direction(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Option<NoteDirection>, UseCaseError> {
+        fiscal::find_note_direction(
+            &self.pool,
+            self.file_storage.as_ref(),
+            company_id,
+            invoice_id,
+        )
+        .await
     }
 }
 
@@ -107,6 +126,7 @@ impl finance::FiscalNoteReader for FiscalNoteReader {
 mod tests {
     use chrono::NaiveDate;
     use finance::FiscalNoteReader as _;
+    use shared_kernel::storage::InMemoryFileStorage;
 
     use super::*;
     use crate::adapters::testing::{company_of, partner_of, sign_up};
@@ -116,6 +136,10 @@ mod tests {
 
     fn date(year: i32, month: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(year, month, day).unwrap()
+    }
+
+    fn reader(pool: &PgPool) -> FiscalNoteReader {
+        FiscalNoteReader::new(pool.clone(), Arc::new(InMemoryFileStorage::default()))
     }
 
     async fn seed_note(pool: &PgPool, company_id: Uuid, number: u32, role: &str) -> Uuid {
@@ -185,7 +209,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let reader = FiscalNoteReader::new(pool.clone());
+        let reader = reader(&pool);
 
         let purchase = reader.note_for_title(company_id, bought).await.unwrap();
         let issued = reader.note_for_title(company_id, sold).await.unwrap();
@@ -217,6 +241,7 @@ mod tests {
                 ],
                 operation: None,
                 mark: NoteMark::Verified,
+                xml_sha256: None,
                 active: true,
             })
         );
@@ -246,7 +271,7 @@ mod tests {
             .await
             .unwrap();
 
-        let note = FiscalNoteReader::new(pool)
+        let note = reader(&pool)
             .note_for_title(company_id, id)
             .await
             .unwrap()
@@ -254,6 +279,60 @@ mod tests {
 
         assert_eq!(note.partner_id, None);
         assert!(!note.active);
+    }
+
+    #[sqlx::test]
+    async fn a_note_brings_the_month_it_was_recorded_in_and_the_digest_of_its_file(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        fiscal::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let id = seed_note(&pool, company_id, 4821, "recipient").await;
+        sqlx::query("UPDATE fiscal.invoices SET recorded_month = DATE '2026-11-01' WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO fiscal.invoice_files
+               (invoice_id, kind, content_type, size, sha256, content)
+             VALUES ($1, 'received_xml', 'application/xml', 1, repeat('a', 64), 'x')",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let note = reader(&pool)
+            .note_for_title(company_id, id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(note.recorded_month, Some(date(2026, 11, 1)));
+        assert_eq!(note.xml_sha256, Some("a".repeat(64)));
+    }
+
+    #[sqlx::test]
+    async fn a_note_the_company_issued_to_itself_is_its_own(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        fiscal::migrate(&pool).await.unwrap();
+        let company_id = Uuid::now_v7();
+        let id = seed_note(&pool, company_id, 4821, "recipient").await;
+        sqlx::query(
+            "UPDATE fiscal.invoices SET issuer_document = recipient_document WHERE id = $1",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let note = reader(&pool)
+            .note_for_title(company_id, id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(note.company_role, CompanyRole::Issuer);
     }
 
     #[test]

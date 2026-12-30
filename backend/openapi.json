@@ -24659,7 +24659,7 @@
             }
           },
           "422": {
-            "description": "The note has no duplicatas (`fiscal_note_without_duplicatas`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`)",
+            "description": "The note has no duplicatas (`fiscal_note_without_duplicatas`), is an entry note, its issuer's purchase (`fiscal_note_is_entry`), is linked to a purchase, sale, input purchase or freight that makes its own title (`invoice_operation_has_title`), or to a manual account (`invoice_linked_to_title`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -78792,7 +78792,7 @@
             }
           },
           "409": {
-            "description": "The draft changed since the preview (`fiscal_note_draft_changed`), a live title looks the same and `confirm_duplicate` was not sent (`possible_duplicate_title`, with `duplicates`), or the category was removed at the same time (`conflict`)",
+            "description": "The draft changed since the preview (`fiscal_note_draft_changed`), `confirm_duplicate` was not sent and a live title looks the same (`possible_duplicate_title`, with `duplicates`), something is already registered with the note's amount (`possible_duplicate_title`) or the note's kept file can't be read (`fiscal_note_unread`), or the category was removed at the same time (`conflict`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -78802,7 +78802,7 @@
             }
           },
           "422": {
-            "description": "No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)",
+            "description": "No partner with the note's document (`partner_missing`), no duplicatas (`fiscal_note_without_duplicatas`), an entry note, its issuer's purchase (`fiscal_note_is_entry`), linked to an operation that makes its own title (`invoice_operation_has_title`) or to a manual account (`invoice_linked_to_title`), an income category on a payable or an expense one on a receivable (`category_kind_mismatch`), or invalid data (`invalid`, with `field`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -92745,7 +92745,7 @@
           },
           "confirm_duplicate": {
             "type": "boolean",
-            "description": "`true`: the person saw the titles of `possible_duplicate_title` and saves anyway"
+            "description": "`true`: the person saw what `possible_duplicate_title` or `fiscal_note_unread` warns about\nand saves anyway"
           },
           "description": {
             "type": [
@@ -96164,13 +96164,68 @@
           }
         }
       },
+      "DraftRegisteredData": {
+        "type": "object",
+        "description": "A purchase, sale, input purchase, freight or account the note's partner already has",
+        "required": [
+          "kind",
+          "id",
+          "label",
+          "date",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int64",
+            "example": 300000
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-12-10"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` for an account the caller may not see (no `title:read`)"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`purchase`, `sale`, `input_purchase`, `freight`, or `title` for an account typed by hand",
+            "example": "purchase"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` for an account the caller may not see (no `title:read`)",
+            "example": "Compra de 10/12/2026"
+          }
+        }
+      },
       "DraftWarningsData": {
         "type": "object",
         "required": [
           "total_differs",
-          "past_due"
+          "past_due",
+          "registered",
+          "from_producer",
+          "file_unread"
         ],
         "properties": {
+          "file_unread": {
+            "type": "boolean",
+            "description": "The kept file can't be read any more, so nothing says whether this is an entry note:\ncreating the account needs `confirm_duplicate`"
+          },
+          "from_producer": {
+            "type": "boolean",
+            "description": "The bill of a producer: the account comes out without the Funrural"
+          },
           "past_due": {
             "oneOf": [
               {
@@ -96181,6 +96236,13 @@
                 "type": "null"
               }
             ]
+          },
+          "registered": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftRegisteredData"
+            },
+            "description": "Registered with the same partner for the note's amount, up to 30 days from its date: maybe\nthe same bill, so creating the account needs `confirm_duplicate`"
           },
           "total_differs": {
             "type": "boolean",

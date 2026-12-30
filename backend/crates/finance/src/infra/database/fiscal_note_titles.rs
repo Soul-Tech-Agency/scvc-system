@@ -73,6 +73,15 @@ impl FiscalNoteTitleRepository for PgFiscalNoteTitles {
         }
     }
 
+    async fn matching(
+        &self,
+        company_id: Uuid,
+        queries: &[MatchQuery],
+        visibility: MatchVisibility,
+    ) -> Result<Vec<OperationMatch>, RepositoryError> {
+        find_matching_operations(&self.pool, company_id, queries, visibility).await
+    }
+
     async fn lock(
         &self,
         company_id: Uuid,

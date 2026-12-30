@@ -674,6 +674,9 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 |---|---|
 | `total_differs` | `Alert` `warning`, as drawn: **a warning, not a stop** (AC-25) |
 | `past_due { count }` | `Alert` `warning`: "{n} parcelas têm vencimento no passado." |
+| `registered` | `Alert` `warning`, above the others: "Este parceiro já tem registro com este valor:", one line per item ("Compra de 10/11/2026: R$ 21.960,00"; an account also ", lançada em 12/11/2026", and without its name "Uma conta que você não pode ver"), and "Se for o mesmo negócio, não crie outra conta. Para ligar a nota a uma compra, venda ou frete, use Editar." |
+| `from_producer` | `Alert` `warning`: "Nota de produtor: esta conta sai sem o desconto do Funrural. Compra de grão se registra em Compras." |
+| `file_unread` | `Alert` `warning`: "Não foi possível ler o arquivo guardado desta nota. Confira no DANFE se ela não é uma nota de entrada antes de criar a conta." |
 | `partner_missing`, or 422 `partner_missing` | `Alert` `warning`: "Cadastre o parceiro da nota antes de criar a conta." with "Cadastrar parceiro", to `/parceiros/novo?nota={invoice_id}&retorno=/fiscal/notas/{invoice_id}` (`partner-form.md`, A8; with `partner:create` or owner); confirm disabled. On return with `parceiro` the note clears the parameter (`replace`), reads itself again and says politely "Parceiro cadastrado.", and the member opens the action again; "Cancelar" returns and says nothing |
 | `existing_title` | no form: "Esta nota já gerou a conta {descrição}." and "Ver a conta" |
 | Submit | disabled from the first press, "Criando…"; Esc and `X` blocked |
@@ -681,6 +684,8 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 | 200 `created: false` | closes; toast "Esta nota já tinha uma conta." (no action, as above); focus on the conta's link. Never a duplicate |
 | 409 `fiscal_note_draft_changed` | the draft reloads; `Alert`: "A nota mudou. Confira as parcelas e confirme de novo." Category and description stay |
 | 409 `possible_duplicate_title` | the dialog "Esta conta parece repetida" of `finance/title-form.md`, over this one; "Salvar assim mesmo" creates the conta, "Voltar" keeps what was typed |
+| 409 `possible_duplicate_title` without `duplicates`, or `fiscal_note_unread` | the same dialog as "Confira antes de criar a conta", with the API's message |
+| 422 `fiscal_note_is_entry` | the API's message, in place of the preview |
 | 422 `invoice_operation_has_title` | `Alert`: "Esta nota está ligada a uma compra/venda/frete que já gera a conta." |
 | 422 `invoice_linked_to_title` | `Alert` with the API's message and "Ver a conta" |
 | 422 `fiscal_note_without_duplicatas` | `Alert` with the API's message and "Atualizar" |

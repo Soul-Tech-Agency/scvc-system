@@ -24,6 +24,24 @@ type Invoice = ReturnType<typeof anInvoice>;
 
 const ID = "01960000-0000-7000-8000-0000000000e1";
 
+const DRAFT = {
+  invoice_id: ID,
+  kind: "payable",
+  partner: { id: "p1", name: "Agro Insumos Ltda" },
+  partner_missing: false,
+  installments: [
+    { number: 1, due_on: "2026-11-14", amount: 1050000 },
+    { number: 2, due_on: "2026-12-14", amount: 1050000 },
+  ],
+  total: 2100000,
+  note_total: 2196000,
+  description: "NF-e 4821 – Agro Insumos Ltda",
+  note_mark: "verified",
+  warnings: { total_differs: true, past_due: null, registered: [], from_producer: false, file_unread: false },
+  existing_title: null,
+  draft_sha256: "abc",
+};
+
 function received(extra: Record<string, unknown> = {}): Invoice {
   return {
     ...anInvoice({
@@ -258,27 +276,7 @@ describe("InvoicePage: duplicatas (11.3)", () => {
       }),
     );
     server.use(
-      rawHttp.get("*/fiscal-notes/:id/title-draft", () =>
-        HttpResponse.json({
-          data: {
-            invoice_id: ID,
-            kind: "payable",
-            partner: { id: "p1", name: "Agro Insumos Ltda" },
-            partner_missing: false,
-            installments: [
-              { number: 1, due_on: "2026-11-14", amount: 1050000 },
-              { number: 2, due_on: "2026-12-14", amount: 1050000 },
-            ],
-            total: 2100000,
-            note_total: 2196000,
-            description: "NF-e 4821 – Agro Insumos Ltda",
-            note_mark: "verified",
-            warnings: { total_differs: true, past_due: null },
-            existing_title: null,
-            draft_sha256: "abc",
-          },
-        }),
-      ),
+      rawHttp.get("*/fiscal-notes/:id/title-draft", () => HttpResponse.json({ data: DRAFT })),
       rawHttp.post("*/titles/from-fiscal-note", async ({ request }) => {
         bodies.push(await request.json());
         if (bodies.length === 1) {
@@ -336,6 +334,75 @@ describe("InvoicePage: duplicatas (11.3)", () => {
     await waitFor(() => expect(bodies).toEqual([body, { ...body, confirm_duplicate: true }]));
     expect(await screen.findByRole("link", { name: "NF-e 4821" })).toHaveFocus();
   });
+
+  it.each(["possible_duplicate_title", "fiscal_note_unread"])(
+    "shows what may be the same bill, the producer and the lost file, and asks before creating on %s",
+    async (code) => {
+      const user = userEvent.setup();
+      const bodies: unknown[] = [];
+      serve(
+        received({
+          source: "xml",
+          signature: "valid",
+          duplicatas: { state: "read", count: 2, total: 2100000 },
+          title: null,
+        }),
+      );
+      server.use(
+        rawHttp.get("*/fiscal-notes/:id/title-draft", () =>
+          HttpResponse.json({
+            data: {
+              ...DRAFT,
+              warnings: {
+                ...DRAFT.warnings,
+                registered: [
+                  { kind: "purchase", id: "c1", label: "Compra de 10/11/2026", date: "2026-11-10", amount: 2196000 },
+                  { kind: "title", id: null, label: null, date: "2026-11-12", amount: 2100000 },
+                ],
+                from_producer: true,
+                file_unread: true,
+              },
+            },
+          }),
+        ),
+        rawHttp.post("*/titles/from-fiscal-note", async ({ request }) => {
+          bodies.push(await request.json());
+          return bodies.length === 1
+            ? HttpResponse.json({ error: { code, message: "Confira a nota antes de salvar." } }, { status: 409 })
+            : HttpResponse.json({ created: true, data: { id: "t9" } }, { status: 201 });
+        }),
+      );
+      renderPage(
+        <InvoicePage
+          id={ID}
+          renderCategory={({ id, onChange }) => (
+            <button id={id} type="button" onClick={() => onChange("cat-1")}>
+              Escolher categoria de teste
+            </button>
+          )}
+        />,
+      );
+
+      await user.click(await screen.findByRole("button", { name: "Criar conta a pagar a partir das duplicatas" }));
+      const dialog = await screen.findByRole("dialog");
+      expect(await within(dialog).findByText(/^Compra de 10\/11\/2026: R\$\s21\.960,00$/)).toBeInTheDocument();
+      expect(
+        within(dialog).getByText(/^Uma conta que você não pode ver: R\$\s21\.000,00, lançada em 12\/11\/2026$/),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByText(/sem o desconto do Funrural/)).toBeInTheDocument();
+      expect(within(dialog).getByText(/Não foi possível ler o arquivo guardado/)).toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole("button", { name: /Categoria/ }));
+      await user.click(within(dialog).getByRole("button", { name: "Criar conta a pagar" }));
+
+      const question = await screen.findByRole("alertdialog", { name: "Confira antes de criar a conta" });
+      expect(within(question).getByText("Confira a nota antes de salvar.")).toBeInTheDocument();
+      await user.click(within(question).getByRole("button", { name: "Salvar assim mesmo" }));
+
+      const body = { invoice_id: ID, category_id: "cat-1", draft_sha256: "abc" };
+      await waitFor(() => expect(bodies).toEqual([body, { ...body, confirm_duplicate: true }]));
+    },
+  );
 });
 
 describe("InvoicePage: the partner form and back (11.4)", () => {

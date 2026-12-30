@@ -512,7 +512,10 @@ fn api_routes(
                 Arc::new(PartyMemberDirectory::new(pool.clone())),
                 Arc::new(FarmingPlantingDirectory::new(pool.clone())),
                 Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
-                Arc::new(FiscalNoteReader::new(pool.clone())),
+                Arc::new(FiscalNoteReader::new(
+                    pool.clone(),
+                    gateways.file_storage.clone(),
+                )),
             ),
             finance::COMPANY_KINDS,
         ))
