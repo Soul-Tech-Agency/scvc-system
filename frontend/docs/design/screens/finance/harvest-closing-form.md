@@ -107,6 +107,8 @@ Phone (360 px): one column at 44 px. The tickets become blocks: the checkbox and
 
 **Tickets left out by a review.** When the preview's `tickets_in_review` is above 0, one `Alert` warning line comes after the unpriced one, before the products: "{n} tickets ficaram de fora: podem ser os refeitos de tickets excluídos na balança que ainda não foram revisados." (one: "1 ticket ficou de fora: pode ser o refeito de um ticket excluído na balança que ainda não foi revisado."), with the link "Ver os tickets" ("Ver o ticket"), in a new tab, to `/balanca/revisao?aba=mes-fechado`, for who has `ticket:read`.
 
+**Manual tickets waiting for approval.** When `tickets_awaiting_approval` is above 0, the same kind of line follows: "{n} tickets manuais desta safra esperam aprovação. Se você fechar agora, eles ficam fora do fechamento." (one: "1 ticket manual desta safra espera aprovação. Se você fechar agora, ele fica fora do fechamento."), with the same link words, to `/balanca/tickets?situacao=esperando_aprovacao&periodo=todos` (every harvest's: the list has no harvest filter). It blocks nothing.
+
 ## The confirmation
 
 `ConfirmDialog` (`simple`, an `AlertDialog`: it closes only by its buttons and Esc) opens from "Fechar safra". Its title and its list depend on the case; the buttons are always "Cancelar" and "Fechar safra" (`default`, not destructive: nothing is removed), pending "Fechando…" with both disabled.

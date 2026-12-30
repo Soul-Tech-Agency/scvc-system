@@ -14128,6 +14128,12 @@ export interface components {
             partial: boolean;
             products: components["schemas"]["PreviewProductData"][];
             /**
+             * Format: int64
+             * @description The harvest's tickets typed by hand that wait for approval: a closing goes without them
+             * @example 0
+             */
+            tickets_awaiting_approval: number;
+            /**
              * @description The refused tickets left out: each may redo one deleted at the scale and not reviewed yet
              * @example 0
              */

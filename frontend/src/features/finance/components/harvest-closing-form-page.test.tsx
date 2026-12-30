@@ -560,6 +560,22 @@ describe("HarvestClosingFormPage", () => {
     expect(screen.getByRole("link", { name: link })).toHaveAttribute("href", "/balanca/revisao?aba=mes-fechado");
   });
 
+  it.each([
+    [1, "1 ticket manual desta safra espera aprovação", /Ver o ticket.*abre em outra aba/],
+    [3, "3 tickets manuais desta safra esperam aprovação", /Ver os tickets.*abre em outra aba/],
+  ])("says how many manual tickets wait for approval, without blocking (%i)", async (tickets_awaiting_approval, words, link) => {
+    servePreview(() => aPreview({ tickets_awaiting_approval }));
+    serveClosings(() => []);
+    renderPage(<HarvestClosingFormPage />, { searchParams: SEARCH });
+
+    expect(await screen.findByText(new RegExp(`^${words}`))).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: link })).toHaveAttribute(
+      "href",
+      "/balanca/tickets?situacao=esperando_aprovacao&periodo=todos",
+    );
+    expect(screen.getByRole("button", { name: "Fechar safra" })).toBeEnabled();
+  });
+
   it("tells a harvest closed and reopened before, with its history", async () => {
     servePreview(() => aPreview({ products: [aPreviewProduct({ carried_surplus_quantity: 20_799_000, carried_surplus_value: 4_159_800 })] }));
     serveClosings(() => [aClosing({ status: "reopened" })]);

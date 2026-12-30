@@ -7091,6 +7091,7 @@ async fn a_harvest_closes_records_its_sobra_and_reopens_through_the_routes(pool:
 
     let preview = api.ok(Method::GET, &preview_path, None).await;
     assert_eq!(preview["data"]["tickets_in_review"], 0);
+    assert_eq!(preview["data"]["tickets_awaiting_approval"], 0);
     let product = &preview["data"]["products"][0];
     assert_eq!(product["missing_quantity"], 15_000_000);
     assert_eq!(product["surplus_quantity"], 0);

@@ -99546,6 +99546,7 @@
           "partial",
           "products",
           "tickets_in_review",
+          "tickets_awaiting_approval",
           "totals",
           "total_result"
         ],
@@ -99583,6 +99584,12 @@
             "items": {
               "$ref": "#/components/schemas/PreviewProductData"
             }
+          },
+          "tickets_awaiting_approval": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The harvest's tickets typed by hand that wait for approval: a closing goes without them",
+            "example": 0
           },
           "tickets_in_review": {
             "type": "integer",

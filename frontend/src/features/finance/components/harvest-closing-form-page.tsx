@@ -38,6 +38,7 @@ import { errorMessage, isApiError, isHandledByTheShell, isNetworkError } from "@
 import { EMPTY_VALUE, formatCalendarDate, formatDate, formatMoney, toCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { SCALE_REVIEW_HREF } from "@/lib/records/scale-review-summary";
+import { TICKETS_PATH } from "@/lib/routes";
 import { showAboveBar } from "@/lib/show-above-bar";
 import { formatQuantity } from "@/lib/units";
 import { useReturnFocus } from "@/lib/use-return-focus";
@@ -694,19 +695,17 @@ function UnpricedWarning({ preview }: { preview: HarvestClosingPreview }) {
   );
 }
 
-function TicketsInReview({ count }: { count: number }) {
+function TicketsLeftOut({ count, one, many, href }: { count: number; one: string; many: string; href: string }) {
   const canReadTickets = useCan("ticket:read");
-  if (count === 0) return null;
+  if (!count) return null;
   return (
     <Alert variant="warning" role="status">
       <TriangleAlert aria-hidden="true" />
       <AlertDescription>
         <p className="flex flex-wrap items-center gap-x-3">
-          {count === 1
-            ? "1 ticket ficou de fora: pode ser o refeito de um ticket excluído na balança que ainda não foi revisado."
-            : `${count} tickets ficaram de fora: podem ser os refeitos de tickets excluídos na balança que ainda não foram revisados.`}
+          {count === 1 ? `1 ${one}` : `${count} ${many}`}
           {canReadTickets ? (
-            <a href={`${SCALE_REVIEW_HREF}?aba=mes-fechado`} target="_blank" rel="noopener" className="font-medium underline underline-offset-4 max-md:inline-flex max-md:min-h-11 max-md:items-center">
+            <a href={href} target="_blank" rel="noopener" className="font-medium underline underline-offset-4 max-md:inline-flex max-md:min-h-11 max-md:items-center">
               {count === 1 ? "Ver o ticket" : "Ver os tickets"}
               {" "}<span className="sr-only">{`(${HARVEST_CLOSING_FORM_TEXTS.newTab})`}</span>
             </a>
@@ -829,7 +828,18 @@ function ClosingForm({
           </Alert>
         ) : null}
         <UnpricedWarning preview={preview} />
-        <TicketsInReview count={preview.tickets_in_review} />
+        <TicketsLeftOut
+          count={preview.tickets_in_review}
+          one="ticket ficou de fora: pode ser o refeito de um ticket excluído na balança que ainda não foi revisado."
+          many="tickets ficaram de fora: podem ser os refeitos de tickets excluídos na balança que ainda não foram revisados."
+          href={`${SCALE_REVIEW_HREF}?aba=mes-fechado`}
+        />
+        <TicketsLeftOut
+          count={preview.tickets_awaiting_approval}
+          one="ticket manual desta safra espera aprovação. Se você fechar agora, ele fica fora do fechamento."
+          many="tickets manuais desta safra esperam aprovação. Se você fechar agora, eles ficam fora do fechamento."
+          href={`${TICKETS_PATH}?situacao=esperando_aprovacao&periodo=todos`}
+        />
         {preview.products.map((product) => (
           <div key={product.product_id} className="flex flex-col gap-8">
             <HarvestProductFigures

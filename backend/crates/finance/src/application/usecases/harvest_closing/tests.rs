@@ -1611,6 +1611,36 @@ async fn a_ticket_held_by_the_review_of_the_old_one_is_counted_and_never_taken()
     assert_eq!(ids(&closed.tickets), taken);
 }
 
+#[tokio::test]
+async fn the_preview_counts_the_harvests_tickets_awaiting_approval_and_the_closing_goes_on() {
+    let example = example();
+    let kit = &example.kit;
+    let waiting = async || {
+        PreviewHarvestClosingUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &example.owner,
+                PreviewHarvestClosingRequest {
+                    harvest_id: Some(kit.harvest.id),
+                },
+            )
+            .await
+            .unwrap()
+            .tickets_awaiting_approval
+    };
+    kit.tickets.await_approval(kit.company_id, Uuid::now_v7());
+    kit.tickets.await_approval(Uuid::now_v7(), kit.harvest.id);
+    assert_eq!(waiting().await, 0);
+
+    for _ in 0..2 {
+        kit.tickets.await_approval(kit.company_id, kit.harvest.id);
+    }
+    assert_eq!(waiting().await, 2);
+
+    close(kit, &example.owner, priced(kit, 12_000))
+        .await
+        .unwrap();
+}
+
 fn soybean_stock(kit: &Kit, grams: i64) {
     kit.stock.set(
         kit.company_id,

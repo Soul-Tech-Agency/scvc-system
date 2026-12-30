@@ -82,6 +82,17 @@ pub trait TicketDirectory: Send + Sync {
         to: DateTime<Utc>,
     ) -> Result<Vec<RefusedExit>, UseCaseError>;
 
+    /// How many tickets typed by hand wait for approval: the ones that chose the harvest, and the
+    /// ones without a harvest, of these products, weighed in the period.
+    async fn manual_tickets_awaiting_approval(
+        &self,
+        company_id: Uuid,
+        product_ids: &[Uuid],
+        harvest_id: Uuid,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<i64, UseCaseError>;
+
     async fn service_tickets(
         &self,
         company_id: Uuid,

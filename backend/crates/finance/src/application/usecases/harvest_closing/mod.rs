@@ -265,6 +265,8 @@ pub struct Prepared {
     pub board_prices: HashMap<Uuid, BoardPrice>,
     pub scale_codes: HashMap<Uuid, String>,
     pub tickets_in_review: usize,
+    /// The grains of the harvest, with figures or not.
+    pub product_ids: Vec<Uuid>,
 }
 
 pub async fn prepare(
@@ -494,6 +496,7 @@ pub async fn prepare(
         board_prices,
         scale_codes,
         tickets_in_review: held.len(),
+        product_ids,
     })
 }
 

@@ -326,6 +326,9 @@ pub struct HarvestClosingPreviewData {
     /// The refused tickets left out: each may redo one deleted at the scale and not reviewed yet
     #[schema(example = 0)]
     tickets_in_review: usize,
+    /// The harvest's tickets typed by hand that wait for approval: a closing goes without them
+    #[schema(example = 0)]
+    tickets_awaiting_approval: i64,
     totals: ClosingTotals,
     #[schema(required = true, example = 6_059_800)]
     total_result: Option<i64>,
@@ -452,6 +455,7 @@ pub async fn preview(
                 })
                 .collect(),
             tickets_in_review: response.tickets_in_review,
+            tickets_awaiting_approval: response.tickets_awaiting_approval,
             totals: ClosingTotals {
                 total_result,
                 ..totals(view)
