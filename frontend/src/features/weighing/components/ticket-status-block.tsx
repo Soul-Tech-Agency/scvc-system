@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 import { useRefusedBill } from "../api/refused-bill";
 import { repostWarning, waitsForMonth } from "../lib/closed-month";
-import { isManualTicket } from "../lib/manual-ticket";
+import { isManualTicket, manualOf } from "../lib/manual-ticket";
 import type { Ticket } from "../api/tickets";
 import { canBeCovered, duplicateLines, exitKindAndQuantity, exitWhenAndWho } from "../lib/do-not-post";
 import {
@@ -40,7 +40,7 @@ import { HeldChangeNotice, WaitingForMonth } from "./closed-month-notice";
 import { DO_NOT_POST_LABEL } from "./do-not-post-dialog";
 import { useExitHref } from "./do-not-post-parts";
 import type { LinkCode } from "./link-alias-dialog";
-import { ManualApprovalContent, type ManualDecision } from "./manual-approval";
+import { ManualApprovalContent, RELAUNCH_TO_APPROVE, type ManualDecision } from "./manual-approval";
 import { POST_ANYWAY_LABEL } from "./repost-ticket-dialog";
 import { kilos, movementWord } from "./stock-dialogs";
 import { SITUATION_LOOK } from "./ticket-badges";
@@ -251,7 +251,6 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
     buttons.push({ key: "do-not-post", node: () => <DoNotPostButton ticket={ticket} actions={actions} /> });
   }
 
-  const responsible = ticket.scale_responsible_name;
   return (
     <>
       <p>
@@ -265,12 +264,7 @@ function AwaitingContent({ ticket, actions }: { ticket: Ticket; actions: StatusA
       ) : null}
       {needsSomeone ? <p>{ASK_FOR_LINKS}</p> : null}
       <p>Depois do vínculo, o ticket entra no estoque em cerca de 1 minuto.</p>
-      <p>
-        {responsible
-          ? `Tickets sem vínculo há mais de 24 horas geram um aviso por WhatsApp para o responsável da balança, ${responsible}.`
-          : "Tickets sem vínculo há mais de 24 horas geram um aviso por WhatsApp para o responsável da balança."}
-      </p>
-      {ticket.alerted_at ? <p>{`Último aviso: ${formatDateTime(ticket.alerted_at)}.`}</p> : null}
+      <p>Enquanto isso, o ticket aparece no sininho do sistema, para quem pode ver os tickets.</p>
       {buttons.length > 0 ? (
         <Buttons>
           {buttons.map((button, index) => (
@@ -606,6 +600,7 @@ export function TicketStatusBlock({
       content = (
         <>
           <p>O ticket não conta mais no estoque. Corrija o que for preciso e relance o ticket.</p>
+          {manualOf(ticket)?.approval?.status === "waiting" ? <p>{RELAUNCH_TO_APPROVE}</p> : null}
           {ticket.closed_month ? <p>{repostWarning(ticket.closed_month)}</p> : null}
           {canRepost ? (
             <Buttons>

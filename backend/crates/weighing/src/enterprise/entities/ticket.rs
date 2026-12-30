@@ -2091,19 +2091,26 @@ impl Ticket {
         }
     }
 
-    /// Who approved saw other data: a correction that moves the stock ends an approval, and any
-    /// correction puts a refused ticket back to wait.
-    fn ask_approval_again(&mut self, moves: bool) {
+    /// Who approved saw other data: a change in what reaches the stock ends an approval, and any
+    /// correction puts a refused ticket back to wait. A ticket typed before the rule was approved
+    /// by nobody, so with the rule on (`approval_active`) the change asks for the first approval.
+    pub fn end_approval(&mut self, moves: bool, approval_active: bool) -> bool {
         let ends = match self.manual().map(|manual| &manual.approval) {
+            Some(ManualApproval::NotRequired) => moves && approval_active,
             Some(ManualApproval::Approved(_)) => moves,
             Some(ManualApproval::Refused(..)) => true,
-            _ => false,
+            Some(ManualApproval::Waiting) | None => false,
         };
-        if !ends {
-            return;
+        if ends {
+            self.decide_manual(ManualApproval::Waiting);
         }
-        self.decide_manual(ManualApproval::Waiting);
-        if self.stock.status == StockStatus::Rejected {
+        ends
+    }
+
+    /// `end_approval` for a change made without a repost: a refused ticket waits at once, any
+    /// other when it is relaunched.
+    pub fn ask_approval_again(&mut self, moves: bool, approval_active: bool) {
+        if self.end_approval(moves, approval_active) && self.stock.status == StockStatus::Rejected {
             self.stock.rejection = Some(AWAITING_APPROVAL.to_string());
             self.stock.weight_grams = None;
         }
@@ -2334,6 +2341,7 @@ impl Ticket {
         reason: Reason,
         changes: TicketChanges,
         source_document: Option<Option<SourceDocument>>,
+        approval_active: bool,
     ) -> Result<bool, DomainError> {
         if self.held_by_scale_removal() {
             return Err(rule("ticket_removed_at_scale", REMOVED_AT_SCALE));
@@ -2357,17 +2365,20 @@ impl Ticket {
             ));
             manual.source_document = document;
         }
-        self.apply_edit(
-            Amendment::User(user_id, reason.as_str()),
-            edited,
-            IN_STOCK_CORRECTION,
-        )?
-        .ok_or_else(|| {
-            rule(
-                "ticket_unchanged",
-                "A correção não altera nenhum campo do ticket.",
-            )
-        })
+        let moves = self
+            .apply_edit(
+                Amendment::User(user_id, reason.as_str()),
+                edited,
+                IN_STOCK_CORRECTION,
+            )?
+            .ok_or_else(|| {
+                rule(
+                    "ticket_unchanged",
+                    "A correção não altera nenhum campo do ticket.",
+                )
+            })?;
+        self.ask_approval_again(moves, approval_active);
+        Ok(moves)
     }
 
     #[cfg(test)]
@@ -2635,7 +2646,6 @@ impl Ticket {
             }
             Amendment::Fixed(source) => (None, source, SCALE_RESEND_REASON),
         };
-        next.ask_approval_again(moves);
         let now = moment(Utc::now());
         let corrected_at = match self.corrections.last() {
             Some(last) if last.corrected_at >= now => last.corrected_at + Duration::microseconds(1),
@@ -2775,7 +2785,7 @@ mod tests {
         &ticket.manual().unwrap().approval
     }
 
-    fn reweigh(ticket: &mut Ticket) {
+    fn reweigh(ticket: &mut Ticket, approval_active: bool) {
         ticket
             .correct_manual(
                 Uuid::now_v7(),
@@ -2785,6 +2795,7 @@ mod tests {
                     ..Default::default()
                 },
                 None,
+                approval_active,
             )
             .unwrap();
     }
@@ -2797,6 +2808,7 @@ mod tests {
                 reason(),
                 TicketChanges::default(),
                 Some(Some(document)),
+                true,
             )
             .unwrap();
     }
@@ -2837,14 +2849,33 @@ mod tests {
     }
 
     #[test]
-    fn a_ticket_typed_before_the_rule_goes_to_the_stock_at_once_and_so_do_its_corrections() {
+    fn while_the_rule_is_off_a_ticket_typed_before_it_never_waits() {
         let mut ticket = manual_ticket(ManualApproval::NotRequired);
 
         assert!(ticket.admit(&linked()).is_some());
         ticket.record_rejected("insufficient_stock");
-        reweigh(&mut ticket);
+        reweigh(&mut ticket, false);
         assert_eq!(approval(&ticket), &ManualApproval::NotRequired);
         assert!(ticket.repost(None, &linked()).unwrap().is_some());
+    }
+
+    #[test]
+    fn with_the_rule_on_a_ticket_typed_before_it_waits_only_when_what_reaches_the_stock_changed() {
+        let mut ticket = manual_ticket(ManualApproval::NotRequired);
+        assert!(ticket.admit(&linked()).is_some());
+        ticket.record_posted(Uuid::now_v7(), None);
+        ticket.revert().unwrap();
+        ticket.record_reversed();
+
+        reword(&mut ticket);
+        assert_eq!(approval(&ticket), &ManualApproval::NotRequired);
+        assert!(ticket.clone().repost(None, &linked()).unwrap().is_some());
+
+        reweigh(&mut ticket, true);
+        assert_eq!(approval(&ticket), &ManualApproval::Waiting);
+        assert_eq!(ticket.stock().status(), StockStatus::Reverted);
+        assert_eq!(ticket.repost(None, &linked()).unwrap(), None);
+        assert!(ticket.waits_for_approval());
     }
 
     #[test]
@@ -2900,7 +2931,7 @@ mod tests {
         let mut untouched = ticket.clone();
         assert!(untouched.repost(None, &linked()).unwrap().is_some());
 
-        reweigh(&mut ticket);
+        reweigh(&mut ticket, true);
         assert_eq!(ticket.stock().status(), StockStatus::Reverted);
         assert_eq!(approval(&ticket), &ManualApproval::Waiting);
         assert_eq!(ticket.repost(None, &linked()).unwrap(), None);

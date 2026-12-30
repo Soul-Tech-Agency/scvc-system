@@ -505,7 +505,7 @@ describe("TicketPage awaiting links", () => {
     );
   });
 
-  it("does not name the warning's recipient when the responsible left, and prints no 'Último aviso' without one", async () => {
+  it("says a ticket awaiting links shows in the bell, with or without a responsible", async () => {
     show(
       aTicket({
         stock_status: "awaiting_links",
@@ -515,8 +515,7 @@ describe("TicketPage awaiting links", () => {
     );
 
     const block = await findStatus("Aguardando vínculo");
-    expect(block).toHaveTextContent("geram um aviso por WhatsApp para o responsável da balança.");
-    expect(block).not.toHaveTextContent("Último aviso");
+    expect(block).toHaveTextContent("o ticket aparece no sininho do sistema, para quem pode ver os tickets.");
   });
 
   it("asks for the link in words when the member may link only one of the two", async () => {

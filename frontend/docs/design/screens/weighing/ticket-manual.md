@@ -92,7 +92,7 @@ A manual ticket is the same page with the scale taken out and the typing put in.
 
 ### Blocks that do not appear (AC-18)
 
-The scale block, the redo notice, "Excluído na balança" and its decisions, the badges of `ticket-scale-status.md`, the row "Balança", "ID na balança" and "Pesagem avulsa" of "O ticket", the "Na balança" column and every "Vincular" or "Trocar vínculo" button of "Produto e participantes", and the "Aguardando vínculo" block with its "Falta:" list and the 24-hour WhatsApp sentence (AC-2).
+The scale block, the redo notice, "Excluído na balança" and its decisions, the badges of `ticket-scale-status.md`, the row "Balança", "ID na balança" and "Pesagem avulsa" of "O ticket", the "Na balança" column and every "Vincular" or "Trocar vínculo" button of "Produto e participantes", and the "Aguardando vínculo" block with its "Falta:" list and the bell sentence (AC-2).
 
 ### The status block
 
@@ -109,7 +109,8 @@ The same table as `ticket.md`, with these changes:
 | the others (`insufficient_stock`, `harvest_not_found`, `invalid`, any other) | as today; where today's text says "Vincule o código…", the manual wording is the one above |
 | Esperando aprovação | "Este ticket foi digitado à mão. Ele só entra no estoque depois que um responsável aprovar." Buttons "Aprovar" (`default`) and "Recusar ticket" (`outline`) for the owner and `manual_ticket:manage`; for the others, "Peça ao dono ou a quem tem a permissão «Aprovar ticket manual»." No "Relançar no estoque" |
 | Recusado na aprovação | "Um responsável recusou este ticket. Ele não entra no estoque.", "Recusado por" (name and time), "Motivo", "Quando alguém corrigir o ticket, ele volta a esperar aprovação."; "Aprovar" for who may |
-| No estoque, Aguardando o estoque, Desfazendo, Lançamento desfeito | as today |
+| Lançamento desfeito | as today. When it changed after the approval, one more line: "O ticket mudou e precisa de aprovação. Falta relançar: só depois disso um responsável pode aprovar." |
+| No estoque, Aguardando o estoque, Desfazendo | as today |
 
 ### New section "Lançamento manual" (AC-17)
 
@@ -142,7 +143,7 @@ The reason's text and the plates are personal fields: they are on this page only
 | Recusar ticket | `ConfirmDialog` "Recusar o ticket manual M-12?" with "Motivo da recusa", required. `POST /manual-tickets/{id}/refuse`. Toast "Ticket M-12 recusado." |
 | Both, answered 409 `conflict`, 422 `manual_ticket_not_waiting` or 404 | the message in the dialog, only "Fechar", and the page reads the ticket again. After deciding, focus goes to the situation's heading |
 | Desfazer lançamento | as today |
-| Relançar no estoque | as today (the safra picker, the weight line) |
+| Relançar no estoque | as today (the safra picker, the weight line, the approval line of `ticket.md`) |
 | Remover | text "Ele sai da lista de tickets e nunca entra no estoque. O número M-12 não será usado de novo. Esta ação não pode ser desfeita." (the sentence about the scale not sending it again is a scale ticket's); the rest as today |
 | Marcar como avulsa | not offered |
 

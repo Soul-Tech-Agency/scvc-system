@@ -73,13 +73,24 @@ struct InboundTotalRow {
     final_kg_with_moisture: i64,
 }
 
+/// A ticket typed by hand that nobody approved, or that was refused in the approval, isn't grain
+/// received or sent yet.
+macro_rules! approved_or_not_required {
+    () => {
+        " AND NOT EXISTS (
+            SELECT 1 FROM weighing.manual_tickets m
+            WHERE m.ticket_id = t.id AND m.approval_required
+              AND (m.approval_decided_at IS NULL OR m.approval_refusal_reason IS NOT NULL))"
+    };
+}
+
 pub async fn find_inbound_totals(
     pool: &PgPool,
     company_id: Uuid,
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<InboundTotal>, RepositoryError> {
-    let rows: Vec<InboundTotalRow> = sqlx::query_as(
+    let rows: Vec<InboundTotalRow> = sqlx::query_as(concat!(
         "SELECT a.product_id,
                 round(sum(t.final_weight_grams) / 1000.0)::bigint AS final_kg,
                 round(coalesce(sum(t.final_weight_grams) FILTER (WHERE EXISTS (
@@ -93,10 +104,11 @@ pub async fn find_inbound_totals(
          WHERE t.company_id = $1 AND t.direction = 'inbound' AND t.deleted_at IS NULL
            AND NOT t.third_party AND t.final_weight_grams > 0 AND a.product_id IS NOT NULL
            AND t.second_weighing_at >= ($2::date::timestamp AT TIME ZONE 'America/Sao_Paulo')
-           AND t.second_weighing_at < (($3::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')
-         GROUP BY a.product_id
-         ORDER BY a.product_id",
-    )
+           AND t.second_weighing_at < (($3::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo')",
+        approved_or_not_required!(),
+        " GROUP BY a.product_id
+         ORDER BY a.product_id"
+    ))
     .bind(company_id)
     .bind(from)
     .bind(to)
@@ -123,7 +135,7 @@ pub async fn find_weighed_by_month(
     from: NaiveDate,
     until: NaiveDate,
 ) -> Result<Vec<WeighedMonth>, RepositoryError> {
-    let rows: Vec<(NaiveDate, i64, i64)> = sqlx::query_as(
+    let rows: Vec<(NaiveDate, i64, i64)> = sqlx::query_as(concat!(
         "SELECT date_trunc('month', t.second_weighing_at AT TIME ZONE 'America/Sao_Paulo')::date,
                 COALESCE(sum(t.final_weight_grams) FILTER (WHERE t.direction = 'inbound'), 0)::bigint,
                 COALESCE(sum(t.final_weight_grams) FILTER (WHERE t.direction = 'outbound'), 0)::bigint
@@ -135,10 +147,11 @@ pub async fn find_weighed_by_month(
            AND (SELECT p.alias_id FROM weighing.ticket_products p WHERE p.ticket_id = t.id) IN (
              SELECT a.id FROM weighing.product_aliases a
              WHERE a.company_id = $1 AND a.product_id = $2
-           )
-         GROUP BY 1
-         ORDER BY 1",
-    )
+           )",
+        approved_or_not_required!(),
+        " GROUP BY 1
+         ORDER BY 1"
+    ))
     .persistent(false)
     .bind(company_id)
     .bind(product_id)
@@ -219,6 +232,41 @@ pub async fn find_refused_own_stock_exits(
             old_one_in_review: row.old_one_in_review,
         })
         .collect())
+}
+
+/// The manual tickets waiting for approval that belong to a harvest: the ones that chose it, and the
+/// ones without a harvest whose product and second weighing are the harvest's. A closing leaves
+/// them out.
+pub async fn count_manual_tickets_awaiting_approval(
+    pool: &PgPool,
+    company_id: Uuid,
+    product_ids: &[Uuid],
+    harvest_id: Uuid,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<i64, RepositoryError> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*)
+         FROM weighing.manual_tickets m
+         JOIN weighing.tickets t ON t.id = m.ticket_id
+         JOIN weighing.ticket_stock k ON k.ticket_id = t.id
+         WHERE m.company_id = $1 AND t.company_id = $1 AND t.deleted_at IS NULL
+           AND k.stock_status = 'rejected' AND k.stock_rejection = 'awaiting_approval'
+           AND (k.harvest_id = $3
+                OR (k.harvest_id IS NULL AND NOT k.without_harvest
+                    AND t.second_weighing_at BETWEEN $4 AND $5
+                    AND EXISTS (
+                      SELECT 1 FROM weighing.ticket_products p
+                      JOIN weighing.product_aliases a ON a.id = p.alias_id
+                      WHERE p.ticket_id = t.id AND a.product_id = ANY($2))))",
+    )
+    .bind(company_id)
+    .bind(product_ids)
+    .bind(harvest_id)
+    .bind(from)
+    .bind(to)
+    .fetch_one(pool)
+    .await?)
 }
 
 macro_rules! service_ticket_select {
