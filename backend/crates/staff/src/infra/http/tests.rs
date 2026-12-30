@@ -4,7 +4,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
-use shared_kernel::{Actor, Caller, CallerKind};
+use shared_kernel::{Actor, AssistantReach, Caller, CallerKind};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -170,6 +170,7 @@ impl Api {
                         company_id,
                         false,
                         granted(permissions),
+                        AssistantReach::Member,
                         connection_id,
                     ),
                 )

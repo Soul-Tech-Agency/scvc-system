@@ -20539,6 +20539,8 @@ export interface components {
         RemoveIntercompanyPaymentBody: {
             /** @description `true`: reverses despite `refund_proof_amount_differs` */
             confirm_refund_amount?: boolean;
+            /** @description `true`: typed by mistake, no money moved: no proof is asked, `reason` takes 10 characters */
+            no_money_moved?: boolean;
             /**
              * @description Why the payment is reversed: required, any text with line breaks. Kept with the reversal and in the audit of both companies
              * @example Lançada em duplicidade.
@@ -20555,6 +20557,8 @@ export interface components {
              * @description One of the title's `payment_loads`
              */
             load_sale_id?: string | null;
+            /** @description `true`: typed by mistake, no money moved: no proof is asked, `reason` takes 10 characters */
+            no_money_moved?: boolean;
             /**
              * @description Why, with line breaks if any. Kept with the reversal and in the audit
              * @example Lançada em duplicidade.
@@ -20566,6 +20570,9 @@ export interface components {
         RemoveTicketBody: {
             /** @example Pesagem repetida */
             reason: string;
+        };
+        RemoveTransactionBody: {
+            reason?: string | null;
         };
         RemovedAccountData: components["schemas"]["AccountData"] & {
             /**
@@ -24665,6 +24672,35 @@ export interface components {
             /** @example Venda cancelada */
             reason: string;
         };
+        /** @description A payment that was reversed: the installment owes it again */
+        TitleReversedPaymentData: {
+            /**
+             * @description `null` when it was paid with another company's account
+             * @example Caixa
+             */
+            account_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int32
+             * @example 1
+             */
+            installment_number: number;
+            /**
+             * Format: int64
+             * @description Cents that had left or entered the account
+             * @example 1000000
+             */
+            net: number;
+            /** @description Who reversed it stated that it was typed by mistake: no money had left or entered */
+            no_money_moved: boolean;
+            /** @description `null` without `change_record:read`, and when nobody said */
+            reason: string | null;
+            /** Format: date-time */
+            reversed_at: string;
+            /** Format: date */
+            settled_on: string;
+        };
         /** @enum {string} */
         TitleRoleData: "purchase_payable" | "sale_receivable" | "withdrawal_fee" | "other";
         TitleSettlementData: components["schemas"]["SettlementData"] & {
@@ -24784,6 +24820,8 @@ export interface components {
              *     reversed is chosen among them (`load_sale_id`); absent otherwise
              */
             payment_loads?: components["schemas"]["TitlePaymentLoadData"][];
+            /** @description The payments that were reversed, the first reversed first; absent without one */
+            reversed_payments?: components["schemas"]["TitleReversedPaymentData"][];
             shareholder_mark: components["schemas"]["TitleShareholderMark"] | null;
         };
         TokenBody: {
@@ -24951,6 +24989,8 @@ export interface components {
             planting_id: string | null;
             /** @example Talhão A · Soja 2025/26 */
             planting_name: string | null;
+            /** @description Only in the list: why a reversed one was reversed; absent without `change_record:read`, and when nobody said */
+            reversal_reason?: string | null;
             /** Format: uuid */
             title_id: string | null;
             /**
@@ -49653,7 +49693,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back, or `refund_proof_is_payment_proof` */
+            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; the other company was purged (`intercompany_payment_side_purged`); side expense only: the two companies no longer share an owner (`account_not_offered`); an inter-company title has a settlement (`intercompany_title_has_settlements`); a refund stands (`card_purchase_has_refund`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); the month of the payment closed in the paying company or, unless it was paid with a credit card, in the account's company (`period_closed`); side expense: what the card refuses, whatever the reason (`card_unavailable_in_other_company`); side account: a bill with a payment (`card_bill_has_payment`) or the card removed (`card_removed`); `invalid` on `account_id` (the account was removed: restore it before undoing); `refund_proof_required`: no proof that the money came back nor `no_money_moved`, or `refund_proof_is_payment_proof` */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -76826,7 +76866,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `settlement:delete`, or `keep_as_credit` without `transaction:read` or without a person on screen (`forbidden`) */
+            /** @description Missing `settlement:delete`, `keep_as_credit` without `transaction:read` or without a person on screen, or `no_money_moved` from an integration key (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -76853,7 +76893,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `invalid` on `reason`: no reason, or only spaces; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`), or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; `invalid` on `no_money_moved`: with `keep_as_credit`, or on an offset; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`) nor `no_money_moved`, or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -85510,6 +85550,8 @@ export interface operations {
                 direction?: string;
                 category_id?: string;
                 planting_id?: string;
+                /** @description `true`: also the reversed ones (`deleted_at`), which count as zero */
+                include_reversed?: boolean;
             };
             header?: {
                 /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
@@ -85764,9 +85806,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional for now: why it is reversed, 10 characters or more, kept with the transaction and in the history */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RemoveTransactionBody"] | null;
+            };
+        };
         responses: {
-            /** @description The transaction, removed (a transfer's side removes both sides); `balance_after` and the names are null */
+            /** @description The transaction, reversed (a transfer's, both sides): it counts no more; `balance_after` and the names are null */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -85775,7 +85822,7 @@ export interface operations {
                     "application/json": components["schemas"]["TransactionBody"];
                 };
             };
-            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            /** @description Malformed id or body (`bad_request`) or no active company (`company_required`) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -85820,7 +85867,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); a customer's credit given back, undone in the credit (`transaction_of_customer_credit`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
+            /** @description `invalid` on `reason`: fewer than 10 characters; a settlement's transaction, removed only with its settlement (`transaction_from_settlement`); another company's payment from this account, reversed only with the payment (`transaction_from_intercompany_payment`); a customer's credit given back, undone in the credit (`transaction_of_customer_credit`); `invalid` on `account_id` (the account was removed: restore it before undoing) */
             422: {
                 headers: {
                     [name: string]: unknown;

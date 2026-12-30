@@ -13,6 +13,9 @@ use crate::tools::Assistant;
 use crate::corrections::{self, Batch, SETTLEMENT_REGISTER};
 const SETTLEMENT_REMOVE: &str = "finance_settlement_remove";
 pub const REVERSAL_MUST_SAY: &str = "A operação desta conta foi desfeita: ao estornar a última baixa, a conta fecha e não aceita outra. Informe to_correct: false para só estornar; true (lançar outra em seguida) é recusado.";
+pub const NO_MONEY_MOVED: &str = "Quem confirma declara que esta baixa foi digitada por engano e que nenhum dinheiro saiu nem entrou. Por isso nenhum comprovante é pedido, e a declaração fica no histórico com o motivo.";
+const TRANSACTION_REMOVE: &str = "finance_transaction_remove";
+pub const ENTRY_REVERSED: &str = "Estorna o lançamento (numa transferência, os dois lados): ele deixa de contar no saldo e fica registrado com o motivo.";
 const ACCOUNT_TRANSFER: &str = "finance_account_transfer";
 const NAMED_WITHOUT_CARD_NUMBER: [&str; 6] = [
     "finance_account_register",
@@ -391,10 +394,10 @@ pub fn reads_before(operation_id: &str) -> bool {
     operation_id != INVOICE_ISSUE && operation_id != crate::attach::DOCUMENT_LINK
 }
 
-/// Whether the generic line of a soft removal is shown: a canceled note stays
-/// on the screens, so its cancel never shows it.
+/// Whether the generic line of a soft removal is shown: a canceled note and a
+/// reversed entry stay on the screens, so theirs never shows it.
 pub fn shows_soft_removal(operation_id: &str) -> bool {
-    operation_id != INVOICE_CANCEL
+    operation_id != INVOICE_CANCEL && operation_id != TRANSACTION_REMOVE
 }
 
 pub fn hint(code: &str) -> Option<&'static str> {
@@ -1080,6 +1083,17 @@ pub fn closes_when_reversed(title: &Value) -> bool {
         .any(|origin| title["origin"] == *origin)
 }
 
+/// The same where the reason is all there is: the API asks for 10 characters or more.
+fn explained_lines(reason: &str) -> Result<Vec<String>, ToolFailure> {
+    let lines = reason_lines(reason)?;
+    if reason.trim().chars().count() < 10 {
+        return Err(ToolFailure::new(
+            "Escreva o motivo do estorno (pelo menos 10 caracteres).",
+        ));
+    }
+    Ok(lines)
+}
+
 /// The reversal's reason as the member confirms it: quoted, on one line per `REASON_LINE_CHARS`,
 /// its breaks as " / " and without invisible or direction characters, so none of it can pass for a
 /// line of the system.
@@ -1217,6 +1231,16 @@ impl Assistant {
             SETTLEMENT_REMOVE => {
                 self.settlement_remove(identity, employees, body, before)
                     .await
+            }
+            TRANSACTION_REMOVE => {
+                let mut lines = vec![ENTRY_REVERSED.to_owned()];
+                lines.extend(explained_lines(
+                    body["reason"].as_str().unwrap_or_default(),
+                )?);
+                Ok(Enriched {
+                    lines,
+                    ..Enriched::default()
+                })
             }
             ACCOUNT_TRANSFER => {
                 self.account_transfer(identity, employees, path_args, body)
@@ -1934,7 +1958,13 @@ impl Assistant {
         before: Option<&Value>,
     ) -> Result<Enriched, ToolFailure> {
         let settlement = before.ok_or_else(|| ToolFailure::new("Baixa não encontrada."))?;
-        let reason = reason_lines(body["reason"].as_str().unwrap_or_default())?;
+        let reason = body["reason"].as_str().unwrap_or_default();
+        let no_money_moved = body["no_money_moved"] == true;
+        let reason = if no_money_moved {
+            explained_lines(reason)?
+        } else {
+            reason_lines(reason)?
+        };
         let title = self
             .record(
                 identity,
@@ -1961,6 +1991,9 @@ impl Assistant {
             text(&settlement["settled_on"])
         )];
         lines.extend(reason);
+        if no_money_moved {
+            lines.push(NO_MONEY_MOVED.to_owned());
+        }
         if title["origin"] == "employee_payment" {
             lines.push(corrections::SALARY_REOPENED.to_owned());
         }

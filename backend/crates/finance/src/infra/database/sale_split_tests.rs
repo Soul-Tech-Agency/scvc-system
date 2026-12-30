@@ -13,7 +13,7 @@ use crate::application::repositories::traits::sale_repository::SaleFilter;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::commercial::undo_sale;
-use crate::application::usecases::fixtures::{Kit, date, moment, sacks};
+use crate::application::usecases::fixtures::{Kit, date, moment, sacks, unique_name};
 use crate::application::usecases::payment_load::PaidLoad;
 use crate::application::usecases::reversal::{asked_by, retire_undone};
 use crate::application::usecases::sale::reallocation::LineRequest;
@@ -438,7 +438,7 @@ async fn the_unallocated_filter_runs_in_sql_and_leaves_canceled_and_producer_sal
 }
 
 async fn pay(pg: &Pg, title: &Title, amounts: &[i64]) -> Vec<Settlement> {
-    let account = pg.kit.account(&format!("Caixa {}", Uuid::now_v7()), 0);
+    let account = pg.kit.account(&unique_name("Caixa"), 0);
     pg.save(account.id(), |changes| {
         changes.accounts.push(Stored::New(account.clone()))
     })

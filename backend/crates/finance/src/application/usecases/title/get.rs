@@ -20,8 +20,9 @@ use crate::application::usecases::partner_credit::{
 use crate::application::usecases::payment_load::{PaymentLoad, loads_to_choose};
 use crate::application::usecases::refund_proof::{REFUND_PROOF_ACTIVE, asks_proof};
 use crate::application::usecases::shareholder;
-use crate::application::usecases::{Labels, Ports, Repositories, load_labels};
+use crate::application::usecases::{Labels, Ports, Repositories, load_labels, reads_reasons};
 use crate::enterprise::entities::partner_credit::PartnerCredit;
+use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -46,6 +47,9 @@ pub struct GetTitleResponse {
     pub customer_credits: Vec<NamedPartnerCredit>,
     /// The loads to choose from when the caller reverses a payment of a fixation's bill.
     pub payment_loads: Vec<PaymentLoad>,
+    /// The payments of this bill that were reversed, and whether the caller is shown why.
+    pub reversed_payments: Vec<Settlement>,
+    pub reads_reasons: bool,
     pub shareholder_mark: Option<TitleShareholderMark>,
     /// `None` on a payroll title for who lacks `payroll:read`.
     pub author: Option<NamedAuthor>,
@@ -106,16 +110,18 @@ impl GetTitleUseCase {
             .settlements
             .of_title(actor.company_id(), title.id())
             .await?;
-        let labels = load_labels(
-            &self.repositories,
-            &self.ports,
-            actor.company_id(),
-            super::with_not_charged_history(
-                label_ids(std::iter::once(&title), &settlements),
-                &title,
-            ),
-        )
-        .await?;
+        let reversed_payments = self
+            .repositories
+            .settlements
+            .reversed_payments(actor.company_id(), title.id())
+            .await?;
+        let mut ids = super::with_not_charged_history(
+            label_ids(std::iter::once(&title), &settlements),
+            &title,
+        );
+        ids.accounts
+            .extend(reversed_payments.iter().filter_map(Settlement::account_id));
+        let labels = load_labels(&self.repositories, &self.ports, actor.company_id(), ids).await?;
         let partner_payment_account = match title.partner_id() {
             Some(partner_id)
                 if title.kind() == TitleKind::Payable
@@ -246,6 +252,8 @@ impl GetTitleUseCase {
             can_keep_as_credit,
             customer_credits,
             payment_loads,
+            reversed_payments,
+            reads_reasons: reads_reasons(actor),
             shareholder_mark,
             author,
         })
@@ -562,6 +570,76 @@ mod tests {
         .await;
 
         assert_eq!(response.partner_payment_account, Some(pix()));
+    }
+
+    #[tokio::test]
+    async fn a_reversed_payment_stays_on_the_bill_with_what_was_stated() {
+        use crate::application::usecases::settlement::register::{
+            RegisterSettlementRequest, RegisterSettlementUseCase,
+        };
+        use crate::application::usecases::settlement::remove::{
+            RemoveSettlementRequest, RemoveSettlementUseCase,
+        };
+
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let bill = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let pay = async |amount: i64| {
+            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    RegisterSettlementRequest {
+                        card_id: None,
+                        installments: None,
+                        retry: None,
+                        title_id: bill.id(),
+                        version: None,
+                        installment_number: 1,
+                        account_id: account.id(),
+                        amount,
+                        interest: 0,
+                        discount: 0,
+                        settled_on: date("2026-04-10"),
+                    },
+                )
+                .await
+                .unwrap()
+                .data
+        };
+        let paid = pay(400).await;
+        assert!(
+            get_as(&kit, &kit.owner(), &bill)
+                .await
+                .reversed_payments
+                .is_empty()
+        );
+        RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .stating_no_money_moved(true)
+            .handle(
+                &kit.owner(),
+                RemoveSettlementRequest {
+                    id: paid.id(),
+                    reason: "Digitei na conta errada.".to_string(),
+                },
+            )
+            .await
+            .unwrap();
+        pay(300).await;
+
+        let shown = get_as(&kit, &kit.owner(), &bill).await;
+
+        assert_eq!(shown.data.settlements.len(), 1);
+        assert_eq!(shown.reversed_payments.len(), 1);
+        let reversed = &shown.reversed_payments[0];
+        assert_eq!((reversed.id(), reversed.net()), (paid.id(), 400));
+        assert!(reversed.no_money_moved() && shown.reads_reasons);
+        assert_eq!(reversed.reversal_reason(), Some("Digitei na conta errada."));
+        assert_eq!(shown.labels.account(account.id()), Some("Caixa"));
+        let clerk = get_as(&kit, &kit.member(&["title:read"]), &bill).await;
+        assert_eq!(clerk.reversed_payments.len(), 1);
+        assert!(!clerk.reads_reasons);
+        let assistant = kit.owner().with_assistant_connection(Uuid::now_v7());
+        assert!(!get_as(&kit, &assistant, &bill).await.reads_reasons);
     }
 
     #[tokio::test]

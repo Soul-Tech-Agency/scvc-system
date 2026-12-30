@@ -766,6 +766,30 @@ pub struct TitleWithPaymentAccountData {
     /// reversed is chosen among them (`load_sale_id`); absent otherwise
     #[serde(skip_serializing_if = "Vec::is_empty")]
     payment_loads: Vec<TitlePaymentLoadData>,
+    /// The payments that were reversed, the first reversed first; absent without one
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reversed_payments: Vec<TitleReversedPaymentData>,
+}
+
+/// A payment that was reversed: the installment owes it again
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TitleReversedPaymentData {
+    id: Uuid,
+    #[schema(example = 1)]
+    installment_number: i16,
+    /// `null` when it was paid with another company's account
+    #[schema(required = true, example = "Caixa")]
+    account_name: Option<String>,
+    /// Cents that had left or entered the account
+    #[schema(example = 1000000)]
+    net: i64,
+    settled_on: NaiveDate,
+    reversed_at: DateTime<Utc>,
+    /// `null` without `change_record:read`, and when nobody said
+    #[schema(required = true)]
+    reason: Option<String>,
+    /// Who reversed it stated that it was typed by mistake: no money had left or entered
+    no_money_moved: bool,
 }
 
 /// A load a fixation's receivable charges
@@ -1201,6 +1225,28 @@ pub async fn get(
                 .payment_loads
                 .into_iter()
                 .map(TitlePaymentLoadData::from)
+                .collect(),
+            reversed_payments: response
+                .reversed_payments
+                .iter()
+                .filter_map(|settlement| {
+                    Some(TitleReversedPaymentData {
+                        id: settlement.id(),
+                        installment_number: settlement.installment_number(),
+                        account_name: settlement
+                            .account_id()
+                            .and_then(|id| response.labels.account(id))
+                            .map(str::to_string),
+                        net: settlement.net(),
+                        settled_on: settlement.settled_on(),
+                        reversed_at: settlement.deleted_at()?,
+                        reason: settlement
+                            .reversal_reason()
+                            .filter(|_| response.reads_reasons)
+                            .map(str::to_string),
+                        no_money_moved: settlement.no_money_moved(),
+                    })
+                })
                 .collect(),
             partner_payment_account: response
                 .partner_payment_account

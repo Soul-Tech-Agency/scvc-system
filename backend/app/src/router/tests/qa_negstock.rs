@@ -1926,6 +1926,10 @@ async fn each_refused_load_is_posted_or_refused_again_as_its_line_promised(pool:
             .posted(json!({ "kind": "entry", "lines": [line] }))
             .await;
     }
+    sqlx::query("UPDATE party.companies SET kind = 'grain_merchant'")
+        .execute(&api.pool)
+        .await
+        .unwrap();
     let beyond = world
         .refused_before_the_rule("9701", 25_000, ("15", "João", &joao))
         .await;

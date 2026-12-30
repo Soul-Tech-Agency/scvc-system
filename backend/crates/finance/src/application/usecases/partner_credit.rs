@@ -6,7 +6,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::reversal::waits_only_for_its_payments;
-use super::{Ports, Repositories, require_on_screen, rule};
+use super::{Ports, Repositories, reads_reasons, require_on_screen, rule};
 use crate::application::repositories::traits::settlement_repository::PartnerCreditLine;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -97,7 +97,7 @@ async fn credit_of(
 }
 
 /// The credits of the customer of this receivable. Why and by whom each was kept goes only to who
-/// could already read it in the audit: a user with `change_record:read`, not through the assistant.
+/// `reads_reasons`.
 pub async fn credits_of_title(
     repositories: &Repositories,
     ports: &Ports,
@@ -118,10 +118,7 @@ pub async fn credits_of_title(
         return Ok(Vec::new());
     }
     let sees_returns = actor.has("transaction:read");
-    if !actor.has("change_record:read")
-        || actor.user_id().is_none()
-        || actor.caller().assistant_connection_id().is_some()
-    {
+    if !reads_reasons(actor) {
         return Ok(lines
             .into_iter()
             .map(|mut line| {

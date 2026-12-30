@@ -74,6 +74,8 @@ const INSTALLMENTS: &str = "financeiro/parcelas.csv";
 const SETTLEMENTS: &str = "financeiro/baixas.csv";
 /// The "Tipo" of a reversed payment whose money the customer keeps as a credit.
 const KEPT_AS_CREDIT: &str = "Pagamento que ficou como crédito do cliente";
+/// Before the reason of a reversal with no proof: what the person who made it stated.
+const NO_MONEY_MOVED: &str = "Digitado por engano, nenhum dinheiro saiu nem entrou";
 const CONTRACTS: &str = "financeiro/contratos.csv";
 const FIXATIONS: &str = "financeiro/fixacoes.csv";
 const LINKS: &str = "financeiro/ligacoes_entre_contratos.csv";
@@ -454,6 +456,7 @@ struct TransactionRow {
     created_at: DateTime<Utc>,
     deleted_at: Option<DateTime<Utc>>,
     paid_for: Option<String>,
+    reversal_reason: Option<String>,
 }
 
 /// The payment made for another company is labelled as in the statement (ADR 0025, AC-20), with the
@@ -476,12 +479,13 @@ async fn transactions(
         "Criado em",
         "Removido em",
         "Pagamento para outra companhia",
+        "Motivo do estorno",
     ]);
     each_row(
         conn,
         "SELECT t.id, t.account_id, t.direction, t.amount, t.occurred_on, t.description, t.origin,
                 t.origin_id, t.category_id, t.planting_id, t.created_at, t.deleted_at,
-                p.expense_company_name AS paid_for
+                p.expense_company_name AS paid_for, t.reversal_reason
          FROM finance.transactions t
          LEFT JOIN finance.intercompany_payments p
            ON t.origin = 'intercompany' AND t.direction = 'out' AND p.id = t.origin_id
@@ -513,6 +517,7 @@ async fn transactions(
                 CsvField::date_time(row.created_at),
                 removal(row.deleted_at),
                 paid_for.map(CsvField::text).unwrap_or_default(),
+                row.reversal_reason.map(CsvField::text).unwrap_or_default(),
             ]);
             Ok(())
         },
@@ -821,6 +826,7 @@ struct SettlementRow {
     deleted_at: Option<DateTime<Utc>>,
     other_account: Option<String>,
     reversal_reason: Option<String>,
+    no_money_moved: bool,
     adjustment_reason: Option<String>,
     credited: bool,
 }
@@ -859,7 +865,7 @@ async fn settlements(
                  WHERE x.company_id = s.company_id AND x.origin = 'settlement'
                    AND x.origin_id = s.id) AS card_id,
                 p.account_name || ' (' || p.account_company_name || ')' AS other_account,
-                s.reversal_reason, s.adjustment_reason,
+                s.reversal_reason, s.no_money_moved, s.adjustment_reason,
                 EXISTS (SELECT 1 FROM finance.partner_credits c
                         WHERE c.settlement_id = s.id AND c.company_id = s.company_id) AS credited
          FROM finance.settlements s
@@ -874,6 +880,13 @@ async fn settlements(
         Uuid::nil(),
         |row: &SettlementRow| row.id,
         |row: SettlementRow| {
+            let reversal_reason = row.reversal_reason.map(|reason| {
+                if row.no_money_moved {
+                    format!("{NO_MONEY_MOVED}: {reason}")
+                } else {
+                    reason
+                }
+            });
             csv.row([
                 CsvField::uuid(row.id),
                 CsvField::uuid(row.title_id),
@@ -893,7 +906,7 @@ async fn settlements(
                 row.offset_id.map(CsvField::uuid).unwrap_or_default(),
                 row.card_id.map(CsvField::uuid).unwrap_or_default(),
                 row.other_account.map(CsvField::text).unwrap_or_default(),
-                row.reversal_reason.map(CsvField::text).unwrap_or_default(),
+                reversal_reason.map(CsvField::text).unwrap_or_default(),
                 row.adjustment_reason
                     .map(CsvField::text)
                     .unwrap_or_default(),
