@@ -7708,6 +7708,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/withholding-notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finance_withholding_notices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/withholding-taxes": {
         parameters: {
             query?: never;
@@ -16534,10 +16550,10 @@ export interface components {
             approval_required: boolean;
         };
         /**
-         * @description Whether the purchase has the producer's note, issued or to be issued; without it nothing is withheld
+         * @description Whether the purchase has the producer's note, issued or to be issued; without it nothing is withheld. `note_to_come` is only answered, never accepted, in this release
          * @enum {string}
          */
-        ProducerNoteData: "with_note" | "without_note";
+        ProducerNoteData: "with_note" | "note_to_come" | "without_note";
         ProducerWithholdingSettingBody: {
             /** Format: uuid */
             tax_id: string;
@@ -20139,7 +20155,7 @@ export interface components {
         /** @enum {string} */
         ScaleRemovalStatusData: "open" | "reverting" | "in_review" | "excluded" | "kept" | "returned";
         /** @enum {string} */
-        ScaleReviewReasonData: "auto_off" | "backlog" | "insufficient_stock" | "stock_rejected" | "linked" | "daily_cap" | "linked_after_reversal" | "producer_change" | "product_change" | "customer_change" | "direction_change" | "third_party_change" | "date_other_harvest" | "harvest_unknown";
+        ScaleReviewReasonData: "auto_off" | "backlog" | "insufficient_stock" | "stock_rejected" | "linked" | "daily_cap" | "linked_after_reversal" | "producer_change" | "product_change" | "customer_change" | "direction_change" | "third_party_change" | "date_other_harvest" | "harvest_unknown" | "month_closed";
         ScaleReviewSummaryBody: {
             data: components["schemas"]["ScaleReviewSummaryData"];
         };
@@ -24177,6 +24193,59 @@ export interface components {
             guide: number | null;
             /** Format: int64 */
             run: number;
+        };
+        WithholdingNoticeData: {
+            /** @description Null when a key or the system made the change */
+            changed_by_name: string | null;
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `tax_removed`, `rate_changed`, `month_moved`, `tax_stopped` or `producer_stopped`
+             * @example month_moved
+             */
+            kind: string;
+            /** @example 2026-10 */
+            month: string | null;
+            /** Format: date-time */
+            occurred_at: string;
+            /**
+             * @description `yyyy-MM`, only in `month_moved`
+             * @example 2026-09
+             */
+            previous_month: string | null;
+            /**
+             * @description Only in `rate_changed`
+             * @example 1.50
+             */
+            previous_rate: string | null;
+            /**
+             * Format: uuid
+             * @description Only in `producer_stopped`
+             */
+            producer_id: string | null;
+            /** @example João da Silva */
+            producer_name: string | null;
+            /**
+             * Format: uuid
+             * @description Only in `tax_removed` and `month_moved`
+             */
+            purchase_id: string | null;
+            /** @example 1.63 */
+            rate: string | null;
+            /**
+             * @description Personal field; null in `month_moved`
+             * @example Produtor isento por liminar
+             */
+            reason: string | null;
+            /**
+             * @description The tax, or the taxes separated by commas
+             * @example Funrural
+             */
+            tax_name: string;
+        };
+        WithholdingNoticesBody: {
+            /** @description Newest first */
+            data: components["schemas"]["WithholdingNoticeData"][];
         };
         WithholdingTaxBody: {
             data: components["schemas"]["WithholdingTaxData"];
@@ -81409,6 +81478,66 @@ export interface operations {
             };
             /** @description The contract is closed (`partner_contract_closed`): reopen it first */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    finance_withholding_notices: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The changes of the last 7 days in what is withheld, at most the 100 newest: for an owner, the taxes taken off a purchase, the rates changed, and the taxes and producers no longer withheld, by somebody else, and the withholdings a note moved to another month; for any other member, only these. Not paged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WithholdingNoticesBody"];
+                };
+            };
+            /** @description No active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `title:read`, an integration key, or the assistant (`forbidden`) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -818,3 +818,34 @@ async fn a_live_month_close_keeps_its_month_listed_when_the_account_that_set_it_
     assert_eq!(row(&rows, JULY).state, MonthState::Closed);
     assert!(rows.iter().any(|row| row.month == date(AUGUST)));
 }
+
+#[tokio::test]
+async fn a_note_canceled_after_the_close_marks_the_month_only_while_the_close_lives() {
+    let bench = Bench::new();
+    let owner = bench.owner();
+    bench.first_month_of(bench.account.id(), JULY);
+    let live = bench.month_closed(bench.company_id, JULY, false);
+    let reopened = bench.month_closed(bench.company_id, AUGUST, true);
+    let [july, august] = [&live, &reopened].map(|close| MonthMarkEntry {
+        month_close_id: close.id,
+        month: close.month,
+        invoice_id: Uuid::now_v7(),
+        invoice_number: Some(12),
+        occurred_at: Utc::now() + Duration::hours(1),
+    });
+    bench
+        .repository
+        .with(|state| state.marks = vec![july.clone(), august]);
+
+    let marked = bench.month(&owner, JULY).await.unwrap();
+    assert!(marked.changed_after_close);
+    assert_eq!(marked.marks, [july]);
+    assert_eq!(marked.history[0].kind, HistoryKind::ChangedAfterClose);
+    assert_eq!(marked.history[0].kind.as_str(), "changed_after_close");
+    assert_eq!(marked.history[0].invoice_number, Some(12));
+
+    let left = bench.month(&owner, AUGUST).await.unwrap();
+    assert!(!left.changed_after_close);
+    assert!(left.marks.is_empty());
+    assert_eq!(left.history[0].kind, HistoryKind::ChangedAfterClose);
+}

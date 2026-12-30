@@ -408,6 +408,7 @@ pub fn router(
             get(withholding::producer_get).patch(withholding::producer_update),
         )
         .route("/purchase-withholdings", get(withholding::purchase_list))
+        .route("/withholding-notices", get(withholding::notices))
         .route(
             "/purchase-withholdings/recompute-competence",
             post(withholding::recompute_competence),
@@ -1083,6 +1084,7 @@ pub struct StatementsApiDoc;
         withholding::list,
         withholding::get,
         withholding::update,
+        withholding::notices,
         withholding::remove,
         withholding::producer_get,
         withholding::producer_update,
@@ -1472,6 +1474,8 @@ pub struct StatementsApiDoc;
         withholding::WithholdingTaxData,
         withholding::WithholdingTaxBody,
         withholding::WithholdingTaxUpdateBody,
+        withholding::WithholdingNoticeData,
+        withholding::WithholdingNoticesBody,
         withholding::WithholdingTaxUpdateMeta,
         withholding::WithholdingTaxListBody,
         withholding::ProducerWithholdingTaxData,

@@ -85,6 +85,7 @@ A purchase may answer whether it has the producer's note, issued or to be issued
 
 - **`without_note`:** nothing is withheld, whatever the producer's setting or the tax's default: the payable is the gross and no month's payable changes, also when the request has no `withholding_tax_ids`. A tax named with it, or added later while the answer stands, is `invalid` on `withholding_tax_ids` ("Compra sem nota do produtor não tem imposto retido.").
 - **`with_note`:** the taxes are chosen as above, so a producer on payroll still has nothing withheld.
+- **`note_to_come`:** only read in this release, as `with_note`; sent in a request it is `invalid` on `producer_note`. The next release writes it.
 - **No answer (`null`):** as before the question existed. Purchases registered before it keep `null` and are never recalculated.
 - **Changing the answer** follows Changing them: while `Pending`, or once `Priced` while the payable has no settlement (`title_has_settlements`), even when the taxes stay the same. `without_note` takes every tax off; `with_note` over `without_note` takes the producer's taxes unless the request names them; any other answer keeps the ones the purchase has. An absent or `null` `producer_note` keeps the answer, also when the purchase is priced. Several installments still need `withholding_tax_ids` and new `installments`.
 - **A note that arrives later** changes neither the answer nor the taxes by itself: linking it only resolves the competence. After the producer was paid the gross the answer is refused as above; what to do then is not decided (question 5 to the user).
@@ -221,6 +222,10 @@ Each row: company, tax, competence, the installment's current date, the computed
 
 A tax `update` that changes the payee, the due day, or the due day adjustment publishes `WithholdingTaxPaymentChanged`, in the same transaction, so `notification` tells the company's owners by e-mail and by WhatsApp: changing who receives the tax is a fraud risk, as with a partner's payment account. The event carries who changed it (`changed_by`, `None` for an integration key), the tax's name, the old and the new payee with their names (`PartnerDirectory.names`, read before the transaction; `None` for a partner it no longer finds), the old and the new due day, and the old and the new due day adjustment (fields added, user 2026-11-27, DD-7; an event stored before them reads as unchanged adjustment); never a document. An update that changes only the name, the rate, `withheld_by_default`, or `active` publishes nothing.
 
+### The bell
+
+`finance.withholding_notices` keeps the notices of `tax_removed`, `rate_changed`, `month_moved`, `tax_stopped` and `producer_stopped`. This release only reads them (`GET /withholding-notices`: a signed-in member with `title:read`, no key and no assistant; the last 7 days, at most 100; only an owner sees the kinds other than `month_moved`, and not the ones he caused); the next release writes them.
+
 ## Usecases
 
 | Usecase | Who can | Rules |
@@ -271,5 +276,6 @@ A rate out of range or with more than 2 decimal places is `invalid` on `rate` ("
 | `finance.producer_withholdings` | the producers' settings; primary key `(company_id, producer_id, tax_id)` |
 | `finance.purchase_withholdings` | each purchase's withholdings; primary key `(purchase_id, tax_id)`; `amount` is the only nullable column |
 | `finance.monthly_withholdings` | the months; unique `(company_id, tax_id, month)` |
+| `finance.withholding_notices` | the bell; append only, erased with the company, not exported |
 
 The competence columns on `finance.purchases` and `finance.fiscal_notes.issued_on` are additive (ADR 0028, M-A to M-D); `NOT NULL` on `competence` and `competence_source` comes in the next release (M-E, after a check that no purchase lacks them; approved by the user on 2026-11-25, `backend/docs/production-data.md`). Release N is forward-fix only: a rollback after the first move is unsafe.

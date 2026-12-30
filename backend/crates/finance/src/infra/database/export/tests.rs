@@ -1949,7 +1949,10 @@ const STATEMENT_MATCHES_HEADER: &str = "Id da conciliação;Id do extrato;Id da 
 const ACCOUNT_CLOSES_HEADER: &str = "Id;Id da conta;Mês;Fechada por;Fechada em;Saldo do sistema;Saldo comparado;Origem do saldo comparado;Id do extrato;SHA-256 do extrato;Linhas conciliadas;Reaberta por;Reaberta em;Motivo da reabertura;Causa da reabertura";
 const MONTH_CLOSES_HEADER: &str = "Id;Mês;Fechado por;Fechado em;Causa do fechamento;Reaberto por;Reaberto em;Motivo da reabertura;Causa da reabertura";
 
-fn headers() -> [(&'static str, &'static str); 75] {
+const MONTH_MARKS_HEADER: &str =
+    "Id;Id do fechamento;Mês;Id da nota;Número da nota;Cancelada na SEFAZ em";
+
+fn headers() -> [(&'static str, &'static str); 76] {
     [
         ("financeiro/contas.csv", ACCOUNTS_HEADER),
         ("financeiro/cartoes.csv", CARDS_HEADER),
@@ -2140,6 +2143,10 @@ fn headers() -> [(&'static str, &'static str); 75] {
             ACCOUNT_CLOSES_HEADER,
         ),
         ("financeiro/fechamentos_dos_meses.csv", MONTH_CLOSES_HEADER),
+        (
+            "financeiro/alteracoes_apos_o_fechamento.csv",
+            MONTH_MARKS_HEADER,
+        ),
     ]
 }
 
