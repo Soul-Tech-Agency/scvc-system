@@ -636,6 +636,7 @@ pub struct FixationPool {
     slots: Vec<Slot>,
     released_by: Option<(Uuid, NaiveDate, ReversalCause)>,
     reversals: Changes,
+    due: Vec<PeriodTouch>,
 }
 
 impl FixationPool {
@@ -696,6 +697,7 @@ impl FixationPool {
                 .collect(),
             released_by: None,
             reversals: Changes::default(),
+            due: Vec::new(),
         })
     }
 
@@ -717,6 +719,7 @@ impl FixationPool {
             )],
             released_by: None,
             reversals: Changes::default(),
+            due: Vec::new(),
         }
     }
 
@@ -799,6 +802,8 @@ impl FixationPool {
             }
             if net > 0 {
                 for (due_on, value) in added.into_iter().filter(|(_, value)| *value > 0) {
+                    self.due
+                        .push(PeriodTouch::month(self.contract.company_id(), due_on));
                     match &mut slot.title {
                         Some(title) => {
                             title.grow_due(due_on, value, 0)?;
@@ -828,6 +833,12 @@ impl FixationPool {
             }
         }
         Ok(())
+    }
+
+    /// The months where [`finish`](Self::finish) made something due. What the receivables already
+    /// had isn't here: an older installment of a closed month never stops a new load.
+    pub fn due_months(&self) -> &[PeriodTouch] {
+        &self.due
     }
 
     pub fn title_of(&self, fixation_id: Uuid) -> Option<&Title> {

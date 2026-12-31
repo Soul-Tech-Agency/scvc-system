@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { FilterBar } from "@/components/shared/filter-bar";
 import type { FilterChip } from "@/components/shared/filter-chips";
@@ -12,13 +12,12 @@ import { HarvestSelect } from "@/components/shared/harvest-select";
 import { PartnerCombobox } from "@/components/shared/partner-combobox";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { ProductCombobox } from "@/components/shared/product-combobox";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams, type PaginationParams } from "@/lib/list-params";
 import { periodDateParams, periodLabel, todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
 import { GRAIN_CATEGORY } from "@/lib/product-categories";
+import { WAITING_LOADS_PERMISSIONS } from "@/lib/records/waiting-loads";
 
 import { contractQueryOptions } from "../api/contracts";
 import { ticketQueryOptions } from "../api/stock";
@@ -37,6 +36,7 @@ import {
   useMissingProduct,
 } from "../lib/missing-records";
 import { openPeriodControl } from "../lib/open-period";
+import { useCanAll } from "../lib/use-can-all";
 
 export const DEFAULT_COMMERCIAL_PERIOD = "30d";
 
@@ -57,6 +57,20 @@ const SHAREHOLDER_OPTIONS: readonly { value: ShareholderFilter; label: string }[
 
 const WORKLIST_STATUSES: readonly ListStatus[] = ["pending", "priced"];
 
+const OUTSIDE_CONTRACT = [
+  {
+    value: "escolher_contrato",
+    label: "Esperando você escolher o contrato",
+    chip: "Esperando escolha de contrato",
+  },
+  { value: "nao_alocado", label: "Todas com peso fora de contrato", chip: "Com saldo não alocado" },
+] as const;
+
+type OutsideContract = (typeof OUTSIDE_CONTRACT)[number]["value"];
+
+const WAITING_HELP =
+  '"Esperando você" são as cargas de cliente com contrato aberto, sem contrato e sem preço.';
+
 const filterParsers = {
   produtor: parseAsString,
   comprador: parseAsString,
@@ -67,6 +81,7 @@ const filterParsers = {
   ticket: parseAsString,
   movimento: parseAsString,
   socio: parseAsStringLiteral(SHAREHOLDER_FILTERS),
+  escolher_contrato: parseAsStringLiteral(["1"] as const),
   nao_alocado: parseAsStringLiteral(["1"] as const),
 };
 
@@ -91,7 +106,7 @@ type RecordConfig = {
   statuses: readonly { value: ListStatus; label: string }[];
   waiting?: ListStatus;
   shareholder: boolean;
-  unallocated?: boolean;
+  outsideContract?: boolean;
 };
 
 const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
@@ -114,7 +129,7 @@ const CONFIG: Readonly<Record<CommercialRecord, RecordConfig>> = {
     partnerAll: "Todos os compradores",
     chips: ["contrato", "ticket", "movimento"],
     shareholder: false,
-    unallocated: true,
+    outsideContract: true,
     waiting: "pending",
     statuses: [
       { value: "pending", label: "Pendentes" },
@@ -163,7 +178,7 @@ type FilterValues = {
   safra: string | null;
   situacao: ListStatus | null;
   socio: ShareholderFilter | null;
-  nao_alocado: "1" | null;
+  outside: OutsideContract | null;
 };
 
 export type CommercialListParams = {
@@ -180,6 +195,7 @@ export type CommercialListParams = {
   movement_id?: string;
   fee_exemption?: "shareholder";
   shareholder_with_fee?: boolean;
+  awaiting_contract?: boolean;
   unallocated?: boolean;
 };
 
@@ -190,6 +206,8 @@ export type CommercialFilters = {
   pagination: PaginationParams;
   status: ListStatus | null;
   shareholder: ShareholderFilter | null;
+  awaitsContract: boolean;
+  onlyAwaitsContract: boolean;
   isFiltered: boolean;
   clearAll: () => void;
   showPending: () => void;
@@ -213,16 +231,6 @@ function chipPatch(key: CommercialChip) {
   if (key === "contrato") return { contrato: null };
   if (key === "ticket") return { ticket: null };
   return { movimento: null };
-}
-
-function UnallocatedCheckbox({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
-  const id = useId();
-  return (
-    <div className="flex min-h-11 items-center gap-2 md:min-h-9">
-      <Checkbox id={id} checked={checked} onCheckedChange={(next) => onChange(next === true)} />
-      <Label htmlFor={id}>Só com peso fora de contrato</Label>
-    </div>
-  );
 }
 
 export function useTicketLinks(): boolean {
@@ -254,7 +262,10 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   const fromRecord = (contract !== null || ticket !== null || movement !== null) && rawPeriod.periodo === null;
   const periodValue: PeriodValue = fromRecord ? { preset: "todos", from: null, to: null } : period.value;
   const socio = config.shareholder ? filters.socio : null;
-  const naoAlocado = config.unallocated ? filters.nao_alocado : null;
+  const choosesContract = useCanAll(...WAITING_LOADS_PERMISSIONS);
+  const outsideOptions = OUTSIDE_CONTRACT.filter(({ value }) => value !== "escolher_contrato" || choosesContract);
+  const outside = config.outsideContract ? outsideOptions.find(({ value }) => filters[value] !== null) : undefined;
+  const awaitsContract = outside?.value === "escolher_contrato";
   const worklist = socio === "com-taxa";
   const situacaoDropped =
     worklist && filters.situacao !== null && !WORKLIST_STATUSES.includes(filters.situacao);
@@ -265,7 +276,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
       (!PARTNER_KEYS.includes(key) || key === config.partnerKey) &&
       (!isChip(key) || config.chips.includes(key)) &&
       (key !== "socio" || config.shareholder) &&
-      (key !== "nao_alocado" || config.unallocated === true) &&
+      (!OUTSIDE_CONTRACT.some(({ value }) => value === key) || key === outside?.value) &&
       (key !== "situacao" || situacao !== null),
   );
   const periodChanged = periodValue.preset !== DEFAULT_COMMERCIAL_PERIOD;
@@ -280,7 +291,8 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     ...(situacao ? { status: situacao } : {}),
     ...(socio === "sem-taxa" ? { fee_exemption: "shareholder" as const } : {}),
     ...(worklist ? { shareholder_with_fee: true } : {}),
-    ...(naoAlocado ? { unallocated: true } : {}),
+    ...(awaitsContract ? { awaiting_contract: true } : {}),
+    ...(outside?.value === "nao_alocado" ? { unallocated: true } : {}),
     ...(contract ? { contract_id: contract } : {}),
     ...(ticket ? { ticket_id: ticket } : {}),
     ...(movement ? { movement_id: movement } : {}),
@@ -311,13 +323,15 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     safra: filters.safra,
     situacao,
     socio,
-    nao_alocado: naoAlocado,
+    outside: outside?.value ?? null,
   };
 
-  const apply = ({ period: nextPeriod, partner: nextPartner, ...rest }: FilterValues) => {
+  const apply = ({ period: nextPeriod, partner: nextPartner, outside: nextOutside, ...rest }: FilterValues) => {
     const toWorklist = rest.socio === "com-taxa" && socio !== "com-taxa";
     const toWaiting =
-      rest.situacao === config.waiting && situacao !== config.waiting && nextPeriod === periodValue;
+      nextPeriod === periodValue &&
+      ((rest.situacao === config.waiting && situacao !== config.waiting) ||
+        (nextOutside === "escolher_contrato" && !awaitsContract));
     const nextSituacao =
       rest.socio === "com-taxa" && rest.situacao !== null && !WORKLIST_STATUSES.includes(rest.situacao)
         ? null
@@ -325,6 +339,8 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     setFilters({
       ...rest,
       situacao: nextSituacao,
+      escolher_contrato: nextOutside === "escolher_contrato" ? "1" : null,
+      nao_alocado: nextOutside === "nao_alocado" ? "1" : null,
       ...(config.partnerKey ? partnerPatch(config.partnerKey, nextPartner) : {}),
     });
     if (toWorklist || toWaiting) period.setValue({ preset: "todos", from: null, to: null });
@@ -336,7 +352,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
   const harvestChipName = useHarvestChipName(harvestId);
 
   const otherCount = known.filter((key) => key !== "situacao" && key !== "socio" && !isChip(key)).length;
-  const moreActiveCount = (filters.produto ? 1 : 0) + (harvestId ? 1 : 0) + (naoAlocado ? 1 : 0);
+  const moreActiveCount = (filters.produto ? 1 : 0) + (harvestId ? 1 : 0) + (outside ? 1 : 0);
   const statusLabel = config.statuses.find((status) => status.value === situacao)?.label ?? null;
   const shareholderLabel = SHAREHOLDER_OPTIONS.find((option) => option.value === socio)?.label ?? null;
 
@@ -381,11 +397,11 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     harvestChipName,
     { safra: harvest.clearedParam },
   );
-  if (naoAlocado) {
+  if (outside) {
     filterChips.push({
-      key: "nao_alocado",
-      label: "Com saldo não alocado",
-      onRemove: () => apply({ ...values, nao_alocado: null }),
+      key: outside.value,
+      label: outside.chip,
+      onRemove: () => apply({ ...values, outside: null }),
     });
   }
 
@@ -493,11 +509,17 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
                 onChange={(next) => change({ safra: harvest.toParam(next) })}
               />
             </FilterField>
-            {config.unallocated ? (
-              <FilterField kind="switch">
-                <UnallocatedCheckbox
-                  checked={draft.nao_alocado === "1"}
-                  onChange={(checked) => change({ nao_alocado: checked ? "1" : null })}
+            {config.outsideContract ? (
+              <FilterField kind="select" className="sm:col-span-2">
+                <FilterSelect
+                  label="Peso fora de contrato"
+                  allLabel="Todas as vendas"
+                  options={outsideOptions}
+                  description={choosesContract ? WAITING_HELP : undefined}
+                  value={draft.outside}
+                  onChange={(next) =>
+                    change({ outside: outsideOptions.find(({ value }) => value === next)?.value ?? null })
+                  }
                 />
               </FilterField>
             ) : null}
@@ -505,7 +527,7 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
         )}
         moreActiveCount={moreActiveCount}
         chips={[...linkChips(labels), ...filterChips]}
-        filterCount={4 + (config.partnerKey ? 1 : 0) + (config.shareholder || config.unallocated ? 1 : 0)}
+        filterCount={4 + (config.partnerKey ? 1 : 0) + (config.shareholder || config.outsideContract ? 1 : 0)}
         activeCount={otherCount + (situacao ? 1 : 0) + (socio ? 1 : 0) + (periodChanged ? 1 : 0)}
         isFiltered={isFiltered}
         onClear={clearAll}
@@ -518,6 +540,8 @@ export function useCommercialFilters(record: CommercialRecord): CommercialFilter
     pagination,
     status: situacao,
     shareholder: socio,
+    awaitsContract,
+    onlyAwaitsContract: awaitsContract && known.length === 1 && periodValue.preset === "todos",
     isFiltered,
     clearAll,
     showPending,

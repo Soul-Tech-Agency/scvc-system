@@ -58,7 +58,7 @@ function texts(mode: AccessMode, name: string) {
 }
 
 export function whatsAppHref(phone: string, name: string, company: string, address: string): string {
-  const text = `Olá, ${firstName(name)}! Para usar o ponto da ${company} no celular, abra ${address}, toque em «Criar conta» e use este celular. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim.`;
+  const text = `Olá, ${firstName(name)}! Para usar o ponto da ${company} no celular, abra ${address}, toque em “Criar conta” e use este celular. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim.`;
   return whatsAppLink(phone, text);
 }
 

@@ -37,7 +37,7 @@ import {
   useDiscardBatch,
   useDiscardFile,
 } from "./import-queries";
-import { ImportResult } from "./import-result";
+import { ImportResult, plural } from "./import-result";
 import { IMPORT_TEXTS, discardBatchText, importButtonLabel, removeFileText } from "./import-texts";
 import { PdfFieldsDialog, type PdfDialogMode } from "./pdf-fields-dialog";
 import { usePolite } from "./polite";
@@ -269,7 +269,9 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           setSummary(result);
           const imported = result.filter((row) => ["imported", "restored", "upgraded"].includes(row.status)).length;
           const refused = result.filter((row) => row.status === "refused").length;
-          polite.announce(`Importação concluída: ${imported} importadas, ${refused} recusadas.`);
+          polite.announce(
+            `Importação concluída: ${plural(imported, "importada", "importadas")}, ${plural(refused, "recusada", "recusadas")}.`,
+          );
         },
         onError: (error) => {
           setConfirmOpen(false);
@@ -531,7 +533,9 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           <Alert variant="warning">
             <TriangleAlert aria-hidden="true" />
             <AlertDescription>
-              <p>{`Só cabem ${MAX_BATCH_FILES} arquivos em um lote. ${snapshot.leftOut.length} ficaram de fora: envie em outro lote.`}</p>
+              <p>
+                {`Só cabem ${MAX_BATCH_FILES} arquivos em um lote. ${plural(snapshot.leftOut.length, "ficou", "ficaram")} de fora: envie em outro lote.`}
+              </p>
               <details>
                 <summary>Ver os nomes</summary>
                 <ul className="list-disc pl-5">
@@ -558,8 +562,8 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           <div className="flex flex-col gap-1">
             <Progress value={total === 0 ? 0 : Math.round((analysed / total) * 100)} aria-label="Progresso da análise" />
             <p className="text-sm">
-              {`${analysed} de ${total} arquivos analisados`}
-              {snapshot.running ? ` · Enviando ${snapshot.items.length} arquivos…` : ""}
+              {`${analysed} de ${plural(total, "arquivo analisado", "arquivos analisados")}`}
+              {snapshot.running ? ` · Enviando ${plural(snapshot.items.length, "arquivo", "arquivos")}…` : ""}
             </p>
           </div>
         ) : null}

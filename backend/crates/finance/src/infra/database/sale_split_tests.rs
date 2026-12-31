@@ -119,18 +119,27 @@ impl Pg {
     }
 
     async fn sale_at(&self, quantity: i64, occurred_at: DateTime<Utc>) -> Sale {
-        let sale = Sale::new(SaleDraft {
+        self.sale_with(|_, draft| {
+            draft.quantity = quantity;
+            draft.occurred_at = occurred_at;
+        })
+        .await
+    }
+
+    async fn sale_with(&self, change: impl FnOnce(&Kit, &mut SaleDraft)) -> Sale {
+        let mut draft = SaleDraft {
             company_id: self.kit.company_id,
             movement_id: Uuid::now_v7(),
             movement_kind: MovementKind::Exit,
             ticket_id: None,
             buyer_id: Some(self.kit.buyer),
             product_id: self.kit.soybean.id,
-            quantity,
-            occurred_at,
+            quantity: sacks(100),
+            occurred_at: moment("2026-03-20T15:00:00Z"),
             harvest_id: Some(self.kit.harvest.id),
-        })
-        .unwrap();
+        };
+        change(&self.kit, &mut draft);
+        let sale = Sale::new(draft).unwrap();
         self.save(sale.id(), |changes| {
             changes.sales.push(Stored::New(sale.clone()))
         })
@@ -254,22 +263,47 @@ impl Pg {
     }
 
     async fn listed(&self, unallocated: bool) -> Vec<Uuid> {
-        self.repositories
-            .sales
-            .list(
-                self.kit.company_id,
-                &SaleFilter {
-                    unallocated: Some(unallocated),
-                    ..SaleFilter::default()
-                },
-                &PageRequest::new(None, Some(100)).unwrap(),
-            )
+        self.filtered(&SaleFilter {
+            unallocated: Some(unallocated),
+            ..SaleFilter::default()
+        })
+        .await
+    }
+
+    async fn filtered(&self, filter: &SaleFilter) -> Vec<Uuid> {
+        let page = PageRequest::new(None, Some(100)).unwrap();
+        let sales = &self.repositories.sales;
+        let found = sales
+            .list(self.kit.company_id, filter, &page)
             .await
-            .unwrap()
-            .items
-            .iter()
-            .map(Sale::id)
-            .collect()
+            .unwrap();
+        assert_eq!(found.total, found.items.len() as i64);
+        found.items.iter().map(Sale::id).collect()
+    }
+
+    async fn awaiting_contract(&self, awaiting: bool) -> Vec<Uuid> {
+        self.filtered(&SaleFilter {
+            awaiting_contract: Some(awaiting),
+            ..SaleFilter::default()
+        })
+        .await
+    }
+
+    async fn agreed(&self, change: impl FnOnce(&Kit, &mut Contract)) -> Contract {
+        let mut contract = self.kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::Fixed(12_000),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        change(&self.kit, &mut contract);
+        self.save(contract.id(), |changes| {
+            changes.contracts.push(Stored::New(contract.clone()))
+        })
+        .await;
+        contract
     }
 }
 
@@ -444,6 +478,64 @@ async fn the_unallocated_filter_runs_in_sql_and_leaves_canceled_and_producer_sal
     let mut expected = vec![whole.id(), canceled.id(), transfer.id()];
     expected.sort();
     assert_eq!(others, expected);
+}
+
+/// #159: what the bell counts.
+#[sqlx::test(migrations = false)]
+async fn a_load_waits_for_a_person_while_its_buyer_has_an_open_contract_of_its_grain(pool: PgPool) {
+    let pg = Pg::new(&pool).await;
+    let load = pg.sale(sacks(100)).await;
+    let shared = pg
+        .sale_with(|kit, draft| draft.buyer_id = Some(kit.supplier))
+        .await;
+    pg.agreed(|kit, contract| contract.set_harvest(kit.old_harvest.id))
+        .await;
+    pg.agreed(|_, contract| contract.close()).await;
+    pg.agreed(|_, contract| contract.remove()).await;
+    let elsewhere = pg.agreed(|_, _| ()).await;
+    sqlx::query("UPDATE finance.contracts SET company_id = gen_random_uuid() WHERE id = $1")
+        .bind(elsewhere.id())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(pg.awaiting_contract(true).await.is_empty());
+
+    let mut by_value = pg
+        .agreed(|_, contract| *contract = contract.clone().by_value(10_000_000))
+        .await;
+    assert_eq!(pg.awaiting_contract(true).await, [load.id()]);
+    by_value.close();
+    pg.save(by_value.id(), |changes| {
+        changes.contracts.push(Stored::Changed(by_value.clone()))
+    })
+    .await;
+    assert!(pg.awaiting_contract(true).await.is_empty());
+
+    let contract = pg
+        .agreed(|kit, contract| contract.set_additional_buyers(vec![kit.supplier]).unwrap())
+        .await;
+    let waiting = [shared.id(), load.id()];
+    assert_eq!(pg.awaiting_contract(true).await, waiting);
+
+    let part = pg.sale(sacks(100)).await;
+    pg.split(&part, &[(&contract, sacks(40))]).await;
+    let priced = pg.sale(sacks(100)).await;
+    pg.try_split(&priced, &[], Some(12_000)).await.unwrap();
+    let mut undone = pg.sale(sacks(100)).await;
+    undone.cancel().unwrap();
+    pg.save(undone.id(), |changes| {
+        changes.sales.push(Stored::Changed(undone.clone()))
+    })
+    .await;
+    pg.sale_with(|_, draft| draft.movement_kind = MovementKind::Transfer)
+        .await;
+    pg.sale_with(|_, draft| draft.buyer_id = None).await;
+    pg.sale_with(|_, draft| draft.harvest_id = None).await;
+    pg.sale_with(|kit, draft| draft.product_id = kit.corn.id)
+        .await;
+
+    assert_eq!(pg.awaiting_contract(true).await, waiting);
+    assert_eq!(pg.awaiting_contract(false).await.len(), 7);
 }
 
 async fn pay(pg: &Pg, title: &Title, amounts: &[i64]) -> Vec<Settlement> {

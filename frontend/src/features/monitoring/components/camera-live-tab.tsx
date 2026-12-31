@@ -17,7 +17,7 @@ import { RotateKeyFlow } from "./rotate-key-dialog";
 
 export const LIVE_TAB_TEXTS = {
   noWatch: "Você pode ver o status desta câmera, mas não pode assistir.",
-  askOwner: "Peça a um dono da companhia para liberar «Assistir às câmeras ao vivo».",
+  askOwner: "Peça a um dono da companhia para liberar “Assistir às câmeras ao vivo”.",
   details: "Transmissão",
   status: "Status",
   codec: "Codec que chega",

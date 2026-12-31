@@ -2,6 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient }
 
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKey } from "@/lib/api/register-key";
+import { refreshWaitingLoads } from "@/lib/records/waiting-loads";
 
 import type { DuplicateCheck, DuplicateCheckBody, ManualTicketBody } from "../lib/manual-ticket";
 import { manualTicketKeys, scaleReviewKeys, ticketKeys } from "./keys";
@@ -47,6 +48,7 @@ export function useDuplicateCheck(body: DuplicateCheckBody | null) {
 }
 
 function refreshAfterRegister(queryClient: QueryClient) {
+  refreshWaitingLoads(queryClient);
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),
     queryClient.invalidateQueries({ queryKey: ticketKeys.counts() }),

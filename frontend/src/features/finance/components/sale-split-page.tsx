@@ -39,6 +39,7 @@ import { usePageError } from "@/lib/page-hold";
 import { harvestText } from "@/lib/records/harvests";
 import { useMediaQuery } from "@/lib/use-media-query";
 
+import { useContractCandidates } from "../api/contracts";
 import { saleKeys } from "../api/keys";
 import {
   saleQueryOptions,
@@ -119,6 +120,9 @@ export const SALE_SPLIT_TEXTS = {
     "Esta venda já tem nota fiscal. A divisão só muda como correção, com o motivo, e sem mudar o valor total nem as parcelas da nota.",
   reason: "Motivo da correção",
   reasonHelp: "Fica no histórico da venda, com a divisão de antes e a de depois.",
+  byHand: "A divisão entre contratos é feita por você. Confira as quantidades.",
+  byValue:
+    'O comprador tem contrato por valor aberto. Ele só recebe a carga inteira, por isso não aparece aqui: para usar, abra a venda e clique em "Definir comprador e preço".',
   suggested:
     "Esta divisão é uma sugestão: preenche os contratos na ordem da entrega, até o que falta em cada um. Confira e mude o que for preciso antes de salvar.",
   remainder: "A parte sem contrato",
@@ -429,6 +433,11 @@ function SplitEditor({
       ? SALE_SPLIT_TEXTS.dueUnread
       : standardDue.sentence;
   const hasLocked = hasSettledPart(sale);
+  const openContracts = useContractCandidates(
+    { kind: "sale", partnerId: sale.buyer_id, productId: sale.product_id, harvestId: sale.harvest_id },
+    { enabled: sale.status === "pending" && sale.allocations.length === 0 },
+  );
+  const hasByValue = openContracts.data?.data.some((contract) => contract.quantity === null) === true;
   const backToLine = useRef<number | null>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const confirmation = useConfirmInForm({
@@ -614,7 +623,7 @@ function SplitEditor({
               selectedLabel={row.name}
               placeholder="Escolha o contrato"
               searchLabel={CONTRACT_SEARCH}
-              emptyText={`Nenhum contrato de venda aberto de ${buyerName(sale)} para a ${harvestText(sale.harvest_name ?? "Safra removida")}.`}
+              emptyText={`Nenhum contrato de venda ${hasByValue ? "por quantidade " : ""}aberto de ${buyerName(sale)} para a ${harvestText(sale.harvest_name ?? "Safra removida")}.`}
               emptyAction={
                 canCreate ? (
                   <TextLink
@@ -778,8 +787,10 @@ function SplitEditor({
         <p className="font-medium tabular-nums">{`Peso do ticket ${kgAndSacks(sale.quantity)}`}</p>
         <InfoNotice
           messages={[
+            SALE_SPLIT_TEXTS.byHand,
             ...(hasLocked ? [advice(SALE_SPLIT_TEXTS.settled)] : []),
             ...(start.suggested ? [SALE_SPLIT_TEXTS.suggested] : []),
+            ...(hasByValue ? [SALE_SPLIT_TEXTS.byValue] : []),
           ]}
         />
         <div className="flex flex-col gap-3">

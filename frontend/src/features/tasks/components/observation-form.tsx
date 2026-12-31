@@ -6,12 +6,14 @@ import { Check, CheckCheck, CheckCircle2, ChevronRight, CircleAlert, OctagonAler
 import { useRouter } from "next/navigation";
 import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Controller, useForm, useWatch, type UseFormReturn } from "react-hook-form";
+import { Controller, useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { DateInput } from "@/components/shared/date-input";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
+import { DISCARD_CHANGES } from "@/components/shared/form-actions";
 import { FieldErrorMessage, FormField } from "@/components/shared/form-field";
 import { LabeledValue, LabeledValueList } from "@/components/shared/labeled-value";
 import { NotFoundState } from "@/components/shared/not-found-state";
@@ -40,8 +42,10 @@ import type { ApiErrorOptions } from "@/lib/form-errors";
 import { formatCalendarDate } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
+import { UPLOAD_TEXTS } from "@/lib/upload-texts";
 import { plainView } from "@/lib/upload-view";
 import { useFormRouter } from "@/lib/use-form-router";
+import { LEAVE_WHILE_SAVING, useLeaveGuard } from "@/lib/use-leave-guard";
 import { useRegisterOutcome } from "@/lib/use-register-outcome";
 import { cn } from "@/lib/utils";
 import { isCalendarDate } from "@/lib/validators";
@@ -638,6 +642,41 @@ function NewObservation() {
   return <NewObservationForm parent={parent} sectorPreset={url.setor} situationPreset={url.situacao} />;
 }
 
+const LEAVE_UNSAVED = {
+  title: "Sair sem registrar a observação?",
+  files: "As fotos e os vídeos que você escolheu serão perdidos.",
+  textAndFiles: "O que você digitou e as fotos e os vídeos que você escolheu serão perdidos.",
+};
+
+function LeaveQuestion({ form, hasDraft, isSaving }: { form: Form; hasDraft: boolean; isSaving: boolean }) {
+  const { isDirty } = useFormState({ control: form.control });
+  const files = useWatch({ control: form.control, name: "files" });
+  const losesText = isDirty && !hasDraft;
+  const losesFiles = files.some(({ view }) => view.status !== "refused");
+  const guard = useLeaveGuard(losesText || losesFiles);
+  const filesLost = losesText ? LEAVE_UNSAVED.textAndFiles : LEAVE_UNSAVED.files;
+  const question = isSaving
+    ? LEAVE_WHILE_SAVING
+    : {
+        title: LEAVE_UNSAVED.title,
+        description: losesFiles ? filesLost : DISCARD_CHANGES.description,
+        confirm: UPLOAD_TEXTS.leave,
+        cancel: DISCARD_CHANGES.cancel,
+      };
+
+  return (
+    <ConfirmDialog
+      open={guard.asking}
+      onOpenChange={(open) => (open ? undefined : guard.stay())}
+      title={question.title}
+      description={question.description}
+      confirmLabel={question.confirm}
+      cancelLabel={question.cancel}
+      onConfirm={guard.leave}
+    />
+  );
+}
+
 function NewObservationForm({
   parent,
   sectorPreset,
@@ -667,6 +706,7 @@ function NewObservationForm({
   const sectors = useSectors();
   const sectorRequired = parent?.sectorRequired ?? true;
   const cancelPath = parent?.href ?? OBSERVATIONS_PATH;
+  const hasPreset = sectorPreset !== null || parent !== null || situationPreset !== null;
   const form = useForm<ObservationFormInput>({
     resolver: zodResolver(observationSchema({ today, sectorRequired })),
     mode: "onTouched",
@@ -868,9 +908,10 @@ function NewObservationForm({
         onSubmit={onSubmit}
         onCancel={() => router.push(cancelPath)}
         apiErrors={API_ERRORS}
-        hasPreset={sectorPreset !== null || parent !== null || situationPreset !== null}
+        hasPreset={hasPreset}
         filledByForm={["action.responsibles", "action.priority"]}
       />
+      {register.isSuccess ? null : <LeaveQuestion form={form} hasDraft={!hasPreset} isSaving={register.isPending} />}
     </div>
   );
 }

@@ -23,6 +23,6 @@ export function isSamePhone(one: string | null, other: string | null): boolean {
 export function invitationHref(phone: string, name: string, company: string, address: string): string {
   return whatsAppLink(
     phone,
-    `Olá, ${firstName(name)}! Para bater o ponto da ${company} no celular, abra ${address}, toque em «Criar conta» e use este número. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim. Quando terminar, me avise.`,
+    `Olá, ${firstName(name)}! Para bater o ponto da ${company} no celular, abra ${address}, toque em “Criar conta” e use este número. O código chega por WhatsApp. Não passe o código a ninguém, nem a mim. Quando terminar, me avise.`,
   );
 }

@@ -43,8 +43,8 @@ describe("audit labels", () => {
     expect(actionLabel("inventory.movement.register")).toBe("Registro de movimento");
     expect(actionLabel("party.company.purge")).toBe("Apagamento da companhia");
     expect(actionLabel("weighing.ticket.update")).toBe("Correção de ticket");
-    expect(actionLabel("weighing.ticket.do_not_post")).toBe("Marcado «Não lançar»");
-    expect(actionLabel("weighing.ticket.do_not_post_undone")).toBe("«Não lançar» desfeito");
+    expect(actionLabel("weighing.ticket.do_not_post")).toBe("Marcado “Não lançar”");
+    expect(actionLabel("weighing.ticket.do_not_post_undone")).toBe("“Não lançar” desfeito");
     expect(actionLabel("weighing.ticket.do_not_post_moved")).toBe("Saída passou para outro ticket");
     expect(actionLabel("weighing.ticket.single_discount_approved")).toBe("Desconto conferido");
     expect(actionLabel("weighing.ticket.possible_duplicate")).toBe("Esperando conferência de duplicado");

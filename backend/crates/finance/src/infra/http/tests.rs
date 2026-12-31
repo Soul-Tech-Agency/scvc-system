@@ -11908,6 +11908,47 @@ async fn a_settled_share_refuses_the_move_with_its_title_contract_and_line_and_t
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_loads_waiting_for_a_contract_are_counted_for_who_can_choose_it(pool: PgPool) {
+    let api = api(&pool).await;
+    for _ in 0..2 {
+        let exit = api.exit_to(Some(api.buyer), 300);
+        api.sale_of(&exit).await;
+    }
+    let uri = "/sales?awaiting_contract=true&per_page=1";
+    assert_eq!(api.ok(Method::GET, uri, None).await["meta"]["total"], 0);
+    api.contract(
+        "sale",
+        1_000,
+        json!({ "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "on_delivery" }),
+    )
+    .await;
+
+    let read = api.ok(Method::GET, uri, None).await;
+    assert_eq!(read["meta"]["total"], 2);
+    assert_eq!(read["data"].as_array().unwrap().len(), 1);
+    let chooser = ["sale:read", "sale:update", "contract:read"];
+    let (status, body) = api.call(Some(&chooser), Method::GET, uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for missing in 0..chooser.len() {
+        let mut granted = chooser.to_vec();
+        granted.remove(missing);
+        let (status, body) = api.call(Some(&granted), Method::GET, uri, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    }
+    let (status, body) = api
+        .owner(Method::GET, "/sales?awaiting_contract=maybe", None)
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        (&body["error"]["field"], &body["error"]["message"]),
+        (
+            &json!("awaiting_contract"),
+            &json!("Filtro de espera de contrato inválido: use true ou false.")
+        )
+    );
+}
+
+#[sqlx::test(migrations = false)]
 async fn reversing_a_split_ticket_reverses_every_receivable_and_leaves_the_unallocated_list(
     pool: PgPool,
 ) {

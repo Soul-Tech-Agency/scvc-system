@@ -42,6 +42,7 @@ const noticeLists: Handlers = {
   "GET /movements/at-grain-merchants": () => notFound,
   "GET /movements/changes": () => notFound,
   "GET /payment-account-changes": () => notFound,
+  "GET /sales?awaiting_contract": () => notFound,
   "GET /time-sheets/notices": () => notFound,
 };
 
@@ -64,7 +65,8 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
       await route.fulfill({ status: 204, headers: cors });
       return;
     }
-    const path = new URL(request.url()).pathname;
+    const { pathname, searchParams } = new URL(request.url());
+    const path = searchParams.has("awaiting_contract") ? `${pathname}?awaiting_contract` : pathname;
     calls.push(`${request.method()} ${path}`);
     let reply = notFound;
     const answers = { ...noticeLists, ...noDefaultTerm, ...payablesFrom(handlers["GET /titles"]), ...handlers };

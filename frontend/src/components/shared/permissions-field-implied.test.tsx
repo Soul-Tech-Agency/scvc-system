@@ -60,7 +60,7 @@ describe("PermissionsField with implied permissions", () => {
     expect(watch()).toHaveAccessibleDescription(/Com Assistir marcado, Ver em Câmeras fica marcado e não pode ser desmarcado\./);
 
     await user.hover(viewCameras());
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Incluído em «Assistir às câmeras ao vivo».");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Incluído em “Assistir às câmeras ao vivo”.");
 
     await user.click(viewCameras());
     expect(onChange).toHaveBeenLastCalledWith(["camera:watch"]);

@@ -489,6 +489,8 @@ pub struct SaleListQuery {
     movement_id: Option<Uuid>,
     #[param(value_type = Option<bool>, example = true)]
     unallocated: Option<String>,
+    #[param(value_type = Option<bool>, example = true)]
+    awaiting_contract: Option<String>,
     /// `exit` (a sale from the company's stock) or `transfer` (a sale to a producer,
     /// "Vendas a produtores")
     #[param(example = "transfer")]
@@ -503,11 +505,11 @@ pub struct SaleListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(SaleListQuery),
     responses(
-        (status = 200, description = "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled, other than sales to producers, with a quantity no contract takes (`unallocated_quantity` above 0, \"Com saldo não alocado\"), `unallocated=false` the others, before the page is cut; `movement_kind` is `exit` (sales from the company's stock) or `transfer` (sales to producers, \"Vendas a produtores\"), also before the page. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get`", body = SaleListBody),
+        (status = 200, description = "The company's sales (they follow the stock's exits from the company's own stock and its sale transfers), latest first (`sold_on`, `created_at`, then `id`); `from` and `to` are dates on `sold_on`; `contract_id` keeps the sales with an active allocation to that contract; `unallocated=true` keeps the sales not canceled, other than sales to producers, with a quantity no contract takes (`unallocated_quantity` above 0, \"Com saldo não alocado\"), `unallocated=false` the others, before the page is cut; `awaiting_contract=true` keeps the loads a person must put in a contract (from the company's stock, without a price and in no contract, whose buyer has an open sale contract of their product and harvest), `awaiting_contract=false` the others, also before the page, and `meta.total` counts them; `movement_kind` is `exit` (sales from the company's stock) or `transfer` (sales to producers, \"Vendas a produtores\"), also before the page. Each one carries its `allocations` and `unallocated_quantity`, as in `finance_sale_get`", body = SaleListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `sale:read` (`forbidden`)", body = ErrorBody),
-        (status = 422, description = "Invalid page, status, period, `unallocated`, or `movement_kind` (`invalid`, with `field`)", body = ErrorBody),
+        (status = 403, description = "Missing `sale:read`, or, with `awaiting_contract`, `sale:update` or `contract:read` (`forbidden`)", body = ErrorBody),
+        (status = 422, description = "Invalid page, status, period, `unallocated`, `awaiting_contract`, or `movement_kind` (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -533,6 +535,7 @@ pub async fn list(
                 movement_id: query.movement_id,
                 unallocated: query.unallocated,
                 movement_kind: query.movement_kind,
+                awaiting_contract: query.awaiting_contract,
             },
         )
         .await?;

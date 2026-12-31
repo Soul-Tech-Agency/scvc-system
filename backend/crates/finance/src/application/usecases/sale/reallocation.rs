@@ -506,6 +506,7 @@ pub async fn reallocate(
             .await);
         }
         pool.finish()?;
+        due.extend_from_slice(pool.due_months());
     }
 
     let earned: Vec<(Contract, Delivery)> = diff

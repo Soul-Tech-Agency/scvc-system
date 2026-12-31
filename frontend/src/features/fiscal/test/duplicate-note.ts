@@ -5,7 +5,7 @@ export const SERVER_CONFLICT_MESSAGE =
 
 export const ANY_OPERATION = "a uma compra, venda ou frete";
 
-export const ALREADY_IN_SYSTEM = `Esta nota já está no sistema. Abra a nota na lista e use «Editar» para ligar ${ANY_OPERATION}.`;
+export const ALREADY_IN_SYSTEM = `Esta nota já está no sistema. Abra a nota na lista e use “Editar” para ligar ${ANY_OPERATION}.`;
 
 export const ASK_WHO_EDITS = `Esta nota já está no sistema. Peça a quem pode editar notas para ligar ${ANY_OPERATION}.`;
 

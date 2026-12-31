@@ -19,6 +19,7 @@ const EVERY_FIVE_MINUTES = [
   "/period-closes/changed",
   "/period-closes/reopened",
   "/purchase-requests",
+  "/sales",
   "/stock-balances",
   "/time-sheets/notices",
   "/withholding-notices",

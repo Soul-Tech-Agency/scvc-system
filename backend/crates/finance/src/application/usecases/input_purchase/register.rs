@@ -353,6 +353,9 @@ impl RegisterInputPurchaseUseCase {
                     }))
                     .subject_ids([freight.carrier_id()]),
             );
+            changes
+                .periods
+                .extend(payable.iter().flat_map(period_lock::due_months));
             changes.titles.extend(payable.map(Stored::New));
             changes.freights.push(Stored::New(freight));
         }
@@ -361,6 +364,7 @@ impl RegisterInputPurchaseUseCase {
             actor.company_id(),
             purchase.purchased_on(),
         ));
+        changes.periods.extend(period_lock::due_months(&title));
         changes.titles.push(Stored::New(title));
         period_lock::commit(&self.repositories, changes)
             .await
@@ -789,5 +793,36 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(kit.store.commits(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_input_purchase_or_its_freight_due_in_a_closed_month_is_refused() {
+        let kit = Kit::new();
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+        let usecase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let due = |day: &str, carrier_id: Option<Uuid>| RegisterInputPurchaseRequest {
+            installments: Some(vec![InstallmentInput {
+                due_on: date(day),
+                amount: 1_200_000,
+            }]),
+            freight: carrier_id.and_then(|id| freight(Some(id))),
+            ..request(&kit)
+        };
+
+        for request in [
+            due("2026-04-10", None),
+            due("2026-05-10", Some(kit.carrier)),
+        ] {
+            assert!(matches!(
+                usecase.handle(&kit.owner(), request).await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+            ));
+        }
+        assert_eq!(kit.store.commits(), 0);
+        usecase
+            .handle(&kit.owner(), due("2026-05-10", None))
+            .await
+            .unwrap();
     }
 }

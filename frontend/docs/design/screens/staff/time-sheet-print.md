@@ -17,7 +17,7 @@ It is an **internal control**, not a REP-P: nothing on the page, in its title, o
 | Funcionários / José da Silva / Ponto / Folha                                 |
 |                                                                              |
 | Folha de ponto de outubro de 2026               [ Imprimir ] [ Voltar ao ponto ] |
-| Na janela de impressão, escolha papel A4 e desmarque «Cabeçalhos e rodapés». |
+| Na janela de impressão, escolha papel A4 e desmarque “Cabeçalhos e rodapés”. |
 |                                                                              |
 | (i) Confira a folha antes de imprimir. Depois que José assinar, feche o mês. |
 |                                                                              |

@@ -171,6 +171,7 @@ impl RegisterFixationUseCase {
         let mut books = price(&self.repositories, actor.company_id(), &deliveries).await?;
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
         pool.finish()?;
+        changes.periods.extend_from_slice(pool.due_months());
         let receivable_id = pool.title_of(fixation.id()).map(|title| title.id());
         pool.write(&mut changes);
         changes.actions.insert(
@@ -299,6 +300,31 @@ mod tests {
             assert!(kit.store.state().fixations.is_empty());
             assert!(kit.store.titles().is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn a_fixation_whose_bill_would_be_due_in_a_closed_month_is_not_registered() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            2_000,
+            Pricing::ToBeFixed,
+            PaymentModality::Term,
+            Some(30),
+            None,
+        );
+        let delivered = kit.sale(kit.buyer, 600, "2026-03-05T15:00:00Z");
+        allocate(&kit, delivered.id(), contract.id()).await;
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+
+        assert!(matches!(
+            RegisterFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(&kit.owner(), request(contract.id(), 1_000))
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+        ));
+        assert!(kit.store.state().fixations.is_empty());
+        assert!(kit.store.titles().is_empty());
     }
 
     #[tokio::test]

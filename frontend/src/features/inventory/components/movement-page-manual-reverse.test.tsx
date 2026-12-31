@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "@/lib/notify";
 import { plantingCostKeys } from "@/lib/records/farming-keys";
 import { harvestClosingKeys } from "@/lib/records/finance-keys";
+import { WAITING_LOADS_KEY } from "@/lib/records/waiting-loads";
 import { aCompany, aMovement, aMovementLine, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -624,7 +625,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("invalidates the harvest costs, the planting costs and the harvest closings after an estorno", async () => {
+  it("invalidates the harvest costs, the planting costs, the harvest closings and the waiting loads after an estorno", async () => {
     serveMovement();
     serveReverse(() => ok());
     vi.spyOn(notify, "success").mockImplementation(() => 1);
@@ -640,6 +641,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     expect(keys).toContainEqual(harvestCostKeys.all);
     expect(keys).toContainEqual(plantingCostKeys.all);
     expect(keys).toContainEqual(harvestClosingKeys.all);
+    expect(keys).toContainEqual(WAITING_LOADS_KEY);
   });
 
   it("shows no Estornar without movement:create and says who can", async () => {

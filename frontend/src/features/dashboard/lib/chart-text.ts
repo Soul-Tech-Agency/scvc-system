@@ -1,5 +1,6 @@
 import { MONTH_SHORT_NAMES, spokenMonth, yearMonthParts } from "@/lib/month";
 import { cropLabel } from "@/lib/product-categories";
+import { harvestText } from "@/lib/records/harvests";
 
 import type {
   BarName,
@@ -58,7 +59,7 @@ export function noteTexts(
     .flatMap((note) => {
       if (note === "offsets_included") return [OFFSETS[kind ?? "unknown"]];
       if (note !== "company_stock") return [CHART_NOTES[note]];
-      return [chosen?.harvest ? COMPANY_STOCK.of(nameText(chosen.harvest)) : COMPANY_STOCK.all];
+      return [chosen?.harvest ? COMPANY_STOCK.of(harvestText(nameText(chosen.harvest))) : COMPANY_STOCK.all];
     });
   if (encontro_amount) texts.push(ENCONTRO_PART(formatFigure(encontro_amount, MONEY.unit, MONEY.format).text));
   return card.ready.chart === "scale_movement_by_month" ? [...texts, SCALE_NOTE] : texts;

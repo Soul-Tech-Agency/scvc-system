@@ -342,7 +342,7 @@ export const FIELD_LABELS: Readonly<Record<string, string>> = {
   difference_kg: "Diferença (kg)",
   discount: "Desconto",
   discount_percentage: "Desconto (%)",
-  do_not_post: "Marcado «Não lançar»",
+  do_not_post: "Marcado “Não lançar”",
   document_date: "Data do documento",
   document_id: "Documento",
   done_at: "Feito em",

@@ -3,6 +3,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
+import { WAITING_LOADS_KEY } from "@/lib/records/waiting-loads";
 import { aMember } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -67,7 +68,7 @@ describe("weighing api", () => {
     expect(queryClient.getQueryState(scaleReviewKeys.summary())?.isInvalidated).toBe(true);
   });
 
-  it("asks the stock to undo a launch", async () => {
+  it("asks the stock to undo a launch, and reads the waiting loads again", async () => {
     let body: unknown = null;
     server.use(
       http.post("/tickets/{id}/revert", async ({ request, response }) => {
@@ -76,6 +77,7 @@ describe("weighing api", () => {
       }),
     );
     const { Wrapper, queryClient } = wrapper();
+    queryClient.setQueryData(WAITING_LOADS_KEY, null);
     const { result } = renderHook(() => useRevertTicket(), { wrapper: Wrapper });
 
     await result.current.mutateAsync({ id: TICKET_ID, reason: "Peso errado" });
@@ -83,6 +85,7 @@ describe("weighing api", () => {
       "reversal_requested",
     );
     expect(body).toEqual({ reason: "Peso errado" });
+    expect(queryClient.getQueryState(WAITING_LOADS_KEY)?.isInvalidated).toBe(true);
   });
 
   it("refreshes the codes and the tickets after a link", async () => {

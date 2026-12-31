@@ -1,4 +1,4 @@
-import { configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,8 +75,31 @@ describe("MediaViewer", () => {
     expect(player()).toBeNull();
     held.open();
     await waitFor(() => expect(player()).toHaveAttribute("src", "blob:media"));
+    expect(player()).toHaveFocus();
+    expect(player()).toHaveAccessibleName("Vídeo 1 de 1");
     await userEvent.click(dialog.getByRole("button", { name: "Baixar vídeo (12,4 MB)" }));
     expect(saveBlob).toHaveBeenCalledWith(file.blob, "2026-10-17-1.mp4");
+  });
+
+  it("leaves the focus where the person took it while the video was downloading", async () => {
+    const held = gate();
+    renderWithProviders(
+      <Viewer
+        items={[
+          aVideo(async () => {
+            await held.wait;
+            return file;
+          }),
+        ]}
+      />,
+    );
+    const dialog = await viewer("Vídeo 1 de 1");
+    await userEvent.click(dialog.getByRole("button", PLAY));
+    const close = dialog.getByRole("button", { name: "Fechar" });
+    act(() => close.focus());
+    held.open();
+    await waitFor(() => expect(player()).not.toBeNull());
+    expect(close).toHaveFocus();
   });
 
   it("says why a video didn't download, and downloads it again", async () => {

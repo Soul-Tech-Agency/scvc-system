@@ -11,6 +11,7 @@ import { useReopenNotices } from "@/components/shared/reopen-notices";
 import { useStockChangeNotices } from "@/components/shared/stock-change-notices";
 import { useTaskNotices } from "@/components/shared/task-notices";
 import { useTimeClockNotices } from "@/components/shared/time-clock-notices";
+import { useWaitingLoadNotices } from "@/components/shared/waiting-load-notices";
 import { useWeighingNotices } from "@/components/shared/weighing-notices";
 import { useWithholdingNotices } from "@/components/shared/withholding-notices";
 import type { CompanyKind } from "@/lib/navigation";
@@ -26,6 +27,7 @@ export function useNoticeSources(kind: CompanyKind, membership: Membership): Not
     useWithholdingNotices(kind, membership),
     useReopenNotices(membership),
     useChangedMonthNotices(membership),
+    useWaitingLoadNotices(membership),
     useContractNotices(membership),
     useTimeClockNotices(membership),
     useStockChangeNotices(membership),

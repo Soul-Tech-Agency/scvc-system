@@ -333,7 +333,7 @@ describe("lockedCodes", () => {
     expect(lockedCodes(implied, ["camera:watch"]).get("camera:read")).toBe("camera:watch");
     expect(lockedCodes(implied, ["camera:read"]).size).toBe(0);
     expect(lockedCodes({}, ["camera:watch"]).size).toBe(0);
-    expect(impliedLockText("camera:watch")).toBe("Incluído em «Assistir às câmeras ao vivo».");
+    expect(impliedLockText("camera:watch")).toBe("Incluído em “Assistir às câmeras ao vivo”.");
   });
 
   it("lists an extra permission in the read-only lines", () => {

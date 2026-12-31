@@ -73,7 +73,7 @@ export const ISSUE_PAGE_TEXTS = {
   fix: (n: number) => (n === 1 ? "Corrija 1 campo para emitir." : `Corrija ${n} campos para emitir.`),
   blanks: (n: number) => (n === 1 ? "1 dado em branco no cadastro." : `${n} dados em branco no cadastro.`),
   see: "Ver",
-  byValue: "Este contrato é por valor. A quantidade de sacas vai sair como «—».",
+  byValue: "Este contrato é por valor. A quantidade de sacas vai sair como “—”.",
   invalid: "Corrija os campos marcados.",
   versionChanged: "O modelo foi atualizado. Confira a prévia e emita de novo.",
   dropped: (fields: string) => `Mudaram no modelo e não foram mantidos: ${fields}.`,

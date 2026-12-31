@@ -44,7 +44,7 @@ Every text the camera screens show, one row each, for the review page. **Id** is
 | CAM-PERM-02 | matrix 6.10 | hint line under "Câmeras" | Editar também gera uma nova chave para a câmera. | new |
 | CAM-PERM-03 | matrix 6.10 | label of the extra permission `camera:watch` | Assistir às câmeras ao vivo | new |
 | CAM-PERM-04 | matrix 6.10 | description of `camera:watch` | Abre o vídeo ao vivo das câmeras. Já inclui Ver em Câmeras. | new (Q163) |
-| CAM-PERM-05 | matrix 6.10 | tooltip of the locked cell "Ver Câmeras" while Assistir is checked | Incluído em «Assistir às câmeras ao vivo». | new (Q163) |
+| CAM-PERM-05 | matrix 6.10 | tooltip of the locked cell "Ver Câmeras" while Assistir is checked | Incluído em “Assistir às câmeras ao vivo”. | new (Q163) |
 | CAM-PERM-06 | matrix 6.10 | helper of `camera:watch` while it is checked (the lock's reason as text) | Com Assistir marcado, Ver em Câmeras fica marcado e não pode ser desmarcado. | new (Q163) |
 | CAM-PERM-07 | matrix 6.10 | badge beside "Câmeras" and "Assistir às câmeras ao vivo", video server not configured | Ainda não ligadas | new (Q164) |
 | CAM-PERM-08 | matrix 6.10 | line under the row's hint, video server not configured | O servidor de vídeo ainda não foi configurado. Você já pode dar estas permissões; as telas de câmeras avisam até elas serem ligadas. | new (Q164) |
@@ -199,7 +199,7 @@ The read-only mode, "Salvar" / "Salvando…" / "Alterações salvas.", "Cancelar
 | CAM-PAGE-06 | camera.md | hidden text of an empty codec | nenhum ainda | new |
 | CAM-PAGE-07 | camera.md | "Áudio" values | Microfone ligado · Sem áudio | new |
 | CAM-PAGE-08 | camera.md | no `camera:watch`, in the player's box, first line | Você pode ver o status desta câmera, mas não pode assistir. | new |
-| CAM-PAGE-09 | camera.md | no `camera:watch`, second line | Peça a um dono da companhia para liberar «Assistir às câmeras ao vivo». | new |
+| CAM-PAGE-09 | camera.md | no `camera:watch`, second line | Peça a um dono da companhia para liberar “Assistir às câmeras ao vivo”. | new |
 | CAM-PAGE-10 | camera.md | title of every refusal notice | Envio recusado em {dd/MM} às {HH:mm} | new |
 | CAM-PAGE-11 | camera.md | refusal notice, codec (AC-5, B13) | A câmera está enviando {codec}. Configure o fluxo extra em H.264. | API (`docs/media-access.md`), H.264 variant only (Q171) |
 | CAM-PAGE-12 | camera.md | refusal notice, wrong key | A câmera tentou enviar imagens com uma chave errada. Confira se a URL colada na câmera é a mais nova. Se você não tem mais a URL, gere uma nova chave. | new |

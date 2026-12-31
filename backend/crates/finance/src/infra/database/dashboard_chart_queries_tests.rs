@@ -1736,6 +1736,7 @@ async fn the_grain_by_producer_and_by_buyer_equals_the_lists_of_the_period(pool:
                         movement_id: None,
                         unallocated: None,
                         movement_kind: None,
+                        awaiting_contract: None,
                     },
                 )
                 .await
