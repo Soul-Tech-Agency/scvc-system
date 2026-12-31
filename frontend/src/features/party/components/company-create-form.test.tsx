@@ -109,7 +109,7 @@ describe("CompanyCreateForm", () => {
   });
 
   it.each([
-    [429, "company_day_limit", "Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo amanhã."],
+    [429, "company_day_limit", "Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo mais tarde."],
     [
       422,
       "company_limit",

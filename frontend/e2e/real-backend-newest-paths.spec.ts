@@ -368,7 +368,7 @@ test("says the day's limit of companies on the form and keeps what was typed", a
   await page.getByRole("button", { name: "Criar companhia" }).click();
   const refusal = page
     .getByRole("alert")
-    .filter({ hasText: "Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo amanhã." });
+    .filter({ hasText: "Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo mais tarde." });
   await expect(refusal).toBeFocused();
   await expect(name).toHaveValue("Cerealista Exemplo 6");
   await checkAccessible(page);

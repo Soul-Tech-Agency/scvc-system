@@ -70,7 +70,7 @@ One primary action: "Criar companhia".
 | 422 `invalid` | the API's message under the field |
 | 409 `company_document_in_use` (the 409 has no `field`) | under "CPF ou CNPJ", with the focus on it: the API's message, "Já existe uma companhia com este CPF ou CNPJ." |
 | 403 `forbidden` (the caller is not a confirmed user), 404 `not_found` (the user no longer exists), 401 | the standard handling (`design-system.md` section 9); a person with an unconfirmed account cannot reach this screen |
-| 429 `company_day_limit` (5 created in 24 hours, the removed ones included), 422 `company_limit` (30 created and not removed) | `Alert` destructive at the top, with the focus on it: the API's message, "Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo amanhã." or "Cada pessoa cria no máximo 30 companhias, sem contar as removidas. Remova uma que não usa mais para criar outra." No button of its own; what was typed stays |
+| 429 `company_day_limit` (5 created in 24 hours, the removed ones included), 422 `company_limit` (30 created and not removed) | `Alert` destructive at the top, with the focus on it: the API's message, "Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo mais tarde." or "Cada pessoa cria no máximo 30 companhias, sem contar as removidas. Remova uma que não usa mais para criar outra." No button of its own; what was typed stays |
 | Network failure | `Alert` destructive: "Sem conexão com o servidor. Confira a internet e tente de novo." |
 | Success | toast "Companhia criada." and the app opens on the new company |
 | Loading, empty | not applicable |

@@ -35,7 +35,7 @@ fn refusal(error: RepositoryError) -> UseCaseError {
             UseCaseError::RateLimited {
                 code: "company_day_limit",
                 message: format!(
-                    "Cada pessoa cria no máximo {COMPANIES_A_DAY} companhias em 24 horas. Tente de novo amanhã."
+                    "Cada pessoa cria no máximo {COMPANIES_A_DAY} companhias em 24 horas. Tente de novo mais tarde."
                 ),
             }
         }
@@ -253,7 +253,7 @@ mod tests {
                 assert_eq!(code, "company_day_limit");
                 assert_eq!(
                     message,
-                    "Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo amanhã."
+                    "Cada pessoa cria no máximo 5 companhias em 24 horas. Tente de novo mais tarde."
                 );
             }
             other => panic!("expected the limit of a day, got {:?}", other.err()),
