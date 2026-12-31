@@ -16,7 +16,7 @@ use crate::value_objects::Document;
 pub use access_key::{AccessKey, KeyIssuer, KeyParts, check_digit};
 pub use anchors::{LEGACY_SHA1_HARD_CAP, TrustAnchors};
 pub use content_digest::{ContentDigest, same_content};
-pub use read::{cents, read};
+pub use read::{cents, named_notes, read};
 pub use verdict::{ChainTrust, SignatureProblem, SignatureVerdict};
 
 pub const MAX_XML_BYTES: usize = 1024 * 1024;
@@ -47,6 +47,15 @@ pub enum NoteDirection {
 pub enum FutureDelivery {
     Invoice,
     Trip,
+}
+
+impl FutureDelivery {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Invoice => "invoice",
+            Self::Trip => "trip",
+        }
+    }
 }
 
 /// What a kept note says that decides whether its duplicatas may make a bill.

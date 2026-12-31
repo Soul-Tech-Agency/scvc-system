@@ -105,7 +105,7 @@ export async function attachInvoice(
   parts: AttachInvoiceParts,
   key: string,
   companyId?: string,
-): Promise<{ invoice: AttachedInvoice; alreadySaved: boolean }> {
+): Promise<{ invoice: AttachedInvoice; alreadySaved: boolean; restored: boolean; ignored: string[] }> {
   const form = attachFormData(parts);
   const body: AttachInvoiceForm = {};
   const result = await api.POST(ATTACH_INVOICE_PATH, {
@@ -114,8 +114,8 @@ export async function attachInvoice(
     params: { header: { "Idempotency-Key": key } },
     headers: companyHeaders(companyId),
   });
-  const { data, restored } = dataOf(result);
-  return { invoice: data, alreadySaved: result.response.status === 200 && !restored };
+  const { data, restored, ignored } = dataOf(result);
+  return { invoice: data, alreadySaved: result.response.status === 200 && !restored, restored, ignored };
 }
 
 export function invoiceQueryOptions(id: string) {
@@ -187,7 +187,9 @@ function useInvoiceMutation<TVariables>(mutationFn: (variables: TVariables) => P
   return useMutation({
     mutationFn,
     onSuccess: (invoice) => {
-      queryClient.setQueryData<Invoice>(invoiceKeys.detail(invoice.id), (read) => ({ ...read, ...invoice }));
+      const queryKey = invoiceKeys.detail(invoice.id);
+      queryClient.setQueryData<Invoice>(queryKey, (read) => ({ ...read, ...invoice }));
+      void queryClient.invalidateQueries({ queryKey, refetchType: "none" });
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: importKeys.all });
@@ -230,8 +232,8 @@ export function useAttachInvoice() {
   return useMutation({
     mutationFn: ({ answerLost, ...parts }: AttachInvoiceParts & { answerLost?: boolean }) =>
       send(async (key) => refuseUnexpectedRepeat(await attachInvoice(parts, key, companyId), answerLost)),
-    onSuccess: ({ invoice, alreadySaved }) => {
-      if (!alreadySaved && "number" in invoice) queryClient.setQueryData(invoiceKeys.detail(invoice.id), invoice);
+    onSuccess: ({ invoice }) => {
+      queryClient.removeQueries({ queryKey: invoiceKeys.detail(invoice.id) });
     },
     onSettled: () => refreshNotes(queryClient),
   });

@@ -207,10 +207,12 @@ pub async fn assistant_employees(
     let company_id = actor.company_id();
     let employees = middleware::employee_partner_ids(&pool, company_id).await?;
     let ids: Vec<uuid::Uuid> = employees.iter().map(|partner| partner.id).collect();
+    let removed_documents = party::find_removed_employee_documents(&pool, company_id, &ids).await?;
     Ok(Json(AssistantEmployeesBody {
         namesakes: party::find_partner_namesakes(&pool, company_id, &ids).await?,
         data: employees
             .into_iter()
+            .chain(removed_documents)
             .map(|partner| AssistantEmployee {
                 id: partner.id,
                 name: partner.name,
@@ -894,6 +896,7 @@ mod tests {
     mod farm_balance_at_grain_merchant;
     mod farm_exits_at_grain_merchant;
     mod fix_invoice_detail_matching;
+    mod future_delivery;
     mod int84_flags;
     mod linked_ticket_permission;
     mod login_device;

@@ -217,9 +217,20 @@ describe("The date's dialog tells what the date does (AC-4, AC-8)", () => {
     expect(sentence.textContent).not.toMatch(/R\$/);
   });
 
-  it("offers the change to a member without commission:read whenever there is a date, since he cannot tell if there is a payment", async () => {
+  it.each([
+    [
+      "per saca",
+      { kind: "per_sack" as const, value: 10 },
+      "A conta a pagar do corretor, se houver e ainda não tiver pagamento, passa a vencer em 31/07/2026. Se já tiver, a data nova vale só para as cargas com data a partir de hoje.",
+    ],
+    [
+      "of a fixed amount",
+      { kind: "fixed" as const, value: 50_000 },
+      "A conta a pagar do corretor, se houver e ainda não tiver pagamento, passa a vencer em 31/07/2026. Se já tiver, a data não muda.",
+    ],
+  ])("offers the change of a commission %s without commission:read, and says what a payment already made would mean", async (_which, rate, text) => {
     const hidden = { commissions_total: null, title_id: null, title_amount: null, title_status: null, title_has_settlements: null };
-    serveContractPage(aSaleContract({ brokerage: aBrokerage({ ...hidden }) }));
+    serveContractPage(aSaleContract({ brokerage: aBrokerage({ ...hidden, rate }) }));
     renderPage(<ContractPage id={SALE_CONTRACT_ID} />, {
       membership: restrictedTo("contract:read", "contract:update", "contract_link:read"),
     });
@@ -229,9 +240,7 @@ describe("The date's dialog tells what the date does (AC-4, AC-8)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Mudar a data de pagamento" });
     await userEvent.clear(within(dialog).getByRole("textbox", { name: "Data de pagamento" }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Data de pagamento" }), "31072026");
-    expect(
-      (await within(dialog).findAllByText("A conta a pagar do corretor, se houver, passa a vencer em 31/07/2026.")).length,
-    ).toBeGreaterThan(0);
+    expect((await within(dialog).findAllByText(text)).length).toBeGreaterThan(0);
   });
 
   it("does not offer the date to a member who may not update the contract, nor after a payment", async () => {

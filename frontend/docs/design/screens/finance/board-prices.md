@@ -106,8 +106,9 @@ There is no "Editar": under the header, the line "A lousa não se edita: um pre�
 | Vale a partir de                                             |
 | [ 10/03/2026 ] [cal]   [ 14:00 ]                             |
 |                                                              |
-| Só as vendas a produtores sem preço feitas a partir do momento desta lousa passam a ter |
-| preço.                                                       |
+| As vendas sem preço feitas a partir do momento desta lousa   |
+| passam a ter preço: as feitas a produtores e as de contrato  |
+| pela lousa do dia. As outras não mudam.                      |
 |                                                              |
 |    [ Cancelar ] [ Lançar e adicionar outra ] [ Lançar lousa ] |
 +--------------------------------------------------------------+
@@ -123,7 +124,7 @@ There is no "Editar": under the header, the line "A lousa não se edita: um pre�
 
 - **The line under the price** appears when a lousa of the chosen product is in effect (it needs `board_price:read`, which the page already needs): "Agora vale R$ 120,00 desde as 08:00. A mudança é de +R$ 1,50." The difference is `new price − price now` (Q100), in cents, integer math: a rise is written with "+" ("+R$ 1,50"), a fall with the minus sign ("−R$ 2,00"), and no change as "R$ 0,00". It is display only, and it waits for a typed price above zero (until then the line stops after "desde …"). When the entry took effect on another day, the moment is written with the date: "Agora vale R$ 120,00 desde 09/03/2026 às 08:00." ("desde as 08:00" only for today). Without a lousa in effect: "Ainda não há lousa deste produto."
 - **A moment in the past** is allowed (the clerk forgot to post at 08:00). When the date and time are before now, an `Alert` (info) says "Este preço vale a partir de um horário que já passou. As compras e vendas já feitas continuam com o preço que usaram."
-- **The last line** of the dialog is always shown, because posting a lousa can price sales that were waiting for one (`stock-and-pricing.md`, Later).
+- **The last line** of the dialog is always shown, because posting a lousa can price sales that were waiting for one: to producers, and of a contract at the lousa do dia (`contract-by-value.md`; `stock-and-pricing.md`, Later).
 - **"Lançar e adicionar outra"** posts, shows the toast, clears the product and the price, puts the date and time back to now, and puts the focus on "Produto": the morning routine of posting soy, corn, and wheat in a row.
 - **Autofocus:** "Produto", or "Preço por saca" when the product came with the dialog. Enter submits.
 

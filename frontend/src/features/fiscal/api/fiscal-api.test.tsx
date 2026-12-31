@@ -152,6 +152,7 @@ describe("invoice hooks", () => {
 
     await act(() => retry.result.current.mutateAsync(false));
     expect(queryClient.getQueryData(invoiceKeys.detail("n1"))).toEqual(note);
+    expect(queryClient.getQueryState(invoiceKeys.detail("n1"))?.isInvalidated).toBe(true);
     expectReadAgain();
     await act(() => cancel.result.current.mutateAsync("Venda desfeita a pedido do comprador"));
     expectReadAgain();
@@ -191,22 +192,20 @@ describe("invoice hooks", () => {
     expect([...attachFormData({ xml: null, pdf: null, fields: { series: "" } }).keys()]).toEqual([]);
   });
 
-  it("keeps the attached note for its page only when the answer brings its data", async () => {
+  it("leaves the note's page to read an attached note, since the answer never says its files", async () => {
     const note = anInvoice({ id: "n1", direction: "received", issue: null });
     const { wrapper, queryClient } = setup();
     const attach = renderHook(() => useAttachInvoice(), { wrapper });
     const parts = { xml: null, pdf: new File(["%PDF"], "n.pdf"), fields: { kind: "other" } };
 
-    for (const { data, kept } of [
-      { data: { id: "n1" }, kept: undefined },
-      { data: note, kept: note },
-    ]) {
+    for (const data of [{ id: "n1" }, note]) {
+      queryClient.setQueryData(invoiceKeys.detail("n1"), note);
       server.use(http.post("/invoices", ({ response }) => response(200).json({ data, ignored: ["fields"], restored: true })));
 
       const saved = await act(() => attach.result.current.mutateAsync(parts));
 
-      expect(saved.invoice.id).toBe("n1");
-      expect(queryClient.getQueryData(invoiceKeys.detail("n1"))).toEqual(kept);
+      expect(saved).toEqual({ invoice: data, alreadySaved: false, restored: true, ignored: ["fields"] });
+      expect(queryClient.getQueryData(invoiceKeys.detail("n1"))).toBeUndefined();
     }
   });
 });

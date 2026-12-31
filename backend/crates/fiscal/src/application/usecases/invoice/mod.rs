@@ -8,6 +8,7 @@ pub mod correction_preview;
 pub mod detail;
 pub mod download;
 pub mod file_content;
+pub mod future_delivery;
 pub mod get;
 pub mod hand_restore;
 pub mod issue;

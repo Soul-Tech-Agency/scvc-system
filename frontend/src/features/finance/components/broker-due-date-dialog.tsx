@@ -29,10 +29,8 @@ import { rateTerms, rateText } from "../lib/brokerage";
 import { contractTitle } from "../lib/contracts";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { isNotFound } from "../lib/page-errors";
-import { contractEditPath } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
 import { RefreshAlert } from "./detail-parts";
-import { TextLink } from "@/components/shared/text-link";
 
 export const BROKER_DATE_TEXTS = {
   setTitle: "Data de pagamento ao corretor",
@@ -43,8 +41,7 @@ export const BROKER_DATE_TEXTS = {
   pending: "Salvando…",
   set: "Data de pagamento definida.",
   changed: "Data de pagamento alterada.",
-  paid: "A comissão já tem pagamento. Para mudar a data, edite o contrato.",
-  edit: "Editar o contrato",
+  paid: "A data só muda enquanto a conta do corretor não tem pagamento.",
 };
 
 function brokerName(brokerage: ContractBrokerage): string {
@@ -61,8 +58,9 @@ export function brokerDateSentence(brokerage: ContractBrokerage, date: string, c
   const on = formatCalendarDate(date);
   const name = brokerName(brokerage);
   if (!canReadCommissions) {
+    const paid = brokerage.rate.kind === "fixed" ? "a data não muda" : "a data nova vale só para as cargas com data a partir de hoje";
     return brokerage.due_on
-      ? `A conta a pagar do corretor, se houver, passa a vencer em ${on}.`
+      ? `A conta a pagar do corretor, se houver e ainda não tiver pagamento, passa a vencer em ${on}. Se já tiver, ${paid}.`
       : `Quando houver comissão ganha, ela vira uma conta a pagar a ${name}, com vencimento em ${on}.`;
   }
   if (brokerage.due_on && brokerage.title_id && brokerage.title_amount !== null) {
@@ -116,7 +114,6 @@ function DateForm({
   onRefresh: () => void;
 }) {
   const canReadCommissions = useCan("commission:read");
-  const canEdit = useCan("contract:update");
   const update = useUpdateContract(contract.id);
   const [blocking, setBlocking] = useState<Blocking | null>(null);
   const form = useForm<DateInputValues, unknown, DateValues>({
@@ -157,11 +154,6 @@ function DateForm({
           <AlertDescription className="flex flex-col items-start gap-1">
             <p>{blocking.message}</p>
             <p>{BROKER_DATE_TEXTS.paid}</p>
-            {canEdit ? (
-              <TextLink href={contractEditPath(contract.id)} className="text-current underline">
-                {BROKER_DATE_TEXTS.edit}
-              </TextLink>
-            ) : null}
           </AlertDescription>
         </Alert>
       ) : blocking ? (

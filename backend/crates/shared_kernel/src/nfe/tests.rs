@@ -259,6 +259,51 @@ fn an_odd_item_never_refuses_the_note_nor_makes_it_a_future_delivery() {
     }
 }
 
+fn names(inside_ide: &str) -> Vec<String> {
+    let xml = processed(&the_key()).replace("</ide>", &format!("{inside_ide}</ide>"));
+    named_notes(xml.as_bytes())
+        .iter()
+        .map(|key| key.as_str().to_string())
+        .collect()
+}
+
+#[test]
+fn the_notes_it_names_come_in_the_file_s_order_and_each_once() {
+    let [first, second, third] = [11, 12, 13].map(|number| nfe_key(ISSUER_CNPJ, number));
+    let named = format!(
+        "<NFref><refNFe>{second}</refNFe></NFref><NFref><refNFe>{first}</refNFe></NFref>\
+         <gPagAntecipado><refNFe>{second}</refNFe><refNFe>{third}</refNFe></gPagAntecipado>"
+    );
+
+    assert_eq!(names(&named), [second, first, third]);
+    assert!(names("").is_empty());
+}
+
+#[test]
+fn an_odd_key_is_left_out_and_a_file_that_cannot_be_read_names_none() {
+    let key = nfe_key(ISSUER_CNPJ, 11);
+    let (start, end) = key.split_at(20);
+    let odd = [
+        "<NFref/>".to_string(),
+        "<NFref><refNFe/></NFref>".to_string(),
+        format!("<NFref><refNFe>{start} {end}</refNFe></NFref>"),
+        format!("<NFref><refNFe>{start}<!-- -->{end}</refNFe></NFref>"),
+        format!("<NFref><refNFe>{}</refNFe></NFref>", "1".repeat(44)),
+        format!("<NFref><refCTe>{key}</refCTe></NFref>"),
+        "<NFref><refNF><nNF>11</nNF></refNF></NFref>".to_string(),
+        format!(r#"<NFref xmlns="http://example.com"><refNFe>{key}</refNFe></NFref>"#),
+        format!("<gCompraGov><refNFe>{key}</refNFe></gCompraGov>"),
+    ]
+    .concat();
+
+    assert!(names(&odd).is_empty());
+    assert_eq!(
+        names(&format!("{odd}<NFref><refNFe>{key}</refNFe></NFref>")),
+        [key]
+    );
+    assert!(named_notes(b"another file").is_empty());
+}
+
 const CORN: &str = "<det nItem=\"1\"><prod><cProd>7</cProd><xProd>MILHO EM GRAOS</xProd><NCM>10059010</NCM><CFOP>5101</CFOP><uCom>KG</uCom><qCom>30000.0000</qCom><vUnCom>1.0333</vUnCom><vProd>30999.00</vProd><uTrib>KG</uTrib><qTrib>30000.0000</qTrib></prod></det>";
 
 fn corn() -> NoteItem {

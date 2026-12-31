@@ -196,11 +196,21 @@ describe("FieldFormPage, edit", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Ações do plantio Soja 2025/26" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Remover plantio" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Remover o plantio de Talhão A em Soja 2025/26?" });
+    expect(dialog).toHaveTextContent("Só é possível se ele nunca teve aplicação nem colheita e não tem despesa.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     expect(
       await within(dialog).findByText("O plantio já tem aplicações, colheitas ou despesas e não pode ser removido."),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText("Aplicações canceladas também contam: elas continuam no histórico.")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Se ele já teve aplicação ou colheita, não pode mais ser removido: as canceladas e as removidas também contam, porque continuam no histórico.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Se ele só tem despesas, pode ser removido depois que o talhão for tirado de cada uma, na edição da conta ou do lançamento.",
+      ),
+    ).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: "Ver o plantio" })).toHaveAttribute("href", `/lavoura/plantios/${PLANTING_ID}`);
   });
 

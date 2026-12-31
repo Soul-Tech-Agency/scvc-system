@@ -3732,6 +3732,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/invoices/{id}/future-delivery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fiscal_invoice_future_delivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invoices/{id}/partner-draft": {
         parameters: {
             query?: never;
@@ -14822,6 +14838,35 @@ export interface components {
             rate: number;
             /** Format: int64 */
             value: number;
+        };
+        FutureDeliveryBody: {
+            data: components["schemas"]["FutureDeliveryData"];
+        };
+        FutureDeliveryData: {
+            /** @description The two notes are in different purchases of inputs */
+            another_input_purchase: boolean;
+            invoice_note: components["schemas"]["FutureDeliveryInvoiceNoteData"] | null;
+            /** @description `invoice` (sold now, delivered later), `trip` (one of its deliveries), or `null` (neither) */
+            kind: string | null;
+            link_suggestion: components["schemas"]["FutureDeliveryLinkData"] | null;
+        };
+        FutureDeliveryInvoiceNoteData: {
+            /**
+             * Format: uuid
+             * @description `null` when the company doesn't have it
+             */
+            id: string | null;
+            /** @example 1234 */
+            number: string;
+        };
+        FutureDeliveryLinkData: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `purchase` or `input_purchase`
+             * @example input_purchase
+             */
+            kind: string;
         };
         GrainDebtActionBody: {
             data: components["schemas"]["GrainDebtHistoryEntryData"];
@@ -55647,6 +55692,87 @@ export interface operations {
             };
             /** @description Unexpected error (`internal`) */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    fiscal_invoice_future_delivery: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path: {
+                /** @description The note's id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sale for future delivery a received note belongs to, read from its XML; all empty for any other note, or without a readable XML */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FutureDeliveryBody"];
+                };
+            };
+            /** @description Malformed id (`bad_request`) or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `invoice:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such note in the company (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description finance or the file storage could not be read (`gateway_error`) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

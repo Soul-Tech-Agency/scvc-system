@@ -143,10 +143,7 @@ impl From<PurchaseDraft> for PurchaseDraftData {
             price_per_sack,
             items_state,
             items: items.into_iter().map(Into::into).collect(),
-            future_delivery: xml.future_delivery.map(|delivery| match delivery {
-                FutureDelivery::Invoice => "invoice",
-                FutureDelivery::Trip => "trip",
-            }),
+            future_delivery: xml.future_delivery.map(FutureDelivery::code),
             ticket_id,
         }
     }

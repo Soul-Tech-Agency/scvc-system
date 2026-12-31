@@ -268,8 +268,8 @@ describe("ContractPage, the broker", () => {
     expect(success).toHaveBeenCalledWith("Data de pagamento definida.");
   });
 
-  it("leads to the form when the conta got a payment meanwhile", async () => {
-    serve(() => brokered);
+  it("says that the date is locked when a fixed commission got a payment meanwhile", async () => {
+    serve(() => ({ ...brokered, brokerage: aBrokerage({ rate: { kind: "fixed", value: 9_575 } }) }));
     server.use(
       http.patch("/contracts/{id}", ({ response }) =>
         response(422).json(errorBody("title_has_settlements", "A conta já tem baixas. Estorne as baixas antes.")),
@@ -288,11 +288,8 @@ describe("ContractPage, the broker", () => {
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Salvar data" }));
     expect(await within(dialog).findByText("A conta já tem baixas. Estorne as baixas antes.")).toBeInTheDocument();
-    expect(within(dialog).getByText("A comissão já tem pagamento. Para mudar a data, edite o contrato.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Editar o contrato" })).toHaveAttribute(
-      "href",
-      `/comercial/contratos/${SALE_CONTRACT_ID}/editar`,
-    );
+    expect(within(dialog).getByText("A data só muda enquanto a conta do corretor não tem pagamento.")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("shows the margin after the commission beside the gross margin", async () => {

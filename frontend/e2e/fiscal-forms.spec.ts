@@ -7,6 +7,7 @@ import { continueTo } from "./fiscal-steps";
 import { wcagViolations } from "./support/axe";
 import { waitForHydration } from "./support/hydration";
 import {
+  dialogOverflow,
   horizontalOverflow,
   mockApi,
   owner,
@@ -166,7 +167,7 @@ test.describe("Anexar nota recebida", () => {
       ...signedIn(),
       "POST /invoices": (request) => {
         body = request.postData() ?? "";
-        return { status: 201, body: { data: attached } };
+        return { status: 201, body: { data: attached, ignored: [], restored: false } };
       },
       "GET /invoices/*": () => ({ status: 200, body: { data: attached } }),
       "GET /invoices": () => ({ status: 200, body: pageOf([]) }),
@@ -197,6 +198,35 @@ test.describe("Anexar nota recebida", () => {
     await expect(page.getByText("Nota anexada.")).toBeVisible();
     expect(body).toContain('name="xml"; filename="nf-4821.xml"');
     expect(body).not.toContain('name="number"');
+  });
+
+  test("a removed note comes back, and a window says what was done with it", { tag: "@visual" }, async ({ page }) => {
+    const back = anInvoice({ id: "n9", direction: "received", number: "4821", issue: null, operation: null, operation_id: null });
+    await open(page, "/fiscal/notas/anexar", {
+      ...signedIn(),
+      "POST /invoices": () => ({ status: 200, body: { data: back, restored: true, ignored: ["xml"] } }),
+      "GET /invoices/*": () => ({ status: 200, body: { data: back } }),
+      "GET /invoices": () => ({ status: 200, body: pageOf([]) }),
+    });
+
+    await waitForHydration(page);
+    await page.getByLabel("XML da nota (opcional)").setInputFiles({
+      name: "nf-4821.xml",
+      mimeType: "application/xml",
+      buffer: Buffer.from("<nfeProc/>"),
+    });
+    await continueTo(page, "A que se refere (opcional)");
+    await page.getByRole("button", { name: "Anexar nota" }).click();
+
+    const restored = page.getByRole("dialog", { name: "Nota restaurada" });
+    await expect(
+      restored.getByText("A nota 4821 estava removida e voltou para a lista com os arquivos que já tinha."),
+    ).toBeVisible();
+    await expect(restored.getByRole("button", { name: "Ver a nota" })).toBeFocused();
+    expect(await dialogOverflow(restored)).toBeLessThanOrEqual(0);
+    await expectAccessible(page);
+    await restored.getByRole("button", { name: "Ver a nota" }).click();
+    await expect(page).toHaveURL(/\/fiscal\/notas\/n9$/);
   });
 
   test("shows the validation of each step of a typed note accessibly", { tag: "@visual" }, async ({ page }) => {

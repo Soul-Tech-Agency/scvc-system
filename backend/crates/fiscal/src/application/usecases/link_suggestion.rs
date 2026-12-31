@@ -19,7 +19,7 @@ const NO_BILLS: Visibility = Visibility {
     payroll: false,
 };
 
-fn read_permission(kind: OperationKind) -> Option<&'static str> {
+pub fn read_permission(kind: OperationKind) -> Option<&'static str> {
     match kind {
         OperationKind::Purchase => Some("purchase:read"),
         OperationKind::InputPurchase => Some("input_purchase:read"),

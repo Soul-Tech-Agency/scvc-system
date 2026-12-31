@@ -86,7 +86,9 @@ for (const dataset of DATASETS) {
         ),
       ).toBeVisible();
       await expect(
-        dialog.getByText("Só as vendas a produtores sem preço feitas a partir do momento desta lousa passam a ter preço."),
+        dialog.getByText(
+          "As vendas sem preço feitas a partir do momento desta lousa passam a ter preço: as feitas a produtores e as de contrato pela lousa do dia. As outras não mudam.",
+        ),
       ).toBeVisible();
       await expectReachable(page, dialog);
       expect(await wcagViolations(page)).toEqual([]);
