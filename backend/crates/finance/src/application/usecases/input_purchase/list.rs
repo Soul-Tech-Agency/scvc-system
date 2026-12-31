@@ -49,7 +49,9 @@ impl ListInputPurchasesUseCase {
         actor: &Actor,
         request: ListInputPurchasesRequest,
     ) -> Result<ListInputPurchasesResponse, UseCaseError> {
-        actor.require("input_purchase:read")?;
+        if !actor.has("input_receipt:create") {
+            actor.require("input_purchase:read")?;
+        }
         let page = page(request.page, request.per_page)?;
         let filter = InputPurchaseFilter {
             supplier_id: request.supplier_id,

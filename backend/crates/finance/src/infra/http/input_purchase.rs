@@ -115,9 +115,11 @@ pub struct InputPurchaseItemData {
     #[schema(required = true, example = "liter")]
     product_unit: Option<String>,
     quantity: i64,
-    cost: i64,
+    #[schema(required = true)]
+    cost: Option<i64>,
     /// What the item enters the stock with: its cost and its share of the freight
-    stock_cost: i64,
+    #[schema(required = true)]
+    stock_cost: Option<i64>,
     /// Seeds in kg: grams per package, as they were when it was bought
     #[schema(required = true, example = 20_000)]
     package_grams: Option<i64>,
@@ -138,7 +140,7 @@ pub struct InputPurchaseItemData {
     missing_quantity: i64,
     /// The part of `stock_cost` still to come
     #[schema(required = false)]
-    missing_cost: i64,
+    missing_cost: Option<i64>,
 }
 
 /// `null` for the names and the texts typed when an integration key or the assistant asks
@@ -162,7 +164,8 @@ pub struct InputReceiptItemData {
     /// What came beyond what was bought
     excess: i64,
     /// What it entered the stock with
-    cost: i64,
+    #[schema(required = true)]
+    cost: Option<i64>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -186,7 +189,8 @@ pub struct InputPurchaseClosingData {
     #[schema(example = 1)]
     line: i16,
     quantity: i64,
-    cost: i64,
+    #[schema(required = true)]
+    cost: Option<i64>,
     /// `null` when an integration key or the assistant asks
     #[schema(required = true)]
     reason: Option<String>,
@@ -223,7 +227,8 @@ pub struct InputPurchaseData {
     #[schema(example = "registered")]
     status: String,
     /// What the supplier is paid: the items and the freight of the same nota
-    total: i64,
+    #[schema(required = true)]
+    total: Option<i64>,
     /// The freight in the cost of the items, `null` without one
     #[schema(required = true, example = 100_000)]
     freight_value: Option<i64>,
@@ -278,7 +283,7 @@ impl InputPurchaseData {
                 .category(purchase.category_id())
                 .map(|category| category.name().to_string()),
             status: purchase.status().as_str().to_string(),
-            total: purchase.total(),
+            total: Some(purchase.total()),
             freight_value: purchase.freight_value(),
             freight_id: purchase.freight_id(),
             items: purchase
@@ -296,15 +301,15 @@ impl InputPurchaseData {
                             .and_then(|product| product.subcategory.clone()),
                         product_unit: product.map(|product| product.unit.clone()),
                         quantity: item.quantity(),
-                        cost: item.cost(),
-                        stock_cost,
+                        cost: Some(item.cost()),
+                        stock_cost: Some(stock_cost),
                         package_grams: item.package_grams(),
                         line,
                         received_quantity: delivered.received,
                         excess_quantity: delivered.excess,
                         closed_quantity: delivered.closed,
                         missing_quantity: delivered.missing,
-                        missing_cost: delivered.missing_cost,
+                        missing_cost: Some(delivered.missing_cost),
                     }
                 })
                 .collect(),
@@ -338,7 +343,7 @@ impl InputPurchaseData {
                             line: item.line,
                             quantity: item.quantity,
                             excess: item.excess,
-                            cost: item.cost,
+                            cost: Some(item.cost),
                         })
                         .collect(),
                     undone: undone_data(receipt.undone.as_ref(), labels),
@@ -351,7 +356,7 @@ impl InputPurchaseData {
                     id: closing.id,
                     line: closing.line,
                     quantity: closing.quantity,
-                    cost: closing.cost,
+                    cost: Some(closing.cost),
                     reason: closing.reason.clone(),
                     closed_by_name: name(closing.closed_by),
                     closed_at: closing.closed_at,
@@ -359,6 +364,41 @@ impl InputPurchaseData {
                 })
                 .collect(),
         }
+    }
+}
+
+impl InputPurchaseData {
+    /// Who only receives the goods sees no price.
+    fn seen_by(self, actor: &Actor) -> Self {
+        if actor.has("input_purchase:read") {
+            self
+        } else {
+            self.without_values()
+        }
+    }
+
+    fn without_values(mut self) -> Self {
+        self.total = None;
+        self.freight_value = None;
+        self.freight_id = None;
+        self.barter_contract_id = None;
+        self.title = TitleSummaryData::of(None, 0, 0, 0);
+        for item in &mut self.items {
+            item.cost = None;
+            item.stock_cost = None;
+            item.missing_cost = None;
+        }
+        for item in self
+            .receipts
+            .iter_mut()
+            .flat_map(|receipt| &mut receipt.items)
+        {
+            item.cost = None;
+        }
+        for closing in &mut self.closings {
+            closing.cost = None;
+        }
+        self
     }
 }
 
@@ -475,10 +515,10 @@ pub async fn register(
     security(("session" = []), ("integration_key" = [])),
     params(InputPurchaseListQuery),
     responses(
-        (status = 200, description = "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract", body = InputPurchaseListBody),
+        (status = 200, description = "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, and that contract come empty", body = InputPurchaseListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `input_purchase:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`)", body = ErrorBody),
         (status = 422, description = "Invalid page, status, or period (`invalid`, with `field`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -517,6 +557,7 @@ pub async fn list(
                     response.barter_contracts.get(&purchase.id()).copied(),
                     response.deliveries.get(&purchase.id()).unwrap_or(&none),
                 )
+                .seen_by(&actor)
             })
             .collect(),
         meta: response.meta,
@@ -531,10 +572,10 @@ pub async fn list(
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The input purchase's id")),
     responses(
-        (status = 200, description = "The input purchase, with its items and its payable", body = InputPurchaseBody),
+        (status = 200, description = "The input purchase, with its items and its payable; without `input_purchase:read`, the costs, the total, the freight, the payable, and `barter_contract_id` come empty", body = InputPurchaseBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `input_purchase:read` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such input purchase in the company (`not_found`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -554,7 +595,8 @@ pub async fn get(
             &response.labels,
             response.barter_contract_id,
             &response.deliveries,
-        ),
+        )
+        .seen_by(&actor),
     }))
 }
 

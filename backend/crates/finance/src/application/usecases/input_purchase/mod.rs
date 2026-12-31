@@ -61,7 +61,7 @@ pub fn label_ids<'a>(purchases: impl Iterator<Item = &'a InputPurchase>) -> Labe
 }
 
 /// What came of the purchases, asked only for the ones that wait for their delivery, and the ids
-/// of their labels. Who received, closed or undid, and what they typed, only for a person on the
+/// of their labels, without the bills for who only receives. Who received, closed or undid, and what they typed, only for a person on the
 /// screen.
 pub async fn with_deliveries(
     repositories: &Repositories,
@@ -82,6 +82,9 @@ pub async fn with_deliveries(
             .await?
     };
     let mut ids = label_ids(purchases.iter());
+    if !actor.has("input_purchase:read") {
+        ids.titles.clear();
+    }
     if actor.user_id().is_some() && actor.caller().assistant_connection_id().is_none() {
         ids.members.extend(
             purchases

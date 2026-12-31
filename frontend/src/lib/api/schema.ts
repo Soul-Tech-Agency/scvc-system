@@ -16033,7 +16033,7 @@ export interface components {
             /** @example Maria Souza */
             closed_by_name: string | null;
             /** Format: int64 */
-            cost: number;
+            cost: number | null;
             /** Format: uuid */
             id: string;
             /**
@@ -16102,7 +16102,7 @@ export interface components {
              * Format: int64
              * @description What the supplier is paid: the items and the freight of the same nota
              */
-            total: number;
+            total: number | null;
             undone?: components["schemas"]["InputUndoData"] | null;
             /** Format: int64 */
             version?: number;
@@ -16146,7 +16146,7 @@ export interface components {
              */
             closed_quantity?: number;
             /** Format: int64 */
-            cost: number;
+            cost: number | null;
             /**
              * Format: int64
              * @description What came beyond what was bought
@@ -16162,7 +16162,7 @@ export interface components {
              * Format: int64
              * @description The part of `stock_cost` still to come
              */
-            missing_cost?: number;
+            missing_cost?: number | null;
             /**
              * Format: int64
              * @description What is still to come
@@ -16195,7 +16195,7 @@ export interface components {
              * Format: int64
              * @description What the item enters the stock with: its cost and its share of the freight
              */
-            stock_cost: number;
+            stock_cost: number | null;
         };
         InputPurchaseListBody: {
             data: components["schemas"]["InputPurchaseData"][];
@@ -16219,7 +16219,7 @@ export interface components {
              * Format: int64
              * @description What it entered the stock with
              */
-            cost: number;
+            cost: number | null;
             /**
              * Format: int64
              * @description What came beyond what was bought
@@ -52898,7 +52898,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract */
+            /** @description The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, and that contract come empty */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -52925,7 +52925,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `input_purchase:read` (`forbidden`) */
+            /** @description Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -53136,7 +53136,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The input purchase, with its items and its payable */
+            /** @description The input purchase, with its items and its payable; without `input_purchase:read`, the costs, the total, the freight, the payable, and `barter_contract_id` come empty */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -53163,7 +53163,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Missing `input_purchase:read` (`forbidden`) */
+            /** @description Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`) */
             403: {
                 headers: {
                     [name: string]: unknown;
