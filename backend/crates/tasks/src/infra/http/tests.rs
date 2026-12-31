@@ -246,6 +246,58 @@ fn ids(body: &Value) -> Vec<String> {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_task_the_next_version_left_without_area_is_read_listed_summed_and_edited(pool: PgPool) {
+    let api = Api::new(&pool).await;
+    let joao = As::Member(api.joao, &[]);
+    let area = api.area("Geral").await;
+    api.task(&area, vec![api.joao], None).await;
+    let loose = api.task(&area, vec![api.joao], None).await;
+    sqlx::query("UPDATE tasks.tasks SET area_id = NULL WHERE number = 2")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let uri = format!("/tasks/{}", loose["id"].as_str().unwrap());
+
+    let (_, read) = api.owner(Method::GET, &uri, None).await;
+    let (_, all) = api.owner(Method::GET, "/tasks", None).await;
+    let (_, mine) = api.call(joao, Method::GET, "/tasks/mine", None).await;
+    let (_, summary) = api.owner(Method::GET, "/tasks/summary", None).await;
+    let found = json!({
+        "task_id": loose["id"],
+        "text": "Correia rompida",
+        "situation": "severe",
+        "action": { "title": "Trocar a correia", "responsible_ids": [api.pedro] }
+    });
+    let observation = api.created(joao, "/observations", found).await;
+    let opened = observation["opened_task"]["id"].as_str().unwrap();
+    let (_, opened) = api
+        .owner(Method::GET, &format!("/tasks/{opened}"), None)
+        .await;
+    let (_, retitled) = api
+        .owner(Method::PATCH, &uri, Some(json!({ "title": "Varrer" })))
+        .await;
+    let (_, placed) = api
+        .owner(Method::PATCH, &uri, Some(json!({ "area_id": area["id"] })))
+        .await;
+
+    assert_eq!(read["data"]["area"], Value::Null);
+    assert_eq!(ids(&all).len(), 2);
+    assert_eq!(ids(&mine).len(), 2);
+    let lines = summary["data"]["areas"].as_array().unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["name"], "Geral");
+    assert_eq!(
+        (&lines[1]["id"], &lines[1]["name"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(lines[1]["figures"]["open"], 1);
+    assert_eq!(opened["data"]["area"], Value::Null);
+    assert_eq!(retitled["data"]["title"], "Varrer");
+    assert_eq!(retitled["data"]["area"], Value::Null);
+    assert_eq!(placed["data"]["area"]["name"], "Geral");
+}
+
+#[sqlx::test(migrations = false)]
 async fn ac1_the_first_task_is_number_1_to_do_requested_by_ana_and_shows_in_each_responsibles_list(
     pool: PgPool,
 ) {

@@ -895,6 +895,47 @@ async fn a_partly_waived_withdrawal_round_trips_and_a_later_fee_values_only_the_
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_fee_changed_here_bills_only_the_quantity_the_next_version_found_covered(pool: PgPool) {
+    use crate::application::usecases::withdrawal::update::{
+        UpdateWithdrawalRequest, UpdateWithdrawalUseCase,
+    };
+    let pg = Pg::new(&pool).await;
+    pg.exit(ON, 500).await;
+    let id = pg.withdrawals().await.remove(0).id();
+    sqlx::query("UPDATE finance.withdrawals SET covered_quantity = $2 WHERE id = $1")
+        .bind(id)
+        .bind(sacks(400))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let updated = UpdateWithdrawalUseCase::new(pg.repositories.clone(), pg.kit.ports.clone())
+        .handle(
+            &pg.kit.owner(),
+            UpdateWithdrawalRequest {
+                id,
+                fee_per_sack: Some(300),
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+
+    assert_eq!(updated.charged_quantity(), sacks(400));
+    let stored: (i64, i64) = sqlx::query_as(
+        "SELECT w.covered_quantity, i.amount FROM finance.withdrawals w
+         JOIN finance.titles t ON t.origin_id = w.id AND t.deleted_at IS NULL
+         JOIN finance.installments i ON i.title_id = t.id
+         WHERE w.id = $1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, (sacks(400), 120_000));
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_remaining_below_zero_is_signed_in_sql_and_the_fifo_skips_it(pool: PgPool) {
     let pg = Pg::new(&pool).await;
     let short = pg.contract(100).await;

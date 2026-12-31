@@ -160,7 +160,7 @@ pub async fn get(
     params(("id" = Uuid, Path, description = "The discount alias's id")),
     request_body(
         content = UpdateDiscountAliasBody,
-        description = "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes"
+        description = "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes"
     ),
     responses(
         (status = 200, description = "The discount kind with its mark", body = DiscountAliasBody),

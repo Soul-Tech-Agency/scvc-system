@@ -9,6 +9,7 @@ use crate::application::repositories::traits::transaction_repository::Transactio
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::{transaction_of_bill, transaction_on_card};
 use crate::application::usecases::intercompany::transaction_from_payment;
+use crate::application::usecases::partner_credit::transaction_of_credit;
 use crate::application::usecases::period_lock;
 use crate::application::usecases::{
     Labels, Ports, Repositories, load_labels, require_planting, rule,
@@ -84,6 +85,7 @@ impl UpdateTransactionUseCase {
             }
             TransactionOrigin::CardBill(_) => return Err(transaction_of_bill()),
             TransactionOrigin::CardRefund(_) => return Err(transaction_on_card()),
+            TransactionOrigin::CreditReturn(_) => return Err(transaction_of_credit()),
             TransactionOrigin::Manual(_) => {
                 if self
                     .repositories

@@ -90,6 +90,16 @@ const MANUAL_REJECTIONS: Readonly<Record<string, Omit<RejectionCause, "code">>> 
     short: "o produtor do ticket não existe mais no sistema.",
     fix: "manual",
   },
+  awaiting_approval: {
+    text: "Este ticket manual espera a aprovação de um responsável. Por enquanto, ele não pode ser aprovado nem relançado.",
+    short: "o ticket espera a aprovação de um responsável.",
+    fix: null,
+  },
+  approval_refused: {
+    text: "Um responsável recusou este ticket manual. Por enquanto, ele não pode ser aprovado nem relançado.",
+    short: "um responsável recusou o ticket.",
+    fix: null,
+  },
 };
 
 const UNKNOWN_REJECTION =

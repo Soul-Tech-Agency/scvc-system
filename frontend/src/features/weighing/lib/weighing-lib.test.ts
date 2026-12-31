@@ -5,6 +5,7 @@ import { correctionDefaults, correctionDiff } from "./correction";
 import {
   codeCountText,
   codeName,
+  isRepostable,
   scaleCountText,
   ticketCountText,
   ticketsFoundText,
@@ -29,6 +30,13 @@ describe("labels", () => {
     expect(scaleCountText(2)).toBe("2 balanças");
     expect(codeCountText(9, true)).toBe("9 códigos sem vínculo");
     expect(codeCountText(1, false)).toBe("1 código");
+  });
+
+  it("offers no relaunch for a manual ticket the next version left without approval", () => {
+    const refused = (stock_rejection: string) => isRepostable(aTicket({ stock_status: "rejected", stock_rejection }));
+    expect(refused("insufficient_stock")).toBe(true);
+    expect(refused("awaiting_approval")).toBe(false);
+    expect(refused("approval_refused")).toBe(false);
   });
 
   it("names a code the scale left blank by its code", () => {

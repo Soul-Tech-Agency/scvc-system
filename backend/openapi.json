@@ -14978,7 +14978,7 @@
           }
         ],
         "requestBody": {
-          "description": "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes",
+          "description": "`{ moisture: true }` marks the code as moisture (umidade), `{ moisture: false }` unmarks it, only for the tickets received afterwards; `drying` counts a ticket with a moisture discount above 0 kg as grain that went through the dryer. `{ impurity: true }` and `{ impurity: false }` do the same for impurity (impureza); a code is never both. Nothing else changes",
           "content": {
             "application/json": {
               "schema": {
@@ -24066,7 +24066,7 @@
         ],
         "responses": {
           "200": {
-            "description": "How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver and what is left of the value of those by value) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams",
+            "description": "How much grain the company can still receive from third parties, computed now: `cash` (every account not removed, each in `accounts`) − `customer_credits` (what is left of the customers' credits) + `receivable` (`receivable_titles`, the open amount of the receivables of sales and fixations, plus `contracts_to_deliver`, the open sale contracts' priced quantity still to deliver and what is left of the value of those by value) − `producer_payables` (`producer_payable_titles`, the open payables of purchases, plus `pending_purchases_value`, the purchases without a price at the lousa in effect) − the value of `third_party` (per grain product, the balances of every harvest and sem safra whose owner is neither the company, nor a sócio, nor the client of an open service contract of that product, at the lousa in effect). `service_clients` lists, per client and product, the grams left out of `third_party` because of an open service contract (balances above 0 of every harvest and sem safra, never valued), by product name, then client name; empty when there is none. `per_product` is the `capacity` in grams at each lousa in effect; `no_cash` is true when `capacity` is below 0. While `missing_board_prices` lists a product with third-party grain or a purchase without a price and no lousa in effect, `capacity`, `per_product`, and `no_cash` are `null` (and `pending_purchases_value` and `producer_payables` when that product has a purchase without a price). `terms` is `null` while either payment term isn't set; dates are business days (Monday to Friday) from today in Brasília. Money in cents, quantities in grams",
             "content": {
               "application/json": {
                 "schema": {
@@ -82502,11 +82502,18 @@
             "$ref": "#/components/schemas/FiguresData"
           },
           "id": {
-            "type": "string",
-            "format": "uuid"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null`, as the name, on the line of the tasks without an area."
           },
           "name": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "Silos e Armazenagem"
           }
         }
@@ -110290,6 +110297,7 @@
           "cash",
           "cash_in_accounts",
           "cash_on_cards",
+          "customer_credits",
           "receivable_titles",
           "contracts_to_deliver",
           "receivable",
@@ -110345,6 +110353,11 @@
             "type": "integer",
             "format": "int64",
             "example": 24200000
+          },
+          "customer_credits": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What is left of the customers' credits: in `cash`, but theirs to use or get back"
           },
           "missing_board_prices": {
             "type": "array",
@@ -122501,7 +122514,14 @@
         ],
         "properties": {
           "area": {
-            "$ref": "#/components/schemas/RefData"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "caller_is_responsible": {
             "type": "boolean"

@@ -65,6 +65,9 @@ const IN_STOCK_HARVEST: &str =
 /// The refusal of a ticket that waits for a person because one marked "Não
 /// lançar" has the same tractor plate, direction and day (#150).
 pub const POSSIBLE_DUPLICATE: &str = "possible_duplicate";
+/// What the next version writes on a manual ticket while nobody approved it.
+pub const AWAITING_APPROVAL: &str = "awaiting_approval";
+pub const APPROVAL_REFUSED: &str = "approval_refused";
 pub const SCALE_RESEND_REASON: &str = "Corrigido pela balança";
 pub const MAX_REMOVALS_PER_DAY: usize = 5;
 pub const MAX_CHANGES_PER_DAY: usize = 5;
@@ -1902,6 +1905,20 @@ impl Ticket {
 
     pub fn ensure_repostable(&self) -> Result<(), DomainError> {
         self.ensure_not_held_by_scale_removal()?;
+        if self.is_rejected_with(AWAITING_APPROVAL) {
+            return Err(rule(
+                "manual_ticket_awaiting_approval",
+                "Este ticket manual espera a aprovação de um responsável. Por enquanto, ele não \
+                 pode ser aprovado nem relançado.",
+            ));
+        }
+        if self.is_rejected_with(APPROVAL_REFUSED) {
+            return Err(rule(
+                "manual_ticket_refused",
+                "Um responsável recusou este ticket manual. Por enquanto, ele não pode ser \
+                 aprovado nem relançado.",
+            ));
+        }
         match self.stock.status {
             StockStatus::Rejected | StockStatus::Reverted => Ok(()),
             _ => Err(rule(
@@ -1961,6 +1978,10 @@ impl Ticket {
     /// compared again until its load key changes.
     pub fn post_anyway(&mut self) {
         self.stock.posted_anyway_for = self.load_key();
+    }
+
+    fn is_rejected_with(&self, code: &str) -> bool {
+        self.stock.status == StockStatus::Rejected && self.stock.rejection.as_deref() == Some(code)
     }
 
     pub fn waits_as_possible_duplicate(&self) -> bool {
@@ -3026,6 +3047,27 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn a_manual_ticket_not_approved_in_the_next_version_never_goes_to_the_stock() {
+        for (rejection, refusal) in [
+            (AWAITING_APPROVAL, "manual_ticket_awaiting_approval"),
+            (APPROVAL_REFUSED, "manual_ticket_refused"),
+        ] {
+            let mut ticket = ticket_in(StockStatus::Requested);
+            assert!(ticket.record_rejected(rejection));
+
+            let reposted = ticket.repost(None, &linked());
+
+            assert!(
+                matches!(&reposted, Err(DomainError::Rule { code, .. }) if *code == refusal),
+                "{reposted:?}"
+            );
+            assert_eq!(ticket.restock(&linked()), None);
+            assert_eq!(ticket.stock().status(), StockStatus::Rejected);
+            assert_eq!(ticket.stock().rejection(), Some(rejection));
+        }
     }
 
     #[test]

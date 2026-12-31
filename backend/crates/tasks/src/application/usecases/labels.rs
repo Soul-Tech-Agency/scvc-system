@@ -213,7 +213,7 @@ impl Needs {
     }
 
     pub fn task(&mut self, task: &Task) -> &mut Self {
-        self.areas.insert(task.area_id());
+        self.areas.extend(task.area_id());
         self.sectors.extend(task.sector_id());
         self.people.insert(task.requester_id());
         for person in task.responsibles() {

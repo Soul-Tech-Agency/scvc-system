@@ -34,6 +34,7 @@ import { ENCONTRO_LABEL } from "../lib/encontro-texts";
 import { useTitle, type Installment, type TitleDetail, type TitleWithPaymentAccount } from "../api/titles";
 import { paidOnCardText, purchaseBillText, withCard } from "../lib/card-texts";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
+import { CREDIT_USE, CUSTOMER_CREDIT_TEXTS } from "../lib/customer-credit-texts";
 import {
   NOT_REIMBURSED_ORIGINS,
   installmentsForOther,
@@ -92,6 +93,7 @@ import { PLANTING_TEXTS, PlantingValue } from "./planting-field";
 import { RemoveTitleDialog } from "./remove-title-dialog";
 import { RowActions, type RowAction } from "./row-actions";
 import { ReverseSettlementDialog, SettlementDialog } from "./settlement-dialog";
+import { movesNoMoney } from "../lib/settlement-lines";
 import { REDO_TEXTS, canRedoSettlement, closesWhenReversed, settlementActionName } from "../lib/settlement-redo";
 import { TextLink } from "@/components/shared/text-link";
 import { CounterpartValue, IntercompanyOrigin } from "../shared-accounts/components/intercompany-title-parts";
@@ -624,6 +626,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
   }
   if (settlement.card_label) return <>{paidWithLabelText(settlement.card_label.name)}</>;
   if (settlement.offset_purpose === "encontro") return <>{ENCONTRO_LABEL}</>;
+  if (settlement.offset_purpose === CREDIT_USE) return <>{CUSTOMER_CREDIT_TEXTS.settledBy}</>;
   if (offset) {
     return (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -662,7 +665,7 @@ function AccountName({ settlement, kind, total }: { settlement: Settlement; kind
 }
 
 function MovedValue({ settlement }: { settlement: Settlement }) {
-  if (!settlement.offset && !settlement.card_label && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro") return <Money value={settlement.net} />;
+  if (!settlement.offset && !settlement.card_label && !movesNoMoney(settlement.offset_purpose)) return <Money value={settlement.net} />;
   return (
     <>
       <span aria-hidden="true">—</span>
@@ -701,9 +704,9 @@ function SettlementsSection({
   const canRefund = useCan("settlement:create") && canUseShared;
   const canReadPayments = useCan("settlement:read");
   const showsReceiptLine = (settlement: Settlement) =>
-    !restrictedDocuments && settlement.offset === null && settlement.offset_purpose !== "encontro" && settlement.offset_purpose !== REFUND_SETTLEMENT && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
+    !restrictedDocuments && settlement.offset === null && !movesNoMoney(settlement.offset_purpose) && !settlement.card_label && !(kind === "receivable" && intercompanySettlementOf(settlement) !== null);
   const reverseButton = (settlement: Settlement, wide: boolean) =>
-    canReverse && settlement.offset_purpose !== REFUND_SETTLEMENT && settlement.offset_purpose !== "encontro" && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
+    canReverse && !movesNoMoney(settlement.offset_purpose) && (canUseShared || intercompanySettlementOf(settlement) === null) ? (
       <Button
         type="button"
         variant="outline"

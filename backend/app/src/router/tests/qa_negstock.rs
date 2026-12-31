@@ -1070,6 +1070,9 @@ async fn qa_the_migrations_go_down_only_without_negatives_and_up_again(pool: PgP
     const INVENTORY_DOWN: &str = include_str!(
         "../../../../crates/inventory/migrations/20261104100000_allow_negative_partner_grain.down.sql"
     );
+    const COMPANY_DOWN: &str = include_str!(
+        "../../../../crates/inventory/migrations/20270220100000_allow_negative_company_grain.down.sql"
+    );
     const WEIGHING_UP: &str = include_str!(
         "../../../../crates/weighing/migrations/20261104120000_add_ticket_negative_balance.up.sql"
     );
@@ -1090,6 +1093,7 @@ async fn qa_the_migrations_go_down_only_without_negatives_and_up_again(pool: PgP
         .await
         .unwrap()
     };
+    run(&api.pool, COMPANY_DOWN).await.unwrap();
     let weak = check().await;
     assert!(weak.contains("owner_id IS NOT NULL"), "{weak}");
 

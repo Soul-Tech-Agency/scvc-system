@@ -27,7 +27,7 @@ import { LINK_CLASS } from "@/components/shared/text-link";
 import { CreateLink } from "@/components/shared/list-parts";
 import { TASK_PAGES, TASK_PAGES_LABEL } from "./tasks-page";
 import { refKey } from "../api/people";
-import { NEW_TASK_PATH, TASKS_PATH } from "../lib/labels";
+import { NEW_TASK_PATH, NO_AREA_LABEL, TASKS_PATH } from "../lib/labels";
 import { personLabel, personSpoken } from "../lib/person-label";
 import { EMPLOYEE_FILTER_PREFIX } from "./responsible-filter";
 
@@ -329,10 +329,10 @@ function Summary() {
         caption={`Tarefas por área em ${spoken}`}
         head="Área"
         rows={data.areas.map((area) => ({
-          id: area.id,
-          name: area.name,
-          spoken: area.name,
-          filter: `area=${area.id}`,
+          id: area.id ?? NO_AREA_LABEL,
+          name: area.name ?? NO_AREA_LABEL,
+          spoken: area.name ?? NO_AREA_LABEL,
+          filter: area.id ? `area=${area.id}` : null,
           figures: area.figures,
         }))}
         total={data.total}

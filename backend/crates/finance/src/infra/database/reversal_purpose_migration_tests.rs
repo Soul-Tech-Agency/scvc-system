@@ -24,6 +24,7 @@ const BEFORE_REVERSAL: &str = "20270108120100";
 const BEFORE_UNDONE: &str = "20270118100000";
 const BEFORE_REOPENED: &str = "20270207000000";
 const BEFORE_LONG_TEXTS: &str = "20270213000000";
+const BEFORE_LEFT_MONTH: &str = "20270304100000";
 const ADD_UP: &str =
     include_str!("../../../migrations/20270108130000_add_offsets_reversal_purpose.up.sql");
 const ADD_DOWN: &str =
@@ -36,6 +37,9 @@ const UNDONE_DOWN: &str =
     include_str!("../../../migrations/20270119120000_add_offsets_undone_reasons.down.sql");
 const REOPENED_DOWN: &str = include_str!(
     "../../../migrations/20270207100000_add_offsets_contract_reopened_reason.down.sql"
+);
+const LEFT_MONTH_DOWN: &str = include_str!(
+    "../../../migrations/20270305100000_add_offsets_withholding_left_month_reason.down.sql"
 );
 const REFUNDS_UP: &str =
     include_str!("../../../migrations/20261226100600_add_intercompany_refunds.up.sql");
@@ -338,7 +342,7 @@ async fn up_down_up_keeps_every_row_and_the_down_leaves_the_checks_validated(poo
     barter(&pool, &kit, contract_id, sale_id, false).await;
     barter(&pool, &kit, contract_id, sale_id, true).await;
     not_charged_row(&mut pool.acquire().await.unwrap()).await;
-    let snapshot = "SELECT (to_jsonb(o) - 'reason_code')::text FROM finance.offsets o ORDER BY id";
+    let snapshot = "SELECT (to_jsonb(o) - 'reason_code' - 'purchase_id')::text FROM finance.offsets o ORDER BY id";
     let before: Vec<String> = sqlx::query_scalar(snapshot).fetch_all(&pool).await.unwrap();
 
     revert_after(&pool, BEFORE_REVERSAL).await;
@@ -1116,7 +1120,8 @@ async fn a_reversal_of_an_undone_operation_is_stored_and_holds_the_down(pool: Pg
         .iter()
         .map(|reason| reason.as_str())
         .filter(|code| {
-            !BASE_CODES.contains(code) && !["not_charged", "contract_reopened"].contains(code)
+            !BASE_CODES.contains(code)
+                && !["not_charged", "contract_reopened", "withholding_left_month"].contains(code)
         })
         .collect();
     assert_eq!(undone.len(), 7);
@@ -1188,6 +1193,51 @@ async fn the_reversal_of_a_reopened_contracts_charge_is_stored_and_holds_the_dow
     run(&mut tx, &reverse).await.unwrap();
     run(&mut tx, GUARD).await.unwrap();
     let held = run(&mut tx, REOPENED_DOWN).await.unwrap_err();
+    assert!(held.contains("would lose their reason"), "{held}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_reversal_of_a_withholding_that_left_its_month_is_read_and_holds_the_down(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    revert_after(&pool, BEFORE_LEFT_MONTH).await;
+    let kit = Kit::new();
+    let title = title(&pool, &kit).await;
+    let offset = Uuid::now_v7();
+    let reverse = format!(
+        "INSERT INTO finance.offsets
+           (id, company_id, amount, settled_on, created_at, purpose, reason, reason_code)
+         VALUES ('{offset}', '{}', 500, '2026-12-16', now(), 'reversal',
+                 'Retenção saiu do mês: compra desfeita', 'withholding_left_month')",
+        kit.company_id
+    );
+    let mut tx = pool.begin().await.unwrap();
+    let refused = run(&mut tx, &reverse).await.unwrap_err();
+    assert!(refused.contains("offsets_reason_code_check"), "{refused}");
+    drop(tx);
+
+    reapply_after(&pool, BEFORE_LEFT_MONTH).await;
+
+    let mut tx = pool.begin().await.unwrap();
+    run(&mut tx, &reverse).await.unwrap();
+    insert_settlement(&mut tx, kit.company_id, title.id(), offset, 500)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let read = pg_repositories(&pool)
+        .settlements
+        .offset(kit.company_id, offset)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        read.reason_code(),
+        Some(ReversalReason::WithholdingLeftMonth)
+    );
+    let mut tx = pool.begin().await.unwrap();
+    run(&mut tx, GUARD).await.unwrap();
+    let held = run(&mut tx, LEFT_MONTH_DOWN).await.unwrap_err();
     assert!(held.contains("would lose their reason"), "{held}");
 }
 
