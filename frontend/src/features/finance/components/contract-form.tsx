@@ -1720,7 +1720,7 @@ function ContractEdit({ id }: { id: string }) {
     );
   }
   if (contract.isLoadingError && isForbidden(contract.error)) return <ForbiddenState />;
-  if (contract.isLoadingError && contract.error instanceof RemovedContractError) return <RemovedContractRedirect id={id} />;
+  if (contract.error instanceof RemovedContractError) return <RemovedContractRedirect id={id} />;
   if (contract.isLoadingError && isNotFound(contract.error)) return <NotFoundState listName="contratos" listHref={COMMERCIAL_PATHS.contracts} />;
   if (isFarm && contract.data && kindOfContract(contract.data.kind) === "purchase") return <NotAvailableState />;
   if (!contract.data) {

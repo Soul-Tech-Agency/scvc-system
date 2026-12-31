@@ -192,14 +192,14 @@ describe("Removing a contract: what to undo first", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("sends who can't undo a payment or reopen to who can, and offers no page that person can't open", async () => {
+  it("sends who can't undo a step to who can, and offers no page that person can't open", async () => {
     await fromThePage(tied, REMOVER);
     const steps = await screen.findByRole("alertdialog", { name: STEPS });
     expect(within(steps).getAllByRole("listitem").map(plain)).toEqual([
       "Peça a quem pode estornar as baixas (pagamentos e recebimentos) das contas deste contrato e das cargas dele.",
       "Peça ao dono para reabrir o contrato. A cobrança da diferença fica como Estornada.",
-      "Tire as cargas do contrato: em cada venda, use «Dividir entre contratos» ou cancele a venda.",
-      "Remova as fixações.",
+      "Peça a quem pode dividir ou cancelar as vendas para tirar as cargas do contrato.",
+      "Peça a quem pode remover as fixações.",
     ]);
     expect(within(steps).queryByRole("link")).not.toBeInTheDocument();
     expect(within(steps).getAllByRole("button").map((button) => button.textContent)).toEqual(["Fechar"]);
@@ -226,6 +226,12 @@ describe("Removing a contract: what to undo first", () => {
       `/comercial/compras?contrato=${CONTRACT_ID}&periodo=todos`,
     );
     expect(within(steps).queryByRole("link", { name: "Abrir o contrato" })).not.toBeInTheDocument();
+  });
+
+  it("asks somebody else to reverse the purchases for who can't", async () => {
+    await fromTheList(aContract({ delivered: sacks(100), fixed: sacks(100) }), REMOVER);
+    const steps = await screen.findByRole("alertdialog", { name: STEPS });
+    expect(within(steps).getAllByRole("listitem").map(plain)[1]).toBe("Peça a quem pode estornar as compras do contrato.");
   });
 
   it("goes from a refusal to the steps, gives the focus back, and starts over the next time", async () => {
