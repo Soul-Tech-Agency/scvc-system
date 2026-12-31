@@ -16,16 +16,6 @@ import {
 
 test.skip(!BACKEND_LOG, "Runs only against a real backend: set E2E_BACKEND_LOG to its log file.");
 
-type Run = {
-  id: string;
-  day: string;
-  title: string;
-  status: string;
-  concluded_by: { name: string | null } | null;
-  concluded_at: string | null;
-  items: { item_id: string; text: string; checked: boolean }[];
-};
-
 const LIST = "/tarefas/rotinas";
 const ITEMS = [{ text: "Ração" }, { text: "Água" }];
 
@@ -34,7 +24,34 @@ async function open(page: Page, path: string): Promise<void> {
   await waitForHydration(page);
 }
 
-const today = (reader: World) => api<Run[]>(reader, "get", "/routine-runs/mine?per_page=100");
+async function todaysRun(world: World): Promise<string> {
+  const [run] = await api<{ id: string }[]>(world, "get", "/routine-runs?per_page=1");
+  return `/tarefas/execucoes/${run!.id}`;
+}
+
+async function memberId(world: World): Promise<string> {
+  const people = await api<{ id: string; name: string }[]>(world, "get", "/tasks/people");
+  return people.find((person) => person.name === "Membro E2E")!.id;
+}
+
+async function pictures(page: Page, desktop: string, phone: string): Promise<void> {
+  for (const [width, name] of [
+    [390, phone],
+    [1280, desktop],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+      `page wider than the window at ${width} px`,
+    ).toBeLessThanOrEqual(1);
+    await picture(page, name);
+  }
+}
+
+async function conclude(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Concluir rotina", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Concluir rotina", exact: true }).click();
+}
 
 async function routineWorld(page: Page, label: string) {
   const world = await newWorld(page, label);
@@ -53,7 +70,7 @@ async function daily(world: World, areaId: string, userId: string) {
   return id;
 }
 
-test("registers a daily routine for two people and shows it in the list and in the member's day", async ({
+test("registers a daily routine that the member marks and concludes in Hoje, keeping the marks on reload", async ({
   page,
   browser,
 }) => {
@@ -92,13 +109,41 @@ test("registers a daily routine for two people and shows it in the list and in t
   await expect(row).toContainText("Membro E2E");
   await checkAccessible(page);
   await picture(page, "rot-01-lista");
-  const asMember: World = { ...world, request: member.page.context().request };
-  const runs = await today(asMember);
-  expect(runs.map((run) => [run.title, run.day, run.status])).toEqual([
-    ["Tratar as galinhas", dayInBrasilia(), "pending"],
-  ]);
-  expect(runs[0]!.items.map((item) => item.text)).toEqual(["Ração", "Água"]);
-  await member.page.context().close();
+  const phone = member.page;
+  await open(phone, "/tarefas/hoje");
+  await expect(phone.getByRole("heading", { name: "Rotinas de hoje" })).toBeVisible();
+  await expect(phone.getByRole("link", { name: "Tratar as galinhas", exact: true })).toBeVisible();
+  await checkAccessible(phone);
+  await pictures(phone, "g15-01-hoje-1280", "g15-02-hoje-390");
+  await phone.getByRole("link", { name: "Tratar as galinhas", exact: true }).click();
+  await phone.getByRole("checkbox", { name: "Ração" }).check();
+  await phone.reload();
+  await waitForHydration(phone);
+  await expect(phone.getByRole("checkbox", { name: "Ração" })).toBeChecked();
+  await expect(phone.getByRole("checkbox", { name: "Água" })).not.toBeChecked();
+  await expect(phone.getByText("1 de 2 marcados")).toBeVisible();
+
+  await phone.getByRole("button", { name: "Concluir rotina", exact: true }).click();
+  const question = phone.getByRole("alertdialog", { name: "Concluir a rotina Tratar as galinhas?" });
+  await expect(question).toContainText("1 item ficou sem marcar.");
+  await expect(question.getByRole("list", { name: "Itens sem marcar" }).getByRole("listitem")).toHaveText(["Água"]);
+  await checkAccessible(phone);
+  await question.getByRole("button", { name: "Concluir rotina", exact: true }).click();
+  await expect(phone.getByText("Rotina concluída.").first()).toBeVisible();
+  const concluded = /^Concluída por Membro E2E em \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}\.$/;
+  await expect(phone.getByText(concluded)).toBeVisible();
+  const items = phone.getByRole("list", { name: "Itens" }).getByRole("listitem");
+  await expect(items.filter({ hasText: "Ração" })).toContainText("Marcado");
+  await expect(items.filter({ hasText: "Água" })).toContainText("Não marcado");
+  await checkAccessible(phone);
+  await pictures(phone, "g15-03-execucao-1280", "g15-04-execucao-390");
+
+  await open(page, new URL(phone.url()).pathname);
+  await expect(page.getByText(concluded)).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Itens" }).getByRole("listitem").filter({ hasText: "Água" }),
+  ).toContainText("Não marcado");
+  await phone.context().close();
 });
 
 test("leaves a weekly routine of another day out of today", async ({ page }) => {
@@ -131,15 +176,15 @@ test("leaves a weekly routine of another day out of today", async ({ page }) => 
   await expect(page.getByText("Rotina cadastrada.").first()).toBeVisible();
 
   await expect(page.getByRole("row").filter({ hasText: "Conferir extintores" })).toContainText("Semanal:");
-  expect(await today(world)).toEqual([]);
   const routines = await api<{ area: { id: string } }[]>(world, "get", "/routines");
   expect(routines.map((routine) => routine.area.id)).toEqual([areaId]);
+  await open(page, "/tarefas/hoje");
+  await expect(page.getByText("Nada para você hoje")).toBeVisible();
 });
 
 test("keeps today's run as it was after the routine changes, and says so before saving", async ({ page }) => {
   const { world, areaId } = await routineWorld(page, "rotinamuda");
   const id = await daily(world, areaId, world.userId);
-  const [before] = await today(world);
 
   await open(page, `${LIST}/${id}`);
   await expect(
@@ -153,28 +198,20 @@ test("keeps today's run as it was after the routine changes, and says so before 
   await expect(page.getByText("Alterações salvas.").first()).toBeVisible();
 
   await expect(page.getByRole("row").filter({ hasText: "Tratar os porcos" })).toBeVisible();
-  expect(await today(world)).toEqual([before]);
+  await open(page, "/tarefas/hoje");
+  await page.getByRole("link", { name: "Tratar as galinhas", exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Ração" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Milho" })).toHaveCount(0);
 });
 
-test("removes a concluded routine from the list and keeps its run readable", async ({ page, browser }) => {
-  test.setTimeout(150_000);
+test("removes a concluded routine from the list and keeps its run readable", async ({ page }) => {
   const { world, areaId } = await routineWorld(page, "rotinaremove");
-  const member = await newMember(browser, world, ["task:read"]);
-  const people = await api<{ id: string; name: string }[]>(world, "get", "/tasks/people");
-  const id = await daily(world, areaId, people.find((person) => person.name === "Membro E2E")!.id);
-  const asMember: World = { ...world, request: member.page.context().request };
-  const [run] = await today(asMember);
-  await api(asMember, "post", `/routine-runs/${run!.id}/conclude`, { checked_item_ids: [run!.items[0]!.item_id] }, 200);
-  await member.page.context().close();
-  const read = () => api<Run>(world, "get", `/routine-runs/${run!.id}`);
-  const concluded = await read();
-  expect(concluded.status).toBe("done");
-  expect(concluded.concluded_by?.name).toBe("Membro E2E");
-  expect(concluded.concluded_at).not.toBeNull();
-  expect(concluded.items.map((item) => [item.text, item.checked])).toEqual([
-    ["Ração", true],
-    ["Água", false],
-  ]);
+  const id = await daily(world, areaId, world.userId);
+  const run = await todaysRun(world);
+  await open(page, run);
+  await page.getByRole("checkbox", { name: "Ração" }).check();
+  await conclude(page);
+  await expect(page.getByText(/^Concluída por /)).toBeVisible();
 
   await open(page, LIST);
   await page.getByRole("button", { name: "Ações da rotina Tratar as galinhas" }).click();
@@ -185,7 +222,12 @@ test("removes a concluded routine from the list and keeps its run readable", asy
   await expect(page.getByText("Rotina removida.").first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Tratar as galinhas" })).toHaveCount(0);
   await picture(page, "rot-03-removida");
-  expect(await read()).toEqual(concluded);
+  await open(page, run);
+  await expect(page.getByRole("heading", { level: 1, name: "Tratar as galinhas" })).toBeVisible();
+  await expect(page.getByText(/^Concluída por /)).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Itens" }).getByRole("listitem").filter({ hasText: "Água" }),
+  ).toContainText("Não marcado");
   await open(page, `${LIST}/${id}`);
   await expect(page.getByRole("link", { name: "Voltar para Rotinas" })).toBeVisible();
 });
@@ -225,5 +267,74 @@ test("hides routines from a member without the permission and shows them read on
     ).toBeLessThanOrEqual(1);
   }
   await checkAccessible(reader.page);
+  await open(reader.page, await todaysRun(world));
+  await expect(reader.page.getByRole("list", { name: "Itens" }).getByRole("listitem")).toHaveText(["Ração", "Água"]);
+  await expect(reader.page.getByRole("button", { name: "Concluir rotina" })).toHaveCount(0);
+  await expect(reader.page.getByRole("checkbox")).toHaveCount(0);
   await reader.page.context().close();
+});
+
+test("takes an employee without permission from Início to Hoje to conclude his own routine", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const { world, areaId } = await routineWorld(page, "rotinaempregado");
+  const member = await newMember(browser, world, []);
+  const partner = await newPartner(world, "Ajudante Inventado", "employee");
+  await api(world, "post", "/employees", {
+    partner_id: partner.id,
+    kind: "day_laborer",
+    job_title: "Tratador",
+    admitted_on: `${monthsAgo(1)}-01`,
+    user_id: await memberId(world),
+  });
+  await api(world, "post", "/routines", {
+    title: "Tratar as galinhas",
+    area_id: areaId,
+    responsibles: [{ kind: "employee", id: partner.id }],
+    recurrence: { kind: "daily" },
+    items: ITEMS,
+  });
+
+  const phone = member.page;
+  await phone.setViewportSize({ width: 390, height: 800 });
+  await open(phone, "/");
+  await phone.getByRole("link", { name: "Minhas tarefas de hoje" }).click();
+  await phone.getByRole("link", { name: "Tratar as galinhas", exact: true }).click();
+  await phone.getByRole("checkbox", { name: "Ração" }).check();
+  await phone.getByRole("checkbox", { name: "Água" }).check();
+  await phone.getByRole("button", { name: "Concluir rotina", exact: true }).click();
+  const question = phone.getByRole("alertdialog");
+  await expect(question).toContainText("Todos os itens foram marcados.");
+  await question.getByRole("button", { name: "Concluir rotina", exact: true }).click();
+  await expect(phone.getByText(/^Concluída por /)).toBeVisible();
+  await expect(phone.getByText("Feita", { exact: true })).toBeVisible();
+  await checkAccessible(phone);
+  await phone.context().close();
+});
+
+test("shows what was marked and not recorded when somebody else concluded in the meantime", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const { world, areaId } = await routineWorld(page, "rotinaoutro");
+  const member = await newMember(browser, world, ["task:read"]);
+  await daily(world, areaId, await memberId(world));
+  const run = await todaysRun(world);
+  const phone = member.page;
+  await open(phone, run);
+  await phone.getByRole("checkbox", { name: "Ração" }).check();
+  await api(world, "post", `${run.replace("/tarefas/execucoes", "/routine-runs")}/conclude`, { checked_item_ids: [] }, 200);
+
+  await conclude(phone);
+  const warning = phone.getByRole("alert").filter({ hasText: "Você marcou e não ficou registrado:" });
+  await expect(warning.getByRole("listitem")).toHaveText(["Ração"]);
+  await expect(phone.getByText(/^Concluída por /)).toBeVisible();
+  await expect(phone.getByRole("button", { name: "Concluir rotina" })).toHaveCount(0);
+  await checkAccessible(phone);
+  await warning.getByRole("button", { name: "Entendi" }).click();
+  await expect(warning).toHaveCount(0);
+  await phone.context().close();
 });
