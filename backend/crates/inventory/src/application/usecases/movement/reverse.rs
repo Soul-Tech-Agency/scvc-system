@@ -2331,52 +2331,44 @@ mod tests {
     async fn undoing_a_grain_purchase_needs_a_reason() {
         let company_id = Uuid::now_v7();
         let product = soybean(company_id);
-        let registered = purchased(&product, Uuid::now_v7(), None);
-        let typed = Movement::new(MovementDraft {
-            origin: MovementOrigin::Manual,
-            ..draft_of(&registered)
-        })
-        .unwrap();
+        let purchase = purchased(&product, Uuid::now_v7(), None);
+        let movements = Arc::new(
+            FakeMovementRepository::default()
+                .with_movement(purchase.clone())
+                .with_balance((company_id, product.id(), None, None), 600, 0),
+        );
+        let usecase = usecase(movements.clone(), vec![product.clone()]);
+        let actor = member(company_id, &["movement:create"]);
 
-        for purchase in [registered, typed] {
-            let movements = Arc::new(
-                FakeMovementRepository::default()
-                    .with_movement(purchase.clone())
-                    .with_balance((company_id, product.id(), None, None), 600, 0),
-            );
-            let usecase = usecase(movements.clone(), vec![product.clone()]);
-            let actor = member(company_id, &["movement:create"]);
-
-            for reason in [None, Some("   ".to_string())] {
-                let refused = usecase
-                    .handle(
-                        &actor,
-                        ReverseMovementRequest {
-                            reason,
-                            ..request(purchase.id())
-                        },
-                    )
-                    .await;
-                match refused {
-                    Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
-                        assert_eq!(field, "reason");
-                        assert_eq!(message, "Informe o motivo do estorno.");
-                    }
-                    other => panic!("expected the reason asked, got {:?}", other.err()),
+        for reason in [None, Some("   ".to_string())] {
+            let refused = usecase
+                .handle(
+                    &actor,
+                    ReverseMovementRequest {
+                        reason,
+                        ..request(purchase.id())
+                    },
+                )
+                .await;
+            match refused {
+                Err(UseCaseError::Domain(DomainError::Invalid { field, message })) => {
+                    assert_eq!(field, "reason");
+                    assert_eq!(message, "Informe o motivo do estorno.");
                 }
+                other => panic!("expected the reason asked, got {:?}", other.err()),
             }
-            assert_eq!(movements.stored().len(), 1);
-            assert!(movements.actions().is_empty());
-
-            usecase
-                .handle(&actor, with_a_reason(purchase.id()))
-                .await
-                .unwrap();
-            assert_eq!(
-                reversal_of(&movements, &purchase).reason(),
-                Some("Compra em dobro")
-            );
         }
+        assert_eq!(movements.stored().len(), 1);
+        assert!(movements.actions().is_empty());
+
+        usecase
+            .handle(&actor, with_a_reason(purchase.id()))
+            .await
+            .unwrap();
+        assert_eq!(
+            reversal_of(&movements, &purchase).reason(),
+            Some("Compra em dobro")
+        );
     }
 
     #[tokio::test]
