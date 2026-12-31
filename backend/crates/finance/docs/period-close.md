@@ -229,8 +229,10 @@ One step does not follow the order yet: splitting or changing a sale whose own r
 
 | Write | Month | Test |
 |---|---|---|
-| Sale `update` (price, buyer, load), `set_allocations` (the split between contracts) and `cancel` | `sold_on` | `the_price_and_the_buyer_of_a_sale_of_a_closed_month_do_not_change`, `a_load_sold_in_a_closed_month_is_not_split`, `a_sale_of_a_closed_month_is_not_canceled` |
-| Lousa pricing a waiting load by itself | `sold_on`; the load keeps waiting, in sight, and is priced by the job after the reopen | `a_load_of_a_closed_month_waits_and_is_priced_after_the_reopen` |
+| Sale `update` (price, buyer, load), `set_allocations` (the split between contracts) and `cancel` | `sold_on`; for `update` and `set_allocations`, also the due dates of the bills they create or reverse | `the_price_and_the_buyer_of_a_sale_of_a_closed_month_do_not_change`, `a_price_is_refused_when_its_bill_would_be_due_in_a_closed_month`, `a_load_sold_in_a_closed_month_is_not_split`, `a_split_neither_creates_nor_reverses_a_bill_due_in_a_closed_month`, `a_sale_of_a_closed_month_is_not_canceled` |
+| Purchase `register` and `update` (price, taxes) | its own month, and the due dates of its bill | `a_purchase_whose_bill_is_due_in_a_closed_month_is_not_registered`, `a_bill_due_in_a_closed_month_is_neither_created_nor_changed` |
+| A sale to a producer that comes from the stock | none, its event can't be refused: a bill whose term ends in a closed month is due on the sale's day | `a_sale_to_a_producer_whose_term_ends_in_a_closed_month_is_due_on_its_day` |
+| Lousa pricing a waiting load by itself | `sold_on`, and the due date of its bill; the load keeps waiting, in sight, and is priced by the job after the reopen | `a_load_of_a_closed_month_waits_and_is_priced_after_the_reopen` |
 | Board price `register`, `remove` | the day of `effective_at` | `a_lousa_of_a_closed_month_is_not_posted`, `a_lousa_of_a_closed_month_is_not_deleted` |
 | Fixation `register` | `fixed_on`, and `sold_on` of each sale it prices | `neither_a_fixation_of_a_closed_month_nor_one_pricing_its_sales_is_registered` |
 | Fixation `remove` | `fixed_on`, and `sold_on` of each load it had priced | `a_fixation_of_a_closed_month_is_not_deleted`, `a_fixation_that_priced_a_load_of_a_closed_month_is_not_deleted` |

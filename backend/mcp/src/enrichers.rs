@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use chrono::{DateTime, Utc};
 use chrono_tz::America::Sao_Paulo;
 use reqwest::StatusCode;
@@ -60,8 +62,7 @@ const MAX_REASON_BYTES: usize = 6 * 1024;
 const REASON_LINE_CHARS: usize = 900;
 const SALE_UPDATE: &str = "finance_sale_update";
 const SALE_SPLIT: &str = "finance_sale_allocations_set";
-const DUE_UNREAD: &str =
-    "Vencimento: pelo prazo padrão da empresa (não foi possível calcular a data agora).";
+const DUE_UNREAD: &str = "Não consegui ver o vencimento; confira na conta depois de gravar.";
 pub const OVER_CONTRACT_UNREAD: &str = "Não foi possível conferir a quantidade do contrato agora. Se a carga passar do contrato, ela não será lançada.";
 const REQUEST_REGISTER: &str = "procurement_purchase_request_register";
 const TRANSACTION_REGISTER: &str = "finance_transaction_register";
@@ -1099,6 +1100,12 @@ fn register_note_line(body: &Value) -> Option<&'static str> {
     }
 }
 
+/// The day the term counts from when an operation is priced now: the later of its day and today.
+fn priced_today(on: &Value) -> String {
+    let today = Utc::now().with_timezone(&Sao_Paulo).date_naive();
+    today.to_string().max(text(on).to_owned())
+}
+
 /// A purchase priced without a contract and without installments: the only one whose due date can be
 /// chosen.
 fn single_spot_bill(body: &Value) -> bool {
@@ -1339,8 +1346,9 @@ impl Assistant {
                         .await;
                     enriched.lines.extend(over);
                     if single_spot_bill(body) {
+                        let on = &body["purchased_on"];
                         let due = self
-                            .due_line(identity, "purchase", &body["purchased_on"], sent)
+                            .due_line(identity, "purchase", on, text(on).to_owned(), sent)
                             .await;
                         enriched.lines.push(due);
                     }
@@ -1370,8 +1378,9 @@ impl Assistant {
                 .collect();
                 lines.extend(over);
                 if let Some(purchase) = before.filter(|_| single_spot_bill(body)) {
+                    let on = &purchase["purchased_on"];
                     lines.push(
-                        self.due_line(identity, "purchase", &purchase["purchased_on"], &mut sent)
+                        self.due_line(identity, "purchase", on, priced_today(on), &mut sent)
                             .await,
                     );
                 }
@@ -1385,11 +1394,13 @@ impl Assistant {
                 let mut enriched = self
                     .sale_over_contract(identity, employees, body, before, batch)
                     .await;
-                if operation.id == SALE_UPDATE
-                    && let Some((sale, sent)) = before.zip(enriched.body.as_mut())
-                    && let Some(due) = self.sale_due_line(identity, sale, body, sent).await
-                {
-                    enriched.lines.push(due);
+                if let Some((sale, sent)) = before.zip(enriched.body.as_mut()) {
+                    let due = if operation.id == SALE_UPDATE {
+                        self.sale_due_line(identity, sale, body, sent).await
+                    } else {
+                        self.split_due_line(identity, sale, body).await
+                    };
+                    enriched.lines.extend(due);
                 }
                 Ok(enriched)
             }
@@ -1704,27 +1715,79 @@ impl Assistant {
         ))
     }
 
-    /// When the bill of a purchase or a sale without a contract is due (FIN-02). The date the API
-    /// counts also goes in the body, so what is saved is what was shown.
+    /// The date a bill without a contract gets (FIN-02): by the company's term, counted from
+    /// `counted_from`, or the operation's day without one. `None` when it can't be read.
+    async fn default_due(
+        &self,
+        identity: &Identity,
+        side: &str,
+        on: &Value,
+        counted_from: String,
+    ) -> Option<Value> {
+        let path = with_query("/finance/default-due", &[("on".to_owned(), counted_from)]);
+        let read = self.state.api.get_json(identity, &path).await.ok()?;
+        let due_on = Some(&read["data"][side]["due_on"]).filter(|due_on| !due_on.is_null());
+        Some(due_on.unwrap_or(on).clone())
+    }
+
+    /// When the bill of a purchase or a sale without a contract is due. The date the API counts
+    /// also goes in the body, so what is saved is what was shown.
     async fn due_line(
         &self,
         identity: &Identity,
         side: &str,
         on: &Value,
+        counted_from: String,
         sent: &mut Value,
     ) -> String {
         if sent["due_on"].is_null() {
-            let query = [("on".to_owned(), text(on).to_owned())];
-            let path = with_query("/finance/default-due", &query);
-            let Ok(read) = self.state.api.get_json(identity, &path).await else {
+            let Some(due_on) = self.default_due(identity, side, on, counted_from).await else {
                 return DUE_UNREAD.to_owned();
             };
-            let due_on = Some(&read["data"][side]["due_on"])
-                .filter(|due_on| !due_on.is_null())
-                .unwrap_or(on);
-            sent["due_on"] = due_on.clone();
+            sent["due_on"] = due_on;
         }
         format!("Vencimento: {}", date(&sent["due_on"]))
+    }
+
+    /// The part of a split without a contract gets a receivable with a typed price and a buyer. As
+    /// in the API, it keeps the date of the one it replaces: its own or the only one among the
+    /// contracts that leave the sale.
+    async fn split_due_line(
+        &self,
+        identity: &Identity,
+        sale: &Value,
+        body: &Value,
+    ) -> Option<String> {
+        if body["remainder_price_per_sack"].is_null() || sale["buyer_id"].is_null() {
+            return None;
+        }
+        let lines = body["allocations"].as_array()?;
+        let stays = |part: &Value| {
+            lines
+                .iter()
+                .any(|line| uuid(&line["contract_id"]) == uuid(&part["contract_id"]))
+        };
+        let left: BTreeSet<&str> = sale["allocations"]
+            .as_array()?
+            .iter()
+            .filter(|part| !stays(part))
+            .filter_map(|part| part["title_next_due_on"].as_str())
+            .collect();
+        let own = sale["title_next_due_on"]
+            .as_str()
+            .filter(|_| sale["contract_id"].is_null());
+        let due_on = match own.or_else(|| left.first().copied().filter(|_| left.len() == 1)) {
+            Some(kept) => Some(json!(kept)),
+            None => {
+                let on = &sale["sold_on"];
+                self.default_due(identity, "sale", on, priced_today(on))
+                    .await
+            }
+        };
+        Some(due_on.map_or_else(
+            || DUE_UNREAD.to_owned(),
+            |due_on| format!("Vencimento da parte sem contrato: {}", date(&due_on)),
+        ))
     }
 
     /// A sale's receivable is born once it has a price and a buyer. The API takes a date only with
@@ -1736,12 +1799,13 @@ impl Assistant {
         body: &Value,
         sent: &mut Value,
     ) -> Option<String> {
+        let on = &sale["sold_on"];
         if !body["price_per_sack"].is_null() {
             if body["buyer_id"].is_null() && sale["buyer_id"].is_null() {
                 return None;
             }
             return Some(
-                self.due_line(identity, "sale", &sale["sold_on"], sent)
+                self.due_line(identity, "sale", on, priced_today(on), sent)
                     .await,
             );
         }
@@ -1753,7 +1817,7 @@ impl Assistant {
             return None;
         }
         Some(
-            self.due_line(identity, "sale", &sale["sold_on"], &mut json!({}))
+            self.due_line(identity, "sale", on, priced_today(on), &mut json!({}))
                 .await,
         )
     }

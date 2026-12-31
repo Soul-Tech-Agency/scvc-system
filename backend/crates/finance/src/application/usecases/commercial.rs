@@ -177,13 +177,14 @@ pub fn check_net_total(installments: &[InstallmentDraft], net: i64) -> Result<()
     Ok(())
 }
 
-/// When the payable of a purchase is due: by its contract or, without one, on the date a person
-/// chose or by the company's term for producers (FIN-02).
+/// When the payable of a purchase priced on `priced_on` is due: by its contract or, without one, on
+/// the date a person chose or by the company's term for producers (FIN-02).
 pub async fn purchase_due(
     repositories: &Repositories,
     purchase: &Purchase,
     contract: Option<&Contract>,
     chosen: Option<NaiveDate>,
+    priced_on: NaiveDate,
 ) -> Result<NaiveDate, UseCaseError> {
     if let Some(contract) = contract {
         return Ok(contract.due_date(purchase.purchased_on()));
@@ -192,7 +193,7 @@ pub async fn purchase_due(
         return Ok(chosen);
     }
     let settings = repositories.settings.get(purchase.company_id()).await?;
-    Ok(settings.purchase_due(purchase.purchased_on()))
+    Ok(settings.purchase_due(purchase.purchased_on(), priced_on))
 }
 
 /// The priced purchase's payable: the installments it names or a single one, due on `due_on`.

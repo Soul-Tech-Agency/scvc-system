@@ -135,7 +135,7 @@ pub async fn get(
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct DefaultDueQuery {
-    /// The day of the sale or of the purchase
+    /// The day the term counts from: the operation's or, for a price agreed later, the day of the price
     #[param(example = "2026-03-10")]
     on: NaiveDate,
 }

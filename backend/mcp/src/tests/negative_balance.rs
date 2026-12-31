@@ -30,8 +30,7 @@ const WITHOUT_NOTE: &str = "Sem nota do produtor: o Funrural não será retido d
 const NOTE_UNANSWERED: &str = "Nota do produtor não informada: se a empresa retém imposto, a compra só é lançada com a resposta. O produtor tem nota, emitida ou a emitir?";
 const TAXES_KEPT: &str = "Os impostos desta compra não mudam.";
 const NOTE_MISSING: &str = "Nota do produtor não informada.";
-const DUE_UNREAD: &str =
-    "Vencimento: pelo prazo padrão da empresa (não foi possível calcular a data agora).";
+const DUE_UNREAD: &str = "Não consegui ver o vencimento; confira na conta depois de gravar.";
 const NOTE_BACK: &str = "Nota do produtor passa a \"com nota\": os impostos dele voltam a valer; se houver imposto retido, o valor a pagar diminui.";
 
 const fn sc(sacks: i64) -> i64 {
