@@ -14,6 +14,7 @@ use shared_kernel::client_key;
 use shared_kernel::http::error_response;
 use subtle::ConstantTimeEq;
 
+use crate::config::Environment;
 use crate::middleware::client_ip;
 
 const LIMIT: usize = 20;
@@ -172,10 +173,11 @@ pub struct RateLimit {
     token: Arc<RateLimiter<IpAddr>>,
     sign_ups: Arc<RateLimiter<IpAddr>>,
     introspection_secret_hash: Option<[u8; 32]>,
+    environment: Environment,
 }
 
 impl RateLimit {
-    pub fn new(introspection_secret: Option<&str>) -> Self {
+    pub fn new(introspection_secret: Option<&str>, environment: Environment) -> Self {
         Self {
             introspection_secret_hash: introspection_secret
                 .map(|secret| Sha256::digest(secret.as_bytes()).into()),
@@ -185,6 +187,7 @@ impl RateLimit {
             authorize: RateLimiter::shared(AUTHORIZE_LIMIT, WINDOW),
             token: RateLimiter::shared(TOKEN_LIMIT, WINDOW),
             sign_ups: RateLimiter::shared(SIGN_UP_LIMIT, SIGN_UP_WINDOW),
+            environment,
         }
     }
 }
@@ -283,7 +286,7 @@ pub async fn limit(State(rate_limit): State<RateLimit>, request: Request, next: 
             "Muitas tentativas. Aguarde um minuto.",
         );
     }
-    if !is_sign_up(method, path) || ip.is_loopback() {
+    if !is_sign_up(method, path) || rate_limit.environment == Environment::Development {
         return next.run(request).await;
     }
     if !rate_limit.sign_ups.allow(ip, now) {
@@ -568,7 +571,7 @@ mod tests {
         fn router(max_keys: usize) -> Router {
             let rate_limit = RateLimit {
                 limiter: Arc::new(RateLimiter::new(LIMIT, WINDOW).with_max_keys(max_keys)),
-                ..RateLimit::new(None)
+                ..RateLimit::new(None, Environment::Production)
             };
             Router::new()
                 .route("/auth/codes", post(|| async { "ok" }))
@@ -658,10 +661,10 @@ mod tests {
             assert_eq!(other_network.status(), StatusCode::TOO_MANY_REQUESTS);
         }
 
-        fn sign_ups(answer: StatusCode) -> (RateLimit, Router) {
+        fn sign_ups(environment: Environment, answer: StatusCode) -> (RateLimit, Router) {
             let rate_limit = RateLimit {
                 limiter: Arc::new(RateLimiter::new(1_000, WINDOW)),
-                ..RateLimit::new(None)
+                ..RateLimit::new(None, environment)
             };
             (rate_limit.clone(), sign_ups_under(rate_limit, answer))
         }
@@ -675,7 +678,7 @@ mod tests {
 
         #[tokio::test]
         async fn an_address_creates_at_most_30_accounts_an_hour() {
-            let (_, router) = sign_ups(StatusCode::CREATED);
+            let (_, router) = sign_ups(Environment::Production, StatusCode::CREATED);
             for _ in 0..30 {
                 assert_eq!(
                     call(&router, "/users", "203.0.113.1").await.status(),
@@ -701,20 +704,25 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn the_machine_itself_is_not_held_to_the_30_accounts() {
-            let (_, router) = sign_ups(StatusCode::CREATED);
+        async fn the_30_accounts_hold_every_address_and_are_left_out_only_in_development() {
+            for (environment, after_the_30th) in [
+                (Environment::Production, StatusCode::TOO_MANY_REQUESTS),
+                (Environment::Development, StatusCode::CREATED),
+            ] {
+                let (_, router) = sign_ups(environment, StatusCode::CREATED);
+                for _ in 0..30 {
+                    call(&router, "/users", "127.0.0.1").await;
+                }
 
-            for _ in 0..31 {
-                assert_eq!(
-                    call(&router, "/users", "127.0.0.1").await.status(),
-                    StatusCode::CREATED
-                );
+                let over = call(&router, "/users", "127.0.0.1").await;
+
+                assert_eq!(over.status(), after_the_30th, "{environment:?}");
             }
         }
 
         #[tokio::test]
         async fn a_refused_sign_up_does_not_count_toward_the_30_accounts() {
-            let (rate_limit, refusing) = sign_ups(StatusCode::CONFLICT);
+            let (rate_limit, refusing) = sign_ups(Environment::Production, StatusCode::CONFLICT);
             let router = sign_ups_under(rate_limit, StatusCode::CREATED);
             for _ in 0..40 {
                 call(&refusing, "/users", "203.0.113.1").await;
@@ -820,7 +828,7 @@ mod tests {
             .route("/oauth/token", axum::routing::post(|| async { "ok" }))
             .route("/oauth/revoke", axum::routing::post(|| async { "ok" }))
             .layer(axum::middleware::from_fn_with_state(
-                RateLimit::new(None),
+                RateLimit::new(None, Environment::Production),
                 limit,
             ));
         let mut statuses = Vec::new();
@@ -854,7 +862,7 @@ mod tests {
         let router = axum::Router::new()
             .route("/oauth/introspect", axum::routing::post(|| async { "ok" }))
             .layer(axum::middleware::from_fn_with_state(
-                RateLimit::new(Some(SECRET)),
+                RateLimit::new(Some(SECRET), Environment::Production),
                 limit,
             ));
         let call = |secret: &'static str| {
@@ -885,7 +893,7 @@ mod tests {
         let router = axum::Router::new()
             .route("/members", axum::routing::post(|| async { "ok" }))
             .layer(axum::middleware::from_fn_with_state(
-                RateLimit::new(Some(SECRET)),
+                RateLimit::new(Some(SECRET), Environment::Production),
                 limit,
             ));
         let call = |token: &'static str, secret: Option<&'static str>| {

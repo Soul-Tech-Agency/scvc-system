@@ -97,8 +97,7 @@ impl Template {
         self.channels().contains(&channel)
     }
 
-    /// How many of this notice one person gets by one channel in 24 hours; `None` for the codes
-    /// and the notices of a company's purge and export, which are never held back.
+    /// How many of this notice one person gets by one channel in 24 hours.
     pub fn daily_limit(&self) -> Option<i64> {
         match self {
             Template::LoginCode

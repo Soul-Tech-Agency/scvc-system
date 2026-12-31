@@ -38,6 +38,7 @@ const AN_INTEGRATION: &str = "Uma integração";
 const A_MEMBER: &str = "Um membro";
 const A_USER: &str = "um usuário da empresa";
 const A_USER_FIRST: &str = "Um usuário da empresa";
+const LAST_NOTICE: &str = "Este é o último aviso deste tipo nas próximas 24 horas. Se houver outros, eles só aparecem dentro do sistema.";
 
 pub struct Outgoing {
     pub user_id: Uuid,
@@ -156,29 +157,32 @@ async fn within_daily_limits(
 ) -> Result<Vec<(Outgoing, Text)>, UseCaseError> {
     let now = Utc::now();
     let mut kept = Vec::with_capacity(pending.len());
-    for (outgoing, text) in pending {
+    for (outgoing, mut text) in pending {
         let template = outgoing.content.template();
-        if let Some(limit) = template.daily_limit()
-            && delivery_repository
+        if let Some(limit) = template.daily_limit() {
+            let sent = delivery_repository
                 .count_since(
                     outgoing.user_id,
                     outgoing.destination.channel(),
                     template,
                     now - TimeDelta::hours(24),
                 )
-                .await?
-                >= limit
-        {
-            if first_in_the_day(&DAILY_LIMIT_LOGGED, now) {
-                tracing::warn!(
-                    template = template.as_str(),
-                    max = limit,
-                    "the notices of one kind to a person reached their limit of 24 hours"
-                );
+                .await?;
+            if sent >= limit {
+                if first_in_the_day(&DAILY_LIMIT_LOGGED, now) {
+                    tracing::warn!(
+                        template = template.as_str(),
+                        max = limit,
+                        "the notices of one kind to a person reached their limit of 24 hours"
+                    );
+                }
+                continue;
             }
-        } else {
-            kept.push((outgoing, text));
+            if sent + 1 == limit {
+                text.body = format!("{}\n\n{LAST_NOTICE}", text.body);
+            }
         }
+        kept.push((outgoing, text));
     }
     Ok(kept)
 }
@@ -216,6 +220,7 @@ async fn deliver(
     };
 
     let mut deliveries = Vec::with_capacity(pending.len());
+    let mut failure = None;
     for (index, (outgoing, text)) in pending.into_iter().enumerate() {
         let template = outgoing.content.template();
         let message = Message {
@@ -225,7 +230,13 @@ async fn deliver(
             subject: text.subject,
             body: text.body,
         };
-        let provider_message_id = message_gateway.send(&message).await?;
+        let provider_message_id = match message_gateway.send(&message).await {
+            Ok(provider_message_id) => provider_message_id,
+            Err(error) => {
+                failure = failure.or(Some(error));
+                continue;
+            }
+        };
 
         let delivery = Delivery::new(
             inbox.event_id,
@@ -238,13 +249,16 @@ async fn deliver(
             .register(
                 &delivery,
                 &registered(origin, &delivery),
-                (index == last).then_some(inbox),
+                (index == last && failure.is_none()).then_some(inbox),
             )
             .await?;
         deliveries.push(delivery);
     }
 
-    Ok(deliveries)
+    match failure {
+        Some(error) => Err(error),
+        None => Ok(deliveries),
+    }
 }
 
 #[cfg(test)]
@@ -541,6 +555,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_send_that_fails_does_not_stop_the_next_ones_and_the_first_error_comes_back() {
+        let repository = FakeDeliveryRepository::default();
+        let entry = inbox("notification.MemberAdded");
+        let recipients = [ana(), bruno()];
+        let gateway = FakeMessageGateway::refusing(&["+5514999999999", "bruno@example.com"]);
+
+        let result = deliver(
+            &Caller::system(None),
+            &repository,
+            &gateway,
+            APP_NAME,
+            &entry,
+            outgoing(&recipients),
+        )
+        .await;
+
+        assert!(matches!(
+            result,
+            Err(UseCaseError::Gateway { source, .. }) if source.to_string() == "+5514999999999"
+        ));
+        let sent = |gateway: &FakeMessageGateway| -> Vec<String> {
+            let sent = gateway.sent().into_iter();
+            sent.map(|message| message.destination).collect()
+        };
+        assert_eq!(sent(&gateway), ["ana@example.com", "+5514988888888"]);
+        assert!(!repository.inbox_has(&entry));
+
+        let retry = FakeMessageGateway::default();
+        deliver(
+            &Caller::system(None),
+            &repository,
+            &retry,
+            APP_NAME,
+            &entry,
+            outgoing(&recipients),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(sent(&retry), ["+5514999999999", "bruno@example.com"]);
+        assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
     async fn a_retry_with_every_delivery_saved_records_only_the_inbox_entry() {
         let entry = inbox("notification.MemberAdded");
         let ana = ana();
@@ -653,6 +711,43 @@ mod tests {
         assert!(gateway.sent().is_empty());
         assert!(repository.actions().is_empty());
         assert!(repository.inbox_has(&entry));
+    }
+
+    #[tokio::test]
+    async fn the_fifth_notice_of_a_kind_says_it_is_the_last_one_and_the_fourth_does_not() {
+        let last = "\n\nEste é o último aviso deste tipo nas próximas 24 horas. Se houver outros, eles só aparecem dentro do sistema.";
+        let repository = FakeDeliveryRepository::default();
+        let gateway = FakeMessageGateway::default();
+        let ana = ana();
+
+        for _ in 0..5 {
+            deliver(
+                &Caller::system(None),
+                &repository,
+                &gateway,
+                APP_NAME,
+                &inbox("notification.MemberAdded"),
+                outgoing(std::slice::from_ref(&ana)),
+            )
+            .await
+            .unwrap();
+        }
+
+        let sent = gateway.sent();
+        let said: Vec<(Channel, bool)> = sent[6..]
+            .iter()
+            .map(|message| (message.channel, message.body.ends_with(last)))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (Channel::Email, false),
+                (Channel::WhatsApp, false),
+                (Channel::Email, true),
+                (Channel::WhatsApp, true),
+            ]
+        );
+        assert_eq!(sent[8].body, format!("{}{last}", sent[6].body));
     }
 
     #[tokio::test]

@@ -10213,7 +10213,7 @@
             }
           },
           "429": {
-            "description": "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`",
+            "description": "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`. Or the user already asked for 3 purges in the last 24 hours, the canceled ones included (`company_purge_day_limit`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11697,7 +11697,7 @@
             }
           },
           "429": {
-            "description": "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`",
+            "description": "Too many requests from this IP (`too_many_requests`); this route shares the budget of `/auth/*`, `POST /users`, and `POST /me/contact-changes`. Or the user already asked for 3 purges in the last 24 hours, the canceled ones included (`company_purge_day_limit`)",
             "content": {
               "application/json": {
                 "schema": {
