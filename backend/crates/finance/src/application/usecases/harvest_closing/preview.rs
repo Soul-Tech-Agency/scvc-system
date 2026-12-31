@@ -9,6 +9,7 @@ use crate::application::ports::harvest_catalog::HarvestInfo;
 use crate::application::ports::stock_directory::GrainBalance;
 use crate::application::usecases::{Ports, Repositories, invalid};
 use crate::enterprise::value_objects::calendar::{date_of, end_of, start_of};
+use crate::enterprise::value_objects::harvest_position::HarvestPosition;
 
 pub struct PreviewHarvestClosingRequest {
     pub harvest_id: Option<Uuid>,
@@ -28,6 +29,8 @@ pub struct PreviewHarvestClosingResponse {
     pub data: ClosingView,
     /// By product, only for who reads the balances. No figure uses it and nothing keeps it.
     pub outside_stock: Option<HashMap<Uuid, Vec<OutsideStock>>>,
+    /// By product, for what is left of the contracts by value: a closing doesn't keep it.
+    pub positions: HashMap<Uuid, HarvestPosition>,
     /// The refused tickets left out because the old ticket each may redo wasn't reviewed.
     pub tickets_in_review: usize,
     /// The tickets of the harvest typed by hand that nobody approved yet: the closing goes without
@@ -99,6 +102,7 @@ impl PreviewHarvestClosingUseCase {
         Ok(PreviewHarvestClosingResponse {
             data,
             outside_stock,
+            positions: prepared.positions,
             tickets_in_review,
             tickets_awaiting_approval,
         })

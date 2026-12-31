@@ -13,7 +13,7 @@ use super::fiscal_profile_repository::FakeFiscalProfileRepository;
 use super::paginate;
 use crate::application::repositories::traits::invoice_repository::{
     ACTIVE_SALE_CONFLICT, FileContent, FileInfo, InvoiceFilter, InvoiceRepository, NewFile,
-    RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile,
+    RULE_CHANGED_CONFLICT, ReceivedDetails, StoredFile, check_expected_link,
 };
 use crate::application::repositories::traits::tax_rule_repository::TaxRuleRepository;
 use crate::enterprise::entities::correction::{InvoiceCorrection, check_correctable};
@@ -1040,19 +1040,36 @@ impl InvoiceRepository for FakeInvoiceRepository {
         self.save(invoice, previous, files, action).await
     }
 
-    async fn save_link(
+    async fn save_received(
         &self,
         invoice: &Invoice,
+        typed: bool,
+        guard: Option<&dyn crate::application::repositories::traits::import_repository::TitleGuard>,
+        expected: Option<Option<Uuid>>,
         action: &ActionPerformed,
-        guard: &dyn crate::application::repositories::traits::import_repository::TitleGuard,
     ) -> Result<(), shared_kernel::UseCaseError> {
-        if invoice.operation().is_some() && guard.holds_title(invoice.id()).await? {
+        if let Some(guard) = guard
+            && invoice.operation().is_some()
+            && guard.holds_title(invoice.id()).await?
+        {
             return Err(shared_kernel::UseCaseError::Domain(shared_kernel::DomainError::Rule {
                 code: "invoice_has_title",
                 message: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.".to_string(),
             }));
         }
-        self.save(invoice, None, &[], action).await?;
+        let stored = self
+            .stored(invoice.id())
+            .ok_or_else(|| RepositoryError::Conflict("fiscal.invoices".to_string()))?;
+        let linked = stored.operation().map(|operation| operation.id());
+        check_expected_link(expected, linked)?;
+        let mut saved = invoice.clone();
+        if !typed {
+            saved.retype(stored.received_data())?;
+        }
+        if guard.is_none() {
+            saved.link(stored.operation())?;
+        }
+        self.save(&saved, None, &[], action).await?;
         Ok(())
     }
 

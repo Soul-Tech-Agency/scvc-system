@@ -14,6 +14,21 @@ const list = (data: unknown[]): Handler => ok({ data });
 const broken: Handler = () => ({ status: 500, body: errorBody("internal", "Algo deu errado.") });
 
 const residue = aProduct({ id: "residuo", name: "Resíduo de Milho", category: "animal_feed", subcategory: "cracked_corn" });
+const residueFigures = {
+  product_id: residue.id,
+  product_name: residue.name,
+  removed: false,
+  opening: 7_200_000,
+  produced: 900_000,
+  bought: 0,
+  sold: 3_000_000,
+  donated: 600_000,
+  without_buyer: 1_200_000,
+  used: 120_000,
+  corrections: -60_000,
+  other: 120_000,
+  closing: 3_240_000,
+};
 const admin = { id: "c-admin", kind: "administrative", name: "Administrativo", field_id: null, system: true, version: 1, created_at: at, deleted_at: null };
 const silo = { ...admin, id: "c-silo", kind: "silo", name: "Silo 3", system: false };
 
@@ -138,8 +153,9 @@ const screens: Screen[] = [
       ]),
       "GET /products": ok(pageOf([residue])),
       "GET /products/*": ok({ data: residue }),
+      "GET /residue-report": ok({ data: { ever_produced: true, products: [residueFigures] } }),
     },
-    loaded: "O resíduo ainda não entra no estoque. A escolha fica guardada para quando começar.",
+    loaded: "Saiu pela balança sem comprador",
     empty: { "GET /residue-settings": list([]) },
     emptyText: "Nenhum produto de grão",
     action: { role: "combobox", name: "Produto do resíduo de Milho (opcional)" },

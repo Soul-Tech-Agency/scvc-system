@@ -21,6 +21,25 @@ use crate::enterprise::value_objects::vehicle::VehicleUf;
 pub const ACTIVE_SALE_CONFLICT: &str = "issued_invoices_active_sale_key";
 pub const RULE_CHANGED_CONFLICT: &str = "fiscal.tax_rules.revision";
 
+/// Refuses a change by who saw another link: `expected` is the operation the person saw, when the
+/// request tells it, and `linked` the one the note has now.
+pub fn check_expected_link(
+    expected: Option<Option<Uuid>>,
+    linked: Option<Uuid>,
+) -> Result<(), UseCaseError> {
+    if expected.is_none_or(|seen| seen == linked) {
+        return Ok(());
+    }
+    let message = match linked {
+        Some(_) => "Esta nota já foi ligada. Atualize para ver.",
+        None => "A ligação desta nota foi desfeita. Atualize para ver.",
+    };
+    Err(UseCaseError::Conflict {
+        code: "conflict",
+        message: message.to_string(),
+    })
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InvoiceFilter {
     pub direction: Option<InvoiceDirection>,
@@ -313,11 +332,16 @@ pub trait InvoiceRepository: Send + Sync {
         action: &ActionPerformed,
     ) -> Result<(), RepositoryError>;
 
-    async fn save_link(
+    /// Saves what a person changed in a received note: its data when `typed`, and its link when it
+    /// comes with the `guard`, asked under the lock that a bill made from the note also takes.
+    /// `expected` is the operation the person saw (`check_expected_link`).
+    async fn save_received(
         &self,
         invoice: &Invoice,
+        typed: bool,
+        guard: Option<&dyn TitleGuard>,
+        expected: Option<Option<Uuid>>,
         action: &ActionPerformed,
-        guard: &dyn TitleGuard,
     ) -> Result<(), UseCaseError>;
 
     async fn purge(

@@ -7,6 +7,8 @@ pub mod partner_document_repository;
 pub mod partner_repository;
 pub mod payment_account_repository;
 pub mod queries;
+#[cfg(test)]
+mod stored_values_tests;
 pub mod user_repository;
 pub mod write_idempotency;
 

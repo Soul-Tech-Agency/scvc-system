@@ -190,15 +190,11 @@ pub async fn load_detail(
         None => None,
     };
     let duplicatas = duplicatas_of(details);
-    let title = if duplicatas.state == DUPLICATAS_READ {
-        sources
-            .finance
-            .title_by_fiscal_invoice(company_id, invoice.id())
-            .await?
-            .map(|title| title_view(actor, title))
-    } else {
-        None
-    };
+    let title = sources
+        .finance
+        .title_by_fiscal_invoice(company_id, invoice.id())
+        .await?
+        .map(|title| title_view(actor, title));
     let suggestion = if title.is_none() {
         or_nothing(
             company_id,

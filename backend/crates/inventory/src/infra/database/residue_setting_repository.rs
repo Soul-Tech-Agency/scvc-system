@@ -57,6 +57,7 @@ const REPORT: &str = concat!(
                 WHEN m.transfer_purpose = 'sale'
                   OR (m.kind = 'exit' AND m.counterparty_id IS NOT NULL) THEN 'sold'
                 WHEN m.transfer_purpose = 'debt_waived' THEN 'donated'
+                WHEN m.kind = 'exit' AND m.origin = 'ticket' THEN 'without_buyer'
                 WHEN m.kind IN ('exit', 'loss') THEN 'used'
                 WHEN m.kind = 'adjustment' OR m.transfer_purpose = 'correction' THEN 'corrections'
                 ELSE 'other'
@@ -80,6 +81,8 @@ const REPORT: &str = concat!(
     total!("-", "sold"),
     ", ",
     total!("-", "donated"),
+    ", ",
+    total!("-", "without_buyer"),
     ", ",
     total!("-", "used"),
     ", ",
@@ -105,6 +108,7 @@ struct ReportRow {
     bought: i64,
     sold: i64,
     donated: i64,
+    without_buyer: i64,
     used: i64,
     corrections: i64,
     other: i64,
@@ -118,6 +122,7 @@ impl ReportRow {
             self.bought,
             self.sold,
             self.donated,
+            self.without_buyer,
             self.used,
             self.corrections,
             self.other,
@@ -138,6 +143,7 @@ impl From<ReportRow> for ResidueFigures {
             bought: row.bought,
             sold: row.sold,
             donated: row.donated,
+            without_buyer: row.without_buyer,
             used: row.used,
             corrections: row.corrections,
             other: row.other,
@@ -206,6 +212,7 @@ impl ResidueSettingRepository for PgResidueSettingRepository {
         to: NaiveDate,
     ) -> Result<ResidueReport, RepositoryError> {
         let rows: Vec<ReportRow> = sqlx::query_as(REPORT)
+            .persistent(false)
             .bind(company_id)
             .bind(from)
             .bind(to)

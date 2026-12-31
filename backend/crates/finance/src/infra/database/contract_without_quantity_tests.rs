@@ -293,7 +293,6 @@ async fn a_contract_by_value_is_written_and_its_delivered_value_is_summed(pool: 
     let kit = Kit::new();
     let real = repositories(&pool);
     let registered = RegisterContractUseCase::new(real.clone(), kit.ports.clone())
-        .opening_by_value()
         .handle(
             &kit.owner(),
             RegisterContractRequest {

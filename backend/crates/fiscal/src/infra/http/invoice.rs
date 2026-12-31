@@ -231,6 +231,10 @@ pub struct UpdateInvoiceBody {
     #[serde(default, deserialize_with = "double_option")]
     #[schema(nullable = true)]
     operation_id: Option<Option<Uuid>>,
+    /// The operation the screen showed (`null`: none): another one now answers 409
+    #[serde(default, deserialize_with = "double_option")]
+    #[schema(nullable = true)]
+    expected_operation_id: Option<Option<Uuid>>,
     kind: Option<String>,
     access_key: Option<String>,
     number: Option<String>,
@@ -1055,8 +1059,8 @@ pub async fn get(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `invoice:update` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such note in the company, or the linked operation does not exist (`not_found`)", body = ErrorBody),
-        (status = 409, description = "Another kept note has this access key, or it was changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
+        (status = 409, description = "Another kept note has this access key, or the note or its link was changed by somebody else (`conflict`)", body = ErrorBody),
+        (status = 422, description = "An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), or invalid data (`invalid`, with `field`)", body = ErrorBody),
         (status = 502, description = "finance could not be read (`gateway_error`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -1075,6 +1079,7 @@ pub async fn update(
                 id,
                 operation: body.operation,
                 operation_id: body.operation_id,
+                expected_operation_id: body.expected_operation_id,
                 fields: TypedFields {
                     kind: body.kind,
                     access_key: body.access_key,
@@ -1483,13 +1488,18 @@ mod tests {
             )
             .is_err()
         );
-        let unlink: UpdateInvoiceBody =
-            serde_json::from_value(serde_json::json!({ "operation": null, "operation_id": null }))
-                .unwrap();
+        let unlink: UpdateInvoiceBody = serde_json::from_value(serde_json::json!({
+            "operation": null,
+            "operation_id": null,
+            "expected_operation_id": null
+        }))
+        .unwrap();
         let untouched: UpdateInvoiceBody = serde_json::from_value(serde_json::json!({})).unwrap();
 
         assert_eq!(unlink.operation, Some(None));
+        assert_eq!(unlink.expected_operation_id, Some(None));
         assert_eq!(untouched.operation, None);
+        assert_eq!(untouched.expected_operation_id, None);
     }
 }
 

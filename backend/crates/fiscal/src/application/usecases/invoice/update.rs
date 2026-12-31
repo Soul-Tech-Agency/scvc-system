@@ -20,6 +20,7 @@ pub struct UpdateInvoiceRequest {
     pub id: Uuid,
     pub operation: Option<Option<String>>,
     pub operation_id: Option<Option<Uuid>>,
+    pub expected_operation_id: Option<Option<Uuid>>,
     pub fields: TypedFields,
 }
 
@@ -166,28 +167,19 @@ impl UpdateInvoiceUseCase {
             .before(before)
             .after(after)
             .personal_fields(PERSONAL_FIELDS);
-        if link_changed && only_link {
-            let guard = FinanceTitleGuard {
-                finance: self.finance.clone(),
-                company_id: actor.company_id(),
-            };
-            self.invoice_repository
-                .save_link(&invoice, &action, &guard)
-                .await?;
-        } else {
-            if link_changed && invoice.operation().is_some() {
-                let guard = FinanceTitleGuard {
-                    finance: self.finance.clone(),
-                    company_id: actor.company_id(),
-                };
-                if guard.holds_title(invoice.id()).await? {
-                    return Err(rule("invoice_has_title", HAS_TITLE));
-                }
-            }
-            self.invoice_repository
-                .save(&invoice, None, &[], &action)
-                .await?;
-        }
+        let guard = FinanceTitleGuard {
+            finance: self.finance.clone(),
+            company_id: actor.company_id(),
+        };
+        self.invoice_repository
+            .save_received(
+                &invoice,
+                !only_link,
+                link_changed.then_some(&guard as &dyn TitleGuard),
+                request.expected_operation_id,
+                &action,
+            )
+            .await?;
 
         Ok(UpdateInvoiceResponse { data: invoice })
     }
@@ -199,6 +191,7 @@ mod tests {
 
     use super::*;
     use crate::application::ports::fakes::finance_directory::FakeFinanceDirectory;
+    use crate::application::ports::finance_directory::{TitleKind, TitleRef};
     use crate::application::repositories::fakes::invoice_repository::FakeInvoiceRepository;
     use crate::application::usecases::fixtures::{member, received};
     use crate::application::usecases::invoice::issue::tests::{Options, ids, world};
@@ -255,7 +248,104 @@ mod tests {
             Some(InvoiceOperation::Freight(freight_id))
         );
         assert_eq!(unlinked.operation(), None);
+        assert_eq!(invoices.stored(invoice.id()).unwrap().operation(), None);
         assert_eq!(invoices.actions().len(), 2);
+    }
+
+    fn link_to(note: &Invoice, purchase: Uuid) -> UpdateInvoiceRequest {
+        UpdateInvoiceRequest {
+            id: note.id(),
+            operation: Some(Some("purchase".to_string())),
+            operation_id: Some(Some(purchase)),
+            ..UpdateInvoiceRequest::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_typed_note_with_its_bill_is_not_linked_in_the_same_request() {
+        let company_id = Uuid::now_v7();
+        let purchase = Uuid::now_v7();
+        let note = received(company_id, None);
+        let invoices = Arc::new(FakeInvoiceRepository::with(vec![note.clone()]));
+        let bill = TitleRef {
+            id: Uuid::now_v7(),
+            kind: TitleKind::Payable,
+            description: "NF-e 123 João".to_string(),
+            payroll: false,
+        };
+        let finance = FakeFinanceDirectory::default()
+            .with_operation(company_id, OperationKind::Purchase, purchase)
+            .with_title_from_note(company_id, note.id(), bill);
+
+        let refused = UpdateInvoiceUseCase::new(invoices.clone(), Arc::new(finance))
+            .handle(
+                &actor(company_id),
+                UpdateInvoiceRequest {
+                    fields: TypedFields {
+                        number: Some("90".to_string()),
+                        ..TypedFields::default()
+                    },
+                    ..link_to(&note, purchase)
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "invoice_has_title",
+                ..
+            }))
+        ));
+        assert!(invoices.actions().is_empty());
+    }
+
+    #[tokio::test]
+    async fn whoever_saw_another_link_gets_a_409() {
+        const LINKED: Option<&str> = Some("Esta nota já foi ligada. Atualize para ver.");
+        const UNLINKED: Option<&str> =
+            Some("A ligação desta nota foi desfeita. Atualize para ver.");
+        let company_id = Uuid::now_v7();
+        let [seen, stored, wanted] = [(); 3].map(|()| Uuid::now_v7());
+        for (linked, expected, refused) in [
+            (Some(stored), None, None),
+            (Some(stored), Some(Some(stored)), None),
+            (None, Some(None), None),
+            (Some(wanted), Some(None), None),
+            (Some(stored), Some(None), LINKED),
+            (Some(stored), Some(Some(seen)), LINKED),
+            (None, Some(Some(seen)), UNLINKED),
+        ] {
+            let note = received(company_id, linked.map(InvoiceOperation::Purchase));
+            let finance = FakeFinanceDirectory::default().with_operation(
+                company_id,
+                OperationKind::Purchase,
+                wanted,
+            );
+
+            let result = UpdateInvoiceUseCase::new(
+                Arc::new(FakeInvoiceRepository::with(vec![note.clone()])),
+                Arc::new(finance),
+            )
+            .handle(
+                &actor(company_id),
+                UpdateInvoiceRequest {
+                    expected_operation_id: expected,
+                    ..link_to(&note, wanted)
+                },
+            )
+            .await;
+
+            let message = match result {
+                Ok(_) => None,
+                Err(UseCaseError::Conflict {
+                    code: "conflict",
+                    message,
+                }) => Some(message),
+                Err(error) => panic!("{linked:?} {expected:?}: {error}"),
+            };
+            assert_eq!(message.as_deref(), refused, "{linked:?} {expected:?}");
+        }
     }
 
     #[tokio::test]
@@ -276,7 +366,7 @@ mod tests {
             ),
         );
         let usecase =
-            UpdateInvoiceUseCase::new(invoices, Arc::new(FakeFinanceDirectory::default()));
+            UpdateInvoiceUseCase::new(invoices.clone(), Arc::new(FakeFinanceDirectory::default()));
         let change = |id| UpdateInvoiceRequest {
             id,
             fields: TypedFields {
@@ -293,6 +383,7 @@ mod tests {
             .data;
 
         assert_eq!(changed.total(), 99);
+        assert_eq!(invoices.stored(typed.id()).unwrap().total(), 99);
         assert_eq!(changed.number(), typed.number());
         assert!(matches!(
             usecase

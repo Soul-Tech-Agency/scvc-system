@@ -42,6 +42,7 @@ import {
   type ResidueSettingsValues,
 } from "../schemas/residue-settings-schema";
 import { BlocksSkeleton, ConflictAlert, ReadOnlyNotice } from "./detail-parts";
+import { ResidueReport } from "./residue-report";
 
 const LIST_PATH = "/estoque/produtos";
 
@@ -228,6 +229,7 @@ function ResidueSettings() {
         </div>
       )}
       {content()}
+      {settings.data?.length === 0 ? null : <ResidueReport settings={settings.data} />}
     </div>
   );
 }

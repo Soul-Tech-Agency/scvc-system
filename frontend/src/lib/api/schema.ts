@@ -12629,7 +12629,7 @@ export interface components {
             version: number;
         };
         /** @enum {string} */
-        DashboardWarningCodeData: "mixed_units" | "payroll_hidden";
+        DashboardWarningCodeData: "mixed_units" | "payroll_hidden" | "contracts_by_value_left_out";
         DashboardWarningData: {
             code: components["schemas"]["DashboardWarningCodeData"];
             units: components["schemas"]["DashboardUnitData"][];
@@ -18225,6 +18225,8 @@ export interface components {
              * @example 12000
              */
             price_per_sack: number | null;
+            to_deliver_by_value: components["schemas"]["ValueLeftData"];
+            to_receive_by_value: components["schemas"]["ValueLeftData"];
         };
         PreviewServiceStatementBody: {
             /** Format: date */
@@ -19639,6 +19641,12 @@ export interface components {
         };
         RegisterContractBody: {
             additional_buyer_ids?: string[] | null;
+            /**
+             * Format: int64
+             * @description Cents: a contract by value
+             * @example 10000000
+             */
+            agreed_value?: number | null;
             barter?: components["schemas"]["BarterBody"] | null;
             brokerage?: components["schemas"]["BrokerageBody"] | null;
             /**
@@ -19671,6 +19679,7 @@ export interface components {
             payment_term_days?: number | null;
             /**
              * Format: int64
+             * @description Cents per sack over the lousa: only a purchase `to_be_fixed` or a sale at `board_price`
              * @example 100
              */
             premium?: number | null;
@@ -19679,16 +19688,21 @@ export interface components {
              * @example 6000
              */
             price_per_sack?: number | null;
-            /** @example fixed */
+            /**
+             * @description `fixed`, `to_be_fixed` (not a sale by value) or `board_price` (only a sale by value: the
+             *     lousa at each load)
+             * @example fixed
+             */
             pricing: string;
             /** Format: uuid */
             product_id: string;
             quality_items?: components["schemas"]["QualityItemBody"][] | null;
             /**
              * Format: int64
+             * @description Grams; either this or `agreed_value`
              * @example 30000000
              */
-            quantity: number;
+            quantity?: number | null;
         };
         RegisterContractLinkBody: {
             /** Format: uuid */
@@ -21278,7 +21292,7 @@ export interface components {
             ever_produced: boolean;
             products: components["schemas"]["ResidueReportProductData"][];
         };
-        /** @description In grams: `closing` is `opening + produced + bought - sold - donated - used + corrections + other` */
+        /** @description In grams: `closing` is `opening + produced + bought - sold - donated - without_buyer - used + corrections + other` */
         ResidueReportProductData: {
             /**
              * Format: int64
@@ -21336,10 +21350,16 @@ export interface components {
             sold: number;
             /**
              * Format: int64
-             * @description Left without a buyer, or lost
+             * @description Left by hand without a buyer, or lost
              * @example 120000
              */
             used: number;
+            /**
+             * Format: int64
+             * @description Left on the scale with no buyer: the load named none, or one whose code was not linked
+             * @example 0
+             */
+            without_buyer: number;
         };
         ResidueSettingData: {
             /** Format: uuid */
@@ -25697,6 +25717,11 @@ export interface components {
         };
         UpdateContractBody: {
             additional_buyer_ids?: string[] | null;
+            /**
+             * Format: int64
+             * @description Cents; on a contract by quantity, it takes the quantity's place
+             */
+            agreed_value?: number | null;
             barter?: components["schemas"]["BarterBody"] | null;
             brokerage?: components["schemas"]["BrokerageBody"] | null;
             brokerage_leftover?: components["schemas"]["BrokerLeftoverBody"] | null;
@@ -25714,13 +25739,19 @@ export interface components {
             payment_modality?: string | null;
             /** Format: int32 */
             payment_term_days?: number | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description `null` goes with a `pricing` that takes none, as `fixed`
+             */
             premium?: number | null;
             /** Format: int64 */
             price_per_sack?: number | null;
             pricing?: string | null;
             quality_items?: components["schemas"]["QualityItemBody"][] | null;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Grams; on a contract by value, it takes the value's place
+             */
             quantity?: number | null;
         };
         UpdateContractLinkBody: {
@@ -25874,6 +25905,11 @@ export interface components {
         };
         UpdateInvoiceBody: {
             access_key?: string | null;
+            /**
+             * Format: uuid
+             * @description The operation the screen showed (`null`: none): another one now answers 409
+             */
+            expected_operation_id?: string | null;
             /** Format: date */
             issued_on?: string | null;
             issuer_document?: string | null;
@@ -36441,7 +36477,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character, or `quality_items` on a purchase contract ("Só contratos de venda têm padrão de classificação.") or with an invalid item (as in `finance_quality_standard_update`), a broker without `broker_id` (`broker_id`), or a commission missing, of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), or `additional_buyer_ids` on a purchase contract, on a contract a fixar, past 9, with the principal, or with a repeated id; a barter part with additional buyers (`barter_several_buyers`); the `Idempotency-Key` already saved a contract with another body, or one changed since or with a barter part for a caller without `contract:read` (`idempotency_key_reused`), or that contract was removed since (`idempotency_record_removed`); a commission or the broker's bill in a closed month (`period_closed`) */
+            /** @description A product outside `Grain` (`product_not_grain`), a harvest of another crop (`harvest_crop_mismatch`), or invalid data (`invalid`, with `field`): no harvest, `quantity` and `agreed_value` both or neither (`agreed_value`), a `pricing` the contract doesn't take (`pricing`), a `premium` where there is none (`premium`), `on_fixation` with `fixed`, a `term` without exactly one of `payment_term_days` and `payment_due_on`, a `number` empty, past 30 characters, or with a control character, or `quality_items` on a purchase contract ("Só contratos de venda têm padrão de classificação.") or with an invalid item (as in `finance_quality_standard_update`), a broker without `broker_id` (`broker_id`), or a commission missing, of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), or `additional_buyer_ids` on a purchase contract, on a contract a fixar, past 9, with the principal, or with a repeated id; a barter part with additional buyers (`barter_several_buyers`); the `Idempotency-Key` already saved a contract with another body, or one changed since or with a barter part for a caller without `contract:read` (`idempotency_key_reused`), or that contract was removed since (`idempotency_record_removed`); a commission or the broker's bill in a closed month (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -36769,7 +36805,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the pricing, the premium, the modality, and the harvest, only before any purchase, sale, or fixation (the harvest also only without links). A sale contract's `quality_items` replace its whole classification standard while it is open, whatever was delivered (an empty list removes it; the company's standard doesn't change), in the shape of `finance_quality_standard_update`'s `items`; a purchase contract takes none. `brokerage` changes the broker, his commission, or his date at any time, also on a closed contract (only the fields that change; `due_on: null` clears the date), and `brokerage: null` removes the broker. Before any payment of the broker's payable, the change applies to the whole brokerage (a new rate values its commissions again, a new broker takes them and the payable, a date generates or moves the payable, and removing the broker removes the brokerage, its commissions, and its payable); after a payment, what was earned stays, and a new brokerage with the new terms takes the deliveries dated from that day on, except a `fixed` amount of the same broker, which changes in place, never below what was paid. `additional_buyer_ids` replaces the contract's additional buyers (`[]` removes them all) at any time, also on a closed contract, with the rules of `finance_contract_register`; a buyer that a sale of the contract not canceled names stays */
+        /** @description Only the fields that change; `null` clears `notes`, `payment_term_days`, `payment_due_on`, `price_per_sack`, or `premium`. The number changes any time, also on a closed contract, trimmed, and never back to `null` once the contract has one (`null` on a contract without a number changes nothing); a typed `NNN/AAAA` moves the sequence of its kind and year. The notes, the delivery period, and the payment term change any time (for purchases and sales from then on); the quantity, never below what is delivered, fixed, or linked; the `agreed_value`, while the contract is open, never below what is delivered; the pricing, the premium, the modality, the harvest, and a quantity in place of a value or the other way around, only before any purchase, sale, or fixation (the harvest and a value in place of a quantity also only without links). A sale contract's `quality_items` replace its whole classification standard while it is open, whatever was delivered (an empty list removes it; the company's standard doesn't change), in the shape of `finance_quality_standard_update`'s `items`; a purchase contract takes none. `brokerage` changes the broker, his commission, or his date at any time, also on a closed contract (only the fields that change; `due_on: null` clears the date), and `brokerage: null` removes the broker. Before any payment of the broker's payable, the change applies to the whole brokerage (a new rate values its commissions again, a new broker takes them and the payable, a date generates or moves the payable, and removing the broker removes the brokerage, its commissions, and its payable); after a payment, what was earned stays, and a new brokerage with the new terms takes the deliveries dated from that day on, except a `fixed` amount of the same broker, which changes in place, never below what was paid. `additional_buyer_ids` replaces the contract's additional buyers (`[]` removes them all) at any time, also on a closed contract, with the rules of `finance_contract_register`; a buyer that a sale of the contract not canceled names stays */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateContractBody"];
@@ -36830,7 +36866,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The terms after an allocation or fixation (`contract_in_use`), removing the broker or switching his commission to or from `fixed` when that would delete a commission kept in the history of an old sale (`contract_in_use`), the harvest while linked (`contract_linked`), a quantity below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`, with "Estorne o Não cobrado antes." when only a live Não cobrado puts it below), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`): a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`); a commission or the broker's bill, old or new, in a closed month (`period_closed`) */
+            /** @description The terms after an allocation or fixation (`contract_in_use`), removing the broker or switching his commission to or from `fixed` when that would delete a commission kept in the history of an old sale (`contract_in_use`), the harvest, or a value in place of the quantity, while linked (`contract_linked`), a quantity or a value below what is used (`contract_quantity_below_used`), a harvest of another crop (`harvest_crop_mismatch`), other `quality_items` or another value on a closed contract (`contract_closed`), a `fixed` commission below what its payable already paid (`commission_below_paid`, with "Estorne o Não cobrado antes." when only a live Não cobrado puts it below), the date of a `fixed` commission whose payable has a payment (`title_has_settlements`, with "Estorne o Não cobrado antes." when a live Não cobrado blocks it), or invalid data (`invalid`, with `field`): `quantity` with `agreed_value` (`agreed_value`), a `premium` left on a `fixed` price (`premium`), a `number` empty, `null` once the contract has one, past 30 characters, or with a control character, `quality_items` on a purchase contract or with an invalid item, a new broker without `broker_id` or `rate`, or a commission of 0 or less, or a percentage above 100 or with more than 2 decimal places (`rate`), `additional_buyer_ids` as in `finance_contract_register`, or `pricing` `to_be_fixed` on a contract with additional buyers; a barter part with additional buyers (`barter_several_buyers`); removing a buyer that a sale of the contract not canceled names (`contract_buyer_in_use`); a commission or the broker's bill, old or new, in a closed month (`period_closed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -48216,7 +48252,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What a closing of the harvest would keep now, writing nothing: the position's figures per grain product, the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `missing_quantity` = the tickets' final weight minus the company's own balance, which adds when it is negative: grain that went out beyond the stock, sent to close as `beyond_stock_quantity`, less the tickets left out. `surplus_quantity` is 0 and `total_result` and `totals.total_result` are `null`. `board_price_id` and `price_per_sack` are the lousa in effect, the sobra's suggested price, or `null`. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, money in cents */
+            /** @description What a closing of the harvest would keep now, writing nothing: the position's figures per grain product, the company's own-stock exits the stock refused for lack of balance (`tickets`, weighed from the harvest's start to now, with their buyer; `tickets_in_review` counts the ones left out because the old ticket each may redo, deleted at the scale, wasn't reviewed), `missing_quantity` = the tickets' final weight minus the company's own balance, which adds when it is negative: grain that went out beyond the stock, sent to close as `beyond_stock_quantity`, less the tickets left out. `surplus_quantity` is 0 and `total_result` and `totals.total_result` are `null`. `board_price_id` and `price_per_sack` are the lousa in effect, the sobra's suggested price, or `null`. `to_deliver_by_value` and `to_receive_by_value` are what the open contracts by value still lack, in no quantity. `partial` is true with unpriced purchases or sales. `owners` and their totals only for the owner or a member who also has `stock_balance:read`. Quantities in grams, money in cents */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -53047,7 +53083,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another kept note has this access key, or it was changed at the same time (`conflict`) */
+            /** @description Another kept note has this access key, or the note or its link was changed by somebody else (`conflict`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -53056,7 +53092,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), or invalid data (`invalid`, with `field`) */
+            /** @description An issued note (`invoice_issued`), typed fields of a note read from its XML (`invoice_read_from_xml`), a link of a note that already made a bill (`invoice_has_title`), or invalid data (`invalid`, with `field`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -73884,7 +73920,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The residue of the cleaning in the company's own stock, by Brasília's days, `from` and `to` included. One row per product that receives a grain's residue now, by name, and per other one that ever did, while it shows a figure. A movement undone and the one that undid it count in none. Partners' balances are in `GET /grain-debts`. Grain merchants only */
+            /** @description The residue of the cleaning in the company's own stock, by Brasília's days, `from` and `to` included. One row per product that receives a grain's residue now, by name, and, while it shows a figure, per other one that a cleaning ever entered or that a partner still owes: residue only typed by hand leaves the report once no grain goes into its product. A movement undone and the one that undid it count in none. Partners' balances are in `GET /grain-debts`. Grain merchants only */
             200: {
                 headers: {
                     [name: string]: unknown;

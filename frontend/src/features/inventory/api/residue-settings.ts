@@ -5,6 +5,7 @@ import { api, dataOf } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import { grainDebtKeys } from "./grain-debts";
+import { residueReportKeys } from "./residue-report";
 
 export type ResidueSetting = components["schemas"]["ResidueSettingData"];
 export type ResidueSettingItem = components["schemas"]["ResidueSettingItemBody"];
@@ -37,6 +38,7 @@ export function useUpdateResidueSettings() {
     mutationFn: updateResidueSettings,
     onSuccess: (settings) => {
       queryClient.setQueryData(residueSettingKeys.all, settings);
+      void queryClient.invalidateQueries({ queryKey: residueReportKeys.all });
       return queryClient.invalidateQueries({ queryKey: grainDebtKeys.lists() });
     },
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),

@@ -55,6 +55,12 @@ What only an issued note has. Exists only inside an `Invoice`.
 - With an NF-e or CT-e XML, the fields are read from it by the kernel reader `shared_kernel::nfe::read` (see `crates/shared_kernel/docs/nfe.md`) and must match what the user sent, if anything; with only a PDF, the user types them. The reader takes exactly one `infNFe` (or `infCte`) at its fixed path in its namespace and reads `mod`, `tpAmb` and `tpNF` too, so an XML missing them, or holding a second note, is refused as `invalid` on `xml`; so is a CT-e OS (model 67, root `CTeOS`), which the old reader took (listed for the PO), a repeated `dest`, `cobr` or address, and a field split by a comment. The read runs on `spawn_blocking`, off the async runtime.
 - Before any parse, the XML's nesting is measured with a linear scan of its bytes: deeper than 64 levels (an NF-e or a CT-e is about 20 deep), an element with more than 64 attributes, a document type declaration, or markup left open is refused as `invalid` on `xml`, because a deep XML would overflow the parser's stack and abort the whole process. The DANFE checks the stored authorized XML the same way before reading it.
 
+## Linking a note
+
+- `PATCH /invoices/{id}` links, changes, or undoes the link in one transaction, with or without typed fields: the note's month, the lock that a bill made from the note also takes (`crates/finance/docs/titles-from-fiscal-notes.md`), the question to `finance` (422 `invoice_has_title` while that bill lives), and then the note's row. Attaching, importing, and restoring a note with a link take them in this order too: in another one, two writes of the same note would wait for each other. An edit of typed fields alone never writes the link, so it can't undo one made meanwhile.
+- `expected_operation_id` is the operation the person saw, `null` for none. When the note has another one by then, nothing is saved (409 `conflict`). Without it, the last one to save wins. Sending the link the note already has changes nothing and answers 200.
+- An operation may have several notes: a purchase delivered in loads has one for each, and a note that replaces another is linked to the same purchase. So a second note is never refused, only warned about: the suggestion leaves out an operation that has a note (`docs/import.md`), and `GET /invoices` with `operation` and `operation_id` tells the screen which notes it has. A wrong link is corrected in "Editar".
+
 ## Usecases
 
 | Usecase | Who can | Rules |
@@ -62,7 +68,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 | invoice attach | owner or `invoice:create` | `AttachInvoiceUseCase`: see Keeping a note issued elsewhere; a repeated `access_key` is `RepositoryError::Conflict` |
 | invoice get / list | owner or `invoice:read` | an issued note with its answers and cancellation, and, in the get, its correction letters (`corrections`, newest first, with `in_force` and `late`); filters: `direction`, `kind`, `status`, `operation` with `operation_id`, `document`, a period by `issued_on` |
 | invoice download | owner or `invoice:read` | `GET /invoices/{id}/xml` and `GET /invoices/{id}/pdf` |
-| invoice update | owner or `invoice:update` | only a `Received` one: the linked operation, and the typed fields when there is no XML |
+| invoice update | owner or `invoice:update` | only a `Received` one: the linked operation (see Linking a note), and the typed fields when there is no XML |
 | invoice remove | owner or `invoice:delete` | only a `Received` one |
 | invoice purge | owner only | only a `Received` one; issued notes are never deleted while the company exists |
 
@@ -76,6 +82,7 @@ What only an issued note has. Exists only inside an `Invoice`.
 |---|---|---|---|
 | `invoice_issued` | 422 | Uma nota emitida não muda nem é removida. Para desfazê-la, cancele-a. | update, remove, or purge of an issued note |
 | `invoice_read_from_xml` | 422 | Os dados desta nota vieram do XML e não mudam. Se é a nota errada, remova-a e anexe a certa. | update of the typed fields of a note with an XML |
+| `conflict` | 409 | Esta nota já foi ligada. Atualize para ver. / A ligação desta nota foi desfeita. Atualize para ver. | update whose `expected_operation_id` is no longer the note's operation |
 
 ## Tables
 

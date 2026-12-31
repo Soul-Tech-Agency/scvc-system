@@ -98,6 +98,7 @@ mod tests {
                 bought: 0,
                 sold: 3_600_000,
                 donated: 0,
+                without_buyer: 0,
                 used: 600_000,
                 corrections: 0,
                 other: 0,

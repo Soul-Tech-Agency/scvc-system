@@ -31,6 +31,7 @@ use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 const CANCELED: &str = "Cancelada";
 const UNDONE: &str = "Desfeita";
 const PRICED: &str = "Precificada";
+const REGISTERED: &str = "Registrada";
 
 pub fn account_kind(kind: AccountKind) -> &'static str {
     match kind {
@@ -229,8 +230,11 @@ pub fn sale_status(status: CommercialStatus) -> &'static str {
     }
 }
 
-pub fn withdrawal_status(status: CommercialStatus) -> &'static str {
+/// A farm's withdrawal has no fee.
+pub fn withdrawal_status(status: CommercialStatus, farm: bool) -> &'static str {
     match status {
+        CommercialStatus::Pending | CommercialStatus::Priced if farm => REGISTERED,
+        CommercialStatus::Canceled if farm => CANCELED,
         CommercialStatus::Pending => "Sem taxa",
         CommercialStatus::Priced => "Taxa definida",
         CommercialStatus::Canceled => "Não cobrada",
@@ -246,7 +250,7 @@ pub fn fee_exemption(exemption: FeeExemption) -> &'static str {
 
 pub fn input_purchase_status(status: InputPurchaseStatus) -> &'static str {
     match status {
-        InputPurchaseStatus::Registered => "Registrada",
+        InputPurchaseStatus::Registered => REGISTERED,
         InputPurchaseStatus::Canceled => CANCELED,
         InputPurchaseStatus::Reverted => UNDONE,
     }
@@ -471,8 +475,16 @@ mod tests {
             ["Pendente", "Precificada", "Cancelada", "Desfeita"]
         );
         assert_eq!(
-            words(CommercialStatus::ALL, withdrawal_status),
+            words(CommercialStatus::ALL, |status| withdrawal_status(
+                status, false
+            )),
             ["Sem taxa", "Taxa definida", "Não cobrada", "Desfeita"]
+        );
+        assert_eq!(
+            words(CommercialStatus::ALL, |status| withdrawal_status(
+                status, true
+            )),
+            ["Registrada", "Registrada", "Cancelada", "Desfeita"]
         );
         assert_eq!(
             words(InputPurchaseStatus::ALL, input_purchase_status),

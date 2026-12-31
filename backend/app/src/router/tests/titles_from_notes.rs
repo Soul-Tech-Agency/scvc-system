@@ -470,9 +470,7 @@ async fn a_removed_note_with_its_account_does_not_come_back_linked(pool: PgPool)
     assert_eq!(found, StatusCode::NOT_FOUND);
 }
 
-/// `PATCH /invoices/{id}` with typed fields and a link asks for the note's account without the
-/// note's lock. No account can appear meanwhile: the duplicatas come with the XML, and a note
-/// with an XML refuses typed fields.
+/// The duplicatas come with the XML, and a note with an XML refuses typed fields.
 #[sqlx::test]
 async fn a_note_that_takes_typed_fields_makes_no_account(pool: PgPool) {
     let (world, imported) = start(pool).await;
@@ -547,17 +545,80 @@ async fn both_routes_answer_with_a_single_free_connection(pool: PgPool) {
     );
 }
 
-/// Linking asks finance for the note's account while it holds the note's lock.
+/// Linking asks finance for the note's account while it holds the note's lock, also when typed
+/// fields come along.
 #[sqlx::test]
 async fn a_note_is_linked_with_a_single_free_connection(pool: PgPool) {
-    let (world, note) = start(pool).await;
+    let (world, imported) = start(pool).await;
+    let typed = typed_note(&world).await;
     let purchase = world.purchase().await;
+    let link = json!({ "operation": "purchase", "operation_id": purchase });
+    let mut link_and_number = link.clone();
+    link_and_number["number"] = json!("90");
     let _taken = leave_one_connection(&world.api.pool).await;
 
-    let (status, linked) = link_to(&world, &note, purchase).await;
+    for (note, change) in [(imported, link), (typed, link_and_number)] {
+        let (status, linked) = world
+            .call("PATCH", &format!("/invoices/{note}"), Some(change))
+            .await;
 
-    assert_eq!(status, StatusCode::OK, "{linked}");
-    assert_eq!(linked["data"]["operation_id"], purchase.to_string());
+        assert_eq!(status, StatusCode::OK, "{linked}");
+        assert_eq!(linked["data"]["operation_id"], purchase.to_string());
+    }
+}
+
+#[sqlx::test]
+async fn whoever_saw_no_link_does_not_replace_the_one_made_meanwhile(pool: PgPool) {
+    let (world, note) = start(pool).await;
+    let (first, second) = (world.purchase().await, world.purchase().await);
+    let page = format!("/invoices/{note}");
+    let change = |purchase: Uuid, seen: Option<Uuid>| {
+        Some(json!({
+            "operation": "purchase",
+            "operation_id": purchase,
+            "expected_operation_id": seen
+        }))
+    };
+
+    let (linked, _) = world.call("PATCH", &page, change(first, None)).await;
+    let (refused, body) = world.call("PATCH", &page, change(second, None)).await;
+    let (_, kept) = world.call("GET", &page, None).await;
+    let (changed, _) = world
+        .call("PATCH", &page, change(second, Some(first)))
+        .await;
+
+    assert_eq!(linked, StatusCode::OK);
+    assert_eq!(refused, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "conflict");
+    assert_eq!(
+        body["error"]["message"],
+        "Esta nota já foi ligada. Atualize para ver."
+    );
+    assert_eq!(kept["data"]["operation_id"], first.to_string());
+    assert_eq!(changed, StatusCode::OK);
+}
+
+/// A purchase delivered in loads has a note for each.
+#[sqlx::test]
+async fn a_purchase_that_has_a_note_takes_another(pool: PgPool) {
+    let (world, imported) = start(pool).await;
+    let typed = typed_note(&world).await;
+    let purchase = world.purchase().await;
+
+    for note in [imported, typed] {
+        let (status, linked) = link_to(&world, &note, purchase).await;
+
+        assert_eq!(status, StatusCode::OK, "{linked}");
+    }
+    let (_, notes) = world
+        .call(
+            "GET",
+            &format!("/invoices?operation=purchase&operation_id={purchase}"),
+            None,
+        )
+        .await;
+
+    assert_eq!(notes["meta"]["total"], 2, "{notes}");
 }
 
 /// Restoring by hand asks finance the same way when the note comes back with a link.

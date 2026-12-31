@@ -60,6 +60,8 @@ pub mod shareholder_repository;
 pub mod sharing_repository;
 pub mod shortfall_charges;
 pub mod statement_retention_repository;
+#[cfg(test)]
+mod stored_values_tests;
 pub mod ticket_links;
 pub mod title_repository;
 pub mod transaction_repository;

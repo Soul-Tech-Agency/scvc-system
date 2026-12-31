@@ -104,6 +104,10 @@ The choices stay in the form in every case. `index` is the position of the row i
 
 A field error takes focus.
 
+## The report below the form
+
+What the residue did in a period ("Movimento do resíduo"), for the owner or who has both `movement:read` and `stock_balance:read`: [residue-report.md](residue-report.md). It isn't drawn while the company has no grain product, and is read again after a save.
+
 ## Delta: the ticket page (`screens/weighing/ticket.md`)
 
 After "Resíduo não lançado: …" (both `no_residue_product` and `residue_product_unavailable`), a `TextLink` "Abrir Resíduo da limpeza" to this route, shown with owner or `product:read`.

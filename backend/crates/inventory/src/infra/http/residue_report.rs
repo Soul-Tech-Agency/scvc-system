@@ -22,7 +22,7 @@ pub struct ResidueReportQuery {
     to: NaiveDate,
 }
 
-/// In grams: `closing` is `opening + produced + bought - sold - donated - used + corrections + other`
+/// In grams: `closing` is `opening + produced + bought - sold - donated - without_buyer - used + corrections + other`
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ResidueReportProductData {
     product_id: Uuid,
@@ -45,7 +45,10 @@ pub struct ResidueReportProductData {
     /// A partner's debt let go ("Doação")
     #[schema(example = 0)]
     donated: i64,
-    /// Left without a buyer, or lost
+    /// Left on the scale with no buyer: the load named none, or one whose code was not linked
+    #[schema(example = 0)]
+    without_buyer: i64,
+    /// Left by hand without a buyer, or lost
     #[schema(example = 120_000)]
     used: i64,
     /// Adjustments and corrections, with their sign
@@ -71,6 +74,7 @@ impl From<ResidueFigures> for ResidueReportProductData {
             bought: figures.bought,
             sold: figures.sold,
             donated: figures.donated,
+            without_buyer: figures.without_buyer,
             used: figures.used,
             corrections: figures.corrections,
             other: figures.other,
@@ -98,7 +102,7 @@ pub struct ResidueReportBody {
     security(("session" = []), ("integration_key" = [])),
     params(ResidueReportQuery),
     responses(
-        (status = 200, description = "The residue of the cleaning in the company's own stock, by Brasília's days, `from` and `to` included. One row per product that receives a grain's residue now, by name, and per other one that ever did, while it shows a figure. A movement undone and the one that undid it count in none. Partners' balances are in `GET /grain-debts`. Grain merchants only", body = ResidueReportBody),
+        (status = 200, description = "The residue of the cleaning in the company's own stock, by Brasília's days, `from` and `to` included. One row per product that receives a grain's residue now, by name, and, while it shows a figure, per other one that a cleaning ever entered or that a partner still owes: residue only typed by hand leaves the report once no grain goes into its product. A movement undone and the one that undid it count in none. Partners' balances are in `GET /grain-debts`. Grain merchants only", body = ResidueReportBody),
         (status = 400, description = "Malformed query or a missing date (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `movement:read` or `stock_balance:read` (`forbidden`)", body = ErrorBody),

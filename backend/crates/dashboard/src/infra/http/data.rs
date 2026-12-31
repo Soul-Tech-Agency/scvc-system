@@ -501,6 +501,7 @@ pub struct DashboardReasonData {
 pub enum DashboardWarningCodeData {
     MixedUnits,
     PayrollHidden,
+    ContractsByValueLeftOut,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -599,6 +600,12 @@ impl From<&CardValue> for DashboardCardValueData {
                 if card.payroll_hidden {
                     data.warnings.push(DashboardWarningData {
                         code: DashboardWarningCodeData::PayrollHidden,
+                        units: Vec::new(),
+                    });
+                }
+                if card.by_value_left_out {
+                    data.warnings.push(DashboardWarningData {
+                        code: DashboardWarningCodeData::ContractsByValueLeftOut,
                         units: Vec::new(),
                     });
                 }

@@ -170,8 +170,8 @@ impl RegisterContractUseCase {
     }
 
     #[cfg(test)]
-    pub fn opening_by_value(mut self) -> Self {
-        self.by_value_open = true;
+    pub fn without_by_value(mut self) -> Self {
+        self.by_value_open = false;
         self
     }
 

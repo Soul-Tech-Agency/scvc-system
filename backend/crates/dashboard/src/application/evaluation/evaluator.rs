@@ -97,6 +97,7 @@ pub async fn evaluate(
                         state: problem.into(),
                         harvests: Vec::new(),
                         payroll_hidden: false,
+                        by_value_left_out: false,
                     })
                 }),
             })
@@ -149,6 +150,7 @@ pub fn without_permission(actor: &Actor, references: &References, id: Uuid) -> O
             state: CardState::NoPermission,
             harvests: Vec::new(),
             payroll_hidden: false,
+            by_value_left_out: false,
         })
 }
 
@@ -199,22 +201,25 @@ async fn card_value(reader: &mut SourceReader, kind: CompanyKind, card: &Card) -
     let leaves = card.formula().metrics();
     let payroll_hidden =
         !reader.reads_payroll() && leaves.iter().any(|leaf| leaf.metric().counts_payroll());
-    let answer = |state, harvests| CardValue {
+    let answer = |state, harvests, by_value_left_out| CardValue {
         id: card.id(),
         state,
         harvests,
         payroll_hidden,
+        by_value_left_out,
     };
 
     let single = card.formula().single_metric().is_some();
     let mut readings: HashMap<MetricLeaf, Reading> = HashMap::new();
     let mut problem: Option<CardState> = None;
+    let mut by_value_left_out = false;
     for leaf in leaves.iter().copied() {
         if readings.contains_key(&leaf) {
             continue;
         }
         match read(reader, kind, &leaf, single).await {
             Ok(reading) => {
+                by_value_left_out |= leaves_by_value_out(reader, &leaf, &reading).await;
                 readings.insert(leaf, reading);
             }
             Err(found) => {
@@ -228,7 +233,7 @@ async fn card_value(reader: &mut SourceReader, kind: CompanyKind, card: &Card) -
         }
     }
     if let Some(problem) = problem {
-        return answer(problem, Vec::new());
+        return answer(problem, Vec::new(), false);
     }
 
     let harvests = harvests_used(&leaves, &readings);
@@ -245,7 +250,41 @@ async fn card_value(reader: &mut SourceReader, kind: CompanyKind, card: &Card) -
             unit: result.unit,
             mixed_units: result.mixed,
         });
-    answer(state, harvests)
+    answer(state, harvests, by_value_left_out)
+}
+
+/// Whether the figure leaves out an open contract by value.
+async fn leaves_by_value_out(
+    reader: &mut SourceReader,
+    leaf: &MetricLeaf,
+    reading: &Reading,
+) -> bool {
+    let (delivers, receives) = match leaf.metric() {
+        Metric::ContractsToDeliver => (true, false),
+        Metric::ContractsToReceive => (false, true),
+        Metric::PositionUncovered => (true, true),
+        _ => return false,
+    };
+    let harvest_ids: Vec<Uuid> = match (reading, leaf.params().harvest) {
+        (Reading::Lines(lines), _) => lines.iter().map(|line| line.harvest.id).collect(),
+        (_, Some(HarvestChoice::Fixed(id))) => vec![id],
+        (Reading::One { current, .. }, _) => current.iter().map(|harvest| harvest.id).collect(),
+    };
+    let product_id = leaf.params().product_id.unwrap_or_default();
+    for harvest_id in harvest_ids {
+        let left_out = reader
+            .open_contracts(harvest_id)
+            .await
+            .is_ok_and(|contracts| {
+                contracts.get(&product_id).is_some_and(|open| {
+                    (delivers && open.to_deliver_by_value) || (receives && open.to_receive_by_value)
+                })
+            });
+        if left_out {
+            return true;
+        }
+    }
+    false
 }
 
 fn precedence(state: &CardState) -> u8 {

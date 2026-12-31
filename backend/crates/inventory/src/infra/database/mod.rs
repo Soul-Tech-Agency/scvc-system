@@ -11,6 +11,8 @@ pub mod product_repository;
 pub mod queries;
 pub mod residue_setting_repository;
 pub mod stock_balance_repository;
+#[cfg(test)]
+mod stored_values_tests;
 pub mod undo_guard;
 pub mod write_idempotency;
 

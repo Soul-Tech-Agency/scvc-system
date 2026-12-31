@@ -517,8 +517,8 @@ async fn the_success_shapes_are_data_and_data_with_meta(pool: PgPool) {
         .flat_map(|group| group["variables"].as_array().unwrap())
         .map(|variable| &variable["key"])
         .collect();
-    assert_eq!(offered.len(), 42);
-    assert!(!offered.contains(&&json!("contract.quantity_or_value")));
+    assert_eq!(offered.len(), 43);
+    assert!(offered.contains(&&json!("contract.quantity_or_value")));
 }
 
 #[sqlx::test(migrations = false)]

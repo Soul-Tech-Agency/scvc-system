@@ -24,7 +24,7 @@ A month M is closed when every required account of the company is closed for M, 
 
 | Writer | Check |
 |---|---|
-| `PgInvoiceRepository::save`/`save_with_mark` (received only), `save_link`, `purge` | `refuse_closed` |
+| `PgInvoiceRepository::save`/`save_with_mark` (received only), `save_received`, `purge` | `refuse_closed` |
 | `note_writes::apply` `Change` (`restore_received`, import) | `refuse_closed` |
 | `register_received`, `apply` `Create` | `mark_late` |
 | issuing, SEFAZ answers, retention and company purges | none |

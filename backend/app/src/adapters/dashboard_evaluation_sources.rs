@@ -184,6 +184,8 @@ impl dashboard::FinanceFigures for Snapshot {
         Ok(by_harvest(quantities, product_ids, |open| OpenContracts {
             to_deliver: open.to_deliver.into(),
             to_receive: open.to_receive.into(),
+            to_deliver_by_value: open.to_deliver_by_value.contracts > 0,
+            to_receive_by_value: open.to_receive_by_value.contracts > 0,
         }))
     }
 
