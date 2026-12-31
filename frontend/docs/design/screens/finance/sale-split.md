@@ -174,7 +174,7 @@ The comparison is on integer grams; the sacas are display only. 776-c: 33.600,5 
 | Preço por saca da parte sem contrato (opcional) | `MoneyInput`, addon "por saca" | no | the sale's current typed price, else empty | "Informe um valor maior que zero." | `remainder_price_per_sack` (cents) |
 
 - Empty: the line under it, `text-muted-foreground`, "Sem preço, esta parte não gera conta a receber." and an `Alert` `warning` "Parte do ticket está sem contrato e sem preço: a nota só sai com todo o peso precificado." (AC-8).
-- Filled: "Venda avulsa: {valor}. A conta a receber vence em {data}." (D7.c): the due date of the conta this part already has, which the new one keeps; when it has none, the date of the contract that leaves the sale whole (the only date, if more than one leaves); otherwise the line of `default-term.md` (the company's term, counted from today). If it can't be read, "Não foi possível ver o vencimento: ele é calculado ao salvar.", and saving goes on. The date can't be chosen here.
+- Filled: "Venda avulsa: {valor}. A conta a receber vence em {data}." (D7.c): the due date of the conta this part already has, which the new one keeps; when it has none, the date of the contract that leaves the sale whole (the only date, if more than one leaves); otherwise the line of `default-term.md` (the company's term, counted from today). If it can't be read, "Não foi possível ver o vencimento: ele é calculado ao salvar.", and saving goes on. The date can't be chosen here. When the conta of this part has nothing left to fall due (received, compensada, não cobrada), only "Venda avulsa: {valor}." shows.
 - Hidden and not sent when A = Q.
 
 ## O que muda ao salvar
@@ -185,6 +185,8 @@ A short list, worked out on the screen by comparing the form with the sale as lo
 - "As linhas a fixar entram nas contas das fixações do contrato." (a `ToBeFixed` line)
 - "A conta da linha do contrato {número} é refeita." (a kept contract whose quantity changed: it ends and starts again, D6)
 - "A conta do contrato {número} é estornada." (a removed line with a receivable and no baixa)
+- "A conta da parte sem contrato, de {valor}, é estornada e feita de novo, de {valor}." (its price or its weight changed; only the first half when no conta takes its place)
+- After any of the three sentences above, when that conta was divided (`title_installments_count` above 1): "Estava em {n} parcelas: a nova vem em uma só e pode ser dividida de novo na página da conta." The API makes every conta again as a single parcela. The question "Trocar o comprador?" says the same.
 - "A comissão do corretor segue cada parte." (any contract with a brokerage; shown to everyone, it names no value; the values are on the sale page for `commission:read`)
 - "A compensação na troca do contrato {número} segue só a parte dele." (a contract with a troca)
 - Nothing changed: the list says "Nada mudou." and **Salvar divisão** sends nothing (toast "Alterações salvas.", as the other forms).

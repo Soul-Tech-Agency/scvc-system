@@ -41,7 +41,7 @@ import { termsOf } from "../lib/contracts";
 import { loadPriceText } from "../lib/contracts-by-value";
 import { REMOVED_PARTNER_LABEL } from "../lib/labels";
 import { saleSplitPath, titleHref } from "../lib/paths";
-import { canSplitSale, errorTitleId, isSplitSale, splitEndingQuestion } from "../lib/sale-split";
+import { canSplitSale, errorTitleId, isSplitSale, keptDueDate, splitEndingQuestion } from "../lib/sale-split";
 import { usePoliteText } from "../lib/use-polite-text";
 import {
   changedSaleBody,
@@ -219,6 +219,7 @@ function SalePriceForm({
     date: mode === "typed" ? sale.sold_on : null,
     typed: typedDue,
     pricedLater: true,
+    kept: keptDueDate(sale, []),
   });
   const seen = useRef(sale);
   const [reread, setReread] = useState<Sale | null>(null);

@@ -12,6 +12,7 @@ The screen never works a due date out (it can't count holidays): it shows what `
 | Purchase without a contract | the producer's term, from the day of the purchase |
 | Price given on another day (both dialogs, and the part without contract of a split) | the term from the later of the two days: the screen asks with `on` = today |
 | Term empty or 0 (`null`) | the day of the operation |
+| A typed price for a sale already split ("Definir comprador e preço") | the date of the conta it replaces, as the server keeps it: the part without contract's, else the only date among the contracts'; with different dates, or none, the term from today |
 | With a contract, parcelas, fixação, retirada, frete | unchanged; no field, no mention of the setting |
 
 Bills that exist never change.
@@ -43,6 +44,7 @@ Bills that exist never change.
 | default | "A conta a pagar vence em {data}: {n} dias úteis depois da compra, o prazo padrão da companhia." (1: "1 dia útil") |
 | typed, another date | "A conta a pagar vence em {data}. O padrão seria {padrão}." with the button "Usar o padrão" (`link`), which restores it and focuses the field |
 | no term | "A conta a pagar vence em {data da compra}." |
+| the date of the conta replaced | "A conta a receber vence em {data}, como já estava."; typed, another date: "A conta a receber vence em {data}. Antes, vencia em {data de antes}." with the button "Voltar para {data de antes}" |
 | the date has passed | adds the warning "Essa data já passou: a conta nasce vencida. Confira." (words and icon); it doesn't stop the save |
 
 Under the line, for an owner of a companhia while the default is in use: "Mudar o prazo padrão" (no term: "Definir um prazo padrão"), to `/financeiro/configuracoes#prazos` in another tab, because a link that leaves a form loses what was typed. Nobody else sees it, and a farm has no such settings.
@@ -50,7 +52,7 @@ Under the line, for an owner of a companhia while the default is in use: "Mudar 
 ## The other places
 
 - **A sale that already had its price and gains its buyer:** the date is only shown; `due_on` goes only with a price.
-- **"Dividir entre contratos", the part without contract:** the due date of the conta that part already has; without one, the date of the contract that leaves the sale whole; otherwise the default (`sale-split.md`).
+- **"Dividir entre contratos", the part without contract:** the due date of the conta that part already has; without one, the date of the contract that leaves the sale whole; otherwise the default (`sale-split.md`). No date when that conta has nothing left to fall due (received, compensada, não cobrada).
 - **"Desfazer a divisão desta venda?"** (a typed price over a split): "…com o preço digitado para o ticket todo, vencendo em {data}."
 
 ## The settings section
