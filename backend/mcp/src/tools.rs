@@ -321,7 +321,7 @@ impl Assistant {
         let kind = company["kind"].as_str().unwrap_or_default();
         let membership = &company["membership"];
         let owner = membership["role"] == "owner";
-        let permissions: Vec<&str> = membership["permissions"]
+        let permissions: Vec<&str> = membership["effective_permissions"]
             .as_array()
             .into_iter()
             .flatten()

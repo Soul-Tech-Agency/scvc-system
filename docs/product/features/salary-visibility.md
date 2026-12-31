@@ -1,6 +1,6 @@
 # A permission to see each person's pay ("Ver o salário de cada pessoa") (backlog #158, number proposed)
 
-**Status:** specified (2026-12-30); slices 1 to 4 can start; Q1 and Q2 open, neither blocks them; slice 5 exists only if Q2 is (b) · **Track:** Full (permissions, personal data) · **Modules:** `finance` (owns the data), `shared_kernel`, `party`, `auth`, `audit`, `app`, frontend · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FOL-P2, "pode sim"; FOL-C2, "Precisa haver essa permissão") and 2026-12-30 (question 7) · **Replaces:** "Nothing is hidden from them" in [employee payments](../../../backend/crates/finance/docs/employee-payments.md), AC-8 of [employee-pay](employee-pay.md), and the residual accepted in [ADR 0017](../../adr/0017-payroll-and-employer-charges.md), Decision 12 · **Rules:** [Authorization](../../../backend/docs/authorization.md), [audit, Protected values](../../../backend/crates/audit/CLAUDE.md)
+**Status:** slice 1 built (2026-12-31: the two codes, who has them and who can give them; nothing hides the pay yet); slices 2 to 4 can start; Q1 and Q2 open, neither blocks them; slice 5 exists only if Q2 is (b) · **Track:** Full (permissions, personal data) · **Modules:** `finance` (owns the data), `shared_kernel`, `party`, `auth`, `audit`, `app`, frontend · **Company kinds:** farm and grain merchant · **Input:** user, 2026-12-29 (FOL-P2, "pode sim"; FOL-C2, "Precisa haver essa permissão") and 2026-12-30 (question 7) · **Replaces:** "Nothing is hidden from them" in [employee payments](../../../backend/crates/finance/docs/employee-payments.md), AC-8 of [employee-pay](employee-pay.md), and the residual accepted in [ADR 0017](../../adr/0017-payroll-and-employer-charges.md), Decision 12 · **Rules:** [Authorization](../../../backend/docs/authorization.md), [audit, Protected values](../../../backend/crates/audit/CLAUDE.md)
 
 All names and figures here are invented.
 
@@ -122,7 +122,7 @@ A version from before slice 1 ignores `title_without_salary:read`. Carla doesn't
 
 - One function in `shared_kernel`, used by `finance` and `audit`: hidden when the actor has `title:read` and not `salary:read`. Never the opposite check ("has the narrow code"): `Actor::has` is always true for the owner and the system. The label exists (`PAYROLL_LINE`).
 - **The function answers no for the assistant.** Its filter (`drop_payroll`, `backend/mcp`) finds a payroll line by the ids in it, and a `read` connection never has `salary:read`: a line already without its link would get through, with date and amount. Both codes go into `NEVER_GRANTED`, as a test asks of every `:read` code outside its scopes.
-- Who gives a permission must have it **and everything it implies**: `ensure_can_grant` (`party`) and `require_held` (`auth`) check only the code itself, so today's check would let Carla give the wide code.
+- Who gives a permission must have it **and everything it implies** (`ensure_can_grant` in `party`, `require_held` in `auth`, slice 1): checking only the code itself would let Carla give the wide code.
 - `GET /titles` and `GET /payables` already have the filter `payroll=false`, totals included.
 - `audit` gets a port with the ids `finance::find_payroll_record_ids` already gives the assistant's filter, and hides the whole `before` and `after`, as it does with the other company's line of a movement.
 - The matrix must not draw the two new codes as rows: that line goes with slice 1, the frontend published first. In slice 6, either code marks "Ver" of Contas a pagar, and the narrow one never locks it.
@@ -134,7 +134,7 @@ Each is at most a day and can go live alone. None has a migration. The switch is
 
 | # | What goes live | Module | Depends on | With the others |
 |---|---|---|---|---|
-| 1 | The two codes, what they imply, who can give them (AC-1, AC-6). Nobody notices | `shared_kernel`, `party`, `auth`, `finance` (its list of permissions), `app`, one line in the frontend | nothing | integration task, alone |
+| 1 | The two codes, what they imply, who can give them (AC-1, AC-6). Nobody notices. **Built** | `shared_kernel`, `party`, `auth`, `finance` (its list of permissions), `app`, one line in the frontend | nothing | integration task, alone |
 | 2 | Contas a pagar, the bill, the categories (AC-7, AC-8, AC-11, AC-15) | `finance` | 1 | yes, except with `finance` |
 | 3 | Baixas, Lançamentos, between companies, bank matching (AC-9, AC-10, AC-14, AC-15) | `finance` | 1 | yes, except with `finance` |
 | 4 | Auditoria (AC-12, AC-14, AC-15) | `audit`, `app` | 1 | yes |

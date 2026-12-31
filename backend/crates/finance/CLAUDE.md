@@ -65,6 +65,7 @@ Exported in `pub const PERMISSIONS`:
 account:create  account:read  account:update  account:delete
 transaction:create  transaction:read  transaction:update  transaction:delete
 title:create  title:read  title:update  title:delete
+title_without_salary:read  salary:read
 settlement:create  settlement:read  settlement:update  settlement:delete
 contract:create  contract:read  contract:update  contract:delete
 fixation:create  fixation:read  fixation:delete

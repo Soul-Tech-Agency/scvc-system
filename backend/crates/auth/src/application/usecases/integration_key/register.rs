@@ -479,6 +479,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn who_sees_the_bills_without_the_pay_gives_a_key_only_the_same() {
+        let catalog: Arc<[&'static str]> = ["title:read", "title_without_salary:read"]
+            .as_slice()
+            .into();
+        let company_id = Uuid::now_v7();
+        let repository = Arc::new(FakeIntegrationKeyRepository::default());
+        let usecase = RegisterIntegrationKeyUseCase::new(repository.clone(), catalog);
+        let carla = restricted(
+            company_id,
+            &["integration_key:create", "title_without_salary:read"],
+        );
+        let rita = restricted(company_id, &["integration_key:create", "title:read"]);
+
+        let refused = usecase
+            .handle(&carla, request("ERP", &["title:read"]))
+            .await;
+        assert!(matches!(refused, Err(UseCaseError::Forbidden(_))));
+        assert!(repository.all().is_empty());
+
+        for (actor, code) in [(&carla, "title_without_salary:read"), (&rita, "title:read")] {
+            assert!(
+                usecase.handle(actor, request(code, &[code])).await.is_ok(),
+                "{code}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn registers_a_key_that_reads_partner_payment_accounts() {
         let repository = Arc::new(FakeIntegrationKeyRepository::default());
 

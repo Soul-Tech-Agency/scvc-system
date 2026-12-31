@@ -9,7 +9,7 @@ pub mod update;
 use std::collections::BTreeSet;
 
 use serde_json::json;
-use shared_kernel::value_objects::Permission;
+use shared_kernel::value_objects::{IMPLIED_PERMISSIONS, Permission, effective_codes};
 use shared_kernel::{Actor, DomainError, UseCaseError};
 
 use crate::application::usecases::conflict;
@@ -41,18 +41,19 @@ fn permissions_from(
         .collect()
 }
 
-/// The member holds every permission of the key. Sending tickets asks for more, because a key's
-/// ticket never waits for approval: only who approves gives it. `previous` is the key before the
-/// change, so a key that already sends them can still be renamed or narrowed by who doesn't.
+/// The member holds every permission of the key and everything they imply (#158). Sending tickets
+/// asks for more, because a key's ticket never waits for approval: only who approves gives it.
+/// `previous` is the key before the change, so a key that already sends them can still be renamed
+/// or narrowed by who doesn't.
 fn require_held(
     actor: &Actor,
     previous: Option<&IntegrationKey>,
     key: &IntegrationKey,
 ) -> Result<(), UseCaseError> {
-    if !key
-        .permissions()
+    let codes: Vec<&str> = key.permissions().iter().map(Permission::as_str).collect();
+    if !effective_codes(&codes, IMPLIED_PERMISSIONS)
         .iter()
-        .all(|permission| actor.has(permission.as_str()))
+        .all(|code| actor.has(code))
     {
         return Err(UseCaseError::Forbidden("integration_key:permissions"));
     }

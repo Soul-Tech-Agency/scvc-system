@@ -197,7 +197,11 @@ fn fake_api_with(resource: String, employees: MethodRouter) -> Router {
                 };
                 Json(json!({ "data": {
                     "name": "Fazenda Boa", "kind": "farm", "document": "11222333000181",
-                    "membership": { "role": role, "permissions": ["partner:read"] },
+                    "membership": {
+                        "role": role,
+                        "permissions": ["partner:read"],
+                        "effective_permissions": ["partner:read"],
+                    },
                     "purge": { "status": "scheduled", "purge_at": "2026-10-29T12:00:00Z", "requested_by_name": "Ana Souza" },
                 }}))
                 .into_response()
@@ -507,6 +511,31 @@ async fn list_read_operations_follows_the_permissions_and_company_kind() {
         !ids.iter()
             .any(|id| id.starts_with("weighing_") || id.starts_with("staff_"))
     );
+}
+
+#[tokio::test]
+async fn the_lists_follow_what_a_permission_brings_too() {
+    let server = server_with(|resource| {
+        Router::new()
+            .route(
+                "/company",
+                get(|| async {
+                    Json(json!({ "data": { "kind": "farm", "membership": {
+                        "role": "restricted",
+                        "permissions": ["title_without_salary:read"],
+                        "effective_permissions": ["title:read", "title_without_salary:read"],
+                    } } }))
+                }),
+            )
+            .fallback_service(fake_api(resource))
+    })
+    .await;
+
+    let (is_error, text) = server.call("list_read_operations", json!({})).await;
+
+    assert!(!is_error, "{text}");
+    assert!(text.contains("\"finance_title_list\""), "{text}");
+    assert!(!text.contains("\"party_partner_list\""), "{text}");
 }
 
 #[tokio::test]

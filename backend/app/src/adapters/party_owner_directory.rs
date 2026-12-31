@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use shared_kernel::UseCaseError;
-use shared_kernel::value_objects::{CompanyKind, DocumentKind};
+use shared_kernel::value_objects::{
+    CompanyKind, DocumentKind, IMPLIED_PERMISSIONS, effective_codes,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -43,7 +45,9 @@ impl finance::OwnerDirectory for PartyOwnerDirectory {
         Ok(party::find_membership(&self.pool, company_id, user_id)
             .await?
             .is_some_and(|membership| {
-                membership.owner || membership.permissions.contains(permission)
+                let granted: Vec<&String> = membership.permissions.iter().collect();
+                membership.owner
+                    || effective_codes(&granted, IMPLIED_PERMISSIONS).contains(permission)
             }))
     }
 
@@ -166,6 +170,38 @@ mod tests {
             .unwrap();
         expected.retain(|(company_id, _)| *company_id != his);
         assert_eq!(read().await, expected);
+    }
+
+    #[sqlx::test]
+    async fn who_sees_the_bills_without_the_pay_there_has_the_bills_and_not_the_pay(pool: PgPool) {
+        party::migrate(&pool).await.unwrap();
+        let ana = sign_up(&pool, "ana@example.com", "+5514999999999", "52998224725").await;
+        let carla = sign_up(&pool, "carla@example.com", "+5514977777777", "11144477735").await;
+        let rita = sign_up(&pool, "rita@example.com", "+5514988888888", "39053344705").await;
+        let company_id = company_of(&pool, ana, "11.222.333/0001-81").await;
+        for (email, code) in [
+            ("carla@example.com", "title_without_salary:read"),
+            ("rita@example.com", "title:read"),
+        ] {
+            add_member(&pool, ana, company_id, email, &[code]).await;
+        }
+        let directory = PartyOwnerDirectory::new(pool);
+
+        for (user_id, permission, allowed) in [
+            (carla, "title:read", true),
+            (carla, "salary:read", false),
+            (rita, "title:read", true),
+            (rita, "salary:read", true),
+        ] {
+            assert_eq!(
+                directory
+                    .allows(company_id, user_id, permission)
+                    .await
+                    .unwrap(),
+                allowed,
+                "{permission}"
+            );
+        }
     }
 
     #[sqlx::test]
