@@ -43,6 +43,7 @@ import { DO_NOT_POST_LABEL } from "./do-not-post-dialog";
 import { useExitHref } from "./do-not-post-parts";
 import type { LinkCode } from "./link-alias-dialog";
 import { ManualApprovalContent, RELAUNCH_TO_APPROVE, type ManualDecision } from "./manual-approval";
+import { NegativeBalanceNotice } from "./negative-balance-notice";
 import { POST_ANYWAY_LABEL } from "./repost-ticket-dialog";
 import { kilos, movementWord } from "./stock-dialogs";
 import { SITUATION_LOOK } from "./ticket-badges";
@@ -345,6 +346,14 @@ function PostedContent({ ticket, actions }: { ticket: Ticket; actions: StatusAct
             Ver todos os movimentos deste ticket
           </TextLink>
         </div>
+      ) : null}
+      {ticket.stock_negative_balance ? (
+        <NegativeBalanceNotice
+          ticket={ticket}
+          negative={ticket.stock_negative_balance}
+          ownerText={ownerText}
+          productText={productText}
+        />
       ) : null}
       {refusal ? (
         <Alert variant="destructive" role="status" className="mt-2">
