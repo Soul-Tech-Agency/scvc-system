@@ -108,6 +108,7 @@ async fn issue(scene: &Scene) -> Result<Invoice, UseCaseError> {
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await
@@ -231,6 +232,7 @@ async fn a_rule_with_only_future_versions_is_not_chosen() {
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await

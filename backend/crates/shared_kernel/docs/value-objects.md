@@ -49,6 +49,7 @@ CPF or CNPJ. Input may come masked; the value is kept without punctuation, in up
 ## Text and retention
 
 - `text::normalize_for_search(input)`: NFD, lowercase, combining marks removed, only letters, digits and whitespace kept, spaces collapsed and trimmed. It is `party`'s `NormalizedName` rule, which delegates to it, and the rule for every search column the app computes (ADR 0016, `original_name_search`). The result never holds `%` or `_`, so a `LIKE '%' || $q || '%'` needs no escaping.
+- `text::harvest_text(name)`: a harvest inside a sentence, "safra Soja 2025/26", or the name alone when it already starts with the word ("Safra 25/26"). For every message that names a harvest.
 - `text::without_hidden(input)`: every control (`Cc`), format (`Cf`), line separator (`Zl`) and paragraph separator (`Zp`) character removed (`text::is_hidden`), then NFC (so the result is always NFC, even when a hidden character sat between a letter and its accent), with no trimming. `OriginalName` cleans with it, and so do `finance`'s OFX texts and its typed texts' hidden-character check.
 - `retention` (ADR 0018 Amendment 2, L8; shared with ADR 0016): `FISCAL_DOCUMENT_YEARS = 5` and `COUNTING`, a `Counting` of `FromNextJanuaryFirst` (the current setting, user decision U-1 (b), CTN art. 173 I: kept until 31 December of the document's year + 5) or `FromDocumentDate` (kept until `document_date + 5 years`, a 29 February ending on 28 February). Switching is changing `COUNTING`.
   - `retained_until(document_date)` is the date shown ("Guardada até {data}").

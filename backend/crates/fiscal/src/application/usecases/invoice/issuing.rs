@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::{Address, Document};
-use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, PageRequest, RepositoryError, UseCaseError};
 use tracing::Instrument;
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -24,7 +24,7 @@ use crate::application::ports::ticket_directory::TicketDirectory;
 use crate::application::repositories::traits::customer_tax_profile_repository::CustomerTaxProfileRepository;
 use crate::application::repositories::traits::fiscal_profile_repository::FiscalProfileRepository;
 use crate::application::repositories::traits::invoice_repository::{
-    ACTIVE_SALE_CONFLICT, InvoiceRepository, NewFile, RULE_CHANGED_CONFLICT,
+    ACTIVE_SALE_CONFLICT, InvoiceFilter, InvoiceRepository, NewFile, RULE_CHANGED_CONFLICT,
 };
 use crate::application::repositories::traits::partner_tax_profile_repository::PartnerTaxProfileRepository;
 use crate::application::repositories::traits::product_tax_repository::ProductTaxRepository;
@@ -40,7 +40,7 @@ use crate::enterprise::entities::tax_rule::{RULE_CHANGED, TaxRule, TaxRuleVersio
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::invoice::{
-    FileKind, InvoiceOperation, IssueStatus, SefazStep,
+    FileKind, InvoiceDirection, InvoiceOperation, IssueStatus, OperationKind, SefazStep,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
 use crate::enterprise::value_objects::payment_means::PaymentMeans;
@@ -164,6 +164,39 @@ pub async fn already_invoiced(
         return Err(rule("sale_already_invoiced", ALREADY_INVOICED));
     }
     Ok(())
+}
+
+/// A sale whose note was issued outside the system takes another only when the caller confirms it.
+pub async fn second_note_confirmed(
+    deps: &IssuingDeps,
+    company_id: Uuid,
+    sale_id: Uuid,
+    confirmed: bool,
+) -> Result<(), UseCaseError> {
+    if confirmed {
+        return Ok(());
+    }
+    let outside = InvoiceFilter {
+        direction: Some(InvoiceDirection::Received),
+        operation: Some(OperationKind::Sale),
+        operation_id: Some(sale_id),
+        ..InvoiceFilter::default()
+    };
+    let notes = deps
+        .invoices
+        .list(company_id, &outside, &PageRequest::new(None, None)?)
+        .await?
+        .items;
+    let numbers: Vec<&str> = notes.iter().map(Invoice::number).collect();
+    let which = match numbers.split_last() {
+        None => return Ok(()),
+        Some((number, [])) => format!("a nota {number}, emitida"),
+        Some((last, others)) => format!("as notas {} e {last}, emitidas", others.join(", ")),
+    };
+    Err(rule(
+        "sale_has_outside_note",
+        &format!("Esta venda já tem {which} fora do sistema. Confirme para emitir outra."),
+    ))
 }
 
 pub async fn ready_profile(

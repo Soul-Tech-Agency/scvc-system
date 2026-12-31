@@ -72,6 +72,7 @@ fn request(world: &World) -> IssueInvoiceRequest {
         additional_info: None,
         document_sha256: None,
         vehicles: Vec::new(),
+        confirm_second_note: false,
     }
 }
 
@@ -86,6 +87,7 @@ async fn a_production_note_takes_its_number_from_the_production_counter_only() {
                 sale_id: world.sale_id,
                 additional_info: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await
@@ -101,6 +103,7 @@ async fn a_production_note_takes_its_number_from_the_production_counter_only() {
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await
@@ -130,6 +133,7 @@ async fn a_homologation_note_leaves_the_production_counter_alone() {
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await
@@ -293,6 +297,7 @@ async fn an_empty_production_counter_refuses_a_production_issue_and_preview_befo
                 sale_id: world.sale_id,
                 additional_info: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             },
         )
         .await;

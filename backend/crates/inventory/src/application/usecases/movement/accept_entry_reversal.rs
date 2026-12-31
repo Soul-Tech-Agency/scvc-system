@@ -3,6 +3,7 @@ use std::sync::Arc;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::json;
 use shared_kernel::events::ActionPerformed;
+use shared_kernel::text::harvest_text;
 use shared_kernel::value_objects::{MovementKind, TransferPurpose};
 use shared_kernel::{Actor, PageRequest, UseCaseError};
 use uuid::Uuid;
@@ -428,7 +429,7 @@ fn use_of(movement: &Movement, balance: BalanceKey, labels: &Labels) -> Option<E
                         || "o saldo sem safra".to_string(),
                         |id| {
                             let name = labels.harvest(id).map(|harvest| harvest.name());
-                            format!("a safra {}", name.unwrap_or("removida"))
+                            format!("a {}", harvest_text(name.unwrap_or("removida")))
                         },
                     )
                 } else if line.owner_id().is_none() {

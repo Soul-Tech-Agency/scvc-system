@@ -355,6 +355,7 @@ pub(crate) mod tests {
                     additional_info: None,
                     document_sha256: None,
                     vehicles: Vec::new(),
+                    confirm_second_note: false,
                 },
             )
             .await
@@ -542,6 +543,7 @@ pub(crate) mod tests {
                 additional_info: None,
                 document_sha256: None,
                 vehicles: Vec::new(),
+                confirm_second_note: false,
             }) => panic!("the issue ended before SEFAZ answered"),
             () = hold.asked() => {}
         }

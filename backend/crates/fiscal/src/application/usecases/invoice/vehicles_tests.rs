@@ -71,6 +71,7 @@ async fn issue(world: &World, vehicles: Vec<VehicleInput>) -> Result<Invoice, Us
                 additional_info: None,
                 document_sha256: None,
                 vehicles,
+                confirm_second_note: false,
             },
         )
         .await
@@ -88,6 +89,7 @@ async fn preview(
                 sale_id: world.sale_id,
                 additional_info: None,
                 vehicles,
+                confirm_second_note: false,
             },
         )
         .await

@@ -440,6 +440,7 @@ export function OperationInvoices(props: OperationInvoicesProps) {
           open={issuing}
           onOpenChange={setIssuing}
           sale={{ ...sale, id: operationId }}
+          secondNoteConfirmed={outside.length > 0}
           onIssued={(invoice) => {
             queryClient.setQueryData(invoiceKeys.list(params), (page: typeof list.data) =>
               page ? { ...page, data: [invoice, ...page.data.filter((item) => item.id !== invoice.id)] } : page,

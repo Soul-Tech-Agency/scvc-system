@@ -374,7 +374,7 @@ test("refuses to undo a purchase of a closed harvest and links to the harvest", 
   const dialog = page.getByRole("alertdialog", { name: "Estornar a compra de Soja E2E?" });
   await dialog.getByRole("button", { name: "Estornar", exact: true }).click();
   await expect(dialog).toContainText(
-    "A safra Safra E2E está fechada. Reabra o fechamento da safra antes de estornar esta compra.",
+    "A Safra E2E está fechada. Reabra o fechamento da safra antes de estornar esta compra.",
   );
   const link = dialog.getByRole("link", { name: "Ver a safra" });
   await expect(link).toBeVisible();

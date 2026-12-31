@@ -20,6 +20,7 @@ use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, BalanceChange, EventEnvelope, MovementRegistered, ORIGIN_GRAIN_DEBT,
 };
+use shared_kernel::text::harvest_text;
 use shared_kernel::value_objects::MovementKind;
 use shared_kernel::{Actor, DomainError, PeriodScope, RepositoryError, UseCaseError};
 use uuid::Uuid;
@@ -94,7 +95,8 @@ async fn closed_harvest(
     Ok(UseCaseError::Refused {
         code: HARVEST_CLOSING_IN_FORCE,
         message: format!(
-            "A safra {name} está fechada. Reabra o fechamento da safra antes de {action}."
+            "A {} está fechada. Reabra o fechamento da safra antes de {action}.",
+            harvest_text(&name)
         ),
         reason: None,
         harvest_id: Some(harvest_id),
