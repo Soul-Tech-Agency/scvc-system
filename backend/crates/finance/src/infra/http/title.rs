@@ -513,8 +513,8 @@ pub struct TitleDetailData {
     #[schema(value_type = Option<bool>)]
     can_not_charge_pair: Option<bool>,
     /// Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both
-    /// companies at once (`settlement:create` and `account:read` in both, an open title); the
-    /// server still checks
+    /// companies at once (`settlement:create` and `account:read` in both, an open title, and in the
+    /// other company an account that isn't a credit card's); the server still checks
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<bool>)]
     can_settle_both_sides: Option<bool>,

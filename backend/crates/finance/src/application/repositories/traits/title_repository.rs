@@ -5,6 +5,7 @@ use chrono::NaiveDate;
 use shared_kernel::{DomainError, PageRequest, RepositoryError};
 use uuid::Uuid;
 
+use crate::application::usecases::reversal::UNDONE_LEFT_ZERO_ACTIVE;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::period::DatePeriod;
 use crate::enterprise::value_objects::title_kind::TitleKind;
@@ -170,6 +171,11 @@ pub trait TitleRepository: Send + Sync {
         company_id: Uuid,
         ids: &[Uuid],
     ) -> Result<HashSet<Uuid>, RepositoryError>;
+
+    /// `UNDONE_LEFT_ZERO_ACTIVE`, which the tests turn on.
+    fn undone_left_zero(&self) -> bool {
+        UNDONE_LEFT_ZERO_ACTIVE
+    }
 
     /// Of these bills, the ones of an operation undone after a part of them was settled: what is
     /// left of them nobody owes. A fixation's bill counts only when every load it priced was undone,

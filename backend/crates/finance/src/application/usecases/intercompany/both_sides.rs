@@ -172,17 +172,20 @@ pub(super) async fn save_both(
     commit(repositories, companies, date, changes).await
 }
 
-/// Whether the actor may pay this inter-company title in both companies now: the screen hides the
-/// action otherwise; the register still checks everything.
+/// Whether the actor may pay this inter-company title in both companies now, the other one with an
+/// account to use: the screen hides the action otherwise; the register still checks everything.
 pub async fn can_settle_both_sides(
     repositories: &Repositories,
     owners: &dyn OwnerDirectory,
     actor: &Actor,
     title: &Title,
 ) -> Result<bool, UseCaseError> {
-    Ok(payable_in_both(repositories, owners, actor, title)
+    let Some((_, other)) = payable_in_both(repositories, owners, actor, title).await? else {
+        return Ok(false);
+    };
+    Ok(!usable_accounts(repositories, other.company_id)
         .await?
-        .is_some())
+        .is_empty())
 }
 
 /// The two sides of this inter-company title, when the actor may pay it in both.

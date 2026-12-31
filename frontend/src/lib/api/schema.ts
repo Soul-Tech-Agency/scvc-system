@@ -27378,8 +27378,8 @@ export interface components {
             can_not_charge_pair?: boolean | null;
             /**
              * @description Only in `GET /titles/{id}`: whether the caller may pay this inter-company title now in both
-             *     companies at once (`settlement:create` and `account:read` in both, an open title); the
-             *     server still checks
+             *     companies at once (`settlement:create` and `account:read` in both, an open title, and in the
+             *     other company an account that isn't a credit card's); the server still checks
              */
             can_settle_both_sides?: boolean | null;
             /** @description Every "Não cobrar" on the title, live and reversed, oldest first (#140) */
