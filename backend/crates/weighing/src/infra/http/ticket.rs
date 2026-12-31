@@ -50,7 +50,7 @@ use crate::application::usecases::ticket::update::{
 };
 use crate::application::usecases::ticket::without_harvest::ChooseWithoutHarvestRequest;
 use crate::application::usecases::ticket::{
-    TicketLabels, sees_balance_quantity, sees_exit, sees_title_amounts,
+    TicketLabels, link_amounts, sees_balance_quantity, sees_exit,
 };
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -74,7 +74,9 @@ use crate::enterprise::value_objects::scale_review::{
 };
 use crate::enterprise::value_objects::scale_review::{RedoMatch, RedoStatus, ScaleChangeStatus};
 use crate::enterprise::value_objects::stock_status::StockStatus;
-use crate::enterprise::value_objects::ticket_link::{TicketLink, TicketLinkKind, TitleRole};
+use crate::enterprise::value_objects::ticket_link::{
+    LinkAmounts, TicketLink, TicketLinkKind, TitleRole,
+};
 use crate::enterprise::value_objects::weights::kilograms;
 use crate::infra::database::field_changes::value_json;
 
@@ -687,7 +689,7 @@ impl ScaleChangeData {
         ticket: &Ticket,
         change: &ScaleChange,
         labels: &TicketLabels,
-        amounts_visible: bool,
+        amounts: LinkAmounts,
     ) -> Self {
         Self {
             closed_month: labels
@@ -713,13 +715,7 @@ impl ScaleChangeData {
             links: change
                 .links()
                 .iter()
-                .map(|link| {
-                    if amounts_visible {
-                        TicketLinkData::new(link)
-                    } else {
-                        TicketLinkData::new(&link.without_amounts())
-                    }
-                })
+                .map(|link| TicketLinkData::new(&link.showing(amounts)))
                 .collect(),
             links_checked_at: change.links_checked_at(),
             automatic: change.automatic(),
@@ -1214,7 +1210,7 @@ impl ScaleRemovalData {
         removal: &ScaleRemoval,
         labels: &TicketLabels,
         with_events: bool,
-        amounts_visible: bool,
+        amounts: LinkAmounts,
     ) -> Self {
         let reason_set_by = removal
             .reason()
@@ -1238,13 +1234,7 @@ impl ScaleRemovalData {
             links: removal
                 .links()
                 .iter()
-                .map(|link| {
-                    if amounts_visible {
-                        TicketLinkData::new(link)
-                    } else {
-                        TicketLinkData::new(&link.without_amounts())
-                    }
-                })
+                .map(|link| TicketLinkData::new(&link.showing(amounts)))
                 .collect(),
             links_checked_at: removal.links_checked_at(),
             reason: removal.reason().map(|reason| reason.code().into()),
@@ -1584,7 +1574,7 @@ impl TicketData {
         ticket: &Ticket,
         labels: &TicketLabels,
         quantity_visible: bool,
-        amounts_visible: bool,
+        amounts: LinkAmounts,
         with_history: bool,
         actor: &Actor,
     ) -> Self {
@@ -1744,22 +1734,22 @@ impl TicketData {
             alerted_at: stock.alerted_at(),
             scale_removal: ticket
                 .latest_scale_removal()
-                .map(|removal| ScaleRemovalData::new(removal, labels, false, amounts_visible)),
+                .map(|removal| ScaleRemovalData::new(removal, labels, false, amounts)),
             scale_removals: with_history.then(|| {
                 ticket
                     .scale_removals()
                     .iter()
-                    .map(|removal| ScaleRemovalData::new(removal, labels, true, amounts_visible))
+                    .map(|removal| ScaleRemovalData::new(removal, labels, true, amounts))
                     .collect()
             }),
             scale_change: ticket
                 .latest_scale_change()
-                .map(|change| ScaleChangeData::new(ticket, change, labels, amounts_visible)),
+                .map(|change| ScaleChangeData::new(ticket, change, labels, amounts)),
             scale_changes: with_history.then(|| {
                 ticket
                     .scale_changes()
                     .iter()
-                    .map(|change| ScaleChangeData::new(ticket, change, labels, amounts_visible))
+                    .map(|change| ScaleChangeData::new(ticket, change, labels, amounts))
                     .collect()
             }),
             scale_redos: None,
@@ -1839,7 +1829,7 @@ impl TicketBody {
                 ticket,
                 labels,
                 sees_balance_quantity(actor),
-                sees_title_amounts(actor),
+                link_amounts(actor),
                 reads,
                 actor,
             )
@@ -2119,7 +2109,7 @@ pub async fn list(
         )
         .await?;
     let quantity_visible = sees_balance_quantity(&actor);
-    let amounts_visible = sees_title_amounts(&actor);
+    let amounts = link_amounts(&actor);
     Ok(Json(TicketListBody {
         data: response
             .data
@@ -2129,7 +2119,7 @@ pub async fn list(
                     ticket,
                     &response.labels,
                     quantity_visible,
-                    amounts_visible,
+                    amounts,
                     false,
                     &actor,
                 );
@@ -2222,7 +2212,7 @@ pub async fn list_refused(
         )
         .await?;
     let quantity_visible = sees_balance_quantity(&actor);
-    let amounts_visible = sees_title_amounts(&actor);
+    let amounts = link_amounts(&actor);
     Ok(Json(RefusedTicketListBody {
         data: response
             .data
@@ -2232,7 +2222,7 @@ pub async fn list_refused(
                     &refused.ticket,
                     &response.labels,
                     quantity_visible,
-                    amounts_visible,
+                    amounts,
                     false,
                     &actor,
                 );
@@ -2850,7 +2840,7 @@ pub struct TicketLinkListBody {
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The ticket's id")),
     responses(
-        (status = 200, description = "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null`, and `title_advance_cents` absent, without `title:read`, and the received note's `reference` (its number) without `invoice:read`", body = TicketLinkListBody),
+        (status = 200, description = "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null`, and `title_advance_cents` absent, without `title:read`; `title_advance_cents` is absent without `contract:read` too; and the received note's `reference` (its number) without `invoice:read`", body = TicketLinkListBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `ticket:read` (`forbidden`)", body = ErrorBody),
@@ -2866,18 +2856,12 @@ pub async fn links(
     let response = usecase
         .handle(&actor, ListTicketLinksRequest { id })
         .await?;
-    let amounts_visible = sees_title_amounts(&actor);
+    let amounts = link_amounts(&actor);
     Ok(Json(TicketLinkListBody {
         data: response
             .data
             .iter()
-            .map(|link| {
-                if amounts_visible {
-                    TicketLinkData::new(link)
-                } else {
-                    TicketLinkData::new(&link.without_amounts())
-                }
-            })
+            .map(|link| TicketLinkData::new(&link.showing(amounts)))
             .collect(),
         undo_refused: response.undo_refused,
     }))

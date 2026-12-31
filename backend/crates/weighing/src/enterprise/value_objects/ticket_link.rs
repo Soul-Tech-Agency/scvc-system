@@ -56,6 +56,14 @@ pub struct TicketLinkDetail {
     pub status: Option<String>,
 }
 
+/// Which money of a link an answer shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkAmounts {
+    All,
+    WithoutAdvance,
+    Hidden,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketLink {
     pub kind: TicketLinkKind,
@@ -91,12 +99,16 @@ impl TicketLink {
         }
     }
 
-    pub fn without_amounts(&self) -> Self {
+    pub fn showing(&self, amounts: LinkAmounts) -> Self {
         let mut link = self.clone();
         if let Some(detail) = link.detail.as_mut() {
-            detail.title_amount_cents = None;
-            detail.title_settled_cents = None;
-            detail.title_advance_cents = None;
+            if amounts == LinkAmounts::Hidden {
+                detail.title_amount_cents = None;
+                detail.title_settled_cents = None;
+            }
+            if amounts != LinkAmounts::All {
+                detail.title_advance_cents = None;
+            }
         }
         link
     }
@@ -192,7 +204,7 @@ mod tests {
     fn a_link_without_amounts_keeps_everything_else() {
         let full = link(TicketLinkKind::Title, Some(titled(Some(TitleRole::Other))));
 
-        let bare = full.without_amounts();
+        let bare = full.showing(LinkAmounts::Hidden);
 
         let detail = bare.detail.as_ref().unwrap();
         assert_eq!(detail.title_amount_cents, None);
