@@ -1,6 +1,13 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
-import { BUYER_ID, aFiscalProfile, aSale, anExitTicket } from "@/features/fiscal/test/factories";
+import {
+  BUYER_ID,
+  aFiscalProfile,
+  aPurchase,
+  aSale,
+  aTicketParticipant,
+  anExitTicket,
+} from "@/features/fiscal/test/factories";
 import { aPartnerListItem, anInvoice, pageOf } from "@/test/factories";
 
 import { wcagViolations } from "./support/axe";
@@ -171,5 +178,52 @@ test.describe("Invoice import S7: notes", () => {
     await dialog.getByRole("button", { name: "Ligar a nota" }).click();
     await expect(page.getByText("Nota 1203 ligada à venda do ticket 48301.")).toBeVisible();
     await expect(page.getByRole("link", { name: "Venda", exact: true })).toBeFocused();
+  });
+
+  test("a producer's note is tied to its entry ticket and untied", { tag: "@visual" }, async ({ page }) => {
+    const entry = anExitTicket({
+      direction: "inbound",
+      scale_code: "48213",
+      second_weighing_at: "2026-10-28T13:00:00Z",
+      final_weight_kg: "29700",
+      participants: [aTicketParticipant({ partner_type: "producer", partner_name: "João Exemplo" })],
+    });
+    const tied = { id: entry.id, code: "48213", day: "2026-10-28", weight_kg: "29700", removed: false };
+    const producers = { source: "xml", signature: "valid", operation: "purchase", operation_id: OP };
+    let ticket: typeof tied | null = null;
+    await open(page, `/fiscal/notas/${ID}`, producers, {
+      "GET /invoices/*": () => ({ status: 200, body: { data: { ...base, ...producers, ticket } } }),
+      "GET /partners": () => ({ status: 200, body: pageOf([]) }),
+      "GET /purchases/*": () => ({ status: 200, body: { data: aPurchase({ id: OP }) } }),
+      "GET /tickets": () => ({ status: 200, body: pageOf([entry], 20) }),
+      "PUT /invoices/*/ticket": () => {
+        ticket = tied;
+        return { status: 200, body: { data: tied } };
+      },
+      "DELETE /invoices/*/ticket": () => {
+        ticket = null;
+        return { status: 204 };
+      },
+    });
+    await page.getByRole("button", { name: "Ligar a um ticket" }).click();
+    const dialog = page.getByRole("dialog", { name: "Ligar a um ticket" });
+    await expect(dialog.getByText(/^Esta nota já está ligada a uma compra: /)).toBeVisible();
+    await dialog.getByRole("radio", { name: "Ticket 48213 · 28/10/2026" }).click();
+    await expect(dialog.getByRole("button", { name: "Ligar a nota" })).toBeInViewport();
+    expect(await dialogOverflow(dialog)).toBeLessThanOrEqual(0);
+    await expectAccessible(page);
+
+    await dialog.getByRole("button", { name: "Ligar a nota" }).click();
+    await expect(page.getByText("Nota ligada ao ticket 48213.")).toBeVisible();
+    const line = page.getByRole("link", { name: /^Ticket 48213 · 28\/10\/2026 · 29\.700\skg$/ });
+    await expect(line).toBeFocused();
+    await expectAccessible(page);
+
+    await page.getByRole("button", { name: "Mais ações" }).click();
+    await page.getByRole("menuitem", { name: "Desligar do ticket" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Desligar a nota do ticket 48213?" });
+    await confirm.getByRole("button", { name: "Desligar do ticket" }).click();
+    await expect(page.getByText("Nota desligada do ticket.")).toBeVisible();
+    await expect(line).toHaveCount(0);
   });
 });

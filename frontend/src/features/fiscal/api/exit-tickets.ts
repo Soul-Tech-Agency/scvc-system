@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
 import { useCan } from "@/lib/account/active-company-context";
 import { api, dataOf } from "@/lib/api/client";
@@ -6,52 +6,15 @@ import type { components } from "@/lib/api/schema";
 import { partnerListQueryOptions } from "@/lib/records/partners";
 
 import { operationKeys } from "./operations";
+import { CHOICES_PER_PAGE, usePartnerFirst } from "./partner-first";
 
 export type ExitTicket = components["schemas"]["TicketData"];
 
-export const EXITS_PER_PAGE = 20;
+const PARTNER_TYPES = { inbound: "producer", outbound: "customer" } as const;
 
-type ExitCursor = { ofBuyer: boolean; page: number };
+type TicketDirection = keyof typeof PARTNER_TYPES;
 
-function isOfBuyer(ticket: ExitTicket, buyerId: string | null): boolean {
-  return (
-    buyerId !== null &&
-    ticket.participants.some((item) => item.partner_type === "customer" && item.partner_id === buyerId)
-  );
-}
-
-async function fetchExitTickets(
-  buyerId: string | null,
-  search: string,
-  start: ExitCursor,
-  signal: AbortSignal,
-): Promise<{ tickets: ExitTicket[]; next: ExitCursor | null }> {
-  const tickets: ExitTicket[] = [];
-  let next: ExitCursor | null = start;
-  while (next !== null && tickets.length < EXITS_PER_PAGE) {
-    const { ofBuyer, page }: ExitCursor = next;
-    const { data, meta } = dataOf(
-      await api.GET("/tickets", {
-        params: {
-          query: {
-            direction: "outbound",
-            ...(ofBuyer && buyerId !== null ? { partner_id: buyerId, partner_type: "customer" } : {}),
-            ...(search ? { search } : {}),
-            page,
-            per_page: EXITS_PER_PAGE,
-          },
-        },
-        signal,
-      }),
-    );
-    tickets.push(...(ofBuyer ? data : data.filter((ticket) => !isOfBuyer(ticket, buyerId))));
-    if (page * EXITS_PER_PAGE < meta.total) next = { ofBuyer, page: page + 1 };
-    else next = ofBuyer ? { ofBuyer: false, page: 1 } : null;
-  }
-  return { tickets, next };
-}
-
-export function useNoteBuyer(document: string | null) {
+export function useNotePartner(document: string | null) {
   const canRead = useCan("partner:read");
   return useQuery({
     ...partnerListQueryOptions({ search: document ?? "", per_page: 5 }),
@@ -61,15 +24,35 @@ export function useNoteBuyer(document: string | null) {
   });
 }
 
-export function useExitTickets(buyerId: string | null, search: string, { enabled }: { enabled: boolean }) {
-  return useInfiniteQuery({
-    queryKey: operationKeys.exits(buyerId, search),
-    queryFn: ({ pageParam, signal }) => fetchExitTickets(buyerId, search, pageParam, signal),
-    initialPageParam: { ofBuyer: buyerId !== null, page: 1 },
-    getNextPageParam: ({ next }) => next,
-    select: ({ pages }) => [
-      ...new Map(pages.flatMap(({ tickets }) => tickets).map((ticket) => [ticket.id, ticket])).values(),
-    ],
+export function useTicketsOf(
+  direction: TicketDirection,
+  partnerId: string | null,
+  search: string,
+  { enabled }: { enabled: boolean },
+) {
+  const partnerType = PARTNER_TYPES[direction];
+  return usePartnerFirst<ExitTicket>({
+    queryKey: operationKeys.tickets(direction, partnerId, search),
+    hasPartner: partnerId !== null,
+    fetchPage: async ({ ofPartner, page }, signal) =>
+      dataOf(
+        await api.GET("/tickets", {
+          params: {
+            query: {
+              direction,
+              ...(ofPartner && partnerId !== null ? { partner_id: partnerId, partner_type: partnerType } : {}),
+              ...(search ? { search } : {}),
+              page,
+              per_page: CHOICES_PER_PAGE,
+            },
+          },
+          signal,
+        }),
+      ),
+    keep: (ticket, ofPartner) =>
+      ofPartner ||
+      partnerId === null ||
+      !ticket.participants.some((item) => item.partner_type === partnerType && item.partner_id === partnerId),
     enabled,
   });
 }
