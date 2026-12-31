@@ -240,6 +240,7 @@ finance_input_purchase_alike               closed     -        -
 finance_input_purchase_get                 read       -        Consultar compra de insumos
 finance_input_purchase_list                read       -        Listar compras de insumos
 finance_input_purchase_register            write      -        Cadastrar compra de insumos
+finance_input_purchase_undo                closed     soft     Estornar compra de insumos
 finance_intercompany_both_sides_register   closed     -        Baixar acerto nas duas companhias
 finance_intercompany_both_sides_reverse    closed     soft     Estornar acerto baixado nas duas companhias
 finance_intercompany_both_sides_terms      closed     -        Dados para baixar acerto nas duas companhias

@@ -379,6 +379,15 @@ pub struct ContractNoticeMark {
     pub mark: ContractMark,
 }
 
+/// A receipt undone by the system, refused as a conflict when it already was.
+#[derive(Debug, Clone)]
+pub struct UndoneReceipt {
+    pub company_id: Uuid,
+    pub input_purchase_id: Uuid,
+    pub id: Uuid,
+    pub reason: &'static str,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Changes {
     /// The request's `Idempotency-Key` and the record it saves: claimed first, before any lock.
@@ -476,6 +485,8 @@ pub struct Changes {
     pub unsettled_titles: Option<UnsettledTitles>,
     pub withdrawals: Vec<Stored<Withdrawal>>,
     pub input_purchases: Vec<Stored<InputPurchase>>,
+    /// Each goes with its purchase in `input_purchases`, whose version goes up with it.
+    pub undone_receipts: Vec<UndoneReceipt>,
     pub employee_payments: Vec<Stored<EmployeePayment>>,
     pub freights: Vec<Stored<Freight>>,
     pub withholding_taxes: Vec<Stored<WithholdingTax>>,

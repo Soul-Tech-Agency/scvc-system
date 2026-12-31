@@ -2,6 +2,8 @@ pub mod alike;
 pub mod get;
 pub mod list;
 pub mod register;
+pub mod reject_receipt;
+pub mod undo;
 
 use std::collections::HashMap;
 

@@ -32414,6 +32414,132 @@
         ]
       }
     },
+    "/input-purchases/{id}/undo": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_input_purchase_undo",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The input purchase's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoInputPurchaseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The purchase nothing came of, undone: its bills are reversed on today's date. One with goods in the stock is undone by one of its entries, in `POST /movements/{id}/reverse`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id or body (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `movement:create` or `input_purchase:read` (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such input purchase in the company (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The purchase changed since `version`, or at the same time (`conflict`); the stock has its goods, or they are on their way (`input_purchase_awaiting_stock`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` on `reason`; already undone (`input_purchase_not_waiting`); the month of the purchase, or today's, is closed (`period_closed`); one of its bills has a payment (`title_has_settlements`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "integration_key": []
+          }
+        ]
+      }
+    },
     "/integration-keys": {
       "get": {
         "tags": [
@@ -41789,7 +41915,7 @@
             }
           },
           "409": {
-            "description": "The movement was reversed at the same time, or an account of what it undoes changed since it was checked (`conflict`); nothing was written, ask again",
+            "description": "The movement was reversed at the same time, or an account of what it undoes changed since it was checked (`conflict`), or a receipt of the input purchase it undoes whole hasn't entered the stock yet (`input_purchase_awaiting_stock`); nothing was written, ask again",
             "content": {
               "application/json": {
                 "schema": {
@@ -81510,7 +81636,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null`, and `title_advance_cents` absent, without `title:read`, and the received note's `reference` (its number) without `invoice:read`",
+            "description": "What is linked to the ticket now: its NF-e, the received note tied to it, its sale or withdrawal, contract, freight and bills, to show before its posting is undone, and in `undo_refused` why the caller may not undo it. `title_amount_cents` and `title_settled_cents` are `null`, and `title_advance_cents` absent, without `title:read`; `title_advance_cents` is absent without `contract:read` too; and the received note's `reference` (its number) without `invoice:read`",
             "content": {
               "application/json": {
                 "schema": {
@@ -106178,7 +106304,7 @@
           "returned_on": {
             "type": "string",
             "format": "date",
-            "description": "The day the money moved: not after today, nor before the account's opening or the advance it gives back"
+            "description": "The day the money moved: not after today, nor before the account's opening or the advance it\ngives back"
           }
         },
         "additionalProperties": false
@@ -141644,6 +141770,29 @@
               "null"
             ],
             "example": "A venda digitada era de outra carga"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UndoInputPurchaseBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why, with line breaks if wanted",
+            "example": "Pedido registrado duas vezes",
+            "maxLength": 10000,
+            "minLength": 1
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The purchase's current `version`",
+            "example": 0
           }
         },
         "additionalProperties": false

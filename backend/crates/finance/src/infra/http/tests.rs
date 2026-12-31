@@ -2929,6 +2929,47 @@ async fn an_input_purchase_already_paid_is_settled_and_its_reversal_reverts_it(p
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchase_nothing_came_of_is_undone_over_http(pool: PgPool) {
+    let api = api(&pool).await;
+    let fuel = api.category("Combustível").await;
+    let purchase = api
+        .created(
+            "/input-purchases",
+            json!({
+                "supplier_id": api.supplier, "purchased_on": "2026-03-10", "category_id": fuel,
+                "items": [{ "product_id": api.diesel, "quantity": 1_000, "cost": 600 }],
+                "installments": [{ "due_on": "2026-04-10", "amount": 600 }]
+            }),
+        )
+        .await;
+    let uri = format!("/input-purchases/{}/undo", id(&purchase));
+    let body = json!({ "version": purchase["version"], "reason": "Pedido repetido" });
+
+    let in_stock = api.error(Method::POST, &uri, Some(body.clone())).await;
+    sqlx::query("UPDATE finance.input_purchases SET awaits_delivery = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+    for alone in ["movement:create", "input_purchase:read"] {
+        let (status, _) = api
+            .call(Some(&[alone]), Method::POST, &uri, Some(body.clone()))
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{alone}");
+    }
+    let undone = api.ok(Method::POST, &uri, Some(body)).await;
+
+    assert_eq!(
+        in_stock,
+        (
+            StatusCode::CONFLICT,
+            "input_purchase_awaiting_stock".to_string()
+        )
+    );
+    assert_eq!(undone["data"]["status"], "canceled");
+    assert_eq!(undone["data"]["undone"]["reason"], "Pedido repetido");
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_bought_seed_answers_with_the_package_of_its_own_purchase(pool: PgPool) {
     let api = api(&pool).await;
     let inputs = api.category("Outras despesas").await;
@@ -3417,6 +3458,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && path != "/intercompany-settlements/both-sides/{id}/reverse"
                 && path != "/card-accounts/preview"
                 && path != "/offsets/{id}/reverse"
+                && path != "/input-purchases/{id}/undo"
                 && path != "/contract-advances/{id}/reverse"
                 && !path.ends_with("/recompute-competence")
                 && !path.ends_with("/approve")
@@ -3426,6 +3468,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                 && !path.ends_with("/tolerance")
                 && !path.ends_with("/tolerance-percent")
                 && !path.ends_with("/deduct-advances")
+                && path != "/contract-advance-returns/{id}/reverse"
             {
                 "201"
             } else if method == "delete"
@@ -3561,7 +3604,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 238);
+    assert_eq!(total, 239);
 }
 
 impl Api {

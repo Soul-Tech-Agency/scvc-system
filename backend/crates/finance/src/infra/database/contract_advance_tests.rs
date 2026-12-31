@@ -1193,7 +1193,7 @@ async fn a_canceled_or_undone_sale_is_stored_with_its_deduction_given_back(pool:
                 version: sale.version(),
                 allocations: vec![LineRequest {
                     contract_id: contract.id(),
-                    quantity: sacks(100),
+                    quantity: sacks(if canceled { 40 } else { 100 }),
                 }],
                 remainder_price_per_sack: None,
                 confirm_over_contract: false,

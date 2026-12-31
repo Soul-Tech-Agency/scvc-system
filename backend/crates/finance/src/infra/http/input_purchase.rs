@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -23,6 +23,9 @@ use crate::application::usecases::input_purchase::list::{
 use crate::application::usecases::input_purchase::register::{
     InputItemInput, PaidFromInput, PurchaseFreightInput, RegisterInputPurchaseRequest,
     RegisterInputPurchaseUseCase,
+};
+use crate::application::usecases::input_purchase::undo::{
+    UndoInputPurchaseRequest, UndoInputPurchaseUseCase,
 };
 use crate::enterprise::entities::input_delivery::{Delivered, Deliveries, InputUndo};
 use crate::enterprise::entities::input_purchase::InputPurchase;
@@ -541,6 +544,67 @@ pub async fn get(
     let response =
         GetInputPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
             .handle(&actor, GetInputPurchaseRequest { id })
+            .await?;
+    Ok(Json(InputPurchaseBody {
+        data: InputPurchaseData::new(
+            &response.data,
+            &response.labels,
+            response.barter_contract_id,
+            &response.deliveries,
+        ),
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UndoInputPurchaseBody {
+    /// The purchase's current `version`
+    #[schema(example = 0)]
+    version: i64,
+    /// Why, with line breaks if wanted
+    #[schema(
+        example = "Pedido registrado duas vezes",
+        min_length = 1,
+        max_length = 10000
+    )]
+    reason: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/input-purchases/{id}/undo",
+    operation_id = "finance_input_purchase_undo",
+    tag = "finance",
+    security(("session" = []), ("integration_key" = [])),
+    params(("id" = Uuid, Path, description = "The input purchase's id")),
+    request_body = UndoInputPurchaseBody,
+    responses(
+        (status = 200, description = "The purchase nothing came of, undone: its bills are reversed on today's date. One with goods in the stock is undone by one of its entries, in `POST /movements/{id}/reverse`", body = InputPurchaseBody),
+        (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `movement:create` or `input_purchase:read` (`forbidden`)", body = ErrorBody),
+        (status = 404, description = "No such input purchase in the company (`not_found`)", body = ErrorBody),
+        (status = 409, description = "The purchase changed since `version`, or at the same time (`conflict`); the stock has its goods, or they are on their way (`input_purchase_awaiting_stock`)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`; already undone (`input_purchase_not_waiting`); the month of the purchase, or today's, is closed (`period_closed`); one of its bills has a payment (`title_has_settlements`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn undo(
+    State(finance): FinanceState,
+    actor: Actor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<UndoInputPurchaseBody>,
+) -> Result<Json<InputPurchaseBody>, UseCaseError> {
+    let response =
+        UndoInputPurchaseUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .handle(
+                &actor,
+                UndoInputPurchaseRequest {
+                    id,
+                    version: body.version,
+                    reason: body.reason,
+                },
+            )
             .await?;
     Ok(Json(InputPurchaseBody {
         data: InputPurchaseData::new(
