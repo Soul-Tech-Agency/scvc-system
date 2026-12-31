@@ -74,6 +74,7 @@ impl XmlPreviewUseCase {
             .map(|key| key.as_str().to_string())
             .ok_or_else(|| invalid("file", "Este XML não é de uma NF-e."))?;
         let visibility = visibility(actor);
+        let hidden_partners = self.documents.hidden_partners(actor).await?;
         let repository = &self.documents.repositories.documents;
         let fiscal_invoice_id = match self
             .documents
@@ -85,9 +86,12 @@ impl XmlPreviewUseCase {
             Some(note) => Some(note.invoice_id),
             None => repository.fiscal_note_by_key(company_id, &key).await?,
         };
-        let existing_document = match repository.by_access_key(company_id, &key).await? {
+        let existing_document = match repository
+            .by_access_key(company_id, &key, &hidden_partners)
+            .await?
+        {
             Some(holder) if !holder.restricted || visibility.payroll => repository
-                .views(company_id, &[holder.document_id])
+                .views(company_id, &[holder.document_id], &hidden_partners)
                 .await?
                 .into_iter()
                 .find(|view| document_seen(visibility, view))
@@ -110,8 +114,14 @@ impl XmlPreviewUseCase {
                 },
             )
             .await?;
-        let (duplicates, restricted_count) =
-            duplicate_report(&self.documents, company_id, visibility, &matches).await?;
+        let (duplicates, restricted_count) = duplicate_report(
+            &self.documents,
+            company_id,
+            visibility,
+            &hidden_partners,
+            &matches,
+        )
+        .await?;
         Ok(XmlPreview {
             signature,
             signature_text,

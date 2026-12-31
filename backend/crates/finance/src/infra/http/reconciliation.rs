@@ -86,6 +86,8 @@ pub struct SystemRowData {
     origin: &'static str,
     description: String,
     #[schema(required = true)]
+    partner_id: Option<Uuid>,
+    #[schema(required = true)]
     partner_name: Option<String>,
     /// Transfer rows: the other side's account, also when removed; null otherwise
     #[schema(required = true)]
@@ -106,6 +108,7 @@ impl SystemRowData {
             amount_cents: row.entry.amount,
             origin: row.entry.origin.as_str(),
             description: row.entry.description.clone(),
+            partner_id: row.entry.partner_id.filter(|_| row.partner_name.is_some()),
             partner_name: row.partner_name.clone(),
             counterpart_account_id: row.entry.counterpart_account_id,
             counterpart_account_name: row.entry.counterpart_account_name.clone(),
@@ -603,6 +606,33 @@ mod tests {
         names
     }
 
+    #[test]
+    fn a_row_gives_the_partners_id_only_beside_the_name() {
+        use crate::application::repositories::traits::bank_statement_repository::{
+            SystemEntry, SystemOrigin,
+        };
+
+        let partner_id = Uuid::now_v7();
+        let mut row = SystemRow {
+            entry: SystemEntry {
+                id: Uuid::now_v7(),
+                occurred_on: NaiveDate::from_ymd_opt(2026, 7, 27).unwrap(),
+                amount: 900,
+                origin: SystemOrigin::Settlement,
+                description: "Recebimento".to_string(),
+                category_name: None,
+                counterpart_account_id: None,
+                counterpart_account_name: None,
+                title_id: None,
+                partner_id: Some(partner_id),
+            },
+            partner_name: Some("Cooperativa".to_string()),
+        };
+        assert_eq!(SystemRowData::of(&row).partner_id, Some(partner_id));
+        row.partner_name = None;
+        assert_eq!(SystemRowData::of(&row).partner_id, None);
+    }
+
     #[tokio::test]
     async fn the_body_has_exactly_the_fields_of_the_contract() {
         use crate::application::repositories::fakes::bank_statement_repository::FakeEntry;
@@ -729,6 +759,7 @@ mod tests {
                 "amount_cents",
                 "origin",
                 "description",
+                "partner_id",
                 "partner_name",
                 "counterpart_account_id",
                 "counterpart_account_name",

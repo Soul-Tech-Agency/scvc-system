@@ -122,7 +122,7 @@ async fn a_payment_is_reversed_with_its_proof_which_stays_on_it(pool: PgPool) {
     let views = docs
         .repositories
         .documents
-        .views(docs.company_id(), &[proof.view.document.id()])
+        .views(docs.company_id(), &[proof.view.document.id()], &[])
         .await
         .unwrap();
     assert!(views[0].document.is_refund());
@@ -319,7 +319,7 @@ async fn a_file_of_another_company_proves_nothing_here(pool: PgPool) {
     let foreign = docs
         .repositories
         .documents
-        .views(stranger.company_id(), &[proof.view.document.id()])
+        .views(stranger.company_id(), &[proof.view.document.id()], &[])
         .await
         .unwrap();
     assert!(foreign.is_empty());
