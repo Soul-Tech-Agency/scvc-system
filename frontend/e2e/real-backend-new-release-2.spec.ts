@@ -325,11 +325,15 @@ test("shows the day of absence in last month's difference and closes the month w
   test.setTimeout(180_000);
   const world = await newWorld(page, "previstas");
   const partner = await newPartner(world, "Ajudante Inventado", "employee");
+  const categories = await api<{ id: string; name: string }[]>(world, "get", "/categories?per_page=100");
   const { id } = await api<{ id: string }>(world, "post", "/employees", {
     partner_id: partner.id,
     kind: "registered",
     job_title: "Operador",
     admitted_on: `${monthsAgo(2)}-01`,
+    salary: 250_000,
+    salary_category_id: categories.find((category) => category.name === "Salários")?.id,
+    previous_month_paid: false,
   });
   const month = monthsAgo(1);
   await api(world, "put", `/employees/${id}/work-schedules/${month}-01`, { minutes: [480, 480, 480, 480, 480, 0, 0] });
