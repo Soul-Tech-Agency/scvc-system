@@ -712,6 +712,7 @@ async fn an_edited_contract_by_value_previews_with_its_value_and_the_price_of_ea
     assert_eq!(
         item_lines(&shown, "finance_contract_update"),
         [
+            "Empresa: Fazenda Boa",
             "Contrato por valor: R$ 100.000,00, sem quantidade de sacas.",
             "Preço fixo: R$ 120,00 por saca.",
         ]
