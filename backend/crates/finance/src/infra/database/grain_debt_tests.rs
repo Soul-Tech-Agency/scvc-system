@@ -390,7 +390,7 @@ async fn the_undo_of_a_charge_answers_its_bill_only_once_it_is_applied(pool: PgP
         .unwrap();
     assert!(before.is_empty());
     assert_eq!(bills.len(), 1);
-    assert!(bills.values().all(|bill| after.contains_key(bill)));
+    assert!(bills.values().all(|bill| after.titles.contains_key(bill)));
 }
 
 #[sqlx::test(migrations = false)]

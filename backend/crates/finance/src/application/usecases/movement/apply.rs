@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use serde_json::json;
 use shared_kernel::events::{
     ActionPerformed, BalanceChange, InboxEntry, MovementRegistered, ORIGIN_GRAIN_DEBT,
@@ -219,8 +218,7 @@ impl ApplyMovementUseCase {
         let outcome = if movement.category != GRAIN && !charges_a_debt(movement) {
             match (movement.kind, movement.input_purchase_id) {
                 (MovementKind::Reversal, Some(id)) => {
-                    self.undo_input_purchase(actor, id, movement.occurred_at, &mut changes)
-                        .await?
+                    self.undo_input_purchase(actor, id, &mut changes).await?
                 }
                 _ => MovementOutcome::Ignored,
             }
@@ -968,11 +966,11 @@ impl ApplyMovementUseCase {
         Ok(books)
     }
 
+    /// Dated the day of the purchase, whichever of its receipts comes first.
     async fn undo_input_purchase(
         &self,
         actor: &Actor,
         input_purchase_id: Uuid,
-        occurred_at: DateTime<Utc>,
         changes: &mut Changes,
     ) -> Result<MovementOutcome, UseCaseError> {
         let Some(stored) = self
@@ -996,7 +994,7 @@ impl ApplyMovementUseCase {
             &self.repositories,
             actor.company_id(),
             ReversalReason::InputPurchaseUndone,
-            date_of(occurred_at),
+            stored.purchased_on(),
         )
         .await?;
         let freight_kept = self
@@ -3659,6 +3657,7 @@ mod tests {
             category: "fuel".to_string(),
             product_id: kit.diesel.id,
             input_purchase_id: Some(purchase.id()),
+            occurred_at: moment("2026-04-20T15:00:00Z"),
             ..movement(&kit, MovementKind::Reversal, None, vec![])
         };
 
@@ -3685,6 +3684,7 @@ mod tests {
             state.offsets[0].reason_code(),
             Some(ReversalReason::InputPurchaseUndone)
         );
+        assert_eq!(state.offsets[0].settled_on(), purchase.purchased_on());
     }
 
     async fn undo_a_purchase_with_a_carrier(paid: bool) -> Kit {

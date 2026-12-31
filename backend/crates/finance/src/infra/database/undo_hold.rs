@@ -2,14 +2,14 @@ use std::collections::BTreeSet;
 
 use chrono::NaiveDate;
 use shared_kernel::period_lock::share_periods;
-use shared_kernel::{RepositoryError, contention};
+use shared_kernel::{CallerKind, RepositoryError, contention, outbox};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::competence::closed_among;
 use super::conflict;
 use crate::application::usecases::period_lock::refusal_of;
-use crate::application::usecases::undo_check::UndoAccounts;
+use crate::application::usecases::undo_check::{InputPurchaseHold, UndoAccounts, Versions};
 use crate::enterprise::value_objects::period_touch::ClosedPeriod;
 
 const LOCK: [&str; 2] = [
@@ -34,8 +34,9 @@ const NEW_VERSION: [&str; 2] = [
 /// `Conflict` when one changed since, or is being changed now: it never waits for another
 /// transaction (`NOWAIT`), so it can't deadlock with a payment nor keep a load waiting for the
 /// stock rows this transaction holds. Before that it takes the keys of the months the purchases'
-/// Funrural is in, and answers `PeriodClosed` when one was closed: the event that takes the
-/// Funrural out can't be refused.
+/// Funrural is in, and of an input purchase undone whole, and answers `PeriodClosed` when one was closed: the event that takes the
+/// Funrural out can't be refused. An input purchase is held the same way, and its undo, or the one
+/// of its receipt, is recorded here with its audit.
 pub async fn hold_undo(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -44,16 +45,22 @@ pub async fn hold_undo(
     if accounts.is_empty() {
         return Ok(());
     }
-    let ids: Vec<Uuid> = accounts.keys().copied().collect();
+    let ids: Vec<Uuid> = accounts.titles.keys().copied().collect();
+    let input_purchase = accounts.input_purchase.as_ref();
     let months: Vec<NaiveDate> = sqlx::query_scalar(
         "SELECT DISTINCT
                 COALESCE(p.competence, date_trunc('month', p.purchased_on::timestamp)::date)
          FROM finance.titles t
          JOIN finance.purchases p ON p.id = t.origin_id AND p.company_id = t.company_id
-         WHERE t.company_id = $1 AND t.id = ANY($2) AND t.origin = 'purchase'",
+         WHERE t.company_id = $1 AND t.id = ANY($2) AND t.origin = 'purchase'
+         UNION
+         SELECT date_trunc('month', purchased_on::timestamp)::date
+         FROM finance.input_purchases
+         WHERE company_id = $1 AND id = $3",
     )
     .bind(company_id)
     .bind(&ids)
+    .bind(input_purchase.filter(|hold| hold.whole).map(|hold| hold.id))
     .fetch_all(&mut *conn)
     .await?;
     let months: BTreeSet<NaiveDate> = months.into_iter().collect();
@@ -66,7 +73,7 @@ pub async fn hold_undo(
             false,
         ));
     }
-    let mut locked = UndoAccounts::new();
+    let mut locked = Versions::new();
     for lock in LOCK {
         let rows: Vec<(Uuid, i64)> = sqlx::query_as(lock)
             .bind(company_id)
@@ -76,7 +83,7 @@ pub async fn hold_undo(
             .map_err(|error| contention(error.into()))?;
         locked.extend(rows);
     }
-    if locked != *accounts {
+    if locked != accounts.titles {
         return Err(conflict("titles"));
     }
     for new_version in NEW_VERSION {
@@ -86,7 +93,67 @@ pub async fn hold_undo(
             .execute(&mut *conn)
             .await?;
     }
+    if let Some(hold) = input_purchase {
+        record_input_undo(conn, company_id, hold).await?;
+    }
     Ok(())
+}
+
+/// A receipt undone with its whole purchase keeps no reason of its own: it is the purchase's.
+async fn record_input_undo(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    hold: &InputPurchaseHold,
+) -> Result<(), RepositoryError> {
+    let version: Option<i64> = sqlx::query_scalar(
+        "SELECT version FROM finance.input_purchases
+         WHERE company_id = $1 AND id = $2
+         FOR UPDATE NOWAIT",
+    )
+    .bind(company_id)
+    .bind(hold.id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|error| contention(error.into()))?;
+    if version != Some(hold.version) {
+        return Err(conflict("input_purchases"));
+    }
+    let undone_by = match hold.action.actor {
+        CallerKind::User(id) => Some(id),
+        _ => None,
+    };
+    let undone: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE finance.input_receipts
+         SET undone_at = now(), undone_by = $4, undo_reason = $5
+         WHERE company_id = $1 AND input_purchase_id = $2 AND id = ANY($3) AND undone_at IS NULL
+         RETURNING id",
+    )
+    .bind(company_id)
+    .bind(hold.id)
+    .bind(&hold.receipt_ids)
+    .bind(undone_by)
+    .bind(hold.reason.as_deref().filter(|_| !hold.whole))
+    .fetch_all(&mut *conn)
+    .await?;
+    if undone.len() != hold.receipt_ids.len() {
+        return Err(conflict("input_receipts"));
+    }
+    sqlx::query(
+        "UPDATE finance.input_purchases
+         SET version = version + 1,
+             undone_at = CASE WHEN $3 THEN now() END,
+             undone_by = $4,
+             undo_reason = $5
+         WHERE company_id = $1 AND id = $2",
+    )
+    .bind(company_id)
+    .bind(hold.id)
+    .bind(hold.whole)
+    .bind(undone_by.filter(|_| hold.whole))
+    .bind(hold.reason.as_deref().filter(|_| hold.whole))
+    .execute(&mut *conn)
+    .await?;
+    outbox::enqueue(conn, &hold.action, &[]).await
 }
 
 #[cfg(test)]
@@ -259,7 +326,7 @@ mod tests {
         assert!(conflicts(
             hold_undo(&mut undoing, Uuid::now_v7(), &UndoAccounts::from([(id, 0)])).await
         ));
-        hold_undo(&mut undoing, Uuid::now_v7(), &UndoAccounts::new())
+        hold_undo(&mut undoing, Uuid::now_v7(), &UndoAccounts::default())
             .await
             .unwrap();
     }
