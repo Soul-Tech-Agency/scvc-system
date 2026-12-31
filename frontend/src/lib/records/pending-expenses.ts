@@ -2,9 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api, dataOf } from "@/lib/api/client";
 import { hasPermission, type Membership } from "@/lib/permissions";
-import { isUnauthenticated } from "@/lib/query-client";
-
-export const PENDING_EXPENSES_REFRESH_MS = 60_000;
+import { SLOW_NOTICE_REFRESH_MS, isUnauthenticated } from "@/lib/query-client";
 
 const PENDING_EXPENSES = { pending_expense: true, per_page: 100 };
 
@@ -22,7 +20,7 @@ export function usePendingExpensesQuery(enabled: boolean, inHiddenTab: boolean) 
     queryKey: PENDING_EXPENSES_KEY,
     queryFn: async ({ signal }) =>
       dataOf(await api.GET("/purchase-requests", { params: { query: PENDING_EXPENSES }, signal })),
-    refetchInterval: (query) => (isUnauthenticated(query.state.error) ? false : PENDING_EXPENSES_REFRESH_MS),
+    refetchInterval: (query) => (isUnauthenticated(query.state.error) ? false : SLOW_NOTICE_REFRESH_MS),
     refetchIntervalInBackground: inHiddenTab,
     refetchOnWindowFocus: true,
     retry: false,
