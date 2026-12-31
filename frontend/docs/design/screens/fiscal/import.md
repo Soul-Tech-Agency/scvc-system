@@ -686,6 +686,7 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 | 409 `possible_duplicate_title` | the dialog "Esta conta parece repetida" of `finance/title-form.md`, over this one; "Salvar assim mesmo" creates the conta, "Voltar" keeps what was typed |
 | 409 `possible_duplicate_title` without `duplicates`, or `fiscal_note_unread` | the same dialog as "Confira antes de criar a conta", with the API's message |
 | 422 `fiscal_note_is_entry` | the API's message, in place of the preview |
+| 422 `fiscal_note_future_delivery` | the API's message, in place of the preview |
 | 422 `invoice_operation_has_title` | `Alert`: "Esta nota está ligada a uma compra/venda/frete que já gera a conta." |
 | 422 `invoice_linked_to_title` | `Alert` with the API's message and "Ver a conta" |
 | 422 `fiscal_note_without_duplicatas` | `Alert` with the API's message and "Atualizar" |
