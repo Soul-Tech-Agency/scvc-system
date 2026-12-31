@@ -160,7 +160,7 @@ When `warnings` has `payroll_hidden` (interest paid and discounts obtained, for 
 
 ## The contracts by value notice
 
-When `warnings` has `contracts_by_value_left_out` (contracts to deliver, contracts to receive and uncovered, with an open contract by value that still lacks something: it has no sacas to count), the card shows, under the value and in the same style, **"Sem contar contratos por valor."**, also in a formula that uses one of them.
+When `warnings` has `contracts_by_value_left_out` (contracts to deliver, contracts to receive and uncovered, with an open contract by value that still lacks something: it has no sacas to count), the card shows, under the value and in the same style, **"Sem contar contratos por valor."**, also in a formula that uses one of them. The API sends its warnings only with `state: ok`: a formula that divides by "a entregar" while only contracts by value are open shows "Divisão por zero." alone.
 
 ## Card menu
 

@@ -203,6 +203,8 @@ A closing is never removed. In slice 1 (until reopening ships) the page has no m
 
 The balances (owners) of a closing are kept "as before the sobra", and the sobra apart (the decision): the owners table never includes it, and the sentence under it says so: "Saldos de antes da sobra. A sobra fica à parte." The group "Da casa" is the one the sócios defined **at the closing**, not today's; the line under the owners therefore does not offer "Mudar os sócios".
 
+A closing keeps no figure of contracts by value, which have no sacas. So, under the coverage of each product, every kept closing says it, with or without such contracts: "Contratos por valor não entram nestas sacas. O que falta neles hoje está em Contratos." It has no link, as the other figures of this page.
+
 ## Actions
 
 | Action | What it does | Call |

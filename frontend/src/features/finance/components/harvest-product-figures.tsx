@@ -25,6 +25,7 @@ export const HARVEST_FIGURES_TEXTS = {
   coverage: "Cobertura das vendas",
   owners: "De quem é o grão no silo",
   ownersHidden: "Quem tem grão no silo aparece para quem pode ver os saldos do estoque.",
+  keptByValue: "Contratos por valor não entram nestas sacas. O que falta neles hoje está em Contratos.",
   keptOwners: "Saldos de antes da sobra. A sobra fica à parte.",
 };
 
@@ -422,6 +423,7 @@ export function HarvestProductFigures({
           </Table>
           <CoverageStatus product={product} isClosed={isClosed} />
         </div>
+        {mode === "kept" ? <InfoLine>{HARVEST_FIGURES_TEXTS.keptByValue}</InfoLine> : null}
         {leftByValue ? <InfoLine>{TOTALS_TEXTS.notCounted}</InfoLine> : null}
       </div>
       <div className="flex flex-col gap-2">

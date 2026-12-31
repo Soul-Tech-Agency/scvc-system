@@ -102,7 +102,7 @@ Table: "Quantidade" shows the value "R$ 100.000,00" with "por valor" under it; "
 
 ### 6.1 Harvest closing of a grain merchant (AC-8)
 
-"Fechar safra" (`harvest-closing-form.md`), in the coverage of each grain: under "A entregar em contratos de venda" and "A receber em contratos de compra", the line of section 5, "Mais R$ 64.000,00 em 1 contrato por valor", from `to_deliver_by_value` and `to_receive_by_value`; with any of the two, "Sem contar contratos por valor." after the coverage. A kept closing doesn't have these figures and shows none.
+"Fechar safra" (`harvest-closing-form.md`), in the coverage of each grain: under "A entregar em contratos de venda" and "A receber em contratos de compra", the line of section 5, "Mais R$ 64.000,00 em 1 contrato por valor", from `to_deliver_by_value` and `to_receive_by_value`; with any of the two, "Sem contar contratos por valor." after the coverage. A kept closing doesn't have these figures: under the coverage it always says "Contratos por valor não entram nestas sacas. O que falta neles hoje está em Contratos."
 
 An answer of `GET /harvest-closings/preview` without the two fields draws no line.
 
