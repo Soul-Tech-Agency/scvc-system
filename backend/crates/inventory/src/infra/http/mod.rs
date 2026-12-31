@@ -8,6 +8,7 @@ mod movement;
 #[cfg(test)]
 mod movement_retry_tests;
 mod product;
+mod residue_report;
 mod residue_setting;
 mod stock_balance;
 
@@ -63,6 +64,7 @@ use crate::application::usecases::product::register::RegisterProductUseCase;
 use crate::application::usecases::product::remove::RemoveProductUseCase;
 use crate::application::usecases::product::update::UpdateProductUseCase;
 use crate::application::usecases::residue_setting::get::GetResidueSettingsUseCase;
+use crate::application::usecases::residue_setting::report::ResidueReportUseCase;
 use crate::application::usecases::residue_setting::update::UpdateResidueSettingsUseCase;
 use crate::application::usecases::stock_balance::at_grain_merchants::BalancesAtGrainMerchantsUseCase;
 use crate::application::usecases::stock_balance::dismiss_negative::DismissNegativeBalancesUseCase;
@@ -327,9 +329,11 @@ pub fn residue_settings_router(pool: PgPool) -> Router {
             "/residue-settings",
             get(residue_setting::get).put(residue_setting::update),
         )
+        .route("/residue-report", get(residue_report::get))
         .with_state(Arc::new(residue_setting::ResidueSettingUseCases {
             get: GetResidueSettingsUseCase::new(settings.clone(), products.clone()),
-            update: UpdateResidueSettingsUseCase::new(settings, products),
+            update: UpdateResidueSettingsUseCase::new(settings.clone(), products),
+            report: ResidueReportUseCase::new(settings),
         }))
 }
 
@@ -389,6 +393,7 @@ pub fn grain_merchant_balances_router(
         grain_debt::reverse_waiver,
         residue_setting::get,
         residue_setting::update,
+        residue_report::get,
     ),
     components(schemas(
         shared_kernel::value_objects::MovementKind,
@@ -465,6 +470,9 @@ pub fn grain_merchant_balances_router(
         residue_setting::ResidueSettingItemBody,
         residue_setting::ResidueSettingData,
         residue_setting::ResidueSettingListBody,
+        residue_report::ResidueReportProductData,
+        residue_report::ResidueReportData,
+        residue_report::ResidueReportBody,
     )),
     modifiers(&ActiveCompanyHeader),
     tags((name = "inventory", description = "Products, harvests, stock movements, and balances"))
@@ -3341,6 +3349,87 @@ mod tests {
         assert_eq!(foreign_status, StatusCode::NOT_FOUND);
         assert_eq!(foreign_read, json!({ "data": [] }));
         assert_eq!(set, 0);
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn the_residue_report_answers_the_period_to_who_reads_movements_and_balances(
+        pool: PgPool,
+    ) {
+        let api = api(&pool).await;
+        let residues = |company_id: Uuid| Api {
+            router: residue_settings_router(pool.clone()),
+            company_id,
+            user_id: api.user_id,
+            joao: api.joao,
+        };
+        let (here, elsewhere) = (residues(api.company_id), residues(Uuid::now_v7()));
+        let corn = api
+            .created("/products", json!({ "name": "Milho", "category": "grain", "subcategory": "corn", "unit": "kilogram" }))
+            .await;
+        let quirera = api
+            .created("/products", json!({ "name": "Resíduo de Milho", "category": "animal_feed", "subcategory": "cracked_corn", "unit": "kilogram" }))
+            .await;
+        let row = json!([{ "grain_product_id": corn["id"], "residue_product_id": quirera["id"], "expected_residue_product_id": null }]);
+        let (status, _) = here
+            .owner(Method::PUT, "/residue-settings", Some(row))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        api.created(
+            "/movements",
+            json!({ "kind": "entry", "occurred_at": "2025-03-10T12:00:00-03:00", "lines": [{ "product_id": quirera["id"], "quantity": 1_200_000, "cost": 0 }] }),
+        )
+        .await;
+        let march = "/residue-report?from=2025-03-01&to=2025-03-31";
+        let reader: &[&str] = &["movement:read", "stock_balance:read"];
+
+        let (status, report) = here.call(Some(reader), Method::GET, march, None).await;
+        let (_, foreign) = elsewhere.call(Some(reader), Method::GET, march, None).await;
+
+        assert_eq!(status, StatusCode::OK, "{report}");
+        assert_eq!(
+            report,
+            json!({ "data": {
+                "ever_produced": false,
+                "products": [{
+                    "product_id": quirera["id"],
+                    "product_name": "Resíduo de Milho",
+                    "removed": false,
+                    "opening": 0,
+                    "produced": 0,
+                    "bought": 1_200_000,
+                    "sold": 0,
+                    "donated": 0,
+                    "used": 0,
+                    "corrections": 0,
+                    "other": 0,
+                    "closing": 1_200_000
+                }]
+            } })
+        );
+        assert_eq!(
+            foreign,
+            json!({ "data": { "ever_produced": false, "products": [] } })
+        );
+        for granted in reader {
+            let (status, refused) = here.call(Some(&[*granted]), Method::GET, march, None).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{granted}");
+            assert_eq!(refused["error"]["code"], "forbidden");
+        }
+        for (query, expected) in [
+            ("from=2025-03-01", StatusCode::BAD_REQUEST),
+            (
+                "from=2025-03-31&to=2025-03-01",
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            (
+                "from=2025-01-01&to=2026-01-02",
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+        ] {
+            let uri = format!("/residue-report?{query}");
+            let (status, _) = here.owner(Method::GET, &uri, None).await;
+            assert_eq!(status, expected, "{query}");
+        }
     }
 
     #[sqlx::test(migrations = false)]

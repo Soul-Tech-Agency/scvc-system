@@ -6485,6 +6485,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/residue-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inventory_residue_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/residue-settings": {
         parameters: {
             query?: never;
@@ -21253,6 +21269,77 @@ export interface components {
              * @example 200
              */
             status: number;
+        };
+        ResidueReportBody: {
+            data: components["schemas"]["ResidueReportData"];
+        };
+        ResidueReportData: {
+            /** @description Whether the cleaning of a load ever entered the stock, in any period */
+            ever_produced: boolean;
+            products: components["schemas"]["ResidueReportProductData"][];
+        };
+        /** @description In grams: `closing` is `opening + produced + bought - sold - donated - used + corrections + other` */
+        ResidueReportProductData: {
+            /**
+             * Format: int64
+             * @description Bought, or entered by hand
+             * @example 0
+             */
+            bought: number;
+            /**
+             * Format: int64
+             * @description The balance at the end of the last day
+             * @example 4980000
+             */
+            closing: number;
+            /**
+             * Format: int64
+             * @description Adjustments and corrections, with their sign
+             * @example 0
+             */
+            corrections: number;
+            /**
+             * Format: int64
+             * @description A partner's debt let go ("Doação")
+             * @example 0
+             */
+            donated: number;
+            /**
+             * Format: int64
+             * @description The balance before the first day; it may be below zero
+             * @example 7200000
+             */
+            opening: number;
+            /**
+             * Format: int64
+             * @description What fits in none of the others, with its sign
+             * @example 0
+             */
+            other: number;
+            /**
+             * Format: int64
+             * @description What came out of the cleaning of loads
+             * @example 900000
+             */
+            produced: number;
+            /** Format: uuid */
+            product_id: string;
+            /** @example Quirera */
+            product_name: string;
+            /** @description The product was removed */
+            removed: boolean;
+            /**
+             * Format: int64
+             * @description Left to a buyer, or charged from a partner who owed it
+             * @example 3000000
+             */
+            sold: number;
+            /**
+             * Format: int64
+             * @description Left without a buyer, or lost
+             * @example 120000
+             */
+            used: number;
         };
         ResidueSettingData: {
             /** Format: uuid */
@@ -73761,6 +73848,89 @@ export interface operations {
             };
             /** @description No such record in the company (`not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unexpected error (`internal`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            503: components["responses"]["Timeout"];
+        };
+    };
+    inventory_residue_report_get: {
+        parameters: {
+            query: {
+                /** @example 2026-12-01 */
+                from: string;
+                /** @example 2026-12-31 */
+                to: string;
+            };
+            header?: {
+                /** @description The active company of a user. Ignored for integration keys, which carry their own company. */
+                "X-Company-Id"?: components["parameters"]["XCompanyId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The residue of the cleaning in the company's own stock, by Brasília's days, `from` and `to` included. One row per product that receives a grain's residue now, by name, and per other one that ever did, while it shows a figure. A movement undone and the one that undid it count in none. Partners' balances are in `GET /grain-debts`. Grain merchants only */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResidueReportBody"];
+                };
+            };
+            /** @description Malformed query or a missing date (`bad_request`), or no active company (`company_required`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not logged in (`unauthenticated`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing `movement:read` or `stock_balance:read` (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The active company is not a grain merchant (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The period ends before it starts, or is longer than 366 days (`invalid` on `to`) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

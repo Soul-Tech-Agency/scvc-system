@@ -65,7 +65,7 @@ export function BrokerLeftoverDialog({
   newCommission: string | null;
   onAnswer: (answer: Leftover) => void;
 }) {
-  const title = useQuery({ ...titleQueryOptions(brokerage.title_id ?? ""), staleTime: 0 });
+  const title = useQuery({ ...titleQueryOptions(brokerage.title_id ?? ""), staleTime: 0, networkMode: "always" });
   const waiting = useCommissions(
     { brokerage_id: brokerage.id, status: "pending", per_page: 1 },
     { enabled: brokerage.rate.kind === "percentage" },
