@@ -59,7 +59,7 @@ it("passes what is left to the new broker, beside his own commission, with a rea
   await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Saiu");
   await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
-  expect(answer).toHaveBeenCalledWith({ keeps: 30_000, reason: "Saiu", passes: 70_000 });
+  await waitFor(() => expect(answer).toHaveBeenCalledWith({ keeps: 30_000, reason: "Saiu", passes: 70_000 }));
 });
 
 it("sends the choice to pay the current broker too, with what an earlier one passed to him", async () => {
@@ -94,7 +94,41 @@ it.each([
 
   await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Combinado");
   await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
-  expect(answer).toHaveBeenCalledWith({ keeps: 5_000, reason: "Combinado", passes: null });
+  await waitFor(() => expect(answer).toHaveBeenCalledWith({ keeps: 5_000, reason: "Combinado", passes: null }));
+});
+
+it.each([
+  ["per saca", perSack],
+  ["a percentage", percentage],
+])("sends no amount to pay the current broker of a commission %s, so a load that enters meanwhile stays his", async (_, rate) => {
+  serveTitle(() => aBill(10_000, 6_000));
+  serveCommissions(() => []);
+  const answer = ask(rate, "R$ 0,12 por saca de cada venda");
+
+  expect(await screen.findByRole("radio", { name: "Pagar ao corretor atual" })).toBeChecked();
+  await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+  expect(answer).toHaveBeenCalledWith("keep");
+});
+
+it("shows what is left now when a load enters while the window is open, and passes that amount", async () => {
+  let bill = aBill(10_000, 6_000);
+  serveTitle(() => bill);
+  const answer = ask(perSack, "R$ 0,12 por saca de cada venda");
+
+  await userEvent.click(await screen.findByRole("radio", { name: "Passar para o novo corretor" }));
+  await userEvent.type(screen.getByRole("textbox", { name: "Motivo" }), "Saiu");
+  bill = aBill(15_000, 11_000);
+  await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+
+  expect(
+    await screen.findByText("O valor que falta mudou enquanto você escolhia. Confira e continue."),
+  ).toBeInTheDocument();
+  expect(await screen.findByText("Valdemar ainda tem R$ 110,00 a receber neste contrato.")).toBeInTheDocument();
+  expect(answer).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole("button", { name: "Continuar" }));
+  await waitFor(() => expect(answer).toHaveBeenCalledWith({ keeps: 4_000, reason: "Saiu", passes: 11_000 }));
 });
 
 it.each([
