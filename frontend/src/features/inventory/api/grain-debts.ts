@@ -44,6 +44,7 @@ export type GrainDebtReversal = Schemas["GrainDebtReversedData"];
 export type GrainDebtHistoryEntry = Omit<Schemas["GrainDebtHistoryEntryData"], "unit" | "source"> & {
   unit: ProductUnitValue;
   source: GrainDebtHistorySource | null;
+  is_residue?: boolean;
 };
 
 export type GrainDebtHistoryPage = { data: GrainDebtHistoryEntry[]; meta: PageMeta };

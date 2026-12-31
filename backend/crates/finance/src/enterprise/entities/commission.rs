@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission_reversal::CommissionReversal;
+use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::commission_rate::CommissionRate;
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
@@ -303,10 +304,38 @@ pub fn paid_shares<'a>(
     shares
 }
 
+/// What a broker's bill keeps above his live commissions: the settled part of reversed ones, which
+/// it can never go below (ADR 0037 R2 12.3).
+pub fn carried<'a>(bill: &Title, commissions: impl IntoIterator<Item = &'a Commission>) -> i64 {
+    let (mut live, mut reversed) = (0, false);
+    for commission in commissions {
+        live += commission.counted();
+        reversed |= commission.status == CommissionStatus::Reversed;
+    }
+    if reversed {
+        (bill.amount() - live).max(0)
+    } else {
+        0
+    }
+}
+
+/// What a broker's bill settled of his live commissions: what it keeps for reversed ones pays no
+/// later one.
+pub fn settled_of_live<'a>(
+    bill: &Title,
+    commissions: impl IntoIterator<Item = &'a Commission>,
+) -> i64 {
+    (bill.settled() - carried(bill, commissions)).max(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::enterprise::entities::brokerage::BrokerageTerms;
+    use crate::enterprise::entities::title::{InstallmentDraft, TitleDraft};
+    use crate::enterprise::value_objects::reversal_reason::ReversalReason;
+    use crate::enterprise::value_objects::title_kind::TitleKind;
+    use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
     fn date(text: &str) -> NaiveDate {
         text.parse().unwrap()
@@ -488,6 +517,55 @@ mod tests {
         assert_eq!(touched, reversed);
         assert_eq!(touched.value(), Some(5_000));
         assert_eq!(touched.counted(), 0);
+    }
+
+    #[test]
+    fn what_a_bill_keeps_for_a_reversed_commission_pays_no_later_one() {
+        let brokerage = brokerage(CommissionRate::PerSack(10));
+        let earned = || {
+            Commission::on_delivery(&brokerage, &sale(30_000_000, None))
+                .unwrap()
+                .unwrap()
+        };
+        let (mut first, later) = (earned(), earned());
+        let bill = |settled: &[(i16, i64)]| {
+            let installment = InstallmentDraft {
+                due_on: date("2026-06-30"),
+                amount: 5_000,
+            };
+            let mut bill = Title::new(TitleDraft {
+                company_id: brokerage.company_id(),
+                kind: TitleKind::Payable,
+                partner_id: Some(brokerage.broker_id()),
+                description: "Comissão de corretagem",
+                category_id: Uuid::now_v7(),
+                origin: TitleOrigin::Brokerage(brokerage.id()),
+                installments: vec![installment, installment],
+            })
+            .unwrap();
+            for (number, amount) in settled {
+                bill.settle(*number, *amount).unwrap();
+            }
+            bill
+        };
+        let paid = bill(&[(1, 5_000)]);
+        assert_eq!(settled_of_live(&paid, [&first, &later]), 5_000);
+
+        first
+            .reverse(ReversalCause {
+                reason: ReversalReason::TicketReversed,
+                settled_on: date("2026-04-02"),
+                month_closed: false,
+                created_by: None,
+                offset_id: None,
+            })
+            .unwrap();
+
+        let live = |bill: &Title| settled_of_live(bill, [&first, &later]);
+        assert_eq!(carried(&paid, [&first, &later]), 5_000);
+        assert_eq!(live(&paid), 0);
+        assert_eq!(live(&bill(&[(1, 5_000), (2, 1_000)])), 1_000);
+        assert_eq!(live(&bill(&[])), 0);
     }
 
     #[test]

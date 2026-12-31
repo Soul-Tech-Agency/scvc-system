@@ -47,7 +47,7 @@ import {
   debtUnit,
   productHarvestText,
   OFFSET_TEXTS,
-  WAIVE_TEXTS,
+  waiveTexts,
 } from "../lib/grain-debts";
 import { formatQuantity } from "@/lib/units";
 import { isForbidden } from "../lib/page-errors";
@@ -81,7 +81,7 @@ function byLine(entry: GrainDebtHistoryEntry): string | null {
 }
 
 export function waivedSentence(entry: GrainDebtHistoryEntry): string {
-  const parts = [`Não cobrado: ${formatQuantity(entry.quantity, debtUnit(entry) ?? "un")}`];
+  const parts = [`${historyBadge(entry).label}: ${formatQuantity(entry.quantity, debtUnit(entry) ?? "un")}`];
   if (entry.reason) parts.push(entry.reason);
   const who = entry.user_name ?? GRAIN_DEBT_TEXTS.formerMember;
   parts.push(`${who}, ${formatDate(entry.occurred_at)}`);
@@ -192,28 +192,29 @@ function UndoWaiver({ entry }: { entry: GrainDebtHistoryEntry }) {
   const [open, setOpen] = useState(false);
   const actionId = entry.action_id;
   if (!canUndo || entry.action !== "waived" || entry.reversed || !actionId) return null;
+  const texts = waiveTexts(entry);
   const quantity = formatQuantity(entry.quantity, debtUnit(entry) ?? "un");
   return (
     <>
       <Button
         type="button"
         variant="outline"
-        aria-label={`${WAIVE_TEXTS.undoTitle}: ${partnerName(entry.owner_name)}, ${productHarvestText(entry)}`}
+        aria-label={`${texts.undoTitle}: ${partnerName(entry.owner_name)}, ${productHarvestText(entry)}`}
         onClick={() => setOpen(true)}
       >
-        {WAIVE_TEXTS.undo}
+        {texts.undo}
       </Button>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
-        title={WAIVE_TEXTS.undoTitle}
+        title={texts.undoTitle}
         description={`${quantity} voltam ao estoque da companhia e saem do saldo de ${partnerName(entry.owner_name)} em ${harvestName(entry)}. Se faltar saldo, a dívida reabre.`}
-        confirmLabel={WAIVE_TEXTS.undo}
-        reason={{ label: WAIVE_TEXTS.reason, required: WAIVE_TEXTS.undoReasonRequired }}
+        confirmLabel={texts.undo}
+        reason={{ label: texts.reason, required: texts.undoReasonRequired }}
         codes={["movement_not_reversible", "conflict", "period_closed", "forbidden"]}
         onConfirm={async (reason) => {
           await reverse.mutateAsync({ actionId, reason });
-          notify.success(WAIVE_TEXTS.undoDone);
+          notify.success(texts.undoDone);
         }}
       />
     </>

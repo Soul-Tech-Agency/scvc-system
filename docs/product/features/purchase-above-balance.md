@@ -69,7 +69,7 @@ João has 100,00 sc (6.000 kg) of Milho in Milho 2026 and 50,00 sc without harve
 - **AC-6** Given a contract of 300,00 sc and a purchase of 150,00 sc under it, then it is refused as in AC-1, and the contract stays open and unchanged. One of 100,00 sc is accepted, and the contract shows 200,00 sc left.
 - **AC-7** Given a balance of 33.442,5 kg, shown as "557,38 sc", then typing 557,38 sends the whole balance and is accepted. Typing 557,39 is refused.
 - **AC-8** Given two people buy 80,00 sc each at the same time, then one purchase is saved and the other refused, also when the first one's grain has not left the balance yet.
-- **AC-9** Given a closed month or harvest, a removed partner or a product that isn't grain, then that refusal comes first, as today.
+- **AC-9** Given a closed month or harvest, a removed partner or a product that isn't grain, then that refusal comes first, as today. So does any other refusal of the purchase (its price, its taxes, its installments, its contract): the balance is checked last, so a request that could never be saved says nothing about it.
 - **AC-10** Given the assistant's preview, then that item is not ready and carries the message of AC-1, never a confirmation. In a batch, the purchases before it count. An integration key gets AC-1.
 - **AC-11** Given a producer's withdrawal above his balance, then nothing changes: the scale's enters, and one typed by hand asks "Lançar assim".
 - **AC-12** The purchases started from a nota ([note-to-purchase](note-to-purchase.md)) follow this rule, which replaces its AC-31.

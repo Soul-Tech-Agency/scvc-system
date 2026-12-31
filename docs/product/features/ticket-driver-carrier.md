@@ -1,6 +1,6 @@
 # Driver and carrier on the scale ticket: what is left to do (backlog #180, number proposed)
 
-**Status:** specified (2026-12-30), ready to build; no question for the owner · **Track:** Full (tickets already in the stock, and a permission in the scale's database); slice 4 Normal · **Modules:** `weighing`, the scale program (`desktop/scale-app`), frontend (`weighing`) · **Company kinds:** grain merchant · **Input:** user, 2026-12-29 (BAL-51) · **Completes:** slice 4 of [scale-app](scale-app.md) (AC-80 to AC-84, decided 2026-12-03) and [ticket-correction](ticket-correction.md) (AC-21 to AC-24) · **Design:** [ADR 0006](../../adr/0006-scale-desktop-app.md), Decision 17
+**Status:** slice 1 built on the server (2026-12-30); slice 4 can start, slices 2 and 3 only after slice 1 is in use; no question for the owner · **Track:** Full (tickets already in the stock, and a permission in the scale's database); slice 4 Normal · **Modules:** `weighing`, the scale program (`desktop/scale-app`), frontend (`weighing`) · **Company kinds:** grain merchant · **Input:** user, 2026-12-29 (BAL-51) · **Completes:** slice 4 of [scale-app](scale-app.md) (AC-80 to AC-84, decided 2026-12-03) and [ticket-correction](ticket-correction.md) (AC-21 to AC-24) · **Design:** [ADR 0006](../../adr/0006-scale-desktop-app.md), Decision 17
 
 All names and figures here are invented.
 

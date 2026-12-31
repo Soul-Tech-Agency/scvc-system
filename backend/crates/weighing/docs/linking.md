@@ -104,7 +104,7 @@ A discount kind as registered in one scale's software (moisture, impurity, shrin
 ## Routes
 
 - `PATCH /participant-aliases/{id}` takes `{ partner_id }` (a partner), `{ own_stock: true }` (a producer to the company's own stock), or `{ partner_id: null, own_stock: false }` (unlink); a field left out keeps its side of the link. `PATCH /product-aliases/{id}` takes `{ product_id }`, `{ product_id: null }`, or `{ no_stock: true }` / `{ no_stock: false }` (not together with `product_id`), and a product alias carries `no_stock`; its list takes `no_stock` as a filter, and `linked` counts a marked code as linked. `PATCH /discount-aliases/{id}` takes `moisture` and `impurity` (`true` or `false`; a field left out keeps its mark), and a discount alias carries both; with `received_tickets` and `received_with_two_moistures`, the numbers `GET /discount-aliases/{id}/received-tickets?moisture=` gave (`{ tickets, with_two_moistures }`), the moisture mark, changed or not, reaches the tickets already received.
-- Scales are listed by `name, id`; aliases newest first (`created_at DESC, id DESC`), with `linked` (`own_stock` counts as linked) and a `search` by part of the name or of the code (`external_id`), without accents, capitals, or punctuation (see Linking).
+- Scales are listed by `name, id`; aliases newest first (`created_at DESC, id DESC`), the participants' with the producers before the other roles, because only a producer's code holds tickets, with `linked` (`own_stock` counts as linked) and a `search` by part of the name or of the code (`external_id`), without accents, capitals, or punctuation (see Linking).
 
 ## Errors
 

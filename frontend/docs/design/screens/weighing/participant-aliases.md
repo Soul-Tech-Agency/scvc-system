@@ -84,7 +84,7 @@ A line under the filters, always shown, in `text-muted-foreground`: "Um produtor
 | a producer without a link | the badge "Sem vínculo" (`warning`, `Link2Off`) | "Vincular" (`outline`, `sm`) |
 | any other role without a link | the badge "Sem vínculo" (`outline` neutral, `Link2Off`) | "Vincular" (`outline`, `sm`) |
 
-The inline buttons need `participant_alias:update`; without it the cell only states the link. The order of the rows is the API's: newest code first (`created_at DESC, id DESC`), so the code that arrived last is on top of the queue.
+The inline buttons need `participant_alias:update`; without it the cell only states the link. The order of the rows is the API's: the producers first, because only their codes hold tickets, then the other roles, each newest code first (`created_at DESC, id DESC`).
 
 ## Row actions
 

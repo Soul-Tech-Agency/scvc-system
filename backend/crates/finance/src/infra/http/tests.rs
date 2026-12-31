@@ -1479,7 +1479,7 @@ async fn a_purchase_fixation_takes_the_lousa_of_its_moment_and_keeps_it(pool: Pg
             Some(json!({
                 "producer_id": api.producer, "product_id": api.soybean, "harvest_id": api.harvest,
                 "quantity": 900 * SACK, "purchased_on": "2026-03-10",
-                "contract": { "contract_id": contract["id"] }
+                "contract": { "contract_id": contract["id"] }, "confirm_over_contract": true
             })),
         )
         .await;

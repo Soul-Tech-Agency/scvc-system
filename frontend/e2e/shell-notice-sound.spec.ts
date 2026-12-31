@@ -250,6 +250,8 @@ test.describe("the sound of the notices", () => {
     }
     for (const tab of tabs) await setHidden(tab, true);
     const all = async () => (await Promise.all(heard.map(({ sounds }) => sounds()))).flat();
+    await Promise.all(tabs.map(refresh));
+    await Promise.all(tabs.map(settle));
 
     counts.removals = 1;
     await Promise.all(tabs.map(refresh));

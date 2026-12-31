@@ -35,7 +35,6 @@ import {
   GRAIN_DEBTS_TITLE,
   GRAIN_DEBT_TEXTS,
   OFFSET_TEXTS,
-  WAIVE_TEXTS,
   chargedStatusText,
   debtKey,
   debtName,
@@ -45,6 +44,7 @@ import {
   openTabName,
   partnerName,
   productHarvestText,
+  waiveTexts,
   type PartialCharge,
 } from "../lib/grain-debts";
 import { isForbidden } from "../lib/page-errors";
@@ -129,8 +129,9 @@ function InlineAction({
   full: boolean;
   onCharge: (debt: GrainDebt) => void;
 }) {
+  if (!canCharge) return null;
   if (debt.is_residue) return <ResidueNote />;
-  if (!canCharge || !debt.actions.charge) return null;
+  if (!debt.actions.charge) return null;
   return (
     <Button
       type="button"
@@ -183,7 +184,7 @@ function useMenuEntries(onWaive: (debt: GrainDebt) => void) {
     const query = balanceQuery(debt);
     return [
       ...(debt.actions.waive
-        ? [{ kind: "action" as const, label: WAIVE_TEXTS.action, onSelect: () => onWaive(debt) }]
+        ? [{ kind: "action" as const, label: waiveTexts(debt).action, onSelect: () => onWaive(debt) }]
         : []),
       ...(canSeeBalances
         ? [{ kind: "link" as const, label: GRAIN_DEBT_TEXTS.seeBalance, href: `/estoque/saldos?${query}` }]

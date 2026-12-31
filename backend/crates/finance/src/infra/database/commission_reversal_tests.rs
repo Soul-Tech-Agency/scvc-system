@@ -14,6 +14,7 @@ use crate::application::repositories::traits::commission_repository::{
 };
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
+use crate::application::usecases::commission::views;
 use crate::application::usecases::company::purge::{
     PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
 };
@@ -412,7 +413,7 @@ async fn the_reads_know_a_reversed_commission_and_a_broker_debit(pool: PgPool) {
     assert_eq!(titles[0].open_amount(), 3_000);
 }
 
-/// Of the 5,000 settled, 3,000 were paid and proposed as a debit; the broker forgave the rest.
+/// Of the 5,000 settled, an encontro paid 3,000, proposed as a debit; the broker forgave the rest.
 #[sqlx::test(migrations = false)]
 async fn a_forgiven_and_reversed_commission_never_shows_the_next_one_as_paid(pool: PgPool) {
     migrate(&pool).await;
@@ -420,7 +421,7 @@ async fn a_forgiven_and_reversed_commission_never_shows_the_next_one_as_paid(poo
     let repositories = pg_repositories(&pool);
     let broker = Broker::new(&pool, kit.company_id).await;
     broker.reverse(&pool).await;
-    let (category, title) = (Uuid::now_v7(), Uuid::now_v7());
+    let (category, title, encontro) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let payable = format!(
         "UPDATE finance.brokerages SET due_on = '2026-06-30' WHERE id = '{1}';
          INSERT INTO finance.categories (id, company_id, name, kind, created_at)
@@ -431,19 +432,40 @@ async fn a_forgiven_and_reversed_commission_never_shows_the_next_one_as_paid(poo
          VALUES ('{title}', '{0}', 'payable', '{2}', 'Corretagem', '{category}', 'brokerage',
                  '{1}', now());
          INSERT INTO finance.installments (title_id, company_id, number, due_on, amount, settled)
-         VALUES ('{title}', '{0}', 1, '2026-06-30', 10000, 5000);",
+         VALUES ('{title}', '{0}', 1, '2026-06-30', 10000, 5000);
+         INSERT INTO finance.offsets
+           (id, company_id, amount, settled_on, created_at, purpose, reason, created_by)
+         VALUES ('{encontro}', '{0}', 3000, '2026-04-01', now(), 'encontro',
+                 'Encontro de contas', gen_random_uuid());
+         INSERT INTO finance.settlements
+           (id, company_id, title_id, installment_number, amount, interest, discount,
+            settled_on, created_at, kind, offset_id)
+         VALUES (gen_random_uuid(), '{0}', '{title}', 1, 3000, 0, 0, '2026-04-01', now(),
+                 'offset', '{encontro}');",
         broker.company, broker.brokerage, broker.broker
     );
-    run(&pool, [broker.earn(Uuid::now_v7()), payable].concat())
+    let later = Uuid::now_v7();
+    run(&pool, [broker.earn(later), payable].concat())
         .await
         .unwrap();
 
-    let totals = list(&repositories, kit.company_id, None).await.totals;
+    let page = list(&repositories, kit.company_id, None).await;
 
+    let totals = page.totals;
     assert_eq!(
         (totals.earned, totals.settled, totals.open),
         (5_000, 0, 5_000)
     );
+    assert_eq!(totals.settled_by_encontro, 0);
+    let (listed, _) = views(&repositories, &kit.ports, kit.company_id, page.items)
+        .await
+        .unwrap();
+    let open: Vec<(Uuid, Option<i64>)> = listed
+        .iter()
+        .filter(|view| view.commission.status().counts())
+        .map(|view| (view.commission.id(), view.open))
+        .collect();
+    assert_eq!(open, [(later, Some(5_000))]);
 }
 
 #[sqlx::test(migrations = false)]

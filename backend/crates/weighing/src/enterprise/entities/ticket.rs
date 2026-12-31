@@ -1188,13 +1188,21 @@ impl Ticket {
             .any(|correction| correction.source == CorrectionSource::User)
     }
 
+    fn field_corrected_by_hand(&self, field: &str) -> bool {
+        self.corrections.iter().any(|correction| {
+            correction.source == CorrectionSource::User
+                && correction.fields.iter().any(|corrected| corrected == field)
+        })
+    }
+
     /// A plate a person corrected on a ticket never posted: the scale's one waits for "Aceitar".
     fn keeps_plate(&self, field: &str) -> bool {
-        !self.was_ever_posted()
-            && self.corrections.iter().any(|correction| {
-                correction.source == CorrectionSource::User
-                    && correction.fields.iter().any(|corrected| corrected == field)
-            })
+        !self.was_ever_posted() && self.field_corrected_by_hand(field)
+    }
+
+    /// A person chose it, or took it off.
+    pub fn participant_set_by_hand(&self, partner_type: PartnerType) -> bool {
+        self.field_corrected_by_hand(&format!("participants.{}", partner_type.as_str()))
     }
 
     pub fn scale_changes(&self) -> &[ScaleChange] {

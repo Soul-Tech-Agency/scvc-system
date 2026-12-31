@@ -9,7 +9,7 @@ use super::token::CommissionBinding;
 use crate::application::usecases::brokerage::{Book, books_of_deliveries, take_back};
 use crate::application::usecases::commercial::allocation_commission_origins;
 use crate::application::usecases::{Repositories, invalid};
-use crate::enterprise::entities::commission::paid_shares;
+use crate::enterprise::entities::commission::{paid_shares, settled_of_live};
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::commission_origin::CommissionOrigin;
 use crate::enterprise::value_objects::reversal_cause::ReversalCause;
@@ -99,7 +99,13 @@ pub async fn commission_of(
         .await?;
     let settled: HashMap<Uuid, i64> = books
         .iter()
-        .map(|book| (book.brokerage().id(), book.paid()))
+        .filter_map(|book| {
+            let bill = book.payable()?;
+            Some((
+                book.brokerage().id(),
+                settled_of_live(bill, book.commissions()),
+            ))
+        })
         .collect();
     let mut found = TitleCommission::default();
     for book in &books {

@@ -42399,7 +42399,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's participant codes, newest first (`created_at`, then `id`). `linked=true` keeps the codes linked to a partner or to the company's own stock; `search` matches part of the name or of the scale code (`external_id`), without accents, capitals, or punctuation",
+            "description": "The company's participant codes, producers first, then newest first (`created_at`, then `id`). `linked=true` keeps the codes linked to a partner or to the company's own stock; `search` matches part of the name or of the scale code (`external_id`), without accents, capitals, or punctuation",
             "content": {
               "application/json": {
                 "schema": {
