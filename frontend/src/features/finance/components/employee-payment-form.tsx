@@ -50,9 +50,9 @@ import { payableFrom, useAccounts } from "../api/accounts";
 import { CATEGORY_PAGE_SIZE, useCategories } from "../api/categories";
 import {
   REGISTER_EMPLOYEE_PAYMENT_PATH,
+  fetchMonthSalary,
   isPartlyPaid,
   mayBePart,
-  mayBePartOfNextLaunch,
   openSalaryOf,
   scheduledSalaryQueryOptions,
   useAdvanceSplit,
@@ -110,6 +110,7 @@ import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
 import { useOverContractConfirm } from "./over-contract-confirm";
 import { SALARY_PART_TEXTS, advanceNotTakenText, salaryPartDone, useSalaryPartQuestion } from "./salary-part-dialog";
+import { useSalaryToLaunchQuestion } from "./salary-to-launch-dialog";
 import { RadioField } from "@/components/shared/radio-field";
 
 export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
@@ -911,6 +912,7 @@ function EmployeePaymentForm() {
   const salaryQuestion = useOverContractConfirm(SALARY_QUESTION_TEXTS);
   const salaryConfirmed = useRef<string | null>(null);
   const partQuestion = useSalaryPartQuestion();
+  const toLaunchQuestion = useSalaryToLaunchQuestion();
   const settle = useRegisterSettlement();
   const settlementKeyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
   const [unanswered, setUnanswered] = useState<{ typed: string; purpose: Purpose } | null>(null);
@@ -1022,30 +1024,33 @@ function EmployeePaymentForm() {
   const askPurpose = async (valid: EmployeePaymentValues): Promise<Purpose | null> => {
     if (valid.kind !== "salary") return { kind: "payment" };
     const { employee_id, reference_month: month, amount } = valid;
+    const toLaunch =
+      month > currentMonthInBrasilia()
+        ? await fetchMonthSalary({ employee_id, reference_month: month }).catch(() => null)
+        : null;
+    if (outcome.hasLeft()) return { kind: "payment" };
+    if (toLaunch?.will_launch) {
+      const answer = await toLaunchQuestion.ask({ month, amount, salary: toLaunch });
+      return answer && { kind: answer === "part" ? "advance" : "payment" };
+    }
     const page = canReadPayments
       ? await queryClient
           .fetchQuery({ ...scheduledSalaryQueryOptions(employee_id, month), staleTime: 0 })
           .catch(() => null)
       : null;
     const salary = page && openSalaryOf(page.data);
-    const notLaunched =
-      page?.data.length === 0 &&
-      month > currentMonthInBrasilia() &&
-      (await mayBePartOfNextLaunch({ employeeId: employee_id, month, amount }, { canReadEmployees }).catch(() => false));
-    if (outcome.hasLeft() || (canReadPayments && !notLaunched && !mayBePart(salary, amount))) return { kind: "payment" };
+    if (outcome.hasLeft() || (canReadPayments && !mayBePart(salary, amount))) return { kind: "payment" };
     const answer = await partQuestion.ask({
       employeeId: employee_id,
       month,
       amount,
       salary,
-      notLaunched,
       canSettle,
       paysHere: valid.payment.mode === "paid" && salary?.installments === 1,
       hasNotes: Boolean(valid.notes),
       billHref: salary && canReadTitles ? titleHref(salary.title_id, "payable") : null,
     });
     if (answer === null) return null;
-    if (notLaunched) return { kind: answer === "part" ? "advance" : "payment" };
     if (answer === "part" && salary) return { kind: "part", titleId: salary.title_id };
     return { kind: salary && isPartlyPaid(salary) ? "other" : "whole" };
   };
@@ -1302,6 +1307,7 @@ function EmployeePaymentForm() {
       />
       {salaryQuestion.dialog}
       {partQuestion.dialog}
+      {toLaunchQuestion.dialog}
     </>
   );
 }
