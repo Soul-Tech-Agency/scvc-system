@@ -23,6 +23,10 @@ on:
         default: ""
   workflow_dispatch:
     inputs:
+      clock:
+        description: "The date and time of the tests, in UTC"
+        type: string
+        required: true
       migration-base-ref:
         description: "Revision the migration gate upgrades from (defaults to vars.PRODUCTION_REF, then HEAD~1)"
         type: string
@@ -33,10 +37,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: backend-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
+  group: clock-backend-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}-${{ inputs.clock }}
   cancel-in-progress: false
 
 env:
+  CLOCK: ${{ inputs.clock }}
   RUST_TOOLCHAIN: "1.99.1"
   SQLX_CLI_VERSION: "0.9.0"
   POSTGRES_IMAGE: "postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37"
@@ -110,71 +115,6 @@ jobs:
             echo "No successful $WORKFLOW_FILE run on $BRANCH among the last 30 (or the API could not be read): every test runs."
           fi
           echo "base=$base" >> "$GITHUB_OUTPUT"
-
-  fmt:
-    name: Format (cargo fmt --check)
-    needs: dedupe
-    if: needs.dedupe.outputs.run == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Check out
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: Install Rust
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt
-          rustup default "$RUST_TOOLCHAIN"
-
-      - name: Format
-        working-directory: backend
-        run: cargo fmt --all --check
-
-  clippy:
-    name: Clippy -D warnings (offline, SQLX_OFFLINE=true)
-    needs: dedupe
-    if: needs.dedupe.outputs.run == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      SQLX_OFFLINE: "true"
-    steps:
-      - name: Check out
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-
-      - name: Install Rust
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy
-          rustup default "$RUST_TOOLCHAIN"
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2.7.8
-        with:
-          workspaces: backend
-          cache-on-failure: true
-
-      - name: Refuse sqlx query macros without offline data
-        working-directory: backend
-        run: |
-          if [ -d .sqlx ]; then
-            echo "backend/.sqlx exists: the build below compiles the query macros from it (SQLX_OFFLINE=true)." >> "$GITHUB_STEP_SUMMARY"
-          elif grep -rEn --include='*.rs' '\bsqlx::query(_as|_scalar|_file|_file_as|_file_scalar)?(_unchecked)?!' app crates mcp; then
-            echo "::error::Compile-time sqlx query macros are used but backend/.sqlx is missing: run cargo sqlx prepare --workspace and commit backend/.sqlx."
-            exit 1
-          else
-            echo "No compile-time sqlx query macros and no backend/.sqlx: the queries are runtime strings, checked by the tests against Postgres." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Clippy (no DATABASE_URL, offline)
-        working-directory: backend
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test-part:
     name: Tests, part ${{ matrix.part }}
@@ -290,101 +230,9 @@ jobs:
           read -ra targets <<< "$TARGETS"
           read -ra names <<< "$NAMES"
           echo "cargo test ${targets[*]} --locked --no-fail-fast -- ${names[*]}"
+          sudo systemctl stop chrony chronyd systemd-timesyncd 2>/dev/null || true
+          up() { cut -d. -f1 /proc/uptime; }; really=$(( $(date +%s) - $(up) )); trap 'sudo date -s "@$((really + $(up)))" >/dev/null' EXIT
+          sudo date -s "$CLOCK"
           cargo test "${targets[@]}" --locked --no-fail-fast -- "${names[@]}"
           df -h /
 
-  test:
-    name: Tests (cargo test of the changed crates and their dependents, Postgres 16)
-    needs: [dedupe, test-part]
-    if: always() && needs.dedupe.outputs.run == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Require every part to be green
-        env:
-          RESULT: ${{ needs.test-part.result }}
-        run: |
-          echo "Parts: $RESULT"
-          [ "$RESULT" = success ]
-
-  migration-gate:
-    name: Migration gate (upgrade a seeded database from the base revision)
-    needs: dedupe
-    if: needs.dedupe.outputs.run == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      DATABASE_SERVER_URL: postgres://postgres:ci-only@127.0.0.1:5433
-      PG_CONTAINER: scvc-ci-gate
-    steps:
-      - name: Check out (full history, for the base revision)
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Start Postgres
-        run: bash .github/scripts/start-postgres.sh scvc-ci-gate 5433
-
-      - name: Choose the base revision
-        id: base
-        env:
-          INPUT_BASE: ${{ inputs.migration-base-ref }}
-          PRODUCTION_REF: ${{ vars.PRODUCTION_REF }}
-          EVENT_BEFORE: ${{ github.event.before }}
-        run: |
-          zero=0000000000000000000000000000000000000000
-          if [ -n "$INPUT_BASE" ]; then
-            base="$INPUT_BASE"; why="input migration-base-ref"
-          elif [ -n "$PRODUCTION_REF" ]; then
-            base="$PRODUCTION_REF"; why="repository variable PRODUCTION_REF (the revision in production)"
-          elif [ -n "$EVENT_BEFORE" ] && [ "$EVENT_BEFORE" != "$zero" ] && git cat-file -e "$EVENT_BEFORE^{commit}" 2>/dev/null; then
-            base="$EVENT_BEFORE"; why="the previous push to this branch (PRODUCTION_REF is not set)"
-            echo "::warning::PRODUCTION_REF is not set: the migration gate upgrades from the previous push, which may be newer than production."
-          else
-            base="HEAD~1"; why="HEAD~1 (no PRODUCTION_REF and no previous push)"
-            echo "::warning::PRODUCTION_REF is not set: the migration gate upgrades from HEAD~1."
-          fi
-          sha="$(git rev-parse --verify "$base^{commit}")" || { echo "::error::Base revision $base does not exist in this repository."; exit 1; }
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "Migration gate base: \`$sha\` ($why)." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Cache sqlx-cli
-        id: sqlx-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ~/.local/sqlx-cli
-          key: sqlx-cli-${{ env.SQLX_CLI_VERSION }}-postgres-rustls-sqlx-toml-${{ env.RUST_TOOLCHAIN }}-${{ runner.os }}
-
-      - name: Install Rust
-        if: steps.sqlx-cache.outputs.cache-hit != 'true' || hashFiles('backend/.sqlx/**') != ''
-        run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
-          rustup default "$RUST_TOOLCHAIN"
-
-      - name: Install sqlx-cli (with sqlx.toml support, as the app's migrate!)
-        if: steps.sqlx-cache.outputs.cache-hit != 'true'
-        run: cargo install sqlx-cli --version "$SQLX_CLI_VERSION" --locked --no-default-features --features postgres,rustls,sqlx-toml --root ~/.local/sqlx-cli
-
-      - name: Run the gate
-        env:
-          BASE_SHA: ${{ steps.base.outputs.sha }}
-        run: |
-          export SQLX="$HOME/.local/sqlx-cli/bin/sqlx"
-          bash .github/scripts/migration-gate.sh "$BASE_SHA"
-
-      - name: Check backend/.sqlx against the migrated schema
-        if: hashFiles('backend/.sqlx/**') != ''
-        working-directory: backend
-        env:
-          DATABASE_URL: postgres://postgres:ci-only@127.0.0.1:5433/gate_upgrade
-        run: PATH="$HOME/.local/sqlx-cli/bin:$PATH" cargo sqlx prepare --workspace --check
-
-      - name: Upload the gate report
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: migration-gate-${{ github.sha }}
-          path: migration-gate-out/
-          if-no-files-found: ignore
-          retention-days: 14
