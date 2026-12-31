@@ -8,6 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::common::{FinanceState, present};
+use crate::application::usecases::input_purchase::INPUT_RECEIPT_ACTIVE;
 use crate::application::usecases::settings::Shareholder;
 use crate::application::usecases::settings::default_due::{
     DefaultDueRequest, DefaultDueUseCase, DefaultTerm,
@@ -71,6 +72,9 @@ pub struct SettingsData {
     shortfall_charge_term_business_days: Option<i32>,
     #[schema(example = false)]
     shareholder_withdrawals_fee_free: bool,
+    /// An input purchase may be registered before its goods come (`awaits_delivery`)
+    #[schema(required = false, example = false)]
+    input_receipts_active: bool,
 }
 
 impl SettingsData {
@@ -83,6 +87,7 @@ impl SettingsData {
             producer_payment_business_days: settings.producer_payment_business_days(),
             shortfall_charge_term_business_days: settings.shortfall_charge_term_business_days(),
             shareholder_withdrawals_fee_free: settings.shareholder_withdrawals_fee_free(),
+            input_receipts_active: INPUT_RECEIPT_ACTIVE,
         }
     }
 }

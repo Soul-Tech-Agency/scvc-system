@@ -2970,6 +2970,208 @@ async fn a_purchase_nothing_came_of_is_undone_over_http(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_purchase_to_come_is_refused_over_http_until_the_settings_say_it_may(pool: PgPool) {
+    let api = api(&pool).await;
+    let fuel = api.category("Combustível").await;
+    let body = |awaits: Value| {
+        json!({
+            "supplier_id": api.supplier, "purchased_on": "2026-03-10", "category_id": fuel,
+            "items": [{ "product_id": api.diesel, "quantity": 1_000, "cost": 600 }],
+            "installments": [{ "due_on": "2026-04-10", "amount": 600 }],
+            "awaits_delivery": awaits
+        })
+    };
+
+    let settings = api.ok(Method::GET, "/finance/settings", None).await;
+    let refused = api
+        .error(Method::POST, "/input-purchases", Some(body(json!(true))))
+        .await;
+    let none = api.ok(Method::GET, "/input-purchases", None).await;
+
+    assert_eq!(settings["data"]["input_receipts_active"], false);
+    assert_eq!(
+        refused,
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "input_receipt_unavailable".to_string()
+        )
+    );
+    assert_eq!(none["data"], json!([]));
+    for arrived in [json!(false), Value::Null] {
+        let purchase = api.created("/input-purchases", body(arrived)).await;
+        assert_eq!(purchase["awaits_delivery"], false);
+    }
+}
+
+/// The names of the numbers of an answer, wherever they are.
+fn numbers(value: &Value, found: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                if value.is_number() {
+                    found.insert(name.clone());
+                }
+                numbers(value, found);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| numbers(item, found)),
+        _ => {}
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn who_only_receives_registers_a_receipt_and_sees_no_value(pool: PgPool) {
+    let api = api(&pool).await;
+    let fuel = api.category("Combustível").await;
+    let purchase = api
+        .created(
+            "/input-purchases",
+            json!({
+                "supplier_id": api.buyer, "purchased_on": "2025-09-10", "category_id": fuel,
+                "items": [{ "product_id": api.diesel, "quantity": 1_000, "cost": 12_000_000 }],
+                "installments": [{ "due_on": "2026-04-30", "amount": 12_000_000 }]
+            }),
+        )
+        .await;
+    let uri = format!("/input-purchases/{}/receipts", id(&purchase));
+    let body = json!({
+        "version": 0, "received_on": "2026-03-12", "items": [{ "line": 1, "quantity": 400 }]
+    });
+    assert_eq!(
+        api.error(Method::POST, &uri, Some(body.clone())).await.1,
+        "input_purchase_not_waiting"
+    );
+    sqlx::query("UPDATE finance.input_purchases SET awaits_delivery = true")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, answer) = api
+        .call(
+            Some(&["input_receipt:create"]),
+            Method::POST,
+            &uri,
+            Some(body),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED);
+    let data = &answer["data"];
+    assert_eq!(data["receipts"][0]["items"][0]["quantity"], 400);
+    assert_eq!(data["receipts"][0]["items"][0]["cost"], Value::Null);
+    assert_eq!(data["items"][0]["product_removed"], false);
+    assert_eq!(
+        (&data["total"], &data["title_id"]),
+        (&Value::Null, &Value::Null)
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn who_only_receives_opens_a_purchase_without_its_values(pool: PgPool) {
+    let api = api(&pool).await;
+    let fuel = api.category("Combustível").await;
+    let purchase = api
+        .created(
+            "/input-purchases",
+            json!({
+                "supplier_id": api.buyer, "purchased_on": "2025-09-10", "category_id": fuel,
+                "items": [{ "product_id": api.diesel, "quantity": 1_000, "cost": 12_000_000 }],
+                "installments": [{ "due_on": "2026-04-30", "amount": 12_000_000 }],
+                "freight": { "value": 10_000, "carrier_id": api.carrier, "due_on": "2026-04-30" }
+            }),
+        )
+        .await;
+    api.contract(
+        "sale",
+        1_500,
+        json!({
+            "pricing": "fixed", "price_per_sack": 12_000, "payment_modality": "term",
+            "payment_term_days": 30, "barter": { "input_purchase_ids": [purchase["id"]] }
+        }),
+    )
+    .await;
+    sqlx::query(
+        "WITH receipt AS (
+           INSERT INTO finance.input_receipts
+             (id, company_id, input_purchase_id, received_on, received_by, created_at)
+           SELECT gen_random_uuid(), company_id, id, '2026-03-12', gen_random_uuid(), now()
+           FROM finance.input_purchases
+           RETURNING id, input_purchase_id),
+         item AS (
+           INSERT INTO finance.input_receipt_items
+             (input_receipt_id, input_purchase_id, line, quantity, excess, cost)
+           SELECT id, input_purchase_id, 1, 400, 0, 4804000 FROM receipt),
+         closing AS (
+           INSERT INTO finance.input_purchase_closings
+             (id, company_id, input_purchase_id, line, quantity, cost, reason, closed_by, closed_at)
+           SELECT gen_random_uuid(), company_id, id, 1, 100, 1201000, 'Acabou', gen_random_uuid(), now()
+           FROM finance.input_purchases)
+         UPDATE finance.input_purchases SET awaits_delivery = true",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let detail = format!("/input-purchases/{}", id(&purchase));
+    let list = "/input-purchases?pending_delivery=true";
+    let read = async |granted: &'static [&'static str]| {
+        let (one, found) = api.call(Some(granted), Method::GET, &detail, None).await;
+        let (many, all) = api.call(Some(granted), Method::GET, list, None).await;
+        assert_eq!((one, many), (StatusCode::OK, StatusCode::OK), "{granted:?}");
+        assert_eq!(all["meta"]["total"], 1);
+        assert_eq!(all["data"][0], found["data"], "{granted:?}");
+        found["data"].clone()
+    };
+
+    let reader = read(&["input_purchase:read"]).await;
+    let both = read(&["input_purchase:read", "input_receipt:create"]).await;
+    let receiver = read(&["input_receipt:create"]).await;
+
+    assert_eq!(both, reader);
+    assert_eq!(reader["total"], 12_000_000);
+    assert_eq!(reader["title_amount"], 12_000_000);
+    assert_eq!(reader["items"][0]["missing_cost"], 6_005_000);
+    let mut told = BTreeSet::new();
+    numbers(&receiver, &mut told);
+    assert_eq!(
+        told.iter().map(String::as_str).collect::<Vec<_>>(),
+        [
+            "closed_quantity",
+            "excess",
+            "excess_quantity",
+            "line",
+            "missing_quantity",
+            "quantity",
+            "received_quantity",
+            "title_encontro_amount",
+            "version",
+        ]
+    );
+    for hidden in [
+        "total",
+        "freight_value",
+        "freight_id",
+        "barter_contract_id",
+        "title_id",
+        "title_status",
+        "title_description",
+    ] {
+        assert!(!reader[hidden].is_null(), "{hidden}");
+        assert_eq!(receiver.get(hidden), Some(&Value::Null), "{hidden}");
+    }
+    assert_eq!(receiver["title_encontro_amount"], 0);
+    assert_eq!(receiver["title_offset_only"], false);
+    assert_eq!(receiver["supplier_name"], reader["supplier_name"]);
+    assert_eq!(receiver["items"][0]["missing_quantity"], 500);
+    assert_eq!(receiver["closings"][0]["reason"], "Acabou");
+    for uri in [detail.as_str(), list] {
+        let (status, _) = api
+            .call(Some(&["input_purchase:create"]), Method::GET, uri, None)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn a_bought_seed_answers_with_the_package_of_its_own_purchase(pool: PgPool) {
     let api = api(&pool).await;
     let inputs = api.category("Outras despesas").await;
@@ -3558,6 +3760,7 @@ fn every_operation_documents_the_responses_it_can_give() {
                     "/purchases",
                     "/employee-payments",
                     "/input-purchases",
+                    "/input-purchases/{id}/receipts",
                     "/fixations",
                     "/freights",
                     "/contracts",
@@ -3604,7 +3807,7 @@ fn every_operation_documents_the_responses_it_can_give() {
     operation_ids.sort();
     operation_ids.dedup();
     assert_eq!(operation_ids.len(), total);
-    assert_eq!(total, 239);
+    assert_eq!(total, 240);
 }
 
 impl Api {
@@ -4006,6 +4209,15 @@ fn routes() -> Vec<Route> {
         ),
         route(
             Method::POST,
+            "/input-purchases/{a}/receipts",
+            Some(json!({
+                "version": 0, "received_on": "2026-03-12",
+                "items": [{ "line": 1, "quantity": 1 }]
+            })),
+            Some("input_receipt:create"),
+        ),
+        route(
+            Method::POST,
             "/freights",
             Some(json!({ "terms": "cif", "company_pays": false, "carrier_id": "{a}" })),
             Some("freight:create"),
@@ -4226,7 +4438,7 @@ async fn each_route_asks_for_its_own_permission_and_the_owner_only_ones_for_the_
 ) {
     let api = api(&pool).await;
     let routes = routes();
-    assert_eq!(routes.len(), 113);
+    assert_eq!(routes.len(), 114);
 
     for route in &routes {
         let context = format!("{} {}", route.method, route.uri);

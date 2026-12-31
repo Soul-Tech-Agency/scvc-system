@@ -1,9 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
+use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::entities::input_purchase::InputPurchase;
+use crate::enterprise::value_objects::calendar::{date_of, format_date};
 use crate::enterprise::value_objects::input_purchase_status::InputPurchaseStatus;
 
 /// Who undid a purchase or a receipt, or reopened a closing, and why. An integration key leaves
@@ -55,7 +57,82 @@ pub struct Deliveries {
     pub closings: Vec<InputPurchaseClosing>,
 }
 
+fn invalid_items(message: &str) -> DomainError {
+    DomainError::Invalid {
+        field: "items",
+        message: message.to_string(),
+    }
+}
+
 impl Deliveries {
+    /// The items of a new receipt, from what `arrived` of each line. Beyond what is missing it is
+    /// excess, which enters at no cost. What completes a line takes all the cost still to come;
+    /// less than that, its share of the item's cost, rounded down.
+    pub fn receive(
+        &self,
+        purchase: &InputPurchase,
+        arrived: &[(i16, i64)],
+    ) -> Result<Vec<InputReceiptItem>, DomainError> {
+        if arrived.is_empty() {
+            return Err(invalid_items("Informe a quantidade de pelo menos um item."));
+        }
+        if arrived.iter().any(|(_, quantity)| *quantity <= 0) {
+            return Err(invalid_items("A quantidade deve ser maior que zero."));
+        }
+        let before = Delivered::of(purchase, self);
+        let lines: HashMap<i16, (i64, i64, DeliveredLine)> = (1_i16..)
+            .zip(purchase.items().iter().zip(purchase.stock_costs()))
+            .zip(before.lines)
+            .map(|((number, (item, cost)), line)| (number, (item.quantity(), cost, line)))
+            .collect();
+        let mut seen = HashSet::new();
+        let mut items = Vec::with_capacity(arrived.len());
+        for &(line, quantity) in arrived {
+            let Some((bought, total, before)) = lines.get(&line).filter(|_| seen.insert(line))
+            else {
+                return Err(invalid_items(
+                    "Um item do recebimento não existe nesta compra.",
+                ));
+            };
+            let closed_at = self
+                .closings
+                .iter()
+                .filter(|closing| closing.line == line && closing.reopened.is_none())
+                .map(|closing| closing.closed_at)
+                .max();
+            if let Some(closed_at) = closed_at {
+                return Err(DomainError::Rule {
+                    code: "input_item_closed",
+                    message: format!(
+                        "O que faltava deste item foi encerrado em {}. Se ele chegou, reabra antes, para entrar com o custo.",
+                        format_date(date_of(closed_at))
+                    ),
+                });
+            }
+            if before.received.checked_add(quantity).is_none() {
+                return Err(invalid_items("Quantidade grande demais."));
+            }
+            let part = quantity.min(before.missing);
+            let cost = if part == 0 {
+                0
+            } else if part == before.missing {
+                before.missing_cost
+            } else {
+                let share = i128::from(*total) * i128::from(part) / i128::from(*bought);
+                i64::try_from(share)
+                    .unwrap_or(i64::MAX)
+                    .min(before.missing_cost)
+            };
+            items.push(InputReceiptItem {
+                line,
+                quantity,
+                excess: quantity - part,
+                cost,
+            });
+        }
+        Ok(items)
+    }
+
     pub fn hide_reasons(&mut self) {
         for receipt in &mut self.receipts {
             receipt.excess_reason = None;
@@ -288,6 +365,122 @@ mod tests {
                 .map(|line| (line.missing, line.missing_cost))
                 .collect(),
         )
+    }
+
+    /// The excess and the cost of each load of the first line, one after the other.
+    fn loads(record: InputPurchaseRecord, quantities: &[i64]) -> Vec<(i64, i64)> {
+        let purchase = InputPurchase::restore(record).unwrap();
+        let mut deliveries = Deliveries::default();
+        for &quantity in quantities {
+            let items = deliveries.receive(&purchase, &[(1, quantity)]).unwrap();
+            deliveries.receipts.push(InputReceipt {
+                items,
+                ..receipt(1, 1, 0, 0)
+            });
+        }
+        deliveries
+            .receipts
+            .iter()
+            .map(|receipt| (receipt.items[0].excess, receipt.items[0].cost))
+            .collect()
+    }
+
+    fn refused(deliveries: &Deliveries, arrived: &[(i16, i64)]) -> String {
+        let purchase = InputPurchase::restore(waiting(&TWO)).unwrap();
+        match deliveries.receive(&purchase, arrived) {
+            Err(DomainError::Invalid { message, .. } | DomainError::Rule { message, .. }) => {
+                message
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn each_load_takes_its_share_and_the_one_that_completes_takes_what_is_left() {
+        const TON: i64 = 1_000_000;
+        assert_eq!(
+            loads(waiting(&WHOLE), &[TON, TON, TON]),
+            [(0, 333_333), (0, 333_333), (0, 333_334)]
+        );
+        assert_eq!(
+            loads(waiting(&TWO), &[1_500_000, 1_500_000]),
+            [(0, 330_000), (0, 330_000)]
+        );
+    }
+
+    #[test]
+    fn what_passes_the_purchase_enters_at_no_cost() {
+        let bought = [(2_000_000, 400_000)];
+        assert_eq!(loads(waiting(&bought), &[2_100_000]), [(100_000, 400_000)]);
+        assert_eq!(
+            loads(waiting(&bought), &[2_000_000, 100_000]),
+            [(0, 400_000), (100_000, 0)]
+        );
+    }
+
+    #[test]
+    fn one_line_never_makes_up_for_the_other() {
+        let purchase = InputPurchase::restore(waiting(&TWO)).unwrap();
+
+        let items = Deliveries::default()
+            .receive(&purchase, &[(1, 3_100_000), (2, 700_000)])
+            .unwrap();
+
+        let taken: Vec<_> = items.iter().map(|item| (item.excess, item.cost)).collect();
+        assert_eq!(taken, [(100_000, 660_000), (0, 385_000)]);
+    }
+
+    #[test]
+    fn what_was_undone_comes_back_with_the_cost_it_had_taken() {
+        let purchase = InputPurchase::restore(waiting(&WHOLE)).unwrap();
+        let mut deliveries = Deliveries {
+            receipts: vec![
+                receipt(1, 1_000_000, 0, 333_333),
+                receipt(1, 1_000_000, 0, 333_333),
+                receipt(1, 1_000_000, 0, 333_334),
+            ],
+            closings: vec![],
+        };
+        deliveries.receipts[1].undone = Some(undo());
+
+        let half = deliveries.receive(&purchase, &[(1, 500_000)]).unwrap();
+        let whole = deliveries.receive(&purchase, &[(1, 1_000_000)]).unwrap();
+
+        assert_eq!(half[0].cost, 166_666);
+        assert_eq!(whole[0].cost, 333_333);
+    }
+
+    #[test]
+    fn a_receipt_names_lines_of_the_purchase_once_and_more_than_zero() {
+        let none = Deliveries::default();
+        let received = Deliveries {
+            receipts: vec![receipt(1, 1, 0, 0)],
+            closings: vec![],
+        };
+        let closed = Deliveries {
+            receipts: vec![],
+            closings: vec![closing(1, 3_000_000, 660_000)],
+        };
+        let unknown = "Um item do recebimento não existe nesta compra.";
+
+        assert_eq!(
+            refused(&none, &[]),
+            "Informe a quantidade de pelo menos um item."
+        );
+        assert_eq!(
+            refused(&none, &[(1, 5), (2, 0)]),
+            "A quantidade deve ser maior que zero."
+        );
+        for arrived in [&[(0, 5)][..], &[(3, 5)], &[(1, 5), (1, 5)]] {
+            assert_eq!(refused(&none, arrived), unknown);
+        }
+        assert_eq!(
+            refused(&received, &[(1, i64::MAX)]),
+            "Quantidade grande demais."
+        );
+        assert!(refused(&closed, &[(1, 5)]).starts_with("O que faltava deste item foi encerrado"));
+        let purchase = InputPurchase::restore(waiting(&TWO)).unwrap();
+        assert!(closed.receive(&purchase, &[(2, 5)]).is_ok());
     }
 
     const WHOLE: [(i64, i64); 1] = [(3_000_000, 1_000_000)];

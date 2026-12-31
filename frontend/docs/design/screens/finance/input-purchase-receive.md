@@ -9,6 +9,7 @@ Rules: `docs/product/features/farm-input-receipt.md` (AC-8, AC-11, AC-12, AC-14 
 | Act | Permission |
 |---|---|
 | Open the list and the purchase | owner, `input_purchase:read`, or `input_receipt:create` (without values) |
+| Receber | owner or `input_receipt:create`; people only |
 | Estornar recebimento | owner or `movement:create`, with `movement:read` |
 
 ## The section "Entrega"
@@ -31,3 +32,30 @@ With `input_receipt:create` and without `input_purchase:read`, no money and noth
 In the list, the column "Total" isn't there, the row's menu only has "Ver compra", and the filters by supplier and by product need `partner:read` and `product:read`.
 
 With the switch off, the page and the list answer "Sem permissão para ver esta página", as before.
+
+## "Receber"
+
+A button under the status block, full width on the phone: the primary one while something is missing, `outline` when nothing is (more may still come). Shown for a purchase Registrada that waited for its goods, not undone, with at least one item not closed. It opens a dialog with **no price for anybody**: "Confira o que chegou. Deixe em branco o que não veio."
+
+| Label | Default | Messages | API field |
+|---|---|---|---|
+| Data do recebimento | today | "Informe a data do recebimento." · "Data inválida. Use dd/mm/aaaa." · "A data não pode ser no futuro." | `received_on` |
+| Chegou agora (per item, in its unit) | empty | "Informe a quantidade de pelo menos um item." (under the first open item) · "A quantidade deve ser maior que zero." · "Use até 3 casas decimais." · "Use um número inteiro." | `items[] { line, quantity }`; an empty item isn't sent |
+| Motivo (only with excess) | empty | "Informe o motivo do que veio a mais." | `excess_reason` |
+
+- "Chegou tudo o que falta" fills every open item with what is missing and announces "Quantidades preenchidas."
+- Each item is a `group` named by its product, with "Comprado … · Recebido …", "Falta …" (the field's description), and "Já recebido: {data} · {quantidade} · {nome}" for each receipt in force.
+- More than is missing, when the field loses the focus: "A mais do que foi comprado: {quantidade}. Entra no estoque sem custo, porque não foi cobrado. Se a quantidade da compra foi digitada errada, estorne a compra e registre de novo." One "Motivo" serves every item.
+- An item with a closing in force has no field: "O que faltava deste item foi encerrado em {data}. Se ele chegou, reabra antes, para entrar com o custo."
+- A date before the purchase is accepted, with "A data é antes da compra ({data}). Confira."
+- `Enter` in the date or in a quantity goes to the next field and never submits.
+
+**Call:** `POST /input-purchases/{id}/receipts` with `Idempotency-Key`. `version` is the one the dialog opened with, also on a retry. Success: "Recebimento registrado." (200 on a retry: "Este registro já tinha sido salvo. Nada foi duplicado."), the page reads again, and the focus goes to the status heading.
+
+| Refusal (the dialog stays open and keeps what was typed) | What the user sees |
+|---|---|
+| no answer | the shared text of the lost answer; the same key and version go again |
+| 409 `conflict` | "Esta compra mudou desde que você abriu. Atualize e tente de novo." and "Atualizar": reads again and counts "Falta" and the excess anew |
+| `input_item_closed`, `input_purchase_not_waiting` | the API's message and "Atualizar"; the dialog closes when the purchase can't be received any more |
+| `period_closed`, 422 `invalid` | under the field |
+| 403, 404, `idempotency_key_reused`, `idempotency_record_removed` | the API's message |

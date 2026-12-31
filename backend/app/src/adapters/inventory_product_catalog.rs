@@ -75,6 +75,23 @@ impl finance::ProductCatalog for InventoryProductCatalog {
             .collect())
     }
 
+    async fn find_even_removed(
+        &self,
+        company_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Vec<finance::RecordedProductInfo>, UseCaseError> {
+        Ok(
+            inventory::find_recorded_products(&self.pool, company_id, ids)
+                .await?
+                .into_iter()
+                .map(|recorded| finance::RecordedProductInfo {
+                    product: finance_product(recorded.product),
+                    removed: recorded.removed,
+                })
+                .collect(),
+        )
+    }
+
     async fn grains_of_crop(
         &self,
         company_id: Uuid,
@@ -327,10 +344,35 @@ mod tests {
         let finance = finance::ProductCatalog::find(&catalog, company_id, &[soy, other])
             .await
             .unwrap();
+        sqlx::query("UPDATE inventory.products SET deleted_at = now() WHERE id = $1")
+            .bind(soy)
+            .execute(&catalog.pool)
+            .await
+            .unwrap();
+        let recorded =
+            finance::ProductCatalog::find_even_removed(&catalog, company_id, &[soy, other])
+                .await
+                .unwrap();
+        let removed = finance::ProductCatalog::find(&catalog, company_id, &[soy])
+            .await
+            .unwrap();
+        sqlx::query("UPDATE inventory.products SET deleted_at = NULL WHERE id = $1")
+            .bind(soy)
+            .execute(&catalog.pool)
+            .await
+            .unwrap();
         let fiscal = fiscal::ProductCatalog::find(&catalog, company_id, &[soy, other])
             .await
             .unwrap();
 
+        assert_eq!(
+            recorded,
+            [finance::RecordedProductInfo {
+                product: finance[0].clone(),
+                removed: true,
+            }]
+        );
+        assert!(removed.is_empty());
         assert_eq!(
             finance,
             [finance::ProductInfo {

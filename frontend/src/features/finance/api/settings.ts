@@ -38,8 +38,8 @@ export function financeSettingsQueryOptions() {
   });
 }
 
-export function areInputReceiptsActive(settings: object | undefined): boolean {
-  return settings !== undefined && "input_receipts_active" in settings && settings.input_receipts_active === true;
+export function areInputReceiptsActive(settings: FinanceSettings | undefined): boolean {
+  return settings?.input_receipts_active === true;
 }
 
 export function useFinanceSettings({ enabled = true }: { enabled?: boolean } = {}) {

@@ -1570,6 +1570,7 @@ impl UnitOfWork for FakeFinance {
             || !changes.withdrawals.is_empty()
             || !changes.input_purchases.is_empty()
             || !changes.undone_receipts.is_empty()
+            || !changes.new_receipts.is_empty()
             || !changes.employee_payments.is_empty()
             || !changes.freights.is_empty()
             || !changes.brokerages.is_empty()
@@ -1645,6 +1646,7 @@ impl UnitOfWork for FakeFinance {
             withdrawals,
             input_purchases,
             undone_receipts,
+            new_receipts,
             employee_payments,
             freights,
             withholding_taxes,
@@ -2052,6 +2054,15 @@ impl UnitOfWork for FakeFinance {
         }
         apply_versioned!(state.withdrawals, withdrawals);
         apply_versioned!(state.input_purchases, input_purchases);
+        for new in new_receipts {
+            let receipts = &mut state
+                .input_deliveries
+                .entry(new.input_purchase_id)
+                .or_default()
+                .receipts;
+            receipts.push(new.receipt);
+            receipts.sort_by_key(|receipt| (receipt.received_on, receipt.created_at, receipt.id));
+        }
         for undone in undone_receipts {
             if let Some(receipt) = state
                 .input_deliveries

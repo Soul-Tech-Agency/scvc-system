@@ -1,6 +1,7 @@
 pub mod alike;
 pub mod get;
 pub mod list;
+pub mod receive;
 pub mod register;
 pub mod reject_receipt;
 pub mod undo;
@@ -15,6 +16,10 @@ use crate::application::usecases::{LabelIds, Repositories};
 use crate::enterprise::entities::input_delivery::Deliveries;
 use crate::enterprise::entities::input_purchase::InputPurchase;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+/// Registering a purchase whose goods didn't come yet. Turned on one release after everything that
+/// reads such a purchase is live.
+pub const INPUT_RECEIPT_ACTIVE: bool = false;
 
 pub fn input_purchase_json(purchase: &InputPurchase) -> serde_json::Value {
     json!({
@@ -38,6 +43,7 @@ pub fn input_purchase_json(purchase: &InputPurchase) -> serde_json::Value {
         "purchase_request_id": purchase.purchase_request_id(),
         "freight_value": purchase.freight_value(),
         "freight_id": purchase.freight_id(),
+        "awaits_delivery": purchase.awaits_delivery(),
         "created_at": purchase.created_at(),
     })
 }
@@ -48,7 +54,7 @@ pub fn label_ids<'a>(purchases: impl Iterator<Item = &'a InputPurchase>) -> Labe
         ids.partners.push(purchase.supplier_id());
         ids.categories.push(purchase.category_id());
         ids.purchase_requests.extend(purchase.purchase_request_id());
-        ids.products
+        ids.recorded_products
             .extend(purchase.items().iter().map(|item| item.product_id()));
         ids.titles.push(TitleOrigin::InputPurchase(purchase.id()));
     }
@@ -56,8 +62,8 @@ pub fn label_ids<'a>(purchases: impl Iterator<Item = &'a InputPurchase>) -> Labe
 }
 
 /// What came of the purchases, asked only for the ones that wait for their delivery, and the ids
-/// of their labels. Who received, closed or undid, and what they typed, only for a person on the
-/// screen.
+/// of their labels, without the bills for who may not read the purchases. Who received, closed or
+/// undid, and what they typed, only for a person on the screen who opens them.
 pub async fn with_deliveries(
     repositories: &Repositories,
     actor: &Actor,
@@ -77,7 +83,11 @@ pub async fn with_deliveries(
             .await?
     };
     let mut ids = label_ids(purchases.iter());
-    if actor.user_id().is_some() && actor.caller().assistant_connection_id().is_none() {
+    if !actor.has("input_purchase:read") {
+        ids.titles.clear();
+    }
+    let opens = actor.has("input_purchase:read") || actor.has("input_receipt:create");
+    if opens && actor.user_id().is_some() && actor.caller().assistant_connection_id().is_none() {
         ids.members.extend(
             purchases
                 .iter()

@@ -32013,7 +32013,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract",
+            "description": "The company's input purchases, latest first (`purchased_on`, `created_at`, then `id`); `product_id` finds the purchases with an item of that product; `from` and `to` are dates on `purchased_on`; `in_barter` finds the purchases in (`true`) or out of (`false`) a sale contract's barter part, and `barter_contract_id` names that contract; without `input_purchase:read`, the costs, the total, the freight, the payable, and that contract come empty",
             "content": {
               "application/json": {
                 "schema": {
@@ -32043,7 +32043,7 @@
             }
           },
           "403": {
-            "description": "Missing `input_purchase:read` (`forbidden`)",
+            "description": "Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -32131,7 +32131,7 @@
             }
           },
           "201": {
-            "description": "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock",
+            "description": "The input purchase and its payable; `inventory` then registers one entry per item in the company's own stock, or none yet with `awaits_delivery`",
             "content": {
               "application/json": {
                 "schema": {
@@ -32191,7 +32191,7 @@
             }
           },
           "422": {
-            "description": "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)",
+            "description": "The date before a credit card started (`card_before_start`), its account sent without `card_id` (`card_has_bills`), or the month of a bill already checked (`period_closed`); A grain product (`product_is_grain`), an income category (`category_kind_mismatch`), installments that don't add up (`installments_total_mismatch`), a purchase request not bought yet (`purchase_request_not_bought`), changed since the version sent (`purchase_request_changed`), or that already has an expense (`purchase_request_has_expense`), or invalid data (`invalid`, with `field`); `awaits_delivery` before it can be used (`input_receipt_unavailable`); the `Idempotency-Key` already saved a purchase with another body (`idempotency_key_reused`), or that purchase was canceled or reversed since (`idempotency_record_removed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -32341,7 +32341,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The input purchase, with its items and its payable",
+            "description": "The input purchase, with its items and its payable; without `input_purchase:read`, the costs, the total, the freight, the payable, and `barter_contract_id` come empty",
             "content": {
               "application/json": {
                 "schema": {
@@ -32371,7 +32371,7 @@
             }
           },
           "403": {
-            "description": "Missing `input_purchase:read` (`forbidden`)",
+            "description": "Missing `input_purchase:read`, and `input_receipt:create` too (`forbidden`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -32410,6 +32410,152 @@
           },
           {
             "integration_key": []
+          }
+        ]
+      }
+    },
+    "/input-purchases/{id}/receipts": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "operationId": "finance_input_receipt_register",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XCompanyId"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The input purchase's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Optional: a UUID per receipt, sent again with every retry of the same request. For 7 days, the same key and body answer the purchase as it is now, and save nothing",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterInputReceiptBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The same `Idempotency-Key` and body again: the purchase as it is now; nothing is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The purchase with the new receipt; `inventory` then registers one entry per item that came, on `received_on`. No bill changes. Without `input_purchase:read`, the values come empty, as in `GET /input-purchases/{id}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputPurchaseBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed id, body or `Idempotency-Key` (`bad_request`) or no active company (`company_required`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not logged in (`unauthenticated`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing `input_receipt:create`, or not a person on screen (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such input purchase in the company, or one of the products was deleted for good (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The purchase changed since `version`, or at the same time (`conflict`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The purchase entered the stock at its register, or was undone (`input_purchase_not_waiting`); `invalid` on `items` (none, zero or less, a line repeated or that the purchase doesn't have), on `received_on` (after today) or on `excess_reason`; what was missing of an item was closed (`input_item_closed`); the month of `received_on` is closed (`period_closed`); `idempotency_key_reused`; the receipt that key saved was undone since (`idempotency_record_removed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected error (`internal`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Timeout"
+          }
+        },
+        "security": [
+          {
+            "session": []
           }
         ]
       }
@@ -108832,7 +108978,10 @@
             "example": "Maria Souza"
           },
           "cost": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "id": {
@@ -109011,7 +109160,10 @@
                 "example": "Posto Estrada"
               },
               "total": {
-                "type": "integer",
+                "type": [
+                  "integer",
+                  "null"
+                ],
                 "format": "int64",
                 "description": "What the supplier is paid: the items and the freight of the same nota"
               },
@@ -109108,7 +109260,10 @@
             "description": "What was closed as not coming"
           },
           "cost": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "excess_quantity": {
@@ -109123,7 +109278,10 @@
             "example": 1
           },
           "missing_cost": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "description": "The part of `stock_cost` still to come"
           },
@@ -109159,6 +109317,11 @@
             ],
             "example": "Diesel S10"
           },
+          "product_removed": {
+            "type": "boolean",
+            "description": "It has no page any more; its name comes still, unless it was deleted for good",
+            "example": false
+          },
           "product_subcategory": {
             "type": [
               "string",
@@ -109183,7 +109346,10 @@
             "description": "What came, the `excess_quantity` included; the whole `quantity` when `awaits_delivery` is `false`"
           },
           "stock_cost": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "description": "What the item enters the stock with: its cost and its share of the freight"
           }
@@ -109272,7 +109438,10 @@
         ],
         "properties": {
           "cost": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "description": "What it entered the stock with"
           },
@@ -124635,6 +124804,13 @@
           "items"
         ],
         "properties": {
+          "awaits_delivery": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "`true`: the goods didn't come yet; else they enter the stock now"
+          },
           "category_id": {
             "type": "string",
             "format": "uuid"
@@ -124707,6 +124883,67 @@
             "format": "uuid"
           }
         }
+      },
+      "RegisterInputReceiptBody": {
+        "type": "object",
+        "required": [
+          "version",
+          "received_on",
+          "items"
+        ],
+        "properties": {
+          "excess_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required, and kept, only when more came than was missing",
+            "example": "O fornecedor mandou a mais",
+            "maxLength": 10000
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisterInputReceiptItemBody"
+            },
+            "description": "Only the items that came"
+          },
+          "received_on": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-03-12"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The purchase's current `version`",
+            "example": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterInputReceiptItemBody": {
+        "type": "object",
+        "required": [
+          "line",
+          "quantity"
+        ],
+        "properties": {
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The item's `line`",
+            "example": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All that came, in the unit of the item's `quantity`",
+            "example": 1000000,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
       },
       "RegisterIntegrationKeyBody": {
         "type": "object",
@@ -133134,6 +133371,11 @@
             ],
             "format": "int64",
             "example": 350
+          },
+          "input_receipts_active": {
+            "type": "boolean",
+            "description": "An input purchase may be registered before its goods come (`awaits_delivery`)",
+            "example": false
           },
           "producer_payment_business_days": {
             "type": [

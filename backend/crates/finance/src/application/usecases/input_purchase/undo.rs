@@ -38,7 +38,7 @@ pub struct UndoInputPurchaseUseCase {
     ports: Ports,
 }
 
-fn purchase_changed() -> UseCaseError {
+pub(super) fn purchase_changed() -> UseCaseError {
     conflict(
         "conflict",
         "Esta compra mudou desde que você abriu. Atualize e tente de novo.",

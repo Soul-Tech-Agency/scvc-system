@@ -35,7 +35,9 @@ impl GetInputPurchaseUseCase {
         actor: &Actor,
         request: GetInputPurchaseRequest,
     ) -> Result<GetInputPurchaseResponse, UseCaseError> {
-        actor.require("input_purchase:read")?;
+        if !actor.has("input_receipt:create") {
+            actor.require("input_purchase:read")?;
+        }
 
         let mut purchase = self
             .repositories
@@ -105,15 +107,14 @@ mod tests {
         );
 
         let other = Kit::new();
-        assert!(matches!(
-            GetInputPurchaseUseCase::new(other.repositories.clone(), other.ports.clone())
-                .handle(
-                    &other.owner(),
-                    GetInputPurchaseRequest { id: purchase.id() }
-                )
-                .await,
-            Err(UseCaseError::NotFound("input_purchase"))
-        ));
+        for stranger in [other.owner(), other.member(&["input_receipt:create"])] {
+            assert!(matches!(
+                GetInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(&stranger, GetInputPurchaseRequest { id: purchase.id() })
+                    .await,
+                Err(UseCaseError::NotFound("input_purchase"))
+            ));
+        }
         assert!(matches!(
             usecase
                 .handle(
