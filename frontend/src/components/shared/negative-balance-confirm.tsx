@@ -8,7 +8,8 @@ import { isApiError } from "@/lib/api/api-error";
 export const NEGATIVE_BALANCE_UNCONFIRMED = "negative_balance_unconfirmed";
 
 const TITLE = "O saldo do produtor vai ficar negativo";
-const QUESTION = "Lançar assim? Depois, faça uma transferência para ele.";
+const questionFor = (grain: boolean) =>
+  `Lançar assim? Depois, transfira ${grain ? "grão" : "o produto"} para ele.`;
 const CONFIRM_LABEL = "Lançar assim";
 const PENDING_LABEL = "Lançando…";
 const BACK_LABEL = "Voltar";
@@ -26,6 +27,7 @@ export type NegativeBalanceContent = {
 
 type Pending = {
   message: string;
+  grain: boolean;
   content: NegativeBalanceContent | null;
   send: () => Promise<void>;
   reject: (reason: unknown) => void;
@@ -42,6 +44,7 @@ export function useNegativeBalanceConfirm({ onBack }: { onBack: () => void }) {
     refusal: unknown,
     send: () => Promise<T>,
     content: NegativeBalanceContent | string | null = null,
+    grain = true,
   ) =>
     new Promise<T>((resolve, reject) => {
       const message = typeof content === "string" ? content : isApiError(refusal) ? refusal.message : "";
@@ -49,6 +52,7 @@ export function useNegativeBalanceConfirm({ onBack }: { onBack: () => void }) {
       settled.current = false;
       setPending({
         message,
+        grain,
         content: typeof content === "string" ? null : content,
         send: async () => resolve(await send()),
         reject,
@@ -87,7 +91,7 @@ export function useNegativeBalanceConfirm({ onBack }: { onBack: () => void }) {
         ) : (
           <>
             <span className="block">{pending?.message}</span>
-            <span className="mt-2 block">{QUESTION}</span>
+            <span className="mt-2 block">{questionFor(pending?.grain ?? true)}</span>
           </>
         )
       }

@@ -4,7 +4,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
+import { flushSync } from "react-dom";
 import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
@@ -173,7 +174,7 @@ function changesOf(account: Account, values: AccountFormValues, openingLocked: b
   return body;
 }
 
-function LockedOpening({ account }: { account: Account }) {
+function LockedOpening({ account, reasonRef }: { account: Account; reasonRef: Ref<HTMLParagraphElement> }) {
   return (
     <div className="flex flex-col gap-2">
       <LabeledValueList>
@@ -183,7 +184,7 @@ function LockedOpening({ account }: { account: Account }) {
           value={<DateTime value={account.opening_on} format="date" />}
         />
       </LabeledValueList>
-      <p className="text-sm text-muted-foreground">
+      <p ref={reasonRef} tabIndex={-1} className="text-sm text-muted-foreground">
         {account.last_closed_month ? ACCOUNT_FORM_TEXTS.closedMonths : ACCOUNT_FORM_TEXTS.ownerOnly}
       </p>
     </div>
@@ -257,6 +258,7 @@ function AccountForm({ account }: { account: Account | null }) {
   const register = useRegisterAccount();
   const update = useUpdateAccount(account?.id ?? "");
   const alertRef = useRef<HTMLDivElement>(null);
+  const lockedReason = useRef<HTMLParagraphElement>(null);
   const [current, setCurrent] = useState(account);
   const [locked, setLocked] = useState<string | null>(null);
   const [forbidden, setForbidden] = useState<string | null>(null);
@@ -310,7 +312,8 @@ function AccountForm({ account }: { account: Account | null }) {
   const rereadAccount = async () => {
     if (!current) return;
     try {
-      setCurrent(await queryClient.fetchQuery({ ...accountQueryOptions(current.id), staleTime: 0 }));
+      const fresh = await queryClient.fetchQuery({ ...accountQueryOptions(current.id), staleTime: 0 });
+      flushSync(() => setCurrent(fresh));
     } catch {
       return;
     }
@@ -318,7 +321,6 @@ function AccountForm({ account }: { account: Account | null }) {
 
   const showRefusal = (error: unknown, opening: boolean): boolean => {
     if (!isApiError(error)) return false;
-    if (error.code === PERIOD_CLOSED) void rereadAccount();
     if (error.code === "account_has_transactions" && error.field === "opening_on") {
       form.setError("opening_on", { type: error.code, message: error.message }, { shouldFocus: true });
       void rereadAccount();
@@ -346,6 +348,7 @@ function AccountForm({ account }: { account: Account | null }) {
     try {
       await save(confirming, true);
     } catch (error) {
+      if (isApiError(error) && error.code === PERIOD_CLOSED) await rereadAccount();
       setConfirming(null);
       if (!showRefusal(error, true)) applyApiError(form, error, API_ERRORS);
     }
@@ -375,6 +378,10 @@ function AccountForm({ account }: { account: Account | null }) {
     try {
       await save(body, false);
     } catch (error) {
+      if (isApiError(error) && error.code === PERIOD_CLOSED) {
+        await rereadAccount();
+        lockedReason.current?.focus();
+      }
       showRefusal(error, opening);
       throw error;
     }
@@ -458,7 +465,7 @@ function AccountForm({ account }: { account: Account | null }) {
         </div>
       ) : null}
       {openingLocked && current ? (
-        <LockedOpening account={current} />
+        <LockedOpening account={current} reasonRef={lockedReason} />
       ) : (
         <div className="flex flex-col gap-2">
           <div className="grid grid-cols-1 gap-4 *:min-w-0 md:grid-cols-2">
@@ -547,6 +554,11 @@ function AccountForm({ account }: { account: Account | null }) {
           pendingLabel={ACCOUNT_FORM_TEXTS.confirmPending}
           variant="default"
           onConfirm={confirmCorrection}
+          onCloseAutoFocus={(event) => {
+            if (!lockedReason.current) return;
+            event.preventDefault();
+            lockedReason.current.focus();
+          }}
         />
       ) : null}
     </Form>

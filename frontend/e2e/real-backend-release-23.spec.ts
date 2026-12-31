@@ -214,7 +214,7 @@ test("asks before a typed movement leaves a balance below zero, with numbers onl
 
   const asked = await send(page, first.id);
   await expect(asked).toContainText(
-    /O saldo de Produtor E2E em Soja E2E .*vai ficar em −33,33\ssc\.\s*Lançar assim\? Depois, faça uma transferência para ele\./,
+    /O saldo de Produtor E2E em Soja E2E .*vai ficar em −33,33\ssc \(−2\.000\skg\)\.\s*Lançar assim\? Depois, transfira grão para ele\./,
   );
   await checkAccessible(page);
   await both(page, "saida-pergunta");

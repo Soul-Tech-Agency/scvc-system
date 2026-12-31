@@ -283,7 +283,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     const step = await screen.findByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
     expect(step).toHaveAccessibleDescription(
       nb(
-        "O saldo de Magno Filho em Soja na safra Soja 2025/26 vai ficar em −612,64 sc (−36.758,48 kg). Estornar assim? Depois, faça uma transferência para ele.",
+        "O saldo de Magno Filho em Soja na safra Soja 2025/26 vai ficar em −612,64 sc (−36.758,48 kg). Estornar assim? Depois, transfira grão para ele.",
       ),
     );
     await waitFor(() => expect(within(step).getByRole("button", { name: "Voltar" })).toHaveFocus());
@@ -332,7 +332,7 @@ describe("MovementPage, estorno of a manual movement", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar" }));
     const step = await screen.findByRole("dialog", { name: "O saldo do produtor vai ficar negativo" });
     expect(step).toHaveAccessibleDescription(
-      "O saldo de Magno Filho fica negativo. Estornar assim? Depois, faça uma transferência para ele.",
+      "O saldo de Magno Filho fica negativo. Estornar assim? Depois, transfira grão para ele.",
     );
     await userEvent.click(within(step).getByRole("button", { name: "Estornar assim" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Ajuste estornado. O saldo de Magno Filho ficou negativo."));
