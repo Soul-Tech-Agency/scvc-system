@@ -441,7 +441,7 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 | [Todos 40] [Importadas 32] [Já cadastradas 4] [Recusados 2] [Não importadas 2]     |
 | | Arquivo     | Nota | Parceiro      | Total    | Resultado                        | |
 | | nf-4821.xml | 4821 | Agro Insumos  | 21.960,00| [Importada] Ver a nota           | |
-| |   Sugestão: Compra de insumos, 10/10/2026, R$ 21.960,00            [ Vincular ]  | |
+| |   Sugestão: Compra de insumos, 10/10/2026                          [ Vincular ]  | |
 | | nf-4830.xml | 4830 | Transp. Xavier|  3.400,00| [Importada] [Assinatura não ver.]| |
 | | foto.xml    | —    | —             | —        | [Recusado] Este arquivo não é... | |
 +------------------------------------------------------------------------------------+
@@ -464,7 +464,9 @@ A file can change result at confirm (the authoritative re-check): the result is 
 
 ### 8.2 Link from the result
 
-Rows with `invoice_id` and `link_suggestion`, for a member with `invoice:update` or the owner: the line "Sugestão: {rótulo}, {data}, {total}" and an `outline` `sm` **"Vincular"**, named "Vincular a nota {número} a {rótulo}". The press is the confirmation (AC-7, AC-27): `PATCH /invoices/{id}` `{ operation, operation_id }`, "Vinculando…", then "Vinculada a {rótulo}" as a link, with a polite status. Errors as in section 11. **No bulk link:** each one is a person's confirmation. Linking moves no stock (AC-34). Without the permission the line stays with no button.
+Rows with `invoice_id` and `link_suggestion`, for a member with `invoice:update` or the owner: the line "Sugestão: {rótulo}, {data}" and an `outline` `sm` **"Vincular"**, named "Vincular a nota {número} a {rótulo}". The press is the confirmation (AC-7, AC-27): `PATCH /invoices/{id}` `{ operation, operation_id }`, "Vinculando…", then "Vinculada a {rótulo}" as a link, with a polite status. Errors as in section 11. **No bulk link:** each one is a person's confirmation. Linking moves no stock (AC-34). Without the permission the line stays with no button.
+
+Two equal notes come with the same suggestion, and the API accepts both. So the press takes it from the other rows at once, and the batch is read again when the answer comes, also after "Vincular" on the note's page (11.2). A refused link gives the suggestion back.
 
 ### 8.3 Downloads and exits
 
@@ -603,7 +605,7 @@ Header badge "Assinatura não verificada" when it applies, a word with an icon. 
 An `Alert` (`info`, `Link2`), after the status line, only on a note with `link_suggestion` (the API sends it only with no operation, and for owner or `invoice:update`):
 
 > **Sugestão de vínculo**
-> {rótulo} · {data} · {valor}: mesmo parceiro e mesmo valor.
+> {rótulo} · {data}: mesmo parceiro e mesmo valor.
 > [ Vincular ] [ Escolher outro ]
 
 - **"Vincular"** (`outline`): `PATCH /invoices/{id}` `{ operation, operation_id }`, "Vinculando…". Success: toast "Nota vinculada." and the alert disappears; focus on the "Vínculo" value (the link; plain text gets `tabIndex=-1` and takes the focus), not on the "A nota" heading. The press is the confirmation (AC-27); never applied alone.

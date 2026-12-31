@@ -62,7 +62,11 @@ describe("HarvestClosingPage", () => {
     expect(within(trail).getByRole("link", { name: "Safras" })).toHaveAttribute("href", "/estoque/safras");
     expect(within(trail).getByRole("link", { name: "Soja 2025/26" })).toHaveAttribute("href", `/estoque/safras/${POSITION_HARVEST_ID}`);
     expect(screen.queryByRole("link", { name: "Ver a posição de hoje" })).not.toBeInTheDocument();
-    expect(screen.getByText(/ou, se for o dono, reabra a safra e feche de novo/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Cargas pesadas depois do fechamento não entram aqui: elas saem do estoque mesmo sem saldo. Se o estoque da companhia ficar negativo nesta safra, registre a entrada que falta ou um ajuste de estoque, ou reabra a safra e feche de novo. Compra e ticket manual só entram com a safra reaberta.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Fechamentos desta safra" })).not.toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
@@ -181,9 +185,9 @@ describe("HarvestClosingPage", () => {
     expect(within(leftOut).getByRole("link", { name: "Ver o ticket 1202" })).toBeInTheDocument();
     expect(within(leftOut).queryByText("1201")).not.toBeInTheDocument();
     expect(within(reposted).queryByText("1202")).not.toBeInTheDocument();
-    expect(screen.getByText("Deixadas de fora: continuam recusadas e sem venda.")).toBeInTheDocument();
+    expect(screen.getByText("Quando a safra foi fechada, estas cargas foram deixadas de fora.")).toBeInTheDocument();
     expect(screen.queryByText(/^Falta entrada/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/registre a entrada/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/relance cada ticket/)).not.toBeInTheDocument();
     expect(screen.queryByText("Nenhuma carga ficou sem entrada.")).not.toBeInTheDocument();
   });
 
@@ -267,6 +271,7 @@ describe("HarvestClosingPage", () => {
     await user.click(await screen.findByRole("button", { name: "Mais ações do fechamento" }));
     await user.click(await screen.findByRole("menuitem", { name: "Reabrir safra" }));
     const dialog = await screen.findByRole("dialog", { name: "Reabrir a safra Soja 2025/26?" });
+    expect(within(dialog).getByText(/só o que mais tiver saído além do estoque da companhia pode virar sobra nova\.$/)).toBeInTheDocument();
     const reason = within(dialog).getByLabelText("Motivo da reabertura");
     await waitFor(() => expect(reason).toHaveFocus());
     await user.click(within(dialog).getByRole("button", { name: "Reabrir safra" }));
@@ -342,7 +347,11 @@ describe("HarvestClosingPage", () => {
     renderPage(<HarvestClosingPage id={CLOSING_ID} />, { membership: restrictedTo("finance_report:read") });
     expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mais ações do fechamento" })).not.toBeInTheDocument();
-    expect(await screen.findByText(/Registre-as à mão: um ajuste de estoque/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Cargas pesadas depois do fechamento não entram aqui: elas saem do estoque mesmo sem saldo. Se o estoque da companhia ficar negativo nesta safra, registre a entrada que falta ou um ajuste de estoque, ou peça a um dono para reabrir a safra e fechar de novo. Compra e ticket manual só entram com a safra reaberta.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("warns of the uncovered sales only while the harvest has no closing in force", async () => {

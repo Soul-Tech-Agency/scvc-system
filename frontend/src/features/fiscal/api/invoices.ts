@@ -22,6 +22,8 @@ import {
 } from "@/lib/records/invoices";
 import { ANOTHER_MODULE_WINDOW, useWaitWindow } from "@/lib/wait-window";
 
+import { importKeys } from "../import/import-queries";
+
 export const ATTACH_INVOICE_PATH = "/invoices";
 export const ALREADY_LINKED_MESSAGE = "Esta nota já foi ligada. Atualize para ver.";
 
@@ -149,7 +151,10 @@ function useInvoiceMutation<TVariables>(mutationFn: (variables: TVariables) => P
     onSuccess: (invoice) => {
       queryClient.setQueryData(invoiceKeys.detail(invoice.id), invoice);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: importKeys.all });
+      return queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() });
+    },
   });
 }
 

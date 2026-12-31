@@ -8,7 +8,9 @@ use shared_kernel::value_objects::MovementKind;
 use uuid::Uuid;
 
 use super::Repositories;
-use super::brokerage::{BrokerageInput, BrokeragePatch, Leftover, RateInput, RateValueInput};
+use super::brokerage::{
+    BrokerageInput, BrokeragePatch, Leftover, RateInput, RateValueInput, purchase_delivery,
+};
 use super::contract::update::{UpdateContractRequest, UpdateContractUseCase};
 use super::fixation::register::{RegisterFixationRequest, RegisterFixationUseCase};
 use super::fixation::remove::{RemoveFixationRequest, RemoveFixationUseCase};
@@ -68,7 +70,7 @@ pub struct Scene {
 }
 
 impl Scene {
-    async fn empty(
+    pub async fn empty(
         repositories: Option<Repositories>,
         kind: ContractKind,
         pricing: Pricing,
@@ -201,19 +203,41 @@ impl Scene {
         (owed[0], owed[1])
     }
 
+    fn purchase(&self, at: &str, sacks_count: i64) -> Purchase {
+        Purchase::new(PurchaseDraft {
+            company_id: self.kit.company_id,
+            producer_id: self.kit.producer,
+            product_id: self.kit.soybean.id,
+            quantity: sacks(sacks_count),
+            purchased_on: date_of(moment(at)),
+            purchased_at: None,
+            harvest_id: Some(self.kit.harvest.id),
+        })
+        .unwrap()
+    }
+
+    /// A purchase of 500 sacks undone by a version that removed its bill, so nothing says when.
+    pub async fn undone_by_an_old_version(&self) {
+        let mut purchase = self.purchase(DAYS[1], 500);
+        purchase
+            .price_by_contract(self.contract.id(), PRICE, None)
+            .unwrap();
+        purchase.undo(false, None);
+        let mut commission = Commission::on_delivery(&self.old, &purchase_delivery(&purchase))
+            .unwrap()
+            .unwrap();
+        commission.cancel();
+        self.store(|changes| {
+            changes.purchases.push(Stored::New(purchase));
+            changes.commissions.push(Stored::New(commission));
+        })
+        .await;
+    }
+
     pub async fn launch(&self, ticket: Uuid, at: &str, sacks_count: i64) -> Load {
         let kit = &self.kit;
         if self.contract.kind() == ContractKind::Purchase {
-            let purchase = Purchase::new(PurchaseDraft {
-                company_id: kit.company_id,
-                producer_id: kit.producer,
-                product_id: kit.soybean.id,
-                quantity: sacks(sacks_count),
-                purchased_on: date_of(moment(at)),
-                purchased_at: None,
-                harvest_id: Some(kit.harvest.id),
-            })
-            .unwrap();
+            let purchase = self.purchase(at, sacks_count);
             let id = purchase.id();
             self.store(|changes| changes.purchases.push(Stored::New(purchase)))
                 .await;
@@ -360,7 +384,7 @@ impl Scene {
     }
 
     /// Fixes the price of 500 sacks, and answers the fixation.
-    async fn fix(&self) -> Uuid {
+    pub async fn fix(&self) -> Uuid {
         RegisterFixationUseCase::new(self.repositories.clone(), self.kit.ports.clone())
             .handle(
                 &self.kit.owner(),
@@ -377,6 +401,19 @@ impl Scene {
             .data
             .fixation
             .id()
+    }
+
+    pub async fn unfix(&self, fixation: Uuid) {
+        RemoveFixationUseCase::new(self.repositories.clone(), self.kit.ports.clone())
+            .handle(
+                &self.kit.owner(),
+                RemoveFixationRequest {
+                    id: fixation,
+                    reason: None,
+                },
+            )
+            .await
+            .unwrap();
     }
 }
 
@@ -526,6 +563,70 @@ async fn a_load_undone_before_he_left_comes_back_as_a_late_one() {
     }
 }
 
+#[tokio::test]
+async fn a_purchase_an_old_version_undid_takes_no_late_one() {
+    for (passes, wanted) in [(Some(4_000), 14_000), (None, 0)] {
+        let scene = Scene::new(None, ContractKind::Purchase, PerSack(10), 6_000).await;
+        scene.undone_by_an_old_version().await;
+        scene.replace(PerSack(15), 6_000, passes).await;
+
+        scene.launch(Uuid::now_v7(), DAYS[1], 1_000).await;
+
+        assert_eq!(scene.owed().await, (6_000, wanted));
+    }
+}
+
+/// It enters its contract already with a price, so it has a bill, whose reversal says when it was
+/// undone.
+#[tokio::test]
+async fn a_purchase_of_a_contract_to_be_fixed_is_late_or_comes_back_like_any_other() {
+    for (undone_before, keeps, passes, wanted) in [
+        (true, 3_000, Some(2_000), (3_000, 7_000)),
+        (true, 3_000, None, (3_000, 0)),
+        (false, 6_000, Some(4_000), (6_000, 4_000)),
+        (false, 6_000, None, (6_000, 0)),
+    ] {
+        let (kind, pricing) = (ContractKind::Purchase, Pricing::ToBeFixed);
+        let scene = Scene::empty(None, kind, pricing, PerSack(10)).await;
+        let soybean = scene.kit.soybean.id;
+        scene
+            .kit
+            .board_price(soybean, "2026-03-01T12:00:00Z", PRICE);
+        scene.launch(Uuid::now_v7(), DAYS[0], 500).await;
+        let load = scene.launch(Uuid::now_v7(), DAYS[1], 500).await;
+        scene.pay(1_000).await;
+
+        if undone_before {
+            scene.undo(load).await;
+        }
+        scene.replace(PerSack(15), keeps, passes).await;
+        if !undone_before {
+            scene.undo(load).await;
+            assert_eq!(scene.owed().await.0, 5_000);
+        }
+        scene.launch(Uuid::now_v7(), DAYS[1], 500).await;
+
+        assert_eq!(scene.owed().await, wanted, "{undone_before} {passes:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_load_given_up_without_a_price_earns_nobody_on_a_day_of_the_new_broker() {
+    let scene = Scene::empty(None, ContractKind::Sale, Pricing::ToBeFixed, Percentage(10)).await;
+    scene.launch(Uuid::now_v7(), DAYS[0], 500).await;
+    scene.fix().await;
+    let unpriced = scene.launch(Uuid::now_v7(), DAYS[1], 500).await;
+    scene.pay(2_000).await;
+    scene.replace(PerSack(15), 2_000, None).await;
+
+    scene.undo(unpriced).await;
+    scene
+        .launch(unpriced.ticket, &Utc::now().to_rfc3339(), 500)
+        .await;
+
+    assert_eq!(scene.owed().await, (2_000, 0));
+}
+
 /// The broker left on 01/04 at 22:30 in Brasília, already 02/04 in UTC: 01/04 is of the new one.
 #[tokio::test]
 async fn a_late_load_of_who_left_pays_the_new_broker_by_the_old_rate() {
@@ -588,16 +689,7 @@ async fn a_load_still_without_a_price_follows_the_choice_by_the_old_percentage()
 
         let fixation = scene.fix().await;
         assert_eq!(scene.owed().await, (2_000, priced));
-        RemoveFixationUseCase::new(scene.repositories.clone(), scene.kit.ports.clone())
-            .handle(
-                &scene.kit.owner(),
-                RemoveFixationRequest {
-                    id: fixation,
-                    reason: None,
-                },
-            )
-            .await
-            .unwrap();
+        scene.unfix(fixation).await;
         assert_eq!(scene.owed().await, unpriced);
         scene.fix().await;
 

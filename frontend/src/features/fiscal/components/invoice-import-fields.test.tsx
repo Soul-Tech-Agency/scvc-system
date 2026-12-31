@@ -11,6 +11,8 @@ import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
 import { createTestQueryClient, restrictedTo } from "@/test/render";
 
+import { importKeys } from "../import/import-queries";
+import { aBatch } from "../import/test-fixtures";
 import { noteMarks } from "../lib/note-import-fields";
 import { renderPage } from "../test/helpers";
 import { InvoicePage } from "./invoice-page";
@@ -177,9 +179,8 @@ describe("InvoicePage: link suggestion (11.2)", () => {
   const suggestion = {
     kind: "purchase",
     id: "01960000-0000-7000-8000-0000000000f1",
-    label: "Compra de grão #12",
+    label: "Compra",
     date: "2026-10-10",
-    total: 2196000,
   };
 
   it("links only when the member presses Vincular", async () => {
@@ -193,14 +194,20 @@ describe("InvoicePage: link suggestion (11.2)", () => {
         return response(200).json({ data: received({ source: "xml", signature: "valid", operation: "purchase", operation_id: suggestion.id }) });
       }),
     );
-    renderPage(<InvoicePage id={ID} />);
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(importKeys.batch("b1"), aBatch());
+    renderPage(<InvoicePage id={ID} />, { queryClient });
 
     expect(await screen.findByText("Sugestão de vínculo")).toBeInTheDocument();
+    expect(screen.getByText(/mesmo parceiro e mesmo valor/)).toHaveTextContent(
+      "Compra · 10/10/2026: mesmo parceiro e mesmo valor.",
+    );
     expect(bodies).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Vincular" }));
 
     await waitFor(() => expect(bodies).toEqual([{ operation: "purchase", operation_id: suggestion.id }]));
     expect(success).toHaveBeenCalledWith("Nota vinculada.");
+    await waitFor(() => expect(queryClient.getQueryState(importKeys.batch("b1"))?.isInvalidated).toBe(true));
     await waitFor(() => expect(screen.queryByText("Sugestão de vínculo")).not.toBeInTheDocument());
     await waitFor(() =>
       expect(document.getElementById("invoice-link-value")?.contains(document.activeElement)).toBe(true),

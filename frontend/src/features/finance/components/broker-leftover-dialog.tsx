@@ -129,7 +129,8 @@ export function BrokerLeftoverDialog({
       onConfirm={async (reason) => {
         if (!bill || !open || !asks || (!fixed && !reduces)) return onAnswer("keep");
         if (!reduces) return onAnswer({ keeps: bill.amount, reason: LEFTOVER_TEXTS.pay, passes: null });
-        const { data: now = bill } = await title.refetch();
+        const { data: now = bill, error } = await title.refetch();
+        if (error) throw error;
         if (now.amount !== bill.amount || openOf(now) !== open) {
           throw new ApiError({ status: 409, code: "conflict", message: LEFTOVER_TEXTS.changed });
         }

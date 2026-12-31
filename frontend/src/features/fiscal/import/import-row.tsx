@@ -204,8 +204,7 @@ export function SuggestionLine({ props }: { props: RowViewProps }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <span className="min-w-0 wrap-anywhere">
-        {`Sugestão: ${suggestion.label}, ${formatCalendarDate(suggestion.date)}${suggestion.total != null ? ", " : ""}`}
-        {suggestion.total != null ? <Money value={suggestion.total} /> : null}
+        {`Sugestão: ${suggestion.label}, ${formatCalendarDate(suggestion.date)}`}
       </span>
       {permissions.canLink && handlers.onLink ? (
         <Button

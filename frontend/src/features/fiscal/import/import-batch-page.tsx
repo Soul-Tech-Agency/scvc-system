@@ -19,6 +19,7 @@ import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-compan
 import { errorMessage, isApiError, isHandledByTheShell } from "@/lib/api/api-error";
 import { formatDateTime } from "@/lib/formatters";
 import { notify } from "@/lib/notify";
+import { invoiceKeys } from "@/lib/records/invoices";
 
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import type { ImportBatch, ImportRowData } from "./api-types";
@@ -59,6 +60,8 @@ import { SimpleConfirm } from "./simple-confirm";
 import { MAX_BATCH_FILES, queueFor, splitByCapacity, type QueueSnapshot } from "./upload-queue";
 import { eraseHandoff, peekHandoff, saveHandoff } from "./handoff";
 import { useKeySearch } from "./use-pdf-key-search";
+
+type RowLink = { pending: boolean; label: string | null; operationId: string | null };
 
 const LIST_PATH = "/fiscal/notas";
 const TRAIL = [
@@ -128,7 +131,7 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   const [removeTarget, setRemoveTarget] = useState<ImportRowData | null>(null);
   const [notice, setNotice] = useState<"changed" | "in-progress" | "unknown" | null>(null);
   const [summary, setSummary] = useState<ImportRowData[] | null>(null);
-  const [links, setLinks] = useState<Record<string, { pending: boolean; label: string | null }>>({});
+  const [links, setLinks] = useState<Record<string, RowLink>>({});
   const [openedAt] = useState(() => Date.now());
   const noticeRef = useRef<HTMLDivElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
@@ -136,7 +139,11 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   const rows = useMemo(() => orderRows(batch?.files ?? []), [batch?.files]);
   const confirmed = batch?.status === "confirmed";
   const open = batch?.status === "open";
-  const finalRows = summary ?? (confirmed ? rows : null);
+  const linkedByAnother = (row: ImportRowData) =>
+    Object.entries(links).some(([id, link]) => id !== row.id && link.operationId === row.link_suggestion?.id);
+  const finalRows = (confirmed ? rows : summary)?.map((row) =>
+    linkedByAnother(row) ? { ...row, link_suggestion: null } : row,
+  );
 
   const onPatched = useCallback(
     (row: ImportRowData) => {
@@ -311,17 +318,23 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
   const handleLink = (row: ImportRowData) => {
     const suggestion = row.link_suggestion;
     if (!suggestion || !row.invoice_id) return;
-    setLinks((current) => ({ ...current, [row.id]: { pending: true, label: null } }));
-    linkInvoice(row.invoice_id, suggestion.kind, suggestion.id).then(
-      () => {
-        setLinks((current) => ({ ...current, [row.id]: { pending: false, label: suggestion.label } }));
-        polite.announce(`Vinculada a ${suggestion.label}`);
-      },
-      (error: unknown) => {
-        setLinks((current) => ({ ...current, [row.id]: { pending: false, label: null } }));
-        if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
-      },
-    );
+    const setLink = (link: RowLink) => setLinks((current) => ({ ...current, [row.id]: link }));
+    setLink({ pending: true, label: null, operationId: suggestion.id });
+    linkInvoice(row.invoice_id, suggestion.kind, suggestion.id)
+      .then(
+        () => {
+          setLink({ pending: false, label: suggestion.label, operationId: suggestion.id });
+          polite.announce(`Vinculada a ${suggestion.label}`);
+        },
+        (error: unknown) => {
+          setLink({ pending: false, label: null, operationId: null });
+          if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
+        },
+      )
+      .finally(() => {
+        void queryClient.invalidateQueries({ queryKey: importKeys.batch(batchId) });
+        void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
+      });
   };
 
   const nameOf = (fileId: string) => batch?.files.find((file) => file.id === fileId)?.original_name ?? "";

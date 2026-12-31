@@ -35,7 +35,7 @@ pub struct CommissionLoad {
     /// Whether it was undone or left the contract. One whose commission a "Não cobrar" took back
     /// was not.
     pub undone: bool,
-    /// When, if known: a purchase without a bill leaves no moment.
+    /// When. `None` for a purchase undone by a version that removed its bill instead of reversing it.
     pub undone_at: Option<DateTime<Utc>>,
 }
 
