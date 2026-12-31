@@ -15,9 +15,9 @@ use crate::enterprise::entities::settlement::explained_reversal;
 use crate::enterprise::entities::transaction::Transaction;
 use crate::enterprise::value_objects::transaction_origin::TransactionOrigin;
 
-/// On only once the screen that asks for the reason is live and the integrations were told: a call
-/// without it is then refused.
-pub const REVERSAL_REASON_REQUIRED: bool = false;
+/// Every reversal says why (FIN-16, user, 2026-12-29). Off, a call without the reason reverses all
+/// the same.
+pub const REVERSAL_REASON_REQUIRED: bool = true;
 
 pub struct RemoveTransactionRequest {
     pub id: Uuid,
@@ -146,9 +146,9 @@ impl RemoveTransactionUseCase {
 
 #[cfg(test)]
 impl RemoveTransactionUseCase {
-    /// Lets the tests ask for the reason while a release has it off.
-    pub fn requiring_reason(mut self) -> Self {
-        self.reason_required = true;
+    /// Reverses as the versions before the rule did.
+    pub fn without_reason_required(mut self) -> Self {
+        self.reason_required = false;
         self
     }
 }
@@ -165,6 +165,8 @@ mod tests {
     use crate::enterprise::entities::transaction::TransactionDraft;
     use crate::enterprise::value_objects::cash_direction::CashDirection;
 
+    const REASON: &str = "Lancei a conta de luz duas vezes.";
+
     #[tokio::test]
     async fn removes_a_manual_transaction() {
         let kit = Kit::new();
@@ -172,6 +174,7 @@ mod tests {
         let transaction = kit.manual_transaction(&account, CashDirection::Out, 500, "2026-03-10");
 
         let removed = RemoveTransactionUseCase::new(kit.repositories.clone())
+            .explaining(Some(REASON.to_string()))
             .handle(
                 &kit.member(&["transaction:delete"]),
                 RemoveTransactionRequest {
@@ -207,13 +210,7 @@ mod tests {
             .unwrap()
             .data;
 
-        RemoveTransactionUseCase::new(kit.repositories.clone())
-            .handle(
-                &kit.owner(),
-                RemoveTransactionRequest {
-                    id: transfer.incoming.id(),
-                },
-            )
+        reversed(&kit, transfer.incoming.id(), Some(REASON))
             .await
             .unwrap();
 
@@ -226,18 +223,9 @@ mod tests {
         );
     }
 
-    async fn reversed(
-        kit: &Kit,
-        id: Uuid,
-        reason: Option<&str>,
-        required: bool,
-    ) -> Result<(), UseCaseError> {
-        let mut usecase = RemoveTransactionUseCase::new(kit.repositories.clone())
-            .explaining(reason.map(str::to_string));
-        if required {
-            usecase = usecase.requiring_reason();
-        }
-        usecase
+    async fn reversed(kit: &Kit, id: Uuid, reason: Option<&str>) -> Result<(), UseCaseError> {
+        RemoveTransactionUseCase::new(kit.repositories.clone())
+            .explaining(reason.map(str::to_string))
             .handle(&kit.owner(), RemoveTransactionRequest { id })
             .await
             .map(|_| ())
@@ -255,14 +243,11 @@ mod tests {
 
     #[tokio::test]
     async fn the_reason_stays_with_the_entry_and_in_the_audit() {
-        const REASON: &str = "Lancei a conta de luz duas vezes.";
         let kit = Kit::new();
         let account = kit.account("Caixa", 0);
         let entry = kit.manual_transaction(&account, CashDirection::Out, 500, "2026-03-10");
 
-        reversed(&kit, entry.id(), Some(REASON), true)
-            .await
-            .unwrap();
+        reversed(&kit, entry.id(), Some(REASON)).await.unwrap();
 
         let saved = kit.store.state().transactions[0].clone();
         assert!(saved.is_removed());
@@ -278,20 +263,20 @@ mod tests {
             Some("transaction:read")
         );
         assert!(matches!(
-            reversed(&kit, entry.id(), Some(REASON), true).await,
+            reversed(&kit, entry.id(), Some(REASON)).await,
             Err(UseCaseError::NotFound("transaction"))
         ));
     }
 
     #[tokio::test]
-    async fn a_short_reason_changes_nothing() {
+    async fn no_reason_or_a_short_one_changes_nothing() {
         let kit = Kit::new();
         let account = kit.account("Caixa", 0);
         let entry = kit.manual_transaction(&account, CashDirection::Out, 500, "2026-03-10");
         let commits = kit.store.commits();
 
-        for reason in ["", "engano", "  engano!  "] {
-            let result = reversed(&kit, entry.id(), Some(reason), false).await;
+        for reason in [None, Some(""), Some("engano"), Some("  engano!  ")] {
+            let result = reversed(&kit, entry.id(), reason).await;
             assert!(asks_the_reason(&result), "{result:?}");
         }
 
@@ -300,19 +285,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_reason_is_refused_only_once_it_is_required() {
+    async fn without_the_rule_an_entry_is_reversed_without_a_reason() {
         let kit = Kit::new();
         let account = kit.account("Caixa", 0);
         let entry = kit.manual_transaction(&account, CashDirection::Out, 500, "2026-03-10");
 
-        let refused = reversed(&kit, entry.id(), None, true).await;
-        assert!(asks_the_reason(&refused), "{refused:?}");
-        assert!(!kit.store.state().transactions[0].is_removed());
-
-        reversed(&kit, entry.id(), None, REVERSAL_REASON_REQUIRED)
+        RemoveTransactionUseCase::new(kit.repositories.clone())
+            .without_reason_required()
+            .handle(&kit.owner(), RemoveTransactionRequest { id: entry.id() })
             .await
             .unwrap();
-        assert_eq!(kit.store.state().transactions[0].reversal_reason(), None);
+
+        let saved = kit.store.state().transactions[0].clone();
+        assert!(saved.is_removed());
+        assert_eq!(saved.reversal_reason(), None);
     }
 
     #[tokio::test]
@@ -323,7 +309,7 @@ mod tests {
         kit.store
             .close_period(kit.company_id, account.id(), date("2026-03-01"));
 
-        let result = reversed(&kit, entry.id(), Some("Lancei duas vezes."), false).await;
+        let result = reversed(&kit, entry.id(), Some(REASON)).await;
 
         assert!(
             matches!(result, Err(UseCaseError::PeriodClosed { .. })),
@@ -350,14 +336,7 @@ mod tests {
             .seed(|state| state.transactions.push(transaction.clone()));
 
         assert!(matches!(
-            RemoveTransactionUseCase::new(kit.repositories.clone())
-                .handle(
-                    &kit.owner(),
-                    RemoveTransactionRequest {
-                        id: transaction.id()
-                    }
-                )
-                .await,
+            reversed(&kit, transaction.id(), Some(REASON)).await,
             Err(UseCaseError::Domain(DomainError::Rule {
                 code: "transaction_from_settlement",
                 ..
@@ -386,13 +365,7 @@ mod tests {
         let account = kit.account("Caixa", 0);
         let transaction = kit.manual_transaction(&account, CashDirection::Out, 500, "2026-03-10");
 
-        RemoveTransactionUseCase::new(kit.repositories.clone())
-            .handle(
-                &kit.owner(),
-                RemoveTransactionRequest {
-                    id: transaction.id(),
-                },
-            )
+        reversed(&kit, transaction.id(), Some(REASON))
             .await
             .unwrap();
 
@@ -425,13 +398,7 @@ mod tests {
             .data;
         let registered = kit.store.actions().len();
 
-        RemoveTransactionUseCase::new(kit.repositories.clone())
-            .handle(
-                &kit.owner(),
-                RemoveTransactionRequest {
-                    id: transfer.incoming.id(),
-                },
-            )
+        reversed(&kit, transfer.incoming.id(), Some(REASON))
             .await
             .unwrap();
 
@@ -469,7 +436,6 @@ mod tests {
             &kit,
             transfer.outgoing.id(),
             Some("Transferi para a conta errada."),
-            true,
         )
         .await
         .unwrap();

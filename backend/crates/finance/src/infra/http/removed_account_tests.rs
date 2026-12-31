@@ -200,7 +200,7 @@ async fn march_writes(api: &Api, account: &Value, other: &Value) -> Vec<(Method,
         (
             Method::DELETE,
             format!("/transactions/{}", id(&undone)),
-            Value::Null,
+            reversal().unwrap(),
         ),
         (Method::POST, into, into_body),
         (Method::POST, from, from_body),
@@ -209,7 +209,7 @@ async fn march_writes(api: &Api, account: &Value, other: &Value) -> Vec<(Method,
             outgoing.clone(),
             json!({ "version": 0, "description": "Retirada" }),
         ),
-        (Method::DELETE, outgoing, Value::Null),
+        (Method::DELETE, outgoing, reversal().unwrap()),
         (Method::POST, "/settlements".into(), settle(2_000)),
         (Method::DELETE, settlement, reversal().unwrap()),
     ]
@@ -321,7 +321,7 @@ async fn a_second_removal_and_a_second_restore_keep_the_month_closed(pool: PgPoo
     let undo = (
         Method::DELETE,
         format!("/transactions/{}", id(&entry)),
-        Value::Null,
+        reversal().unwrap(),
     );
     assert_eq!(answer(send(&api, &undo).await), refused);
 }

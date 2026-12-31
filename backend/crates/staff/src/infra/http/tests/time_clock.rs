@@ -691,6 +691,44 @@ async fn a_phone_other_than_the_registers_is_told_in_the_state_and_in_the_audit(
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_account_is_found_with_or_without_the_ninth_digit(pool: PgPool) {
+    let s = setup(&pool).await;
+    for (typed, invited, signed_up) in [
+        ("(14) 6666-1111", "+5514966661111", "+5514966661111"),
+        ("(14) 6666-2222", "+5514966662222", "+551466662222"),
+        ("(14) 96666-3333", "+5514966663333", "+551466663333"),
+    ] {
+        let (_, answer) = s.invite(typed).await;
+        assert_eq!(answer["data"]["phone"], invited);
+        assert_eq!(s.state().await["state"], "invited", "{typed}");
+
+        s.memberships
+            .sign_up(signed_up, s.account, "Maria de Souza Lima");
+
+        assert_eq!(s.state().await["state"], "registered", "{typed}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_invitation_stored_without_the_ninth_digit_is_released(pool: PgPool) {
+    let s = setup(&pool).await;
+    s.invite(PHONE).await;
+    sqlx::query("UPDATE staff.time_clock_invitations SET phone = '+551466665555'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    s.memberships
+        .sign_up(PHONE, s.account, "Maria de Souza Lima");
+
+    let (_, name) = s.show_name().await;
+    let (status, released) = s.release(&name["data"]["reference"]).await;
+
+    assert_eq!(status, StatusCode::OK, "{released}");
+    assert_eq!(released["data"]["state"], "ready");
+    assert_eq!(s.invitations().await, 0);
+}
+
+#[sqlx::test(migrations = false)]
 async fn an_employee_whose_partner_is_gone_is_not_invited(pool: PgPool) {
     let s = setup(&pool).await;
     sqlx::query("UPDATE staff.employees SET partner_id = $2 WHERE id = $1")

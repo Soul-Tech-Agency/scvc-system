@@ -56,8 +56,7 @@ impl ShowAccountNameUseCase {
             .ok_or_else(stale)?;
         let account = self
             .ports
-            .memberships
-            .account_with_phone(invitation.phone().as_str())
+            .account(invitation.phone())
             .await?
             .ok_or_else(stale)?;
 

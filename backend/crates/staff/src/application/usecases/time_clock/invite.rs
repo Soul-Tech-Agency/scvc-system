@@ -4,7 +4,7 @@ use shared_kernel::value_objects::Phone;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{TimeClockAccess, TimeClockPorts, require_manager, stale, too_many};
+use super::{TimeClockAccess, TimeClockPorts, both_writings, require_manager, stale, too_many};
 use crate::application::usecases::subjects;
 use crate::enterprise::entities::time_clock_invitation::TimeClockInvitation;
 use crate::enterprise::value_objects::calendar::date_of;
@@ -40,7 +40,8 @@ impl InviteToTimeClockUseCase {
         if !self.ports.limits.invite(member_id, company_id) {
             return Err(too_many());
         }
-        let phone = Phone::new(&request.phone)?;
+        let [phone, _] = both_writings(&Phone::new(&request.phone)?);
+        let phone = Phone::new(&phone)?;
         let now = self.ports.clock.now();
         let today = date_of(now);
         let employee = self.ports.employee(company_id, request.employee_id).await?;

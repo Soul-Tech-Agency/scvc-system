@@ -312,7 +312,7 @@ test("keeps a member's typed ticket out of the stock until the owner approves it
   const world = await newWorld(page, "membro");
   const soy = await grain(world);
   const producer = await newPartner(world, "Produtor E2E", "producer");
-  const clerk = await newMember(browser, world, ["ticket:read", "ticket:create", "ticket:update"]);
+  const clerk = await newMember(browser, world, ["ticket:read", "manual_ticket:create", "ticket:update"]);
   const asClerk: World = { ...world, request: clerk.page.context().request };
   const typed = (gross_weight_kg: number, tractor_plate: string) =>
     api<{ id: string }>(asClerk, "post", "/manual-tickets", {

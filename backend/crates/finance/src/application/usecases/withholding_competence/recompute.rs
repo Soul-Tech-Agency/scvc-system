@@ -165,7 +165,7 @@ pub fn run_action(actor: &Actor, request: &ApplyRequest, plan: &Plan) -> ActionP
     }))
     .read_permission("purchase:read");
     if request.note.is_some() {
-        action = action.personal_fields(["/after/note"]);
+        action = action.personal_fields(["/note"]);
     }
     action
 }
@@ -302,7 +302,7 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::competence_mover::FakeCompetenceMover;
-    use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date};
 
     fn request(mode: &str) -> RecomputeCompetenceRequest {
         RecomputeCompetenceRequest {
@@ -572,7 +572,7 @@ mod tests {
             "finance.purchase_withholding.recompute_competence"
         );
         assert_eq!(action.entity, "company");
-        assert_eq!(action.personal_fields, ["/after/note"]);
+        assert_typed_text_is_personal(&action, &["Conferido"]);
         assert_eq!(action.read_permission.as_deref(), Some("purchase:read"));
         let after = action.after.unwrap();
         assert_eq!(after["note"], "Conferido");

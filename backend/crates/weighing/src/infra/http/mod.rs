@@ -4631,6 +4631,15 @@ mod tests {
         assert_eq!(status, StatusCode::FORBIDDEN);
         let (status, _) = api
             .call(
+                As::Member(&["ticket:create", "ticket:read"]),
+                Method::PUT,
+                &path,
+                Some(presence(false, 5)),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = api
+            .call(
                 As::Key(&["ticket:create"]),
                 Method::POST,
                 &path,

@@ -255,6 +255,7 @@ impl SetSaleAllocationsUseCase {
                     "reversals": reversals_json(&changes),
                 }))
                 .personal_fields(personal)
+                .read_permission("sale:read")
                 .subject_ids(subjects),
         );
         write_books(&books, &mut changes);
@@ -753,6 +754,7 @@ mod tests {
         let action = actions.last().unwrap();
         assert_eq!(action.action, "finance.sale.allocations.correct");
         assert_eq!(action.personal_fields, ["/correction/note"]);
+        assert_eq!(action.read_permission.as_deref(), Some("sale:read"));
         assert_eq!(
             action.after.as_ref().unwrap()["correction"]["note"],
             "Contrato trocado na digitação"

@@ -145,6 +145,7 @@ impl RemoveFixationUseCase {
                 }))
                 .after(after)
                 .personal_fields(["/reason"])
+                .read_permission("fixation:read")
                 .subject_ids(
                     contract
                         .as_ref()
@@ -476,6 +477,7 @@ mod tests {
             Some(serde_json::json!({ "reason": "Preço digitado errado." }))
         );
         assert_eq!(removal.personal_fields, ["/reason"]);
+        assert_eq!(removal.read_permission.as_deref(), Some("fixation:read"));
     }
 
     #[tokio::test]

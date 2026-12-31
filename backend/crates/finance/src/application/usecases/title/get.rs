@@ -13,7 +13,7 @@ use crate::application::usecases::document::summary::{
     SettlementBlock, TitleDocumentsSummary, settlement_blocks, title_summaries,
 };
 use crate::application::usecases::encontro::{self, TitleEncontro};
-use crate::application::usecases::paid_by_other::is_payroll;
+use crate::application::usecases::paid_by_other::may_be_payroll;
 use crate::application::usecases::partner_credit::{
     CUSTOMER_CREDIT_ACTIVE, NamedPartnerCredit, allow_moves, credits_of_title, require_keeper,
 };
@@ -212,11 +212,12 @@ impl GetTitleUseCase {
             None
         };
 
-        let author = if sees_payroll(actor) || !self.may_be_payroll(actor, &title).await? {
-            Some(self.author(actor.company_id(), title.id()).await?)
-        } else {
-            None
-        };
+        let author =
+            if sees_payroll(actor) || !may_be_payroll(&self.repositories, actor, &title).await? {
+                Some(self.author(actor.company_id(), title.id()).await?)
+            } else {
+                None
+            };
 
         let can_not_charge = crate::application::usecases::not_charged::can_not_charge(
             &self.repositories,
@@ -253,36 +254,9 @@ impl GetTitleUseCase {
             customer_credits,
             payment_loads,
             reversed_payments,
-            reads_reasons: reads_reasons(actor),
+            reads_reasons: reads_reasons(actor) && author.is_some(),
             shareholder_mark,
             author,
-        })
-    }
-
-    /// A bill between companies, or its refund, is as payroll as the payment it came from; one
-    /// that may be of payroll counts as such.
-    async fn may_be_payroll(&self, actor: &Actor, title: &Title) -> Result<bool, UseCaseError> {
-        if is_payroll(&self.repositories, actor, title).await? {
-            return Ok(true);
-        }
-        let company_id = actor.company_id();
-        Ok(match title.origin() {
-            TitleOrigin::IntercompanyPayable(id) | TitleOrigin::IntercompanyReceivable(id) => {
-                self.repositories
-                    .sharing
-                    .intercompany_payment(company_id, id)
-                    .await?
-                    .and_then(|payment| payment.payroll())
-                    != Some(false)
-            }
-            TitleOrigin::IntercompanyRefundPayable(id)
-            | TitleOrigin::IntercompanyRefundReceivable(id) => self
-                .repositories
-                .sharing
-                .intercompany_refund(company_id, id)
-                .await?
-                .is_none_or(|refund| refund.payroll),
-            _ => false,
         })
     }
 
@@ -357,6 +331,13 @@ mod tests {
     use super::*;
     use crate::application::ports::partner_directory::PartnerPix;
     use crate::application::usecases::fixtures::{Kit, date};
+    use crate::application::usecases::settlement::register::{
+        RegisterSettlementRequest, RegisterSettlementUseCase,
+    };
+    use crate::application::usecases::settlement::remove::{
+        RemoveSettlementRequest, RemoveSettlementUseCase,
+    };
+    use crate::enterprise::entities::account::Account;
     use crate::enterprise::entities::intercompany_payment::{
         ExpenseSide, IntercompanyPayment, IntercompanyPaymentData, PaymentSnapshots,
     };
@@ -572,47 +553,30 @@ mod tests {
         assert_eq!(response.partner_payment_account, Some(pix()));
     }
 
-    #[tokio::test]
-    async fn a_reversed_payment_stays_on_the_bill_with_what_was_stated() {
-        use crate::application::usecases::settlement::register::{
-            RegisterSettlementRequest, RegisterSettlementUseCase,
-        };
-        use crate::application::usecases::settlement::remove::{
-            RemoveSettlementRequest, RemoveSettlementUseCase,
-        };
+    async fn pay(kit: &Kit, bill: &Title, account: &Account, amount: i64) -> Settlement {
+        RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
+            .handle(
+                &kit.owner(),
+                RegisterSettlementRequest {
+                    card_id: None,
+                    installments: None,
+                    retry: None,
+                    title_id: bill.id(),
+                    version: None,
+                    installment_number: 1,
+                    account_id: account.id(),
+                    amount,
+                    interest: 0,
+                    discount: 0,
+                    settled_on: date("2026-04-10"),
+                },
+            )
+            .await
+            .unwrap()
+            .data
+    }
 
-        let kit = Kit::new();
-        let account = kit.account("Caixa", 0);
-        let bill = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
-        let pay = async |amount: i64| {
-            RegisterSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
-                .handle(
-                    &kit.owner(),
-                    RegisterSettlementRequest {
-                        card_id: None,
-                        installments: None,
-                        retry: None,
-                        title_id: bill.id(),
-                        version: None,
-                        installment_number: 1,
-                        account_id: account.id(),
-                        amount,
-                        interest: 0,
-                        discount: 0,
-                        settled_on: date("2026-04-10"),
-                    },
-                )
-                .await
-                .unwrap()
-                .data
-        };
-        let paid = pay(400).await;
-        assert!(
-            get_as(&kit, &kit.owner(), &bill)
-                .await
-                .reversed_payments
-                .is_empty()
-        );
+    async fn undo(kit: &Kit, paid: &Settlement) {
         RemoveSettlementUseCase::new(kit.repositories.clone(), kit.ports.clone())
             .stating_no_money_moved(true)
             .handle(
@@ -624,7 +588,22 @@ mod tests {
             )
             .await
             .unwrap();
-        pay(300).await;
+    }
+
+    #[tokio::test]
+    async fn a_reversed_payment_stays_on_the_bill_with_what_was_stated() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let bill = kit.manual_title(TitleKind::Payable, "2026-04-10", 1_000);
+        let paid = pay(&kit, &bill, &account, 400).await;
+        assert!(
+            get_as(&kit, &kit.owner(), &bill)
+                .await
+                .reversed_payments
+                .is_empty()
+        );
+        undo(&kit, &paid).await;
+        pay(&kit, &bill, &account, 300).await;
 
         let shown = get_as(&kit, &kit.owner(), &bill).await;
 
@@ -666,56 +645,83 @@ mod tests {
         }
     }
 
+    /// Owed between companies since a payment that is, may be or isn't of payroll.
+    fn between_companies(kit: &Kit, payroll: Option<bool>) -> Title {
+        let payment_id = Uuid::now_v7();
+        let title = seeded(
+            kit,
+            TitleKind::Payable,
+            TitleOrigin::IntercompanyPayable(payment_id),
+            1_000,
+        );
+        let payment = IntercompanyPayment::new(IntercompanyPaymentData {
+            id: payment_id,
+            link_id: None,
+            expense: Some(ExpenseSide {
+                company_id: kit.company_id,
+                settlement_id: Uuid::now_v7(),
+                payable_title_id: title.id(),
+            }),
+            account: None,
+            snapshots: PaymentSnapshots {
+                expense_company_name: "Cerealista".to_string(),
+                account_company_name: "Fazenda".to_string(),
+                account_name: "Conta".to_string(),
+                description: "Acerto".to_string(),
+            },
+            net_amount: 1_000,
+            settled_on: date("2026-04-10"),
+            payroll,
+            created_by: Uuid::now_v7(),
+            created_at: chrono::Utc::now(),
+            reversal: None,
+        });
+        kit.store
+            .seed(|state| state.intercompany_payments.push(payment.clone()));
+        title
+    }
+
     #[tokio::test]
     async fn hides_the_author_of_a_bill_between_companies_of_a_payroll_payment() {
         let kit = Kit::new();
         let clerk = kit.member(&["title:read"]);
         for (payroll, hidden) in [(Some(true), true), (None, true), (Some(false), false)] {
-            let payment_id = Uuid::now_v7();
-            let title = Title::new(TitleDraft {
-                company_id: kit.company_id,
-                kind: TitleKind::Payable,
-                partner_id: None,
-                description: "Acerto",
-                category_id: kit.expense().id(),
-                origin: TitleOrigin::IntercompanyPayable(payment_id),
-                installments: vec![InstallmentDraft {
-                    due_on: date("2026-04-10"),
-                    amount: 1_000,
-                }],
-            })
-            .unwrap();
-            let payment = IntercompanyPayment::new(IntercompanyPaymentData {
-                id: payment_id,
-                link_id: None,
-                expense: Some(ExpenseSide {
-                    company_id: kit.company_id,
-                    settlement_id: Uuid::now_v7(),
-                    payable_title_id: title.id(),
-                }),
-                account: None,
-                snapshots: PaymentSnapshots {
-                    expense_company_name: "Cerealista".to_string(),
-                    account_company_name: "Fazenda".to_string(),
-                    account_name: "Conta".to_string(),
-                    description: "Acerto".to_string(),
-                },
-                net_amount: 1_000,
-                settled_on: date("2026-04-10"),
-                payroll,
-                created_by: Uuid::now_v7(),
-                created_at: chrono::Utc::now(),
-                reversal: None,
-            });
-            kit.store.seed(|state| {
-                state.titles.push(title.clone());
-                state.intercompany_payments.push(payment.clone());
-            });
+            let title = between_companies(&kit, payroll);
 
             let author = get_as(&kit, &clerk, &title).await.author;
 
             assert_eq!(author.is_none(), hidden, "{payroll:?}");
             assert!(get_as(&kit, &kit.owner(), &title).await.author.is_some());
+        }
+    }
+
+    #[tokio::test]
+    async fn why_a_payroll_payment_was_reversed_is_shown_only_to_who_reads_the_payroll() {
+        let kit = Kit::new();
+        let account = kit.account("Caixa", 0);
+        let clerk = kit.member(&["title:read", "change_record:read"]);
+        let salary = TitleOrigin::EmployeePayment(Uuid::now_v7());
+        for (bill, readers) in [
+            (title(&kit), "title:read"),
+            (
+                seeded(&kit, TitleKind::Payable, salary, 1_000),
+                "payroll:read",
+            ),
+            (between_companies(&kit, Some(false)), "title:read"),
+            (between_companies(&kit, Some(true)), "payroll:read"),
+            (between_companies(&kit, None), "payroll:read"),
+        ] {
+            let paid = pay(&kit, &bill, &account, 400).await;
+            undo(&kit, &paid).await;
+
+            let page = get_as(&kit, &clerk, &bill).await;
+
+            assert_eq!(page.reversed_payments.len(), 1);
+            assert_eq!(page.reads_reasons, readers == "title:read", "{bill:?}");
+            assert!(get_as(&kit, &kit.owner(), &bill).await.reads_reasons);
+            let record = kit.store.actions().pop().unwrap();
+            assert_eq!(record.action, "finance.settlement.remove");
+            assert_eq!(record.read_permission.as_deref(), Some(readers));
         }
     }
 

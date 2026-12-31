@@ -627,6 +627,23 @@ describe("EmployeePage, Salário lançado", () => {
     expect(screen.queryByRole("button", { name: /Alterar o valor/ })).not.toBeInTheDocument();
   });
 
+  it("says what is left of a month paid in part, and only of that one", async () => {
+    serveEmployee(anEmployee({ salary: 300000 }));
+    serveSalaryLaunches([
+      aLaunch({ id: "partial", amount: 300000, title_status: "partial", open_amount: 200000 }),
+      aLaunch({ id: "open", due_month: "2026-11", reference_month: "2026-10", amount: 300000, open_amount: 300000 }),
+      aLaunch({ id: "paid", due_month: "2026-09", reference_month: "2026-08", title_status: "settled", open_amount: 0 }),
+    ]);
+    renderPage(<EmployeePage id={anEmployee().id} />);
+
+    const table = await screen.findByRole("table", { name: /^Salário lançado/ });
+    const left = within(table).getAllByText(/^Falta/);
+    expect(left).toHaveLength(1);
+    expect(left[0]).toHaveTextContent("Falta R$ 2.000,00");
+    expect(left[0].closest("tr")).toHaveTextContent(/R\$ 3\.000,00.*Paga parcialmente/);
+    expect(within(screen.getByRole("list", { name: /^Salário lançado/ })).getAllByText(/^Falta/)).toHaveLength(1);
+  });
+
   it("stops launching from a month on, listing what leaves Contas a pagar", async () => {
     serveEmployee(anEmployee({ salary: 250000 }));
     serveSalaryLaunches([

@@ -541,7 +541,7 @@ async fn accounts_transactions_and_transfers_keep_the_balance(pool: PgPool) {
                 "/transactions/{}",
                 transfer["incoming"]["id"].as_str().unwrap()
             ),
-            None,
+            reversal(),
         )
         .await;
     let after = api.ok(Method::GET, "/accounts", None).await;
@@ -572,26 +572,29 @@ async fn a_reversed_entry_stays_in_the_statement_with_its_reason_and_counts_as_z
     spend(400).await;
     let uri = |entry: &Value| format!("/transactions/{}", id(entry));
 
-    for (reason, refused) in [
-        (
-            json!({ "reason": "engano" }),
-            StatusCode::UNPROCESSABLE_ENTITY,
-        ),
-        (
-            json!({ "motivo": "Lancei duas vezes." }),
-            StatusCode::BAD_REQUEST,
-        ),
+    for body in [
+        None,
+        Some(json!({})),
+        Some(json!({ "reason": null })),
+        Some(json!({ "reason": "engano" })),
     ] {
-        let (status, body) = api.owner(Method::DELETE, &uri(&first), Some(reason)).await;
-        assert_eq!(status, refused, "{body}");
+        let (status, answer) = api.owner(Method::DELETE, &uri(&first), body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["error"]["code"], "invalid");
+        assert_eq!(answer["error"]["field"], "reason");
     }
+    let misspelled = Some(json!({ "motivo": "Lancei duas vezes." }));
+    let (status, answer) = api.owner(Method::DELETE, &uri(&first), misspelled).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    let untouched = api.ok(Method::GET, "/transactions", None).await;
+    assert_eq!(untouched["meta"]["total"], 3);
     api.ok(
         Method::DELETE,
         &uri(&first),
         Some(json!({ "reason": "Lancei duas vezes." })),
     )
     .await;
-    api.ok(Method::DELETE, &uri(&second), None).await;
+    api.ok(Method::DELETE, &uri(&second), reversal()).await;
 
     let live = api.ok(Method::GET, "/transactions", None).await;
     assert_eq!(live["meta"]["total"], 1);
@@ -614,7 +617,7 @@ async fn a_reversed_entry_stays_in_the_statement_with_its_reason_and_counts_as_z
         rows,
         [
             (400, 600, false, None),
-            (200, 1_000, true, None),
+            (200, 1_000, true, Some("Lançada em duplicidade.")),
             (100, 1_000, true, Some("Lancei duas vezes.")),
         ]
     );
@@ -4085,7 +4088,7 @@ async fn a_record_of_another_company_is_not_found_on_every_route_and_stays_untou
                 json!({ "to_account_id": other_account["id"], "amount": 1, "occurred_on": "2026-03-10", "description": "x" }),
             ),
         ),
-        (Method::DELETE, a("transactions", &transaction), None),
+        (Method::DELETE, a("transactions", &transaction), reversal()),
         (
             Method::PATCH,
             a("transactions", &transaction),
@@ -5895,7 +5898,7 @@ async fn every_typed_text_of_the_audit_trail_is_marked_and_each_record_about_a_p
     api.ok(
         Method::DELETE,
         &format!("/transactions/{}", id(&light)),
-        None,
+        reversal(),
     )
     .await;
     let transfer = api
@@ -5907,7 +5910,7 @@ async fn every_typed_text_of_the_audit_trail_is_marked_and_each_record_about_a_p
     api.ok(
         Method::DELETE,
         &format!("/transactions/{}", id(&transfer["outgoing"])),
-        None,
+        reversal(),
     )
     .await;
     let title = api

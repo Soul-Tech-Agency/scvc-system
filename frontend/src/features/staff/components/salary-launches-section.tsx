@@ -72,11 +72,12 @@ function Situation({ launch, today, partnerId }: { launch: SalaryLaunch; today: 
   );
 }
 
-function AmountCell({ launch, align = "end" }: { launch: SalaryLaunch; align?: "start" | "end" }) {
+function AmountCell({ launch, today, align = "end" }: { launch: SalaryLaunch; today: string; align?: "start" | "end" }) {
   const pending = pendingAmountOf(launch);
+  const left = situationOf(launch, today).kind === "partial" ? (launch.open_amount ?? null) : null;
   const days = workedDaysText(launch);
   const edited = editedText(launch);
-  if (pending === null && days === null && edited === null) return <Money value={launch.amount} />;
+  if (pending === null && left === null && days === null && edited === null) return <Money value={launch.amount} />;
   return (
     <span className={align === "end" ? "flex flex-col items-end gap-0.5" : "flex flex-col items-start gap-0.5"}>
       {pending === null ? (
@@ -91,6 +92,12 @@ function AmountCell({ launch, align = "end" }: { launch: SalaryLaunch; align?: "
             {pendingAmountText(pending)}
           </span>
         </>
+      )}
+      {left === null ? null : (
+        <span className="text-sm text-muted-foreground">
+          {"Falta "}
+          <Money value={left} />
+        </span>
       )}
       {days ? <span className="text-sm text-muted-foreground">{`Proporcional: ${days}`}</span> : null}
       {edited ? <span className="text-sm text-muted-foreground">{edited}</span> : null}
@@ -278,7 +285,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
                       <DateTime value={dueOf(launch)} format="date" />
                     </TableCell>
                     <TableCell className="text-right">
-                      <AmountCell launch={launch} />
+                      <AmountCell launch={launch} today={today} />
                     </TableCell>
                     <TableCell>
                       <Situation launch={launch} today={today} partnerId={employee.partner_id} />
@@ -308,7 +315,7 @@ export function SalaryLaunchesSection({ employee, canEdit }: { employee: Employe
                   <Situation launch={launch} today={today} partnerId={employee.partner_id} />
                 </div>
                 <span className="text-sm text-muted-foreground">{`Vence em ${formatCalendarDate(dueOf(launch))}`}</span>
-                <AmountCell launch={launch} align="start" />
+                <AmountCell launch={launch} today={today} align="start" />
                 {launch.cancel_reason === "replaced_by_manual" ? (
                   canSeePayments ? (
                     <MonthPaymentsLink partnerId={employee.partner_id} launch={launch} phone />

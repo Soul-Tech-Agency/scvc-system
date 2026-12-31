@@ -51,7 +51,7 @@ impl RegisterIntegrationKeyUseCase {
             created_by,
             &secret,
         )?;
-        require_held(actor, &key)?;
+        require_held(actor, None, &key)?;
 
         if self
             .integration_key_repository
@@ -155,14 +155,58 @@ mod tests {
     async fn a_restricted_member_with_the_permission_registers_keys_with_permissions_they_hold() {
         let company_id = Uuid::now_v7();
         let repository = Arc::new(FakeIntegrationKeyRepository::default());
-        let actor = restricted(company_id, &["integration_key:create", "ticket:create"]);
+        let actor = restricted(company_id, &["integration_key:create", "ticket:read"]);
 
         assert!(
             usecase(&repository)
-                .handle(&actor, request("Balança", &["ticket:create"]))
+                .handle(&actor, request("ERP", &["ticket:read"]))
                 .await
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn only_who_approves_a_manual_ticket_creates_a_key_that_sends_tickets() {
+        let company_id = Uuid::now_v7();
+        let repository = Arc::new(FakeIntegrationKeyRepository::default());
+        let clerk = restricted(company_id, &["integration_key:create", "ticket:create"]);
+
+        match usecase(&repository)
+            .handle(&clerk, request("Balança", &["ticket:create"]))
+            .await
+        {
+            Err(UseCaseError::ForbiddenBecause {
+                permission,
+                message,
+            }) => {
+                assert_eq!(permission, "manual_ticket:manage");
+                assert_eq!(
+                    message,
+                    "Um ticket enviado por uma chave entra no estoque sem aprovação. Por isso, só um dono ou quem aprova ticket manual pode dar a uma chave a permissão \"Criar\" em Tickets."
+                );
+            }
+            other => panic!("expected a refusal, got {:?}", other.err()),
+        }
+        assert!(repository.all().is_empty());
+        assert!(repository.actions().is_empty());
+
+        let approver = restricted(
+            company_id,
+            &[
+                "integration_key:create",
+                "manual_ticket:manage",
+                "ticket:create",
+            ],
+        );
+        for (name, actor) in [("Balança 1", approver), ("Balança 2", owner(company_id))] {
+            assert!(
+                usecase(&repository)
+                    .handle(&actor, request(name, &["ticket:create"]))
+                    .await
+                    .is_ok(),
+                "{name}"
+            );
+        }
     }
 
     #[tokio::test]

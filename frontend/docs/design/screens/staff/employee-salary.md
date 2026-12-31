@@ -133,7 +133,7 @@ A new section **"Salário lançado"** on `/funcionarios/{id}`, after "Trabalho" 
 |---|---|---|
 | Em aberto | neutral `outline` | open, due today or later |
 | Vencida | `destructive` | open and due before today (AC-20: also a current month past at registration) |
-| Paga parcialmente | `warning` | partial settlement |
+| Paga parcialmente | `warning` | partial settlement; under the amount, "Falta R$ 2.000,00", what is still open (salary-advance-carry AC-16) |
 | Paga | `success` | settled |
 | Cancelada | `secondary` + line "Cancelada: funcionário desligado" | a future month canceled at termination **[Q-E2 default]** |
 

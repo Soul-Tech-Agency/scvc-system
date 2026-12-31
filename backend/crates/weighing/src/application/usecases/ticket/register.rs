@@ -8,7 +8,6 @@ use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::awaiting_alert::{Clock, alert_request, system_clock};
-use super::decide_manual::APPROVE_MANUAL_PERMISSION;
 use super::{
     TicketAliasMap, TicketLabels, TicketSources, personal_fields, review_notice,
     scale_change_action, scale_change_json, stock_requested, ticket_json,
@@ -16,7 +15,7 @@ use super::{
 use crate::application::repositories::traits::ticket_repository::{
     Admission, ScaleEvent, TicketAliases, TicketRepository,
 };
-use crate::application::usecases::{conflict, unique};
+use crate::application::usecases::{conflict, require_scale_sender, unique};
 use crate::enterprise::entities::discount_alias::DiscountAlias;
 use crate::enterprise::entities::participant_alias::ParticipantAlias;
 use crate::enterprise::entities::product_alias::ProductAlias;
@@ -652,17 +651,12 @@ impl RegisterTicketUseCase {
         self
     }
 
-    /// A ticket sent as the scale's enters the stock with no approval, so a person who sends one
-    /// must be able to approve.
     pub async fn handle(
         &self,
         actor: &Actor,
         request: RegisterTicketRequest,
     ) -> Result<RegisterTicketResponse, UseCaseError> {
-        actor.require("ticket:create")?;
-        if actor.user_id().is_some() {
-            actor.require(APPROVE_MANUAL_PERMISSION)?;
-        }
+        require_scale_sender(actor)?;
 
         let catch_up_id = request.catch_up_id.clone();
         let now = (self.clock)();
@@ -1018,6 +1012,7 @@ mod tests {
     use crate::application::usecases::fixtures::{
         World, decimal, integration, member, moment, owner,
     };
+    use crate::application::usecases::ticket::decide_manual::APPROVE_MANUAL_PERMISSION;
     use crate::application::usecases::ticket::decide_scale_change::{
         DecideScaleChangeRequest, DecideScaleChangeUseCase, ScaleChangeDecision,
     };

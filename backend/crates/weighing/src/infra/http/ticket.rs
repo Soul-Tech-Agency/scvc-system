@@ -2844,7 +2844,7 @@ pub struct PresenceBody {
         (status = 204, description = "Accepted, including a repeat and a report that changed nothing. A `present: false` opens a deletion episode (at most one not returned per ticket): to review (`in_review`) with its reasons (`auto_off`, `backlog`); a `present: true` closes it (`returned`), except when the system had reversed the ticket before the automatic reversal ended: it stays in review for a person, still out of the stock. Nothing else of the ticket changes"),
         (status = 400, description = "Malformed request or path (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `ticket:create` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `ticket:create`, or, for a person, `manual_ticket:manage` too, because the report decides what enters the stock (`forbidden`)", body = ErrorBody),
         (status = 404, description = "The scale does not exist, belongs to another company, or was removed: one identical answer for the three (`not_found`); or no ticket with that `external_id` in the scale (`scale_ticket_not_found`)", body = ErrorBody),
         (status = 409, description = "The ticket was removed in the system (`ticket_conflict`), or a write at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "`external_id` in the path, `present`, `observed_at` (no offset, year 0001 or 9999, or before the ticket's arrival minus 5 minutes) or `removed_at_scale_at` invalid (`invalid`, with `field`); or `observed_at` more than 5 minutes ahead of the server (`clock_skew`)", body = ErrorBody),

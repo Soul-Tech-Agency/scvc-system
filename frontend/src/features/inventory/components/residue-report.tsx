@@ -23,7 +23,7 @@ const TEXTS = {
   heading: "Movimento do resíduo",
   ownStock: "Só o estoque da companhia.",
   forbidden: "Você não tem permissão para ver o relatório.",
-  nothingYet: "Nenhum resíduo registrado ainda. Quando o resíduo da limpeza for lançado no estoque, aparece aqui.",
+  nothingYet: "Nenhum movimento de resíduo neste período. Escolha outro período. O resíduo da limpeza aparece aqui quando for lançado no estoque.",
   chooseProduct: "Escolha acima o produto que recebe o resíduo.",
   neverProduced: "Nenhum resíduo da limpeza foi lançado ainda.",
   nothingMoved: "Nenhum movimento de resíduo neste período. Escolha outro período.",

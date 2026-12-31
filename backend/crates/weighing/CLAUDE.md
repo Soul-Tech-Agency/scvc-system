@@ -81,7 +81,7 @@ manual_ticket:create  manual_ticket:manage
 linked_ticket:manage
 ```
 
-`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Aceitar", "Manter como está", undoing a redo pair; users only). The import (`POST /tickets`) and the presence report use `ticket:create`; a person who isn't an owner also needs `manual_ticket:manage` for the import. `manual_ticket:create` and `manual_ticket:manage` (approving; owner-granted, people only): see `docs/manual-tickets.md`. `linked_ticket:manage` (undoing a linked ticket, on top of `ticket:update`; owner-granted, people only) can be given; nothing checks it yet.
+`ticket:update` covers `update` (correcting a ticket), `repost`, `revert`, and the decisions on a ticket deleted or changed at the scale (reason, "Aceitar", "Manter como está", undoing a redo pair; users only). What the scale's program sends (`POST /tickets`, the presence report, the tickets in progress) uses `ticket:create`; a person who isn't an owner also needs `manual_ticket:manage`. `manual_ticket:create` and `manual_ticket:manage` (approving; owner-granted, people only): see `docs/manual-tickets.md`. `linked_ticket:manage` (undoing a linked ticket, on top of `ticket:update`; owner-granted, people only) can be given; nothing checks it yet.
 
 ## Routes
 

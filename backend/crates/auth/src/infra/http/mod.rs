@@ -1293,6 +1293,53 @@ mod tests {
     }
 
     #[sqlx::test(migrations = false)]
+    async fn who_does_not_approve_reads_why_a_key_that_sends_tickets_is_refused(pool: PgPool) {
+        migrate(&pool).await;
+        let app = app(&pool, vec![]);
+        let (user_id, company_id) = (Uuid::now_v7(), Uuid::now_v7());
+        let body = || Some(json!({ "name": "Balança", "permissions": ["ticket:create"] }));
+
+        let refused = send(
+            &app,
+            As::Member(
+                user_id,
+                company_id,
+                &["integration_key:create", "ticket:create"],
+            ),
+            Method::POST,
+            "/integration-keys",
+            body(),
+        )
+        .await;
+        let created = send(
+            &app,
+            As::Member(
+                user_id,
+                company_id,
+                &[
+                    "integration_key:create",
+                    "manual_ticket:manage",
+                    "ticket:create",
+                ],
+            ),
+            Method::POST,
+            "/integration-keys",
+            body(),
+        )
+        .await;
+
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            refused.body,
+            json!({ "error": {
+                "code": "forbidden",
+                "message": "Um ticket enviado por uma chave entra no estoque sem aprovação. Por isso, só um dono ou quem aprova ticket manual pode dar a uma chave a permissão \"Criar\" em Tickets."
+            } })
+        );
+        assert_eq!(created.status, StatusCode::CREATED);
+    }
+
+    #[sqlx::test(migrations = false)]
     async fn an_integration_cannot_use_the_session_routes(pool: PgPool) {
         migrate(&pool).await;
         let app = app(&pool, vec![]);

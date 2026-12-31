@@ -28,6 +28,7 @@ Rules for a key's permissions:
 - A key can never carry a permission starting with a prefix of `KEY_FORBIDDEN_PERMISSION_PREFIXES` (ADR 0033 D8.1, #85 B11; ADR 0049 D5): `invalid` on `permissions`, with the prefix's own text: "Chaves de integração não acessam câmeras nem gravações." for `camera:` and `camera_recording:` (decided by the user 2026-11-27, Phase 0 review, P-118), "Chaves de integração não criam ticket manual." for `manual_ticket:` (Security L-4), "Chaves de integração não desfazem ticket ligado a nota, contrato ou conta." for `linked_ticket:`, "Chaves de integração não enviam nem conciliam extratos." (proposed text, for the PO to confirm) for `bank_statement:` (ADR 0045 R2.9 F9), and "Chaves de integração não acessam modelos nem documentos para impressão." for `printable_form:` and `printable_form_template:` (ADR 0035 A2.9: no key builds, issues or reads a printable document, and none of its routes serves a key). Checked on `register` and on an `update` of the permissions, before the owner-granted rule above, so `manual_ticket:create`, `bank_statement:create` and `bank_statement:reconcile` (also owner-granted) answer their own text; a stored key is read back unchanged.
 - `price:negotiate` (#97) is an ordinary permission for a key: allowed, and never on a key it was not given to.
 - A `Restricted` member can only create or update a key whose permissions are all among their own. The owner has no such limit.
+- Only who approves a manual ticket (an owner, or `manual_ticket:manage`) gives a key `ticket:create`, on `register` or by adding it on `update`: a ticket sent by a key counts as the scale's and enters the stock with no approval (Approval in `backend/crates/weighing/docs/manual-tickets.md`), so a key would otherwise be a way around it. The member needs that permission besides `ticket:create` itself. A key that already has `ticket:create` keeps sending, whoever created it, and who can't approve can still rename it, narrow it, change its other permissions (within the rule above) and revoke it.
 - Owner-only operations can't be given to a key, because they aren't permissions.
 
 ## This module's permissions
@@ -70,7 +71,7 @@ The codes this module answers besides the kernel's (see Errors in `backend/docs/
 | `integration_key_name_in_use` | 409 | Já existe uma chave de integração com este nome nesta companhia. | integration key `register` or `update` with the name of another key of the company, not revoked |
 
 - The 409 answers carry no `field`. Two requests at the same time can still get the kernel's generic 409 `conflict` from the database's unique index.
-- A `Restricted` member breaking the rules for a key's permissions gets 403 `forbidden`.
+- A `Restricted` member breaking the rules for a key's permissions gets 403 `forbidden`. For `ticket:create` given by who can't approve, the message is "Um ticket enviado por uma chave entra no estoque sem aprovação. Por isso, só um dono ou quem aprova ticket manual pode dar a uma chave a permissão "Criar" em Tickets."
 
 ## Tables
 

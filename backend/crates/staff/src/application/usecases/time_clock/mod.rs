@@ -15,7 +15,7 @@ use uuid::Uuid;
 pub use shown_accounts::ShownAccounts;
 
 use crate::application::ports::clock::Clock;
-use crate::application::ports::membership_directory::MembershipDirectory;
+use crate::application::ports::membership_directory::{DirectoryAccount, MembershipDirectory};
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::time_clock_limits::TimeClockLimits;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
@@ -95,16 +95,18 @@ fn stale() -> UseCaseError {
     RepositoryError::Conflict("staff.time_clock_invitations".to_string()).into()
 }
 
-/// A Brazilian mobile number as it was before the ninth digit. A landline never had one, so
-/// `3333-4444` and `93333-4444` stay two numbers.
-fn without_the_ninth_digit(phone: &Phone) -> String {
+/// A Brazilian mobile number with the ninth digit, then as it was written before it; any other
+/// number, twice the same. A landline never had one, so `3333-4444` and `93333-4444` stay two
+/// numbers.
+fn both_writings(phone: &Phone) -> [String; 2] {
     let phone = phone.as_str();
-    match phone.as_bytes() {
-        [b'+', b'5', b'5', _, _, b'9', b'6'..=b'9', ..] if phone.len() == 14 => {
-            [&phone[..5], &phone[6..]].concat()
-        }
-        _ => phone.to_string(),
-    }
+    let before = match phone.as_bytes() {
+        [b'+', b'5', b'5', _, _, b'6'..=b'9', ..] if phone.len() == 13 => &phone[5..],
+        [b'+', b'5', b'5', _, _, b'9', b'6'..=b'9', ..] if phone.len() == 14 => &phone[6..],
+        _ => return [phone.to_string(), phone.to_string()],
+    };
+    let area = &phone[..5];
+    [[area, "9", before].concat(), [area, before].concat()]
 }
 
 impl TimeClockPorts {
@@ -127,6 +129,17 @@ impl TimeClockPorts {
             .filter(|invitation| invitation.is_valid_at(now)))
     }
 
+    /// The confirmed account that proved the invited phone, whichever way either was written.
+    async fn account(&self, invited: &Phone) -> Result<Option<DirectoryAccount>, UseCaseError> {
+        for phone in both_writings(invited) {
+            let account = self.memberships.account_with_phone(&phone).await?;
+            if account.is_some() {
+                return Ok(account);
+            }
+        }
+        Ok(None)
+    }
+
     /// `None`: the employee's register has no phone to compare with.
     async fn differs_from_register(
         &self,
@@ -137,9 +150,7 @@ impl TimeClockPorts {
             .partners
             .phone(employee.company_id(), employee.partner_id())
             .await?;
-        Ok(registered.map(|registered| {
-            without_the_ninth_digit(&registered) != without_the_ninth_digit(invited)
-        }))
+        Ok(registered.map(|registered| both_writings(&registered) != both_writings(invited)))
     }
 }
 
@@ -152,13 +163,15 @@ mod tests {
         for (register, invited, same) in [
             ("(14) 8888-7777", "(14) 98888-7777", true),
             ("(14) 98888-7777", "(14) 98888-7777", true),
+            ("(14) 9888-7777", "(14) 99888-7777", true),
             ("(14) 3333-4444", "(14) 93333-4444", false),
+            ("(14) 5555-4444", "(14) 95555-4444", false),
             ("(14) 8888-7777", "(15) 98888-7777", false),
             ("(14) 98888-7777", "(14) 99888-7777", false),
             ("+1 415 966 5555", "+1 415 966 5556", false),
         ] {
-            let [one, other] = [register, invited]
-                .map(|phone| without_the_ninth_digit(&Phone::new(phone).unwrap()));
+            let [one, other] =
+                [register, invited].map(|phone| both_writings(&Phone::new(phone).unwrap()));
 
             assert_eq!(one == other, same, "{register} {invited}");
         }

@@ -28,7 +28,7 @@ Constraints: the scale automation authenticates with an integration key of the c
 - **Isolation, in this order:**
   1. The scale is checked first by `(company_id of the key, scale_id)`, not removed. A scale of another company, a scale that does not exist, and a removed scale all get the **same** 404 `not_found` (same body and headers, and no lookup of the ticket), so the answer never tells whether another company's scale exists.
   2. Only then is the ticket looked up by `(company_id, scale_id, external_id)`. Never by `external_id` alone, and never by `scale_id` without `company_id`.
-- **Who can:** owner or `ticket:create`, the same permission the import uses. No new permission: the caller is the same automation, and a key that can already overwrite a ticket's data through the import gains nothing more by raising an alert. QA [Security] reviews this reuse. If a separate permission is wanted later, it is an additive change to the catalog.
+- **Who can:** owner or `ticket:create`, the same permission the import uses. No new permission: the caller is the same automation, and a key that can already overwrite a ticket's data through the import gains nothing more by raising an alert. QA [Security] reviews this reuse. If a separate permission is wanted later, it is an additive change to the catalog. *(Amended 2026-12-31: a person who isn't an owner also needs `manual_ticket:manage`, as in the import, because "returned" lets a held ticket enter the stock.)*
 - **Body:**
   ```json
   { "present": false, "observed_at": "2026-10-29T14:20:05-03:00", "removed_at_scale_at": "2026-10-29T14:18:40-03:00" }

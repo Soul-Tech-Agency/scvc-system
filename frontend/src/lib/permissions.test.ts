@@ -104,6 +104,11 @@ describe("labels", () => {
     expect(resourceLabel("new_thing")).toBe("new_thing");
   });
 
+  it("names the two codes of each person's pay", () => {
+    expect(permissionLabel("title_without_salary:read")).toBe("Ver Contas a pagar e a receber, sem os salários");
+    expect(permissionLabel("salary:read")).toBe("Ver Salário de cada pessoa");
+  });
+
   it("names actions, with Revogar for integration keys", () => {
     expect(actionLabel("partner", "read")).toBe("Ver");
     expect(actionLabel("partner", "create")).toBe("Criar");

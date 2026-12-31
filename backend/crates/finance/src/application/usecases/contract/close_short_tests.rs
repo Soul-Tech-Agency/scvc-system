@@ -6,7 +6,9 @@ use super::close::{CloseContractRequest, CloseContractUseCase, ShortfallChargeIn
 use super::figures::ContractView;
 use super::reopen::{ReopenContractRequest, ReopenContractUseCase};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
-use crate::application::usecases::fixtures::{Kit, date, sacks};
+use crate::application::usecases::fixtures::{
+    Kit, assert_typed_text_sits_on_personal_paths, date, sacks,
+};
 use crate::application::usecases::not_charged::origin_guard::testing::not_charge;
 use crate::application::usecases::purchase::ContractInput;
 use crate::application::usecases::purchase::register::{
@@ -480,6 +482,13 @@ async fn the_owner_reopens_and_the_unpaid_charge_stays_as_reversed() {
     );
     assert_eq!(reversal.reason(), Some("Contrato reaberto"));
     assert_eq!(reversal.created_by(), owner.user_id());
+    let actions = kit.store.actions();
+    let reopening = actions
+        .iter()
+        .find(|action| action.action == "finance.contract.reopen")
+        .unwrap();
+    assert_typed_text_sits_on_personal_paths(reopening, &["Encerrado por engano."]);
+    assert_eq!(reopening.read_permission.as_deref(), Some("contract:read"));
 }
 
 #[tokio::test]

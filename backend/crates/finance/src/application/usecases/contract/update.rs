@@ -11,7 +11,7 @@ use super::{
     CONTRACTS_BY_VALUE_OPEN, IN_USE, contract_by_value_unavailable, contract_json,
     detail_label_ids, ensure_number_free,
 };
-use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::repositories::traits::unit_of_work::{Changes, ContractTolerance, Stored};
 use crate::application::usecases::barter::{barter_value, check_barter};
 use crate::application::usecases::brokerage::{
     Book, BrokeragePatch, Leftover, NO_LEFTOVER, books_json, brokers, change_brokerage,
@@ -293,8 +293,9 @@ impl UpdateContractUseCase {
         {
             contract.check_barter_quantity(barter_value(&self.repositories, &contract).await?)?;
         }
+        let other_basis = contract.agreed_value().is_some() != stored.agreed_value().is_some();
         let commercial_change = barter_change
-            || contract.agreed_value().is_some() != stored.agreed_value().is_some()
+            || other_basis
             || contract.pricing() != stored.pricing()
             || contract.premium() != stored.premium()
             || contract.payment().modality() != stored.payment().modality()
@@ -396,6 +397,10 @@ impl UpdateContractUseCase {
                 });
                 personal.push("/brokerage_leftover/reason".to_string());
             }
+            if other_basis && let Some(stamp) = current.tolerated {
+                before["tolerated_at"] = json!(stamp.at);
+                after["tolerated_at"] = json!(null);
+            }
             let mut subjects = vec![contract.partner_id()];
             subjects.extend(added_buyers.iter().copied());
             subjects.extend(removed_buyers.iter().copied());
@@ -408,8 +413,16 @@ impl UpdateContractUseCase {
                     .before(before)
                     .after(after)
                     .personal_fields(personal)
+                    .read_permission("contract:read")
                     .subject_ids(subjects);
             let mut changes = Changes::audited(action);
+            if other_basis {
+                changes.tolerances.push(ContractTolerance {
+                    company_id: contract.company_id(),
+                    contract_id: contract.id(),
+                    tolerated: None,
+                });
+            }
             if contract == stored {
                 changes.touched_contracts.push(stored.clone());
             } else {
@@ -455,7 +468,9 @@ mod tests {
     use shared_kernel::DomainError;
 
     use super::*;
-    use crate::application::usecases::fixtures::{Kit, assert_typed_text_is_personal, date, sacks};
+    use crate::application::usecases::fixtures::{
+        Kit, assert_typed_text_is_personal, assert_typed_text_sits_on_personal_paths, date, sacks,
+    };
     use crate::enterprise::entities::contract_link::ContractLink;
     use crate::enterprise::entities::fixation::Fixation;
     use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -2350,6 +2365,8 @@ mod tests {
                 action.after.as_ref().unwrap()["brokerage_leftover"],
                 json!({ "keeps": 1_000, "passes": 700, "reason": "Saiu" })
             );
+            assert_typed_text_sits_on_personal_paths(action, &["Saiu"]);
+            assert_eq!(action.read_permission.as_deref(), Some("contract:read"));
         }
 
         #[tokio::test]

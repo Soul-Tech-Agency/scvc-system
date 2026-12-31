@@ -95,6 +95,7 @@ impl ReopenContractUseCase {
                     .before(before)
                     .after(after)
                     .personal_fields(["/notes", "/reopen_reason"])
+                    .read_permission("contract:read")
                     .subject_ids([contract.partner_id()]);
             changes.actions.push(action);
             changes.reopenings.push(ContractReopening {

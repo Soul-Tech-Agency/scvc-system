@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::application::ports::product_catalog::CatalogProduct;
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
+use crate::application::usecases::ticket::decide_manual::APPROVE_MANUAL_PERMISSION;
 
 use crate::enterprise::value_objects::normalized_name::NormalizedName;
 use crate::enterprise::value_objects::text::SEARCH;
@@ -43,6 +44,16 @@ fn require_system_caller(caller: &Caller) -> Result<(), UseCaseError> {
         CallerKind::System => Ok(()),
         _ => Err(UseCaseError::Forbidden("system")),
     }
+}
+
+/// What the scale's program sends counts as the scale's and may move the stock with no approval,
+/// so a person who sends it must be able to approve.
+fn require_scale_sender(actor: &Actor) -> Result<(), UseCaseError> {
+    actor.require("ticket:create")?;
+    if actor.user_id().is_some() {
+        actor.require(APPROVE_MANUAL_PERMISSION)?;
+    }
+    Ok(())
 }
 
 fn unique(ids: impl IntoIterator<Item = Uuid>) -> Vec<Uuid> {

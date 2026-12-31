@@ -62,12 +62,7 @@ impl GetTimeClockAccessUseCase {
         let phone = invitation.phone().clone();
         let invited_at = invitation.invited_at();
         let differs_from_register = self.ports.differs_from_register(&employee, &phone).await?;
-        let registered = self
-            .ports
-            .memberships
-            .account_with_phone(phone.as_str())
-            .await?
-            .is_some();
+        let registered = self.ports.account(&phone).await?.is_some();
         Ok(GetTimeClockAccessResponse {
             data: if registered {
                 TimeClockAccess::Registered {

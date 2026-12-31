@@ -55,8 +55,7 @@ impl ReleaseTimeClockUseCase {
             .filter(|invitation| *invitation == shown.invitation)
             .ok_or_else(stale)?;
         self.ports
-            .memberships
-            .account_with_phone(invitation.phone().as_str())
+            .account(invitation.phone())
             .await?
             .filter(|account| account.user_id == shown.user_id)
             .ok_or_else(stale)?;

@@ -403,6 +403,7 @@ async fn a_reversed_entry_is_listed_only_when_asked_with_its_reason_and_counts_a
     ] {
         RemoveTransactionUseCase::new(pg.repositories.clone())
             .explaining(reason.map(str::to_string))
+            .without_reason_required()
             .handle(&pg.owner(), RemoveTransactionRequest { id })
             .await
             .unwrap();
@@ -607,7 +608,8 @@ async fn a_remove_racing_a_correction_never_overwrites_it(pool: PgPool) {
     let caixa = pg.account("Caixa", 0).await;
     let owner = pg.owner();
     let correction = pg.correction();
-    let remove = RemoveTransactionUseCase::new(pg.repositories.clone());
+    let remove = RemoveTransactionUseCase::new(pg.repositories.clone())
+        .explaining(Some("Lancei duas vezes.".to_string()));
 
     for round in 0..ROUNDS {
         let row = pg.spend(&caixa, 1_000, "2026-10-10").await;
@@ -665,6 +667,7 @@ async fn the_version_is_bumped_by_every_changed_write_and_new_rows_start_at_zero
     assert_eq!(pg.row(row.id()).await.4, 0);
 
     RemoveTransactionUseCase::new(pg.repositories.clone())
+        .explaining(Some("Lancei duas vezes.".to_string()))
         .handle(&pg.owner(), RemoveTransactionRequest { id: row.id() })
         .await
         .unwrap();
