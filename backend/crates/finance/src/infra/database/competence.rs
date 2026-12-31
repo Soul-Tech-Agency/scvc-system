@@ -973,6 +973,15 @@ async fn write(
         .bind(&reverted_taxes)
         .execute(&mut *conn)
         .await?;
+        sqlx::query(
+            "DELETE FROM finance.purchase_withholding_parts h
+             USING finance.purchase_withholdings w
+             WHERE h.purchase_id = ANY($1) AND w.purchase_id = h.purchase_id
+               AND w.tax_id = h.tax_id AND w.status = 'canceled'",
+        )
+        .bind(&undone)
+        .execute(&mut *conn)
+        .await?;
     }
     let changes: Vec<MonthlyWithholdingChange> = per_item.values().flatten().cloned().collect();
     apply_months(conn, &changes, audit.forced, planned.second_guide).await?;
