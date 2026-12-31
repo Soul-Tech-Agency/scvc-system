@@ -570,3 +570,23 @@ async fn a_load_undone_while_the_payment_is_undone_starts_again() {
     assert_eq!(sold.bill(), None);
     assert_eq!(sold.kit.store.state().broker_debit_proposals.len(), 1);
 }
+
+/// What was above the last load undone was only what the broker forgave, so it proposed no debit.
+#[tokio::test]
+async fn a_load_undone_without_a_new_debit_keeps_its_moment() {
+    let sold = brokered();
+    let old = delivered(&sold.kit, &sold.contract, 100).await;
+    sold.pay(1_000).await;
+    cancel(&sold.kit, &old).await.unwrap();
+    delivered(&sold.kit, &sold.contract, 500).await;
+    not_charge(&sold.kit, &sold.payable(), 5_000).await;
+    let sale = delivered(&sold.kit, &sold.contract, 300).await;
+    let payment = sold.pay(3_000).await;
+    cancel(&sold.kit, &sale).await.unwrap();
+    assert_eq!(sold.kit.store.state().broker_debit_proposals.len(), 1);
+    assert_eq!(sold.bill(), Some((9_000, 0)));
+
+    sold.reverse(&payment).await.unwrap();
+
+    assert_eq!(sold.bill(), Some((6_000, 0)));
+}

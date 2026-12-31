@@ -2843,8 +2843,8 @@ async fn insert_commission_reversal(
     sqlx::query(
         "INSERT INTO finance.commission_reversals
            (id, company_id, commission_id, amount, reason_code, reason, reversed_on, created_by,
-            created_at, offset_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            created_at, offset_id, had_payment)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(reversal.id())
     .bind(reversal.company_id())
@@ -2856,6 +2856,7 @@ async fn insert_commission_reversal(
     .bind(reversal.created_by())
     .bind(reversal.created_at())
     .bind(reversal.offset_id())
+    .bind(reversal.had_payment())
     .execute(&mut *conn)
     .await
     .map_err(write_error)?;
@@ -3334,6 +3335,17 @@ impl PgUnitOfWork {
             super::contract_advances::forget_texts(&mut tx, company_id, partner_id).await?;
             super::company_withdrawal_repository::forget_reasons(&mut tx, company_id, partner_id)
                 .await?;
+            sqlx::query(
+                "UPDATE finance.broker_debit_events e SET reason = $3
+                 FROM finance.broker_debit_proposals p
+                 WHERE p.id = e.proposal_id AND p.company_id = e.company_id
+                   AND p.company_id = $1 AND p.broker_id = $2 AND e.reason IS NOT NULL",
+            )
+            .bind(company_id)
+            .bind(partner_id)
+            .bind(crate::enterprise::entities::offset::FORGOTTEN_REASON)
+            .execute(&mut *tx)
+            .await?;
         }
         write_uses(&mut tx, &changes.paid_by_other.used).await?;
         write_reimbursements(&mut tx, &changes.paid_by_other.reimbursements).await?;
