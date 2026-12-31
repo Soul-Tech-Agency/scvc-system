@@ -538,9 +538,10 @@ fn sacks(grams: i64) -> String {
 pub const NEGATIVE_FLAG: &str = "confirm_negative_balance";
 const MOVEMENT_REVERSE: &str = "inventory_movement_reverse";
 const WHOLE_INPUT_PURCHASE: &str = "Desfaz a compra inteira: tudo o que ela trouxe sai do estoque, e a conta a pagar fica “Estornada”.";
-const REVERSAL_REASON_MISSING: &str = "Informe o motivo do estorno.";
-const ASK_REVERSAL_REASON: &str =
-    "Pergunte ao membro o motivo do estorno e envie em reason. Nunca invente um.";
+const REASON_MISSING: &str = "Informe o motivo.";
+const CANCEL_REASON_MISSING: &str = "Informe o motivo do cancelamento.";
+const REMOVAL_REASON_MISSING: &str = "Informe o motivo da exclusão.";
+const DEARER_REASON_MISSING: &str = "Informe por que não escolheu o menor preço.";
 const ARRIVAL_MISSING: &str = "Informe se o insumo já chegou.";
 const ASK_ARRIVAL: &str = "Pergunte ao membro se o insumo já chegou e envie a resposta em awaits_delivery: false se já chegou, true se ainda não. Nunca escolha por ele.";
 const ENTERS_NOW: &str = "O insumo entra no estoque ao confirmar.";
@@ -562,24 +563,163 @@ fn without_negative_flag(body: &Value) -> Enriched {
     }
 }
 
-/// #107 AC-55: the assistant undoes an input purchase only whole, and says so. Its reason is asked
-/// before the member confirms.
+fn of_input_purchase(movement: &Value) -> bool {
+    movement["origin"] == "input_purchase"
+}
+
+fn of_any_purchase(movement: &Value) -> bool {
+    of_input_purchase(movement)
+        || (movement["kind"] == "transfer" && movement["transfer_purpose"] == "purchase")
+}
+
+/// #107 AC-55: the assistant undoes an input purchase only whole, and says so. The reason of any
+/// purchase's undo is shown; `missing_reason` asks for it.
 fn movement_reverse(before: Option<&Value>, body: &Value) -> Result<Enriched, ToolFailure> {
     let mut enriched = without_negative_flag(body);
-    if before.is_some_and(|movement| movement["origin"] == "input_purchase") {
+    let movement = before.unwrap_or(&Value::Null);
+    if of_input_purchase(movement) {
         enriched.lines.push(WHOLE_INPUT_PURCHASE.to_owned());
-        let reason = body["reason"].as_str().unwrap_or_default();
-        if reason.trim().is_empty() {
-            enriched.blocked = Some(json!({
-                "code": "reason_required",
-                "message": REVERSAL_REASON_MISSING,
-                "hint": ASK_REVERSAL_REASON,
-            }));
-        } else {
-            enriched.lines.extend(reason_lines(reason)?);
-        }
+    }
+    if of_any_purchase(movement) && !blank(&body["reason"]) {
+        enriched
+            .lines
+            .extend(reason_lines(body["reason"].as_str().unwrap_or_default())?);
     }
     Ok(enriched)
+}
+
+/// Whether the quote named costs more than the cheapest one of the purchase request.
+fn above_lowest(request: &Value, body: &Value) -> bool {
+    let total = request["quotes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|quote| uuid(&quote["id"]).is_some_and(|id| uuid(&body["quote_id"]) == Some(id)))
+        .and_then(|quote| quote["total"].as_i64());
+    total
+        .zip(request["lowest_total"].as_i64())
+        .is_some_and(|(total, lowest)| total > lowest)
+}
+
+fn new_rate(tax: &Value, body: &Value) -> bool {
+    let rate = |value: &Value| value["rate"].as_str()?.trim().parse::<f64>().ok();
+    rate(tax)
+        .zip(rate(body))
+        .is_some_and(|(saved, sent)| saved != sent)
+}
+
+/// Whether the body leaves the producer without a tax he has, or says so of one for the first time.
+fn stops_a_tax(producer: &Value, body: &Value) -> bool {
+    let sent = body["taxes"].as_array().map_or(&[][..], Vec::as_slice);
+    producer["taxes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|tax| {
+            let default = tax["withheld_by_default"] == true;
+            let setting = tax["setting"].as_bool();
+            sent.iter()
+                .filter(|input| uuid(&input["tax_id"]) == uuid(&tax["tax_id"]))
+                .map(|input| input["withheld"].as_bool())
+                .any(|withheld| {
+                    withheld != setting
+                        && (withheld == Some(false)
+                            || (setting.unwrap_or(default) && !withheld.unwrap_or(default)))
+                })
+        })
+}
+
+/// The API refuses these writes without a reason, and some with a short one, so it is asked before
+/// the member confirms. A condition that can't be read asks nothing: the API still refuses.
+pub fn missing_reason(operation_id: &str, body: &Value, before: Option<&Value>) -> Option<Value> {
+    let before = before.unwrap_or(&Value::Null);
+    let lacks = |field: &str, least: usize| {
+        body[field]
+            .as_str()
+            .is_none_or(|reason| reason.trim().chars().count() < least)
+    };
+    let removal = &before["scale_removal"];
+    let (field, least, message) = match operation_id {
+        MOVEMENT_REVERSE if of_any_purchase(before) => {
+            ("reason", 1, "Informe o motivo do estorno.")
+        }
+        "procurement_purchase_request_cancel" => ("reason", 1, CANCEL_REASON_MISSING),
+        "tasks_task_change_status" if body["status"] == "canceled" => {
+            ("reason", 1, CANCEL_REASON_MISSING)
+        }
+        INVOICE_CANCEL => ("reason", 15, CANCEL_REASON_MISSING),
+        "procurement_purchase_request_choose" if above_lowest(before, body) => {
+            ("reason", 1, DEARER_REASON_MISSING)
+        }
+        "procurement_purchase_request_buy"
+            if before["status"] != "approved" && above_lowest(before, body) =>
+        {
+            ("reason", 1, DEARER_REASON_MISSING)
+        }
+        SHORTFALL_CHARGE_DISMISS => ("reason", 1, "Informe o motivo da dispensa."),
+        "finance_fixation_remove"
+        | "finance_harvest_closing_reopen"
+        | "finance_withholding_tax_remove" => ("reason", 10, REASON_MISSING),
+        "finance_withholding_tax_update" if new_rate(before, body) && lacks("rate_reason", 10) => {
+            ("rate_reason", 10, "Diga por que o percentual mudou.")
+        }
+        "finance_withholding_tax_update"
+            if ["active", "withheld_by_default"]
+                .iter()
+                .any(|field| before[*field] == true && body[*field] == false) =>
+        {
+            (
+                "withholding_reason",
+                10,
+                "Diga por que o imposto deixa de ser retido.",
+            )
+        }
+        "finance_producer_withholding_update" if stops_a_tax(before, body) => (
+            "withholding_reason",
+            10,
+            "Diga por que este produtor fica sem o imposto.",
+        ),
+        crate::ticket_weight::UPDATE => ("reason", 3, "Informe o motivo da correção."),
+        crate::do_not_post::MARK
+        | crate::do_not_post::UNDO
+        | "weighing_ticket_remove"
+        | "weighing_ticket_revert"
+        | "weighing_ticket_scale_change_apply"
+        | "weighing_ticket_scale_change_decline" => ("reason", 3, REASON_MISSING),
+        crate::do_not_post::REPOST
+            if before["direction"] == "outbound"
+                && uuid(&body["harvest_id"])
+                    .is_some_and(|harvest| uuid(&before["harvest_id"]) != Some(harvest)) =>
+        {
+            ("reason", 3, "Informe o motivo da troca de safra.")
+        }
+        REMOVAL_REASON_SET
+        | "weighing_ticket_scale_removal_keep"
+        | "weighing_ticket_scale_removal_revert"
+            if body["reason"] == "other" =>
+        {
+            ("note", 10, REMOVAL_REASON_MISSING)
+        }
+        REMOVAL_REASON_SET => ("reason", 1, REMOVAL_REASON_MISSING),
+        "weighing_ticket_scale_removal_keep" | "weighing_ticket_scale_removal_revert"
+            if removal.is_object() && removal["reason"].is_null() =>
+        {
+            ("reason", 1, REMOVAL_REASON_MISSING)
+        }
+        _ => return None,
+    };
+    let size = if least > 1 {
+        format!(", com pelo menos {least} caracteres,")
+    } else {
+        String::new()
+    };
+    lacks(field, least).then(|| {
+        json!({
+            "code": "reason_required",
+            "message": message,
+            "hint": format!("Pergunte o motivo ao membro{size} e envie em {field}. Nunca invente um."),
+        })
+    })
 }
 
 pub const NEGATIVE_UNCONFIRMED: &str = "negative_balance_unconfirmed";

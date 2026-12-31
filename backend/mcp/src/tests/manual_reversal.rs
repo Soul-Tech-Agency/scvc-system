@@ -18,6 +18,7 @@ const EXIT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f1";
 const INCREASE: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f2";
 const RECEIVED: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f5";
 const BOUGHT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f6";
+const GRAIN: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f8";
 const WHOLE: &str = "Desfaz a compra inteira: tudo o que ela trouxe sai do estoque, e a conta a pagar fica “Estornada”.";
 const PRODUCT: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f3";
 const PARTNER: &str = "0190a8a8-7b1c-7c3e-8f00-0000000000f4";
@@ -29,6 +30,14 @@ const NEGATIVE: &str =
 type Sent = Arc<Mutex<Vec<(String, Value)>>>;
 
 fn movement(id: &str) -> Value {
+    if id == GRAIN {
+        return json!({ "data": {
+            "id": id, "kind": "transfer", "transfer_purpose": "purchase", "origin": "purchase",
+            "reason": null, "reversed_by_id": null,
+            "lines": [{ "product_id": PRODUCT, "product_name": "Milho", "owner_id": PARTNER,
+                        "quantity": -10_000, "cost": 0 }],
+        } });
+    }
     if id == RECEIVED || id == BOUGHT {
         return json!({ "data": {
             "id": id, "kind": "entry", "origin": "input_purchase", "reason": null,
@@ -187,6 +196,32 @@ async fn undoing_an_input_purchase_without_a_reason_asks_for_it() {
         assert!(shown["apply"].is_null(), "{shown}");
     }
     assert!(sent.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn undoing_a_grain_purchase_asks_for_its_reason_and_shows_it() {
+    let (server, sent) = server().await;
+
+    let asked = preview(&server, GRAIN, json!({ "reason": " " })).await;
+    let shown = preview(&server, GRAIN, json!({ "reason": "Compra em dobro" })).await;
+    apply(&server, &shown).await;
+
+    assert_eq!(
+        asked["items"][0]["check"],
+        json!({
+            "code": "reason_required",
+            "message": "Informe o motivo do estorno.",
+            "hint": "Pergunte o motivo ao membro e envie em reason. Nunca invente um.",
+        })
+    );
+    assert!(asked["apply"].is_null(), "{asked}");
+    let lines = lines_of(&shown);
+    assert!(lines.contains(&"Motivo: “Compra em dobro”"), "{shown}");
+    assert!(!lines.contains(&WHOLE), "{shown}");
+    assert_eq!(
+        *sent.lock().unwrap(),
+        [(GRAIN.to_owned(), json!({ "reason": "Compra em dobro" }))]
+    );
 }
 
 #[tokio::test]

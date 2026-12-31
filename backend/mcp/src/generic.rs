@@ -171,7 +171,7 @@ fn read_templates(operation: &Operation) -> Vec<String> {
     {
         templates.push(parent.to_owned());
     }
-    if operation.id == enrichers::REMOVAL_REASON_SET {
+    if operation.id.starts_with("weighing_ticket_scale_removal_") {
         templates.push("/tickets/{id}".to_owned());
     }
     templates
@@ -1126,7 +1126,7 @@ impl Assistant {
             {
                 item.query.push(("version".to_owned(), version.to_string()));
             }
-            let extra = self
+            let mut extra = self
                 .enrich(
                     identity,
                     &employees,
@@ -1140,6 +1140,10 @@ impl Assistant {
                 .map_err(at)?;
             if let Some(body) = &extra.body {
                 item.body = body.clone();
+            }
+            if extra.blocked.is_none() {
+                extra.blocked =
+                    enrichers::missing_reason(&operation.id, &item.body, before.as_ref());
             }
             let mut lines = Vec::new();
             match operation.delete {
