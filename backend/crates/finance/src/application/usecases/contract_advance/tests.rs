@@ -1610,7 +1610,7 @@ async fn an_undone_purchase_gives_what_was_deducted_back_to_its_contract() {
     let held = may_undo(&kit, &title).await.unwrap();
 
     assert_eq!(
-        held.get(&title.id()),
+        held.titles.get(&title.id()),
         Some(&bill(&kit, title.id()).version())
     );
     assert_eq!(balance(&kit, &contract).await, 0);
