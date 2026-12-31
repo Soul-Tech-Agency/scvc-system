@@ -2033,7 +2033,11 @@ async fn qa_grain_reversals_crossing_zero_restore_the_quantity_and_keep_value_ze
 
     // Reversing the purchase crosses zero: João back at 5 t, company at 0.
     let (status, back) = world
-        .call("POST", &format!("/movements/{purchase}/reverse"), None)
+        .call(
+            "POST",
+            &format!("/movements/{purchase}/reverse"),
+            Some(json!({ "reason": "Compra em dobro" })),
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{back}");
     assert_eq!(world.balance_of(Some(&joao)).await, 5_000_000);
