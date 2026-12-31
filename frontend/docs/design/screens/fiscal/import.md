@@ -464,7 +464,7 @@ A file can change result at confirm (the authoritative re-check): the result is 
 
 ### 8.2 Link from the result
 
-Rows with `invoice_id` and `link_suggestion`, for a member with `invoice:update` or the owner: the line "Sugestão: {rótulo}, {data}" and an `outline` `sm` **"Vincular"**, named "Vincular a nota {número} a {rótulo}". The press is the confirmation (AC-7, AC-27): `PATCH /invoices/{id}` `{ operation, operation_id }`, "Vinculando…", then "Vinculada a {rótulo}" as a link, with a polite status. Errors as in section 11. **No bulk link:** each one is a person's confirmation. Linking moves no stock (AC-34). Without the permission the line stays with no button.
+Rows with `invoice_id` and `link_suggestion`, for a member with `invoice:update` or the owner: the line "Sugestão: {rótulo}, {data}" and an `outline` `sm` **"Vincular"**, named "Vincular a nota {número} a {rótulo}". The press is the confirmation (AC-7, AC-27): `PATCH /invoices/{id}` `{ operation, operation_id, expected_operation_id: null }`, "Vinculando…", then "Vinculada a {rótulo}" as a link, with a polite status. Errors as in section 11; a 409 shows in the place of the line, and its "Atualizar" reads the batch again and leaves the focus on the row. **No bulk link:** each one is a person's confirmation. Linking moves no stock (AC-34). Without the permission the line stays with no button.
 
 Two equal notes come with the same suggestion, and the API accepts both. So the press takes it from the other rows at once, and the batch is read again when the answer comes, also after "Vincular" on the note's page (11.2). A refused link gives the suggestion back.
 
@@ -608,7 +608,7 @@ An `Alert` (`info`, `Link2`), after the status line, only on a note with `link_s
 > {rótulo} · {data}: mesmo parceiro e mesmo valor.
 > [ Vincular ] [ Escolher outro ]
 
-- **"Vincular"** (`outline`): `PATCH /invoices/{id}` `{ operation, operation_id }`, "Vinculando…". Success: toast "Nota vinculada." and the alert disappears; focus on the "Vínculo" value (the link; plain text gets `tabIndex=-1` and takes the focus), not on the "A nota" heading. The press is the confirmation (AC-27); never applied alone.
+- **"Vincular"** (`outline`): `PATCH /invoices/{id}` `{ operation, operation_id, expected_operation_id: null }`, "Vinculando…". Success: toast "Nota vinculada." and the alert disappears; focus on the "Vínculo" value (the link; plain text gets `tabIndex=-1` and takes the focus), not on the "A nota" heading. The press is the confirmation (AC-27); never applied alone.
 - **"Escolher outro":** `/fiscal/notas/{id}/editar` at the link. `OperationPicker` gains "Conta" for `operation = title` (a conta a pagar on a received note, a receber on an own note).
 - The alert has no dismiss: with no storage for it, a dismissal would be a lie on reload. It goes away when the note is linked.
 - A link to a title goes to `/financeiro/contas-a-pagar/{id}` or `/financeiro/contas-a-receber/{id}` by `company_role`. The label "Conta" is added to `invoices.md`'s Vínculo values.
@@ -616,7 +616,7 @@ An `Alert` (`info`, `Link2`), after the status line, only on a note with `link_s
 | Error | Treatment |
 |---|---|
 | `invoice_has_title` (422) | `Alert` destructive inside: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.", with "Ver a conta" |
-| 409 `conflict` | `Alert` with "Atualizar" |
+| 409 `conflict` (somebody else linked the note first) | `Alert` with the API's message and "Atualizar", which reads the note again and puts the focus on the "Vínculo" value |
 | Network, 5xx | toast with the API's message; the alert stays |
 
 Linking moves no stock (AC-34) and changes no amount (AC-18); the alert does not need to say it.

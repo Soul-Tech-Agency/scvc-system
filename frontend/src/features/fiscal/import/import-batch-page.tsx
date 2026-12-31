@@ -61,7 +61,7 @@ import { MAX_BATCH_FILES, queueFor, splitByCapacity, type QueueSnapshot } from "
 import { eraseHandoff, peekHandoff, saveHandoff } from "./handoff";
 import { useKeySearch } from "./use-pdf-key-search";
 
-type RowLink = { pending: boolean; label: string | null; operationId: string | null };
+type RowLink = { pending: boolean; label: string | null; operationId: string | null; conflict?: string };
 
 const LIST_PATH = "/fiscal/notas";
 const TRAIL = [
@@ -327,14 +327,21 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
           polite.announce(`Vinculada a ${suggestion.label}`);
         },
         (error: unknown) => {
-          setLink({ pending: false, label: null, operationId: null });
-          if (!isHandledByTheShell(error)) notify.error(errorMessage(error));
+          const conflict = isApiError(error) && error.status === 409 ? error.message : undefined;
+          setLink({ pending: false, label: null, operationId: null, conflict });
+          if (!conflict && !isHandledByTheShell(error)) notify.error(errorMessage(error));
         },
       )
       .finally(() => {
         void queryClient.invalidateQueries({ queryKey: importKeys.batch(batchId) });
         void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
       });
+  };
+
+  const handleRefreshLink = (row: ImportRowData) => {
+    setLinks((current) => ({ ...current, [row.id]: { pending: false, label: null, operationId: null } }));
+    document.querySelector<HTMLElement>(`[data-row-id="${row.id}"]`)?.focus();
+    void batchQuery.refetch();
   };
 
   const nameOf = (fileId: string) => batch?.files.find((file) => file.id === fileId)?.original_name ?? "";
@@ -358,11 +365,12 @@ export function ImportBatchPage({ batchId }: { batchId: string }) {
       onRegisterPartner: handleRegisterPartner,
       onRemove: handleRemove,
       onLink: handleLink,
+      onRefreshLink: handleRefreshLink,
     },
     nameOf,
     linkStateOf: (row) => {
       const state = links[row.id];
-      return state ? { pending: state.pending, linkedLabel: state.label } : undefined;
+      return state ? { pending: state.pending, linkedLabel: state.label, conflict: state.conflict } : undefined;
     },
   };
 

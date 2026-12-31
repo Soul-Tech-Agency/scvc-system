@@ -5,6 +5,7 @@ import { Controller, useFormContext, useFormState, useWatch } from "react-hook-f
 
 import { FieldErrorMessage } from "@/components/shared/form-field";
 import { OptionCombobox } from "@/components/shared/option-combobox";
+import { WarningNote } from "@/components/shared/warning-note";
 import { Button } from "@/components/ui/button";
 import { FieldLegend, FieldSet } from "@/components/ui/field";
 import {
@@ -16,9 +17,11 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { formatCount } from "@/lib/formatters";
 import { hasPermission } from "@/lib/permissions";
-import type { InvoiceOperation } from "@/lib/records/invoices";
+import type { InvoiceOperation, InvoicePage } from "@/lib/records/invoices";
 
+import { usePurchaseNotes } from "../api/invoices";
 import { RECENT_OPERATIONS, useOperation, useRecentOperations } from "../api/operations";
 import {
   OPERATION_LABELS,
@@ -47,6 +50,7 @@ const PLACEHOLDERS: Readonly<Record<InvoiceOperation, string>> = {
 };
 
 const NONE_VALUE = "__sem_vinculo__";
+const LISTED_NOTES = 3;
 
 export function noPermissionText(operation: InvoiceOperation): string {
   return `Você não tem permissão para ver ${OPERATION_LIST_NAMES[operation]}.`;
@@ -56,7 +60,30 @@ function recordCount(count: number): string {
   return count === 1 ? "1 registro" : `${count} registros`;
 }
 
-export function OperationPicker({ preset }: { preset?: boolean }) {
+function purchaseNotesText({ data, meta }: InvoicePage): string | null {
+  if (meta.total === 0) return null;
+  const numbers = new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(data.map((note) => note.number));
+  const notes =
+    meta.total === 1
+      ? `a nota ${numbers}`
+      : meta.total > LISTED_NOTES
+        ? `${formatCount(meta.total)} notas`
+        : `as notas ${numbers}`;
+  return `Esta compra já tem ${notes}. Se esta é de outra carga, pode ligar também.`;
+}
+
+function PurchaseNotes({ purchaseId }: { purchaseId: string | null }) {
+  const { isSubmitting, isSubmitSuccessful } = useFormState<InvoiceNoteInput>();
+  const { data } = usePurchaseNotes(purchaseId, { enabled: !isSubmitting && !isSubmitSuccessful });
+  const text = data ? purchaseNotesText(data) : null;
+  return (
+    <div role="status" className={text ? undefined : "sr-only"}>
+      {text ? <WarningNote>{text}</WarningNote> : null}
+    </div>
+  );
+}
+
+export function OperationPicker({ preset, linkedId }: { preset?: boolean; linkedId?: string | null }) {
   const legendId = useId();
   const errorId = useId();
   const deniedId = useId();
@@ -73,6 +100,7 @@ export function OperationPicker({ preset }: { preset?: boolean }) {
   const listed = (recent.data ?? []).find((option) => option.id === id);
   const chosen = useOperation(kind, id, { enabled: !showPicker || (recent.isSuccess && !listed) });
   const message = errors.operation_id?.message;
+  const otherNotes = kind === "purchase" ? <PurchaseNotes purchaseId={id === linkedId ? null : id} /> : null;
 
   if (!showPicker && kind && id) {
     return (
@@ -93,6 +121,7 @@ export function OperationPicker({ preset }: { preset?: boolean }) {
             {PICKER_TEXTS.change}
           </Button>
         </div>
+        {otherNotes}
       </FieldSet>
     );
   }
@@ -177,6 +206,7 @@ export function OperationPicker({ preset }: { preset?: boolean }) {
           </div>
         ) : null}
       </div>
+      {otherNotes}
       {denied ? (
         <p id={deniedId} className="text-sm text-muted-foreground">
           {noPermissionText(denied)}

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notify } from "@/lib/notify";
 import { invoiceKeys } from "@/lib/records/invoices";
-import { anInvoice } from "@/test/factories";
+import { anInvoice, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router, setLocation } from "@/test/navigation";
@@ -205,7 +205,9 @@ describe("InvoicePage: link suggestion (11.2)", () => {
     expect(bodies).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Vincular" }));
 
-    await waitFor(() => expect(bodies).toEqual([{ operation: "purchase", operation_id: suggestion.id }]));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ operation: "purchase", operation_id: suggestion.id, expected_operation_id: null }]),
+    );
     expect(success).toHaveBeenCalledWith("Nota vinculada.");
     await waitFor(() => expect(queryClient.getQueryState(importKeys.batch("b1"))?.isInvalidated).toBe(true));
     await waitFor(() => expect(screen.queryByText("Sugestão de vínculo")).not.toBeInTheDocument());
@@ -228,6 +230,25 @@ describe("InvoicePage: link suggestion (11.2)", () => {
 
     expect(await screen.findByText(/Esta nota já gerou uma conta\. Remova a conta/)).toBeInTheDocument();
     expect(screen.getByText("Sugestão de vínculo")).toBeInTheDocument();
+  });
+
+  it("says that somebody linked the note first, and Atualizar goes to that link", async () => {
+    const user = userEvent.setup();
+    const message = "Esta nota já foi ligada. Atualize para ver.";
+    serve(received({ source: "xml", signature: "valid", link_suggestion: suggestion }));
+    server.use(http.patch("/invoices/{id}", ({ response }) => response(409).json(errorBody("conflict", message))));
+    renderPage(<InvoicePage id={ID} />);
+
+    await user.click(await screen.findByRole("button", { name: "Vincular" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    serve(received({ source: "xml", signature: "valid", operation: "freight", operation_id: "f-maria" }));
+    await user.click(screen.getByRole("button", { name: "Atualizar" }));
+
+    await waitFor(() => expect(screen.queryByText("Sugestão de vínculo")).not.toBeInTheDocument());
+    expect(screen.queryByText(message)).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.getElementById("invoice-link-value")?.contains(document.activeElement)).toBe(true),
+    );
   });
 
   it("offers Escolher outro as a link to the edit page", async () => {

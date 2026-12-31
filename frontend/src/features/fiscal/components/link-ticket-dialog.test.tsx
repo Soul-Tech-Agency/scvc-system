@@ -165,7 +165,7 @@ describe("Ligar a um ticket (#176, AC-9, AC-10, AC-12)", () => {
     await pressLink(dialog);
 
     await waitFor(() => expect(success).toHaveBeenCalledWith("Nota 1203 ligada à venda do ticket 48301."));
-    expect(asked.links).toEqual([{ operation: "sale", operation_id: sale.id }]);
+    expect(asked.links).toEqual([{ operation: "sale", operation_id: sale.id, expected_operation_id: null }]);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     const link = await screen.findByRole("link", { name: "Venda" });
     await waitFor(() => expect(link).toHaveFocus());
@@ -192,7 +192,9 @@ describe("Ligar a um ticket (#176, AC-9, AC-10, AC-12)", () => {
     await userEvent.click(within(harvests).getByRole("radio", { name: /^Milho 2026, 200,00\ssc$/ }));
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     await pressLink(dialog);
-    await waitFor(() => expect(asked.links).toEqual([{ operation: "sale", operation_id: "s2026" }]));
+    await waitFor(() =>
+      expect(asked.links).toEqual([{ operation: "sale", operation_id: "s2026", expected_operation_id: null }]),
+    );
   });
 
   it("leaves out a sale that was undone or canceled", async () => {
@@ -208,7 +210,9 @@ describe("Ligar a um ticket (#176, AC-9, AC-10, AC-12)", () => {
     await choose(dialog, /48301/);
     await pressLink(dialog);
 
-    await waitFor(() => expect(asked.links).toEqual([{ operation: "sale", operation_id: sale.id }]));
+    await waitFor(() =>
+      expect(asked.links).toEqual([{ operation: "sale", operation_id: sale.id, expected_operation_id: null }]),
+    );
   });
 
   it.each<[string, Partial<ExitTicket>, string]>([
@@ -267,8 +271,9 @@ describe("Ligar a um ticket (#176, AC-9, AC-10, AC-12)", () => {
   it.each([
     ["while the page still shows it with no link", false],
     ["and the page behind the window already shows it", true],
-  ])("sends nothing when somebody else linked the note first, %s", async (_when, pageKnows) => {
-    const asked = serve();
+  ])("says it saw no link, so it never replaces the one somebody made first, %s", async (_when, pageKnows) => {
+    const links: unknown[] = [];
+    serve();
     const { queryClient } = renderPage(<InvoicePage id={NOTE_ID} />);
     const dialog = await openWindow();
     await choose(dialog, /48301/);
@@ -276,13 +281,17 @@ describe("Ligar a um ticket (#176, AC-9, AC-10, AC-12)", () => {
       http.get("/invoices/{id}", ({ response }) =>
         response(200).json({ data: ownNote({ operation: "sale", operation_id: "s-maria" }) }),
       ),
+      http.patch("/invoices/{id}", async ({ request, response }) => {
+        links.push(await request.json());
+        return response(409).json(errorBody("conflict", "Esta nota já foi ligada. Atualize para ver."));
+      }),
     );
     if (pageKnows) await act(() => queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(NOTE_ID) }));
     await pressLink(dialog);
 
     expect(await within(dialog).findByText("Esta nota já foi ligada. Atualize para ver.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Ligar a nota" })).toBeDisabled();
-    expect(asked.links).toEqual([]);
+    expect(links).toEqual([{ operation: "sale", operation_id: sale.id, expected_operation_id: null }]);
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
     const link = await screen.findByRole("link", { name: "Venda" });

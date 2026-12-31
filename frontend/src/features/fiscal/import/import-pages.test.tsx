@@ -355,19 +355,19 @@ describe("ImportBatchPage", () => {
       answer.resolve();
       expect(await screen.findByText("Vinculada a Compra", { selector: "p" })).toBeInTheDocument();
       await waitFor(() => expect(screen.queryByRole("button", { name: THIRD })).not.toBeInTheDocument());
-      expect(bodies).toEqual([{ operation: "purchase", operation_id: PURCHASE.id }]);
+      expect(bodies).toEqual([{ operation: "purchase", operation_id: PURCHASE.id, expected_operation_id: null }]);
       expect(queryClient.getQueryState(invoiceKeys.detail("inv-4821"))?.isInvalidated).toBe(true);
     });
 
     it("gives it back to both notes when the link is refused", async () => {
-      const message = "Este registro já existe ou foi alterado por outra pessoa. Atualize e tente novamente.";
+      const message = "O mês 10/2026 está fechado no financeiro.";
       const error = vi.spyOn(notify, "error").mockReturnValue("t");
       server.use(
         http.get(`${base}/${BATCH_ID}`, () =>
           page(aBatch({ status: "confirmed", files: [imported("4821", PURCHASE), imported("4822", PURCHASE)] })),
         ),
         http.patch(`${API_URL}/invoices/inv-4821`, () =>
-          HttpResponse.json({ error: { code: "conflict", message, field: null } }, { status: 409 }),
+          HttpResponse.json({ error: { code: "period_closed", message, field: null } }, { status: 422 }),
         ),
       );
       renderPage(<ImportBatchPage batchId={BATCH_ID} />);
@@ -377,6 +377,34 @@ describe("ImportBatchPage", () => {
       await waitFor(() => expect(error).toHaveBeenCalledWith(message));
       expect(await screen.findByRole("button", { name: SECOND })).toBeEnabled();
       expect(screen.getByRole("button", { name: FIRST })).toBeEnabled();
+    });
+
+    it("says in the note's row that somebody linked it first, until Atualizar reads the batch again", async () => {
+      const message = "Esta nota já foi ligada. Atualize para ver.";
+      const error = vi.spyOn(notify, "error").mockReturnValue("t");
+      let reads = 0;
+      let linked = false;
+      server.use(
+        http.get(`${base}/${BATCH_ID}`, () => {
+          reads += 1;
+          return page(aBatch({ status: "confirmed", files: [imported("4821", linked ? null : PURCHASE)] }));
+        }),
+        http.patch(`${API_URL}/invoices/inv-4821`, () =>
+          HttpResponse.json({ error: { code: "conflict", message, field: null } }, { status: 409 }),
+        ),
+      );
+      renderPage(<ImportBatchPage batchId={BATCH_ID} />);
+      await userEvent.click(await screen.findByRole("button", { name: FIRST }));
+
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(error).not.toHaveBeenCalled();
+      await waitFor(() => expect(reads).toBe(2));
+      linked = true;
+      await userEvent.click(screen.getByRole("button", { name: "Atualizar" }));
+
+      expect(screen.queryByText(message)).not.toBeInTheDocument();
+      expect(document.activeElement).toHaveAttribute("data-row-id", "f-4821");
+      await waitFor(() => expect(screen.queryByRole("button", { name: FIRST })).not.toBeInTheDocument());
     });
 
     it("has no button for who can't edit the note", async () => {

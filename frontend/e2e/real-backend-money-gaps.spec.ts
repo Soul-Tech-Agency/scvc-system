@@ -307,6 +307,13 @@ test("suggests no purchase to two equal notes, and links the one imported alone"
       })),
     )
     .toEqual([{ number: "4821", operation: "purchase", operation_id: purchaseId }]);
+
+  await open(page, `/fiscal/notas/anexar?operacao=purchase&operacao_id=${purchaseId}`);
+  await page.getByLabel("XML da nota (opcional)").setInputFiles(note(4822, recipient));
+  await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(
+    page.getByText("Esta compra já tem a nota 4821. Se esta é de outra carga, pode ligar também."),
+  ).toBeVisible();
 });
 
 test("keeps a member's typed ticket out of the stock until the owner approves it", async ({ page, browser }) => {

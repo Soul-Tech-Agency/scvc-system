@@ -542,6 +542,7 @@ function changesOf(values: InvoiceNoteValues, invoice: Invoice): UpdateInvoiceBo
   if (values.operation !== asInvoiceOperation(invoice.operation) || values.operation_id !== invoice.operation_id) {
     body.operation = values.operation;
     body.operation_id = values.operation_id;
+    body.expected_operation_id = invoice.operation_id;
   }
   const typed = values.typed;
   if (typed) {
@@ -605,6 +606,8 @@ function EditForm({ invoice }: { invoice: Invoice }) {
   const router = useFormRouter();
   const queryClient = useQueryClient();
   const update = useUpdateInvoice(invoice.id);
+  const [shown, setShown] = useState(invoice);
+  const alertRef = useRef<HTMLDivElement>(null);
   const typedAllowed = !hasReceivedXml(invoice);
   const form = useForm<InvoiceNoteInput, unknown, InvoiceNoteValues>({
     resolver: zodResolver(invoiceNoteSchema({ files: false, typed: typedAllowed ? "always" : "never" })),
@@ -614,10 +617,14 @@ function EditForm({ invoice }: { invoice: Invoice }) {
   const top = useTopAlert(true);
   const back = () => router.push(invoiceHref(invoice));
 
+  useEffect(() => {
+    if (top.alert) alertRef.current?.focus();
+  }, [top.alert]);
+
   const onSubmit = async (values: InvoiceNoteValues) => {
     top.setAlert(null);
     try {
-      await update.mutateAsync(changesOf(values, invoice));
+      await update.mutateAsync(changesOf(values, shown));
     } catch (error) {
       top.handle(error, false);
       throw error;
@@ -629,6 +636,7 @@ function EditForm({ invoice }: { invoice: Invoice }) {
   const refresh = async () => {
     const fresh = await queryClient.fetchQuery({ ...invoiceQueryOptions(invoice.id), staleTime: 0 }).catch(sayReadError);
     if (!fresh) return;
+    setShown(fresh);
     form.reset(inputOf(fresh));
     top.setAlert(null);
   };
@@ -646,13 +654,17 @@ function EditForm({ invoice }: { invoice: Invoice }) {
       title: ATTACH_TEXTS.link,
       optional: true,
       fields: ["operation", "operation_id"],
-      render: () => <OperationPicker />,
+      render: () => <OperationPicker linkedId={shown.operation_id} />,
     },
   ];
 
   return (
     <div className="flex flex-col gap-6">
-      {top.alert ? <TopAlertView alert={top.alert} onRefresh={() => void refresh()} /> : null}
+      {top.alert ? (
+        <div ref={alertRef} tabIndex={-1} className="scroll-mt-header">
+          <TopAlertView alert={top.alert} onRefresh={() => void refresh()} />
+        </div>
+      ) : null}
       <StepForm
         form={form}
         steps={steps}
