@@ -23,7 +23,7 @@ use crate::application::repositories::traits::unit_of_work::{
     GuideExit, MonthPayable, MonthlyWithholdingChange,
 };
 use crate::application::usecases::withholding::{
-    GUIDE_REVERSAL_ACTIVE, guide_reversal_action, months_json,
+    GUIDE_REVERSAL_ACTIVE, SECOND_GUIDE_ACTIVE, guide_reversal_action, months_json,
 };
 use crate::application::usecases::withholding_competence::{
     CompetenceAudit, CompetenceTrigger, competence_action, plan_digest,
@@ -376,6 +376,7 @@ pub(super) struct Locked {
     months: BTreeSet<NaiveDate>,
     closed: BTreeSet<NaiveDate>,
     guide_reversal: bool,
+    second_guide: bool,
 }
 
 impl Locked {
@@ -575,6 +576,7 @@ async fn lock(
         months,
         closed,
         guide_reversal: GUIDE_REVERSAL_ACTIVE,
+        second_guide: SECOND_GUIDE_ACTIVE,
     })
 }
 
@@ -586,15 +588,16 @@ pub(super) struct LockedPlan {
     versions: HashMap<Uuid, i64>,
     /// The guide of each tax and month that loses by reversal.
     by_reversal: HashMap<(Uuid, NaiveDate), Uuid>,
+    second_guide: bool,
     today: NaiveDate,
 }
 
 async fn month_inputs(
     conn: &mut PgConnection,
-    company_id: Uuid,
+    locked: &Locked,
     keys: &BTreeSet<(Uuid, NaiveDate)>,
-    guide_reversal: bool,
 ) -> Result<Vec<PlanMonth>, RepositoryError> {
+    let company_id = locked.company_id;
     let rows = month_rows(conn, company_id, keys).await?;
     let mut inputs = Vec::with_capacity(keys.len());
     for (tax_id, month) in keys {
@@ -618,7 +621,8 @@ async fn month_inputs(
             payable,
             referenced,
             elsewhere,
-            guide_reversal,
+            guide_reversal: locked.guide_reversal,
+            second_guide: locked.second_guide,
         });
     }
     Ok(inputs)
@@ -671,7 +675,7 @@ async fn plan_locked(
             counted: purchase.counted.clone(),
         });
     }
-    let months = month_inputs(conn, locked.company_id, &keys, locked.guide_reversal).await?;
+    let months = month_inputs(conn, locked, &keys).await?;
     let by_reversal = months
         .iter()
         .filter_map(|month| {
@@ -683,6 +687,7 @@ async fn plan_locked(
         .collect();
     Ok(LockedPlan {
         by_reversal,
+        second_guide: locked.second_guide,
         today,
         plan: plan(&inputs, &months, mode),
         ignored,
@@ -970,7 +975,7 @@ async fn write(
         .await?;
     }
     let changes: Vec<MonthlyWithholdingChange> = per_item.values().flatten().cloned().collect();
-    apply_months(conn, &changes, audit.forced).await?;
+    apply_months(conn, &changes, audit.forced, planned.second_guide).await?;
     let mut actions: Vec<ActionPerformed> = Vec::new();
     for change in &changes {
         if let Some(exit) = &change.exit {
@@ -1114,6 +1119,7 @@ impl Live {
 pub struct PgCompetence {
     pool: PgPool,
     guide_reversal: bool,
+    second_guide: bool,
 }
 
 impl PgCompetence {
@@ -1121,6 +1127,7 @@ impl PgCompetence {
         Self {
             pool,
             guide_reversal: GUIDE_REVERSAL_ACTIVE,
+            second_guide: SECOND_GUIDE_ACTIVE,
         }
     }
 
@@ -1128,6 +1135,13 @@ impl PgCompetence {
     #[cfg(test)]
     pub fn reversing_guides(mut self) -> Self {
         self.guide_reversal = true;
+        self
+    }
+
+    /// As the release that opens another guide in a month whose guide has a payment.
+    #[cfg(test)]
+    pub fn opening_next_guides(mut self) -> Self {
+        self.second_guide = true;
         self
     }
 }
@@ -1279,6 +1293,7 @@ impl CompetenceMover for PgCompetence {
         let candidates = resolved_months(&mut tx, request.company_id, &ids, request.today).await?;
         let mut locked = lock(&mut tx, request.company_id, &ids, &candidates, &[], false).await?;
         locked.guide_reversal = self.guide_reversal;
+        locked.second_guide = self.second_guide;
         let planned = plan_locked(&mut tx, &locked, mode_of(request), request.today).await?;
         tx.rollback().await?;
         Ok(Recomputed::Planned(Planned {
@@ -1306,6 +1321,7 @@ impl CompetenceMover for PgCompetence {
         let candidates = resolved_months(&mut tx, company_id, &ids, plan_request.today).await?;
         let mut locked = lock(&mut tx, company_id, &ids, &candidates, &[], true).await?;
         locked.guide_reversal = self.guide_reversal;
+        locked.second_guide = self.second_guide;
         let planned =
             plan_locked(&mut tx, &locked, mode_of(plan_request), plan_request.today).await?;
         let digest = plan_digest(plan_request, &planned.plan);
@@ -1365,6 +1381,7 @@ impl CompetenceMover for PgCompetence {
         )
         .await?;
         live.locked.guide_reversal = self.guide_reversal;
+        live.locked.second_guide = self.second_guide;
         let audit = CompetenceAudit {
             caller: request.actor.caller().clone(),
             company_id,

@@ -21,7 +21,12 @@ macro_rules! select_employee_payments {
     () => {
         "SELECT p.id, p.company_id, p.employee_id, p.kind, p.reference_month, p.amount,
                 p.half_days, p.due_on, p.category_id, p.notes, p.origin, p.origin_id, p.status, p.version, p.created_at,
-                p.gross_amount, p.deducted_from, p.deducted_amount, p.salary_lines
+                p.gross_amount, p.deducted_from, p.deducted_amount, p.salary_lines,
+                EXISTS (SELECT 1 FROM finance.salary_advance_parts s
+                        JOIN finance.employee_payments a ON a.id = s.advance_id
+                        WHERE s.company_id = p.company_id
+                          AND p.id IN (s.salary_id, s.advance_id, a.deducted_from))
+                  AS shares_advance
          FROM finance.employee_payments p"
     };
 }
@@ -59,6 +64,7 @@ struct EmployeePaymentRow {
     deducted_from: Option<Uuid>,
     deducted_amount: Option<i64>,
     salary_lines: Json<Vec<SalaryLineRow>>,
+    shares_advance: bool,
 }
 
 fn restore(row: EmployeePaymentRow) -> Result<EmployeePayment, RepositoryError> {
@@ -84,6 +90,7 @@ fn restore(row: EmployeePaymentRow) -> Result<EmployeePayment, RepositoryError> 
             .zip(row.deducted_amount)
             .map(|(salary_id, amount)| Deduction { salary_id, amount }),
         lines: salary_lines::restore(row.salary_lines.0, row.gross_amount)?,
+        shares_advance: row.shares_advance,
     })
     .map_err(corrupt)
 }
@@ -268,6 +275,9 @@ impl EmployeePaymentRepository for PgEmployeePaymentRepository {
                      SELECT 1 FROM finance.employee_payments d
                      WHERE d.company_id = a.company_id AND d.id = a.deducted_from
                        AND d.status = 'registered')
+               AND NOT EXISTS (
+                     SELECT 1 FROM finance.salary_advance_parts o
+                     WHERE o.company_id = a.company_id AND o.advance_id = a.id)
              GROUP BY s.id",
         )
         .bind(company_id)

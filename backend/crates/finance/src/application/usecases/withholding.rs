@@ -242,16 +242,20 @@ pub type LeftGuides = BTreeMap<Uuid, Uuid>;
 
 /// The months' differences of a tax change, and the guides they leave by a reversal. A guide already paid in part never shrinks (user,
 /// 2026-12-28): the tax taken off stays on `after` as `Reverted`, on that guide. One the change
-/// would leave below what was paid is refused.
+/// would leave below what was paid is refused. While `second_guide`, so is a larger amount on a guide
+/// with a payment: a purchase can't be on two guides yet, and FIN-P7 puts only the difference on
+/// another one.
 pub async fn changed(
     repositories: &Repositories,
     before: &Purchase,
     after: &mut Purchase,
     guide_reversal: bool,
+    second_guide: bool,
 ) -> Result<(Vec<(Uuid, i64)>, LeftGuides), UseCaseError> {
+    let had = on_guides(before);
     let mut deltas = on_guides(after);
-    for (tax_id, amount) in on_guides(before) {
-        *deltas.entry(tax_id).or_default() -= amount;
+    for (tax_id, amount) in &had {
+        *deltas.entry(*tax_id).or_default() -= amount;
     }
     let month = after.competence().month();
     let mut changed = Vec::new();
@@ -260,11 +264,26 @@ pub async fn changed(
         if delta == 0 {
             continue;
         }
+        let withholding = before
+            .withholdings()
+            .iter()
+            .find(|withholding| withholding.tax_id() == tax_id);
+        if delta > 0
+            && had.get(&tax_id).is_some_and(|amount| *amount > 0)
+            && own_guide(repositories, before, tax_id)
+                .await?
+                .is_some_and(|guide| guide.is_followed(second_guide))
+        {
+            let name = withholding.map_or("imposto", |withholding| withholding.name());
+            return Err(rule(
+                "withholding_month_settled",
+                &format!(
+                    "A guia do {name} de {} já tem pagamento e inclui esta compra. O sistema ainda não cobra só a diferença em outra guia, então nada foi alterado. Acerte a diferença com o contador.",
+                    format_month(month)
+                ),
+            ));
+        }
         if delta < 0 {
-            let withholding = before
-                .withholdings()
-                .iter()
-                .find(|withholding| withholding.tax_id() == tax_id);
             let guide = own_guide(repositories, before, tax_id)
                 .await?
                 .filter(|guide| guide.can_lose(-delta, guide_reversal));

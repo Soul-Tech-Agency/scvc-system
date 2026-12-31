@@ -1177,6 +1177,7 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
     for change in &changes.titles {
         let title = change.entity();
         if title.origin().id().is_some()
+            && !matches!(title.origin(), TitleOrigin::MonthlyWithholding(_))
             && !title.is_removed()
             && !title.is_reversed()
             && state.titles.iter().any(|stored| {
@@ -1190,7 +1191,7 @@ fn check(state: &State, changes: &Changes) -> Result<(), RepositoryError> {
                     })
             })
         {
-            return Err(conflict("titles_origin_active_key"));
+            return Err(conflict("titles_origin_live_key"));
         }
     }
     for change in &changes.purchases {

@@ -253,10 +253,11 @@ impl UpdateWithholdingTaxUseCase {
             let emptied = |title: &Title| {
                 title.open_amount() == 0 && reversed.get(&title.id()) == Some(&title.settled())
             };
-            let Some(title) = titles
+            let guides: Vec<&Title> = titles
                 .iter()
-                .find(|title| title.origin() == origin && !emptied(title))
-            else {
+                .filter(|title| title.origin() == origin && !emptied(title))
+                .collect();
+            if guides.is_empty() {
                 if month.due_on() != due_on && !is_closed {
                     changes
                         .periods
@@ -265,49 +266,60 @@ impl UpdateWithholdingTaxUseCase {
                     changes.month_due_dates.push(month);
                 }
                 continue;
-            };
-            if month.due_on() == due_on
-                && title
-                    .installments()
-                    .iter()
-                    .all(|installment| installment.due_on() == due_on)
-            {
+            }
+            let (mut already, mut kept, mut moved) = (false, false, false);
+            for title in guides {
+                if month.due_on() == due_on
+                    && title
+                        .installments()
+                        .iter()
+                        .all(|installment| installment.due_on() == due_on)
+                {
+                    already = true;
+                    continue;
+                }
+                let reversed = reversed.get(&title.id()).copied().unwrap_or(0);
+                let [installment] = title.installments() else {
+                    kept = true;
+                    continue;
+                };
+                if is_closed
+                    || ever_settled.contains(&title.id())
+                    || title.counts_settled(reversed)
+                    || title.is_reimbursed()
+                {
+                    kept = true;
+                    continue;
+                }
+                let mut changed = title.clone();
+                changed.redate(
+                    reversed,
+                    vec![InstallmentDraft {
+                        due_on,
+                        amount: installment.amount(),
+                    }],
+                )?;
+                let mut after = title_json(&changed);
+                after["cause"] = serde_json::json!({
+                    "action": "finance.withholding_tax.update",
+                    "withholding_tax_id": tax.id(),
+                });
+                changes.actions.push(
+                    ActionPerformed::new(actor, "finance.title.update", "title", changed.id())
+                        .before(title_json(title))
+                        .after(after)
+                        .personal_fields(["/description"])
+                        .subject_ids(changed.partner_id()),
+                );
+                changes.titles.push(Stored::Changed(changed));
+                moved = true;
+            }
+            if !moved {
+                if kept && !already {
+                    recalculation.kept += 1;
+                }
                 continue;
             }
-            let [installment] = title.installments() else {
-                recalculation.kept += 1;
-                continue;
-            };
-            let reversed = reversed.get(&title.id()).copied().unwrap_or(0);
-            if is_closed
-                || ever_settled.contains(&title.id())
-                || title.counts_settled(reversed)
-                || title.is_reimbursed()
-            {
-                recalculation.kept += 1;
-                continue;
-            }
-            let mut changed = title.clone();
-            changed.redate(
-                reversed,
-                vec![InstallmentDraft {
-                    due_on,
-                    amount: installment.amount(),
-                }],
-            )?;
-            let mut after = title_json(&changed);
-            after["cause"] = serde_json::json!({
-                "action": "finance.withholding_tax.update",
-                "withholding_tax_id": tax.id(),
-            });
-            changes.actions.push(
-                ActionPerformed::new(actor, "finance.title.update", "title", changed.id())
-                    .before(title_json(title))
-                    .after(after)
-                    .personal_fields(["/description"])
-                    .subject_ids(changed.partner_id()),
-            );
-            changes.titles.push(Stored::Changed(changed));
             changes
                 .periods
                 .push(PeriodTouch::month(company_id, month.month()));

@@ -521,7 +521,7 @@ async fn an_amount_leaves_only_its_own_guide_and_a_reversal_there_is_no_payment(
 
         let mut without_tax = stored.clone();
         without_tax.withhold(&[]).unwrap();
-        let deltas = changed(repositories, &stored, &mut without_tax, false)
+        let deltas = changed(repositories, &stored, &mut without_tax, false, false)
             .await
             .map(|(deltas, _)| deltas);
         let mut undone = stored.clone();
@@ -555,6 +555,49 @@ async fn an_amount_leaves_only_its_own_guide_and_a_reversal_there_is_no_payment(
                 .map(|change| (change.purchase_id, change.delta))
                 .collect();
             assert_eq!(left, [(id, -amount)]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_tax_that_grows_on_a_guide_with_a_payment_is_refused_while_the_second_guide_is_on() {
+    for (paid, next_open, second_guide, refused) in [
+        (16_300, true, true, true),
+        (16_300, false, true, true),
+        (1, false, true, true),
+        (0, true, true, false),
+        (16_300, false, false, false),
+    ] {
+        let kit = Kit::new();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        let taxes = std::slice::from_ref(&funrural);
+        let first = guide(&kit, &funrural, "2026-11-01", 16_300);
+        if next_open {
+            next_guide(&kit, &first, 1, 9_780);
+        }
+        if paid > 0 {
+            kit.pay(&first, paid);
+        }
+        let before = priced(draft(&kit, "2026-11-05", 100, None, taxes));
+        let mut after = priced(draft(&kit, "2026-11-05", 120, None, taxes));
+
+        let answer = changed(&kit.repositories, &before, &mut after, false, second_guide).await;
+
+        match answer {
+            Ok((deltas, _)) => {
+                assert!(!refused, "{paid} {next_open}");
+                assert_eq!(deltas, [(funrural.id(), 3_260)]);
+            }
+            Err(error) => {
+                assert!(refused, "{paid} {next_open} {second_guide}");
+                assert!(matches!(
+                    error,
+                    UseCaseError::Domain(DomainError::Rule {
+                        code: "withholding_month_settled",
+                        ..
+                    })
+                ));
+            }
         }
     }
 }

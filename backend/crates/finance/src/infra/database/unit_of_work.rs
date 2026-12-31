@@ -51,6 +51,7 @@ use crate::application::usecases::employee_payment::salary_settled::{
     settled_event, settled_payables,
 };
 use crate::application::usecases::period_lock::refusal_of;
+use crate::application::usecases::withholding::SECOND_GUIDE_ACTIVE;
 use crate::enterprise::entities::account::Account;
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
@@ -88,11 +89,22 @@ type StoredAccount = (String, i64, NaiveDate, Option<DateTime<Utc>>, i64);
 
 pub struct PgUnitOfWork {
     pool: PgPool,
+    second_guide: bool,
 }
 
 impl PgUnitOfWork {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            second_guide: SECOND_GUIDE_ACTIVE,
+        }
+    }
+
+    /// As the release that opens another guide in a month whose guide has a payment.
+    #[cfg(test)]
+    pub fn opening_next_guides(mut self) -> Self {
+        self.second_guide = true;
+        self
     }
 }
 
@@ -1933,6 +1945,32 @@ pub(super) async fn withheld_on(
     .await?)
 }
 
+/// The purchases of these changes that already had an amount on a guide of the month, and only have a
+/// larger one, with the guide they name.
+async fn grown_amounts(
+    conn: &mut PgConnection,
+    tax_id: Uuid,
+    changes: &[&MonthlyWithholdingChange],
+) -> Result<Vec<(Uuid, Option<Uuid>)>, RepositoryError> {
+    let (purchase_ids, deltas): (Vec<Uuid>, Vec<i64>) = changes
+        .iter()
+        .filter(|change| change.delta > 0)
+        .map(|change| (change.purchase_id, change.delta))
+        .unzip();
+    Ok(sqlx::query_as(
+        "SELECT w.purchase_id, w.guide_title_id
+         FROM finance.purchase_withholdings w
+         JOIN unnest($2::uuid[], $3::bigint[]) AS k (purchase_id, delta)
+           ON k.purchase_id = w.purchase_id
+         WHERE w.tax_id = $1 AND w.amount > k.delta",
+    )
+    .bind(tax_id)
+    .bind(&purchase_ids)
+    .bind(&deltas)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// Names the guide the amounts that enter a month are on. The month's first one is not named.
 async fn name_guide(
     conn: &mut PgConnection,
@@ -1960,12 +1998,15 @@ async fn name_guide(
 /// again, unless `forced` (the owner's forced move), which takes it off the installments' open
 /// parts (`force_shrink`). What leaves with a [`GuideExit`] is a reversal, only of a guide with
 /// nothing paid, whose amount stays, written before the rest: one it empties receives nothing more.
-/// What enters the month goes to its [`receiving_guide`]; with none in
-/// force, the next guide opens.
+/// What enters the month goes to its [`receiving_guide`]. With none in force, or only ones with a
+/// payment while `second_guide`, the next guide opens: with none in force, for all the month
+/// withheld; else, only for what enters. An amount already on a guide that grows stays on it, and
+/// is a conflict when that guide no longer grows: `changed` refuses it.
 pub(super) async fn apply_months(
     conn: &mut PgConnection,
     changes: &[MonthlyWithholdingChange],
     forced: bool,
+    second_guide: bool,
 ) -> Result<(), RepositoryError> {
     let Some(first) = changes.first() else {
         return Ok(());
@@ -2054,11 +2095,6 @@ pub(super) async fn apply_months(
                 (change.month.tax_id(), change.month.month()) == (month.tax_id(), month.month())
             })
             .collect();
-        let entering: Vec<Uuid> = of_month
-            .iter()
-            .filter(|change| change.delta > 0)
-            .map(|change| change.purchase_id)
-            .collect();
         let mut guides = month_guides(conn, company_id, month.id()).await?;
         let mut left: BTreeSet<Uuid> = BTreeSet::new();
         for exit in of_month.iter().filter_map(|change| change.exit.as_ref()) {
@@ -2083,12 +2119,35 @@ pub(super) async fn apply_months(
             }
         }
         let first = guides.first().map(|guide| guide.title.id());
-        let Some(receiving) = receiving_guide(&guides).map(|guide| guide.title.id()) else {
-            let (withheld, _) =
-                withheld_on(conn, company_id, month.tax_id(), month.month(), first, None).await?;
-            if withheld <= 0 {
-                continue;
-            }
+        let grown = grown_amounts(conn, month.tax_id(), &of_month).await?;
+        if grown.iter().any(|(_, on)| {
+            guides.iter().any(|guide| {
+                Some(guide.title.id()) == on.or(first) && guide.is_followed(second_guide)
+            })
+        }) {
+            return Err(conflict("titles"));
+        }
+        let (entering, amounts): (Vec<Uuid>, Vec<i64>) = of_month
+            .iter()
+            .filter(|change| {
+                change.delta > 0 && !grown.iter().any(|(id, _)| *id == change.purchase_id)
+            })
+            .map(|change| (change.purchase_id, change.delta))
+            .unzip();
+        let in_force = receiving_guide(&guides);
+        let receiving = in_force
+            .filter(|guide| !guide.is_followed(second_guide))
+            .map(|guide| guide.title.id());
+        let opening: i64 = if receiving.is_some() {
+            0
+        } else if in_force.is_some() {
+            amounts.iter().sum()
+        } else {
+            withheld_on(conn, company_id, month.tax_id(), month.month(), first, None)
+                .await?
+                .0
+        };
+        let receiving = if opening > 0 {
             let payable = of_month
                 .iter()
                 .find_map(|change| change.payable.as_ref())
@@ -2119,19 +2178,20 @@ pub(super) async fn apply_months(
                 origin: TitleOrigin::MonthlyWithholding(month.id()),
                 installments: vec![InstallmentDraft {
                     due_on,
-                    amount: withheld,
+                    amount: opening,
                 }],
             })
             .map_err(|_| conflict("titles"))?;
             title
                 .number_after(guides.last().map_or(0, |guide| guide.title.origin_seq()))
                 .map_err(|_| conflict("titles"))?;
-            let opened = first.map(|_| title.id());
+            let opened = title.id();
             write_title(conn, &Stored::New(title), None).await?;
-            name_guide(conn, &entering, month.tax_id(), opened).await?;
-            continue;
+            Some(opened)
+        } else {
+            receiving
         };
-        let named = (first != Some(receiving)).then_some(receiving);
+        let named = receiving.filter(|guide| first.is_some_and(|first| first != *guide));
         name_guide(conn, &entering, month.tax_id(), named).await?;
         let leaving = of_month.iter().map(|change| change.delta).sum::<i64>() < 0;
         for guide in guides {
@@ -3547,7 +3607,13 @@ impl PgUnitOfWork {
             insert_broker_debit_event(&mut tx, event).await?;
         }
         shortfall_charges::write(&mut tx, &changes.service).await?;
-        apply_months(&mut tx, &changes.monthly_withholdings, false).await?;
+        apply_months(
+            &mut tx,
+            &changes.monthly_withholdings,
+            false,
+            self.second_guide,
+        )
+        .await?;
         write_month_due_dates(&mut tx, &changes.month_due_dates).await?;
         for title in &changes.purged_titles {
             purge_title(

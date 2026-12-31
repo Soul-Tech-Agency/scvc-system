@@ -71,10 +71,19 @@ impl MonthGuide {
         self.title.amount() - self.reversed
     }
 
+    fn has_payment(&self) -> bool {
+        self.paid() != 0 || self.title.is_reimbursed()
+    }
+
+    /// Whether what enters its month opens another guide: with any payment, while `second_guide`.
+    pub fn is_followed(&self, second_guide: bool) -> bool {
+        second_guide && self.has_payment()
+    }
+
     /// Whether what leaves it is a reversal: with nothing paid, always while `active`, and after its
     /// first one even when it no longer is (AC-48).
     pub fn loses_by_reversal(&self, active: bool) -> bool {
-        (active || self.reversed > 0) && self.paid() == 0 && !self.title.is_reimbursed()
+        (active || self.reversed > 0) && !self.has_payment()
     }
 
     /// Whether `value` can leave it: by a reversal, all it still has.
@@ -91,8 +100,9 @@ impl MonthGuide {
     }
 }
 
-/// The guide a month's new amount goes to, of its guides from the first to the newest: the newest
-/// in force with nothing paid or, without one, the newest in force.
+/// The guide of a month that receives, of its guides from the first to the newest: the newest in
+/// force with nothing paid or, without one, the newest in force, unless it
+/// [`MonthGuide::is_followed`] by another.
 pub fn receiving_guide(guides: &[MonthGuide]) -> Option<&MonthGuide> {
     let in_force = || {
         guides
@@ -101,7 +111,7 @@ pub fn receiving_guide(guides: &[MonthGuide]) -> Option<&MonthGuide> {
             .filter(|guide| !guide.title.is_reversed())
     };
     in_force()
-        .find(|guide| guide.paid() == 0 && !guide.title.is_reimbursed())
+        .find(|guide| !guide.has_payment())
         .or_else(|| in_force().next())
 }
 
@@ -224,6 +234,19 @@ mod tests {
             let found = receiving_guide(&guides).map(|guide| guide.title.id());
 
             assert_eq!(found, expected.map(|index: usize| guides[index].title.id()));
+        }
+    }
+
+    #[test]
+    fn only_a_guide_with_a_payment_is_followed_by_another_and_only_with_the_switch_on() {
+        for (guide, second_guide, followed) in [
+            (guide(48_900, 1, 0, false), true, true),
+            (guide(48_900, 48_900, 0, false), true, true),
+            (guide(48_900, 0, 0, false), true, false),
+            (guide(48_900, 0, 16_300, false), true, false),
+            (guide(48_900, 48_900, 0, false), false, false),
+        ] {
+            assert_eq!(guide.is_followed(second_guide), followed);
         }
     }
 
