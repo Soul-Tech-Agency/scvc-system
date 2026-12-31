@@ -240,6 +240,7 @@ Employees, the time clock, and employee pay (backlog #34, #36, #37), both compan
 | Convidar para bater o ponto; Liberar o ponto (a section and two dialogs of the employee's page) | none | `screens/staff/time-clock-invite.md` |
 | Dar acesso (a dialog opened from the list and the page) | none | `screens/staff/employee-access-dialog.md` |
 | Desligar (a dialog that says when the access ends) | none | `screens/staff/employee-terminate-dialog.md` |
+| Horário previsto; Registrar ausência (two dialogs) | none | `screens/staff/expected-hours-dialogs.md` |
 | Ponto (the day of everyone) | `/ponto` | `screens/staff/time-clock-day.md` |
 | Ponto de um funcionário (the month, with the cycle print, sign, close) | `/funcionarios/{id}/ponto` | `screens/staff/employee-time-sheet.md` |
 | Marcações de um dia e ajustes (a sheet and three dialogs) | none | `screens/staff/punch-adjustments.md` |
