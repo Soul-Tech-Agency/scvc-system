@@ -347,6 +347,7 @@ async fn the_routes_list_and_count_a_change_in_review_alike(pool: PgPool) {
         Arc::new(FakeClosedHarvests::default()),
         Arc::new(FakeManualExits::default()),
         crate::infra::database::testing::open_months(),
+        nothing_linked(),
     );
     let get = async |uri: &str| -> Value {
         let mut request = Request::get(uri).body(Body::empty()).unwrap();
