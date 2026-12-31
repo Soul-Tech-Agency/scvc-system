@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { aGrainLine, aPaidBill, aPosition, aPositionWithAdvances } from "../test/shareholder";
+import { aGrainLine, aPaidBill, aPosition, aPositionWithAdvances, aPositionWithReturns } from "../test/shareholder";
 import { csvMoney, csvSacks, csvText, positionCsv, positionCsvFileName } from "./shareholder-csv";
 
 describe("the position CSV (AC-29a)", () => {
@@ -99,6 +99,19 @@ describe("the position CSV (AC-29a)", () => {
       'Adiantamentos a abater;"Lista cortada em 500 linhas; os totais contam todas.";;;;',
     ]);
     expect(positionCsv(aPosition())).not.toContain("Adiantamentos a abater");
+  });
+
+  it("lists the money to return on each side, only when there is some", () => {
+    const lines = positionCsv(aPositionWithReturns()).split("\r\n");
+    const toHim = lines.indexOf("Dinheiro a devolver ao sócio;Venda de milho;Último pagamento;20/11/2026;;400,00");
+    const fromHim = lines.indexOf(
+      "Dinheiro que o sócio tem a devolver;Compra de soja;Último pagamento;20/11/2026;;600,00",
+    );
+    expect(lines[toHim - 1]).toMatch(/^A Cerealista deve ao sócio;/);
+    expect(lines[fromHim - 1]).toMatch(/^Grão devido;/);
+    expect(lines).toContain("A Cerealista deve ao sócio;Total;;;;150400,00");
+    expect(lines).toContain("O sócio deve à Cerealista;Total;;;;234659,80");
+    expect(positionCsv(aPosition())).not.toContain("Dinheiro");
   });
 
   it("names the file after the sócio and the date", () => {

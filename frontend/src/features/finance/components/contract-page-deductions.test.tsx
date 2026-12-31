@@ -390,6 +390,36 @@ describe("the bills of the fixations", () => {
     else await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it.each([
+    ["the contract's page", false],
+    ["the contracts list", true],
+  ])("offers nothing from %s for a fixation whose bill has nothing open", async (_, fromList) => {
+    const undone = { ...fixation, receivable_open_amount: 0 };
+    const contract = aSaleContract({ ...withAdvances([], anAdvance()), partner_name: "Ana" });
+    const read: string[] = [];
+    if (fromList) {
+      serveContracts(() => [contract]);
+      renderPage(<ContractsPage />);
+      await userEvent.click(await screen.findByRole("button", { name: "Ações do contrato com Ana" }));
+      await userEvent.click(await screen.findByRole("menuitem", { name: "Registrar fixação" }));
+    } else {
+      show(contract, { fixations: [undone] });
+      await screen.findByRole("list", { name: "Fixações do contrato" });
+      expect(screen.queryByRole("button", { name: FROM_THE_FIXATION })).not.toBeInTheDocument();
+      await userEvent.click((await screen.findAllByRole("button", { name: "Registrar fixação" }))[0]);
+    }
+    server.use(
+      http.get("/titles/{id}", ({ params, response }) => {
+        read.push(String(params.id));
+        return response(200).json({ data: aLoadBill() });
+      }),
+    );
+    answerFixation(undone);
+    await registerFixation();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(read).toEqual([]);
+  });
+
   it("names the fixation in the advance's movements, and asks which load when undoing", async () => {
     show(
       aSaleContract(

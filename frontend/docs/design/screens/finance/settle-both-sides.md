@@ -12,8 +12,10 @@ An `outline` button **"Baixar nas duas companhias"** after "Dar baixa", in the c
 
 | Value | On the conta's page | In the dialog "Dar baixa", opened from the page or from the list |
 |---|---|---|
-| `refused` | "Baixar nas duas companhias" is the main button and comes first; "Dar baixa" becomes `outline` | `info`: "Esta conta também existe na outra companhia. Use “Baixar nas duas companhias” para as duas ficarem iguais. “Dar baixa” serve só com juros, multa, desconto ou cartão de crédito.", with the button "Baixar nas duas companhias" (it asks before throwing away what was typed) |
-| `alone` | as today | "Esta baixa vale só nesta companhia. O lado da outra não muda." |
+| `refused` | "Baixar nas duas companhias" is the main button and comes first; "Dar baixa" becomes `outline` | `info`: "Esta conta também existe na outra companhia. Use “Baixar nas duas companhias” para as duas ficarem iguais. “Dar baixa” serve só com juros, multa, desconto ou cartão de crédito, ou quando a data é anterior à abertura das contas de uma das duas.", with the button "Baixar nas duas companhias" (it asks before throwing away what was typed) |
+| `alone`, also when the other company has no account that can pay (none, or only credit cards) | as today | "Esta baixa vale só nesta companhia. O lado da outra não muda." |
+
+The API doesn't know the date yet when it answers `refused`: with a date before every account of one company was opened, it accepts "Dar baixa" on this side. So "Dar baixa" is never hidden, and the notice names the case.
 
 The refusal `settlement_one_side_only` shows the API's message in the dialog, what was filled in stays, and the conta is read again.
 
@@ -42,6 +44,6 @@ A section after the links on "Contas entre companhias", drawn only when there is
 
 ## Open points
 
-- When `refused` is turned on (the owner's yes to the cases). Two cases have no way out yet: the other company has no account that can pay, or the date is before every account of one side was opened.
+- When `refused` is turned on (the owner's yes to the cases, with these two among them: the other company has no account that can pay, and a date before every account of one company was opened).
 - How to put right a pair that already differs.
 - Whether the estorno should require a new proof that the money went back. Today it keeps the proofs already attached.
