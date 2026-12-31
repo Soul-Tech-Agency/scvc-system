@@ -33,7 +33,11 @@ export const INPUT_PURCHASE_MESSAGES = {
   freightPositive: "O valor do frete deve ser maior que zero.",
   freightCarrier: "Escolha a transportadora.",
   freightDueOn: "Informe o vencimento do frete.",
+  arrival: "Informe se o insumo já chegou.",
 };
+
+export const ARRIVALS = ["arrived", "waiting"] as const;
+export type Arrival = (typeof ARRIVALS)[number];
 
 export const PAYMENT_MODES = ["installments", "paid"] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];
@@ -56,6 +60,7 @@ export type InputPurchaseFormInput = {
   date: string;
   invoice: string;
   category: string | null;
+  arrival?: Arrival | null;
   items: InputPurchaseItemInput[];
   freight: FreightMode;
   freightValue: NumberFieldValue;
@@ -75,6 +80,7 @@ export type InputPurchaseFormValues = {
   date: string;
   invoice: string | null;
   category: string;
+  awaitsDelivery?: boolean;
   items: InputPurchaseItemValue[];
   freight?: { value: number; carrier_id?: string; due_on?: string };
   payment:
@@ -110,7 +116,11 @@ function numberIssue(value: NumberFieldValue, required: string, positive: string
 
 export function inputPurchaseFormSchema(
   today: string,
-  { withCards = false, isCreditCard = () => false }: CardRules = {},
+  {
+    withCards = false,
+    isCreditCard = () => false,
+    asksArrival = false,
+  }: CardRules & { asksArrival?: boolean } = {},
 ) {
   return z
     .object({
@@ -118,6 +128,7 @@ export function inputPurchaseFormSchema(
       date: z.string(),
       invoice: z.string(),
       category: z.string().nullable(),
+      arrival: z.enum(ARRIVALS).nullish(),
       items: z.array(z.custom<InputPurchaseItemInput>()),
       freight: z.enum(FREIGHT_MODES),
       freightValue: z.custom<NumberFieldValue>(),
@@ -140,6 +151,7 @@ export function inputPurchaseFormSchema(
       if (!date.success) add(["date"], date.error.issues[0]?.message ?? DATE_MESSAGES.invalid);
       else if (date.data > today) add(["date"], INPUT_PURCHASE_MESSAGES.future);
       if (values.category === null) add(["category"], INPUT_PURCHASE_MESSAGES.category);
+      if (asksArrival && !values.arrival) add(["arrival"], INPUT_PURCHASE_MESSAGES.arrival);
       values.items.forEach((item, index) => {
         if (item.product === null) add(["items", index, "product"], INPUT_PURCHASE_MESSAGES.product);
         const quantity = numberIssue(item.quantity, QUANTITY_MESSAGES.required, QUANTITY_MESSAGES.positive);
@@ -193,6 +205,7 @@ export function inputPurchaseFormSchema(
         date: date.data,
         invoice: invoice === "" ? null : invoice,
         category: values.category ?? "",
+        ...(asksArrival ? { awaitsDelivery: values.arrival === "waiting" } : {}),
         items: values.items.map((item) => ({
           product_id: item.product ?? "",
           quantity: typeof item.quantity === "number" ? item.quantity : 0,
