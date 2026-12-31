@@ -482,7 +482,7 @@ impl Contract {
             payment,
             delivery_from: record.delivery_from,
             delivery_until: record.delivery_until,
-            notes: NOTES.optional(record.notes.as_deref())?,
+            notes: NOTES.stored(record.notes.as_deref())?,
             closed_at: record.closed_at,
             shortfall: record.shortfall,
             barter_purchase_ids: record.barter_purchase_ids,
@@ -788,6 +788,12 @@ impl Contract {
         self.closed_at = closed_at;
         self.shortfall = Some(shortfall);
         Ok(())
+    }
+
+    /// Opens it again, without what the closing recorded.
+    pub fn reopen(&mut self) {
+        self.closed_at = None;
+        self.shortfall = None;
     }
 
     pub fn remove(&mut self) {

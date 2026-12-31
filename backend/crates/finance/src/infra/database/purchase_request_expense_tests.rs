@@ -93,6 +93,7 @@ impl Pg {
                     purchase_request_id: Some(self.request),
                     purchase_request_version: None,
                     retry: None,
+                    confirm_duplicate: false,
                 },
             )
             .await
@@ -118,6 +119,7 @@ impl Pg {
                         amount: 50_000,
                     }]),
                     paid_from: None,
+                    freight: None,
                     purchase_request_id: Some(self.request),
                     purchase_request_version: None,
                     retry: None,

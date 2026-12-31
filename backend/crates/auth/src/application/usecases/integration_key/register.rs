@@ -51,7 +51,7 @@ impl RegisterIntegrationKeyUseCase {
             created_by,
             &secret,
         )?;
-        require_held(actor, &key)?;
+        require_held(actor, None, &key)?;
 
         if self
             .integration_key_repository
@@ -155,14 +155,58 @@ mod tests {
     async fn a_restricted_member_with_the_permission_registers_keys_with_permissions_they_hold() {
         let company_id = Uuid::now_v7();
         let repository = Arc::new(FakeIntegrationKeyRepository::default());
-        let actor = restricted(company_id, &["integration_key:create", "ticket:create"]);
+        let actor = restricted(company_id, &["integration_key:create", "ticket:read"]);
 
         assert!(
             usecase(&repository)
-                .handle(&actor, request("Balança", &["ticket:create"]))
+                .handle(&actor, request("ERP", &["ticket:read"]))
                 .await
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn only_who_approves_a_manual_ticket_creates_a_key_that_sends_tickets() {
+        let company_id = Uuid::now_v7();
+        let repository = Arc::new(FakeIntegrationKeyRepository::default());
+        let clerk = restricted(company_id, &["integration_key:create", "ticket:create"]);
+
+        match usecase(&repository)
+            .handle(&clerk, request("Balança", &["ticket:create"]))
+            .await
+        {
+            Err(UseCaseError::ForbiddenBecause {
+                permission,
+                message,
+            }) => {
+                assert_eq!(permission, "manual_ticket:manage");
+                assert_eq!(
+                    message,
+                    "Um ticket enviado por uma chave entra no estoque sem aprovação. Por isso, só um dono ou quem aprova ticket manual pode dar a uma chave a permissão \"Criar\" em Tickets."
+                );
+            }
+            other => panic!("expected a refusal, got {:?}", other.err()),
+        }
+        assert!(repository.all().is_empty());
+        assert!(repository.actions().is_empty());
+
+        let approver = restricted(
+            company_id,
+            &[
+                "integration_key:create",
+                "manual_ticket:manage",
+                "ticket:create",
+            ],
+        );
+        for (name, actor) in [("Balança 1", approver), ("Balança 2", owner(company_id))] {
+            assert!(
+                usecase(&repository)
+                    .handle(&actor, request(name, &["ticket:create"]))
+                    .await
+                    .is_ok(),
+                "{name}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -393,6 +437,88 @@ mod tests {
             .handle(&owner(Uuid::now_v7()), request("ERP", &["cameraman:read"]))
             .await;
         assert!(allowed.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_key_negotiates_prices_only_when_given_by_who_holds_the_permission() {
+        let catalog: Arc<[&'static str]> = ["purchase:read", "price:negotiate"].as_slice().into();
+        let company_id = Uuid::now_v7();
+        let repository = Arc::new(FakeIntegrationKeyRepository::default());
+        let usecase = RegisterIntegrationKeyUseCase::new(repository.clone(), catalog);
+        let buyer = restricted(company_id, &["integration_key:create", "purchase:read"]);
+
+        let refused = usecase
+            .handle(
+                &buyer,
+                request("ERP", &["purchase:read", "price:negotiate"]),
+            )
+            .await;
+        assert!(matches!(refused, Err(UseCaseError::Forbidden(_))));
+        assert!(repository.all().is_empty());
+
+        let without = usecase
+            .handle(&owner(company_id), request("ERP", &["purchase:read"]))
+            .await
+            .unwrap()
+            .data;
+        let given = usecase
+            .handle(
+                &owner(company_id),
+                request("ERP 2", &["purchase:read", "price:negotiate"]),
+            )
+            .await
+            .unwrap()
+            .data;
+        let negotiates = |key: &IntegrationKey| {
+            key.permissions()
+                .iter()
+                .any(|permission| permission.as_str() == "price:negotiate")
+        };
+        assert!(!negotiates(&without));
+        assert!(negotiates(&given));
+    }
+
+    #[tokio::test]
+    async fn who_sees_the_bills_without_the_pay_gives_a_key_only_the_same() {
+        let catalog: Arc<[&'static str]> =
+            ["settlement:read", "title:read", "title_without_salary:read"]
+                .as_slice()
+                .into();
+        let company_id = Uuid::now_v7();
+        let repository = Arc::new(FakeIntegrationKeyRepository::default());
+        let usecase = RegisterIntegrationKeyUseCase::new(repository.clone(), catalog);
+        let carla = restricted(
+            company_id,
+            &[
+                "integration_key:create",
+                "settlement:read",
+                "title_without_salary:read",
+            ],
+        );
+        let rita = restricted(company_id, &["integration_key:create", "title:read"]);
+
+        let refused = usecase
+            .handle(&carla, request("ERP", &["title:read"]))
+            .await;
+        assert!(matches!(refused, Err(UseCaseError::Forbidden(_))));
+        let another_way = usecase
+            .handle(&carla, request("ERP", &["settlement:read"]))
+            .await;
+        assert!(matches!(
+            another_way,
+            Err(UseCaseError::ForbiddenBecause {
+                permission: "salary:read",
+                ..
+            })
+        ));
+        assert!(repository.all().is_empty());
+
+        for (actor, code) in [(&carla, "title_without_salary:read"), (&rita, "title:read")] {
+            assert!(
+                usecase.handle(actor, request(code, &[code])).await.is_ok(),
+                "{code}"
+            );
+        }
     }
 
     #[tokio::test]

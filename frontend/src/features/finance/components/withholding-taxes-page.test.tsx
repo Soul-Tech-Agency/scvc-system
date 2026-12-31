@@ -160,8 +160,13 @@ describe("WithholdingTaxesPage", () => {
       ),
     ).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Desativar" }));
+    const reason = within(dialog).getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" });
+    expect(reason).toHaveAccessibleDescription("Diga por que o imposto deixa de ser retido.");
+    expect(bodies).toEqual([]);
+    await userEvent.type(reason, "Lei nova dispensou");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Desativar" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Imposto desativado."));
-    expect(bodies).toEqual([{ active: false }]);
+    expect(bodies).toEqual([{ active: false, withholding_reason: "Lei nova dispensou" }]);
   });
 
   it("activates an inactive tax", async () => {
@@ -194,8 +199,15 @@ describe("WithholdingTaxesPage", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Remover" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
     await userEvent.click(within(dialog).getByRole("button", { name: "Desativar em vez de remover" }));
+    expect(within(dialog).getByText("Diga por que o imposto deixa de ser retido.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    await userEvent.type(
+      within(dialog).getByRole("textbox", { name: "Por que o imposto deixa de ser retido?" }),
+      "Lei nova dispensou",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Desativar em vez de remover" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Imposto desativado."));
-    expect(bodies).toEqual([{ active: false }]);
+    expect(bodies).toEqual([{ active: false, withholding_reason: "Lei nova dispensou" }]);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   });
 

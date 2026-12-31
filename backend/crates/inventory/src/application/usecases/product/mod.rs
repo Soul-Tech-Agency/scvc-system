@@ -17,6 +17,7 @@ fn product_json(product: &Product) -> serde_json::Value {
         "category": product.category().category(),
         "subcategory": product.category().subcategory(),
         "unit": product.unit().as_str(),
+        "package_grams": product.package_grams(),
         "created_at": product.created_at(),
         "deleted_at": product.deleted_at(),
     })
@@ -33,7 +34,7 @@ fn residue_product_refusal(grain_name: &str) -> shared_kernel::UseCaseError {
     super::rule(
         "product_is_residue_product",
         &format!(
-            "Este produto é o resíduo da limpeza de {grain_name}. Tire-o da configuração antes de remover."
+            "Este produto é o resíduo da limpeza de {grain_name}. Tire-o da página Resíduo da limpeza antes de remover."
         ),
     )
 }

@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, NaiveDate, Utc};
-use shared_kernel::events::InboxEntry;
+use rust_decimal::Decimal;
+use shared_kernel::events::{InboxEntry, TicketStockRequested};
 use shared_kernel::export::ExportEntry;
 use shared_kernel::value_objects::PartnerType;
 use shared_kernel::{Actor, DomainError, PageRequest, UseCaseError};
@@ -17,11 +18,15 @@ use crate::application::repositories::traits::product_alias_repository::{
 };
 use crate::application::repositories::traits::scale_repository::ScaleRepository;
 use crate::application::repositories::traits::ticket_repository::{
-    ManualChoices, TicketFilter, TicketRepository,
+    ApprovalFilter, ManualChoices, OriginFilter, PartnerFilter, TicketFilter, TicketRepository,
+    TicketSearch,
 };
 use crate::application::usecases::fixtures::{World, integration, member, owner, system};
 use crate::application::usecases::ticket::check_duplicates::{
     CheckManualDuplicatesRequest, CheckManualDuplicatesUseCase,
+};
+use crate::application::usecases::ticket::decide_manual::{
+    DecideManualTicketRequest, DecideManualTicketUseCase, ManualTicketDecision,
 };
 use crate::application::usecases::ticket::get::{GetTicketRequest, GetTicketUseCase};
 use crate::application::usecases::ticket::list::{ListTicketsRequest, ListTicketsUseCase};
@@ -39,16 +44,21 @@ use crate::application::usecases::ticket::repost_surplus::{
 };
 use crate::enterprise::entities::scale::{Scale, ScaleKind};
 use crate::enterprise::entities::ticket::Ticket;
+use crate::enterprise::value_objects::manual_ticket::ManualApproval;
+use crate::enterprise::value_objects::normalized_name::NormalizedName;
+use crate::enterprise::value_objects::period::Period;
+use crate::enterprise::value_objects::scale_review::ScaleReview;
 use crate::enterprise::value_objects::stock_status::StockStatus;
 use crate::infra::database::company_data_repository::PgCompanyDataRepository;
 use crate::infra::database::export::export_company;
 use crate::infra::database::participant_alias_repository::PgParticipantAliasRepository;
 use crate::infra::database::product_alias_repository::PgProductAliasRepository;
 use crate::infra::database::queries::{
-    find_inbound_totals, find_refused_own_stock_exits, find_service_tickets, find_tickets,
+    count_manual_tickets_awaiting_approval, find_inbound_totals, find_refused_own_stock_exits,
+    find_service_tickets, find_tickets, find_weighed_by_month,
 };
 use crate::infra::database::scale_repository::PgScaleRepository;
-use crate::infra::database::testing::{PgWorld, action, migrate};
+use crate::infra::database::testing::{PgWorld, action, migrate, published};
 
 const MANUAL_VERSION: i64 = 20261216120000;
 const WEIGHED_AT: &str = "2026-10-13T09:20:00-03:00";
@@ -61,10 +71,11 @@ fn another(pool: &PgPool) -> PgWorld {
     PgWorld {
         pool: pool.clone(),
         world: World::new(),
+        closed_months: crate::infra::database::testing::open_months(),
     }
 }
 
-fn manual(pg: &PgWorld) -> RegisterManualTicketRequest {
+pub(super) fn manual(pg: &PgWorld) -> RegisterManualTicketRequest {
     RegisterManualTicketRequest {
         retry: None,
         direction: "inbound".to_string(),
@@ -76,6 +87,7 @@ fn manual(pg: &PgWorld) -> RegisterManualTicketRequest {
         own_stock: false,
         gross_weight_kg: 45_000,
         tare_weight_kg: 15_000,
+        discounts: Vec::new(),
         first_weighing_at: None,
         second_weighing_at: at(WEIGHED_AT),
         tractor_plate: Some("abc-1d23".to_string()),
@@ -103,12 +115,24 @@ fn creator(pg: &PgWorld) -> Actor {
     member(pg.company_id(), &["manual_ticket:create"])
 }
 
-async fn create(pg: &PgWorld, request: RegisterManualTicketRequest) -> Ticket {
+/// A ticket typed before the approval existed: it went to the stock at once.
+pub(super) async fn create(pg: &PgWorld, request: RegisterManualTicketRequest) -> Ticket {
     usecase(pg)
+        .before_the_approval()
         .handle(&creator(pg), request)
         .await
         .unwrap()
         .data
+}
+
+/// A ticket as a person types it now, as the database keeps it.
+pub(super) async fn create_waiting(pg: &PgWorld, request: RegisterManualTicketRequest) -> Ticket {
+    let ticket = usecase(pg)
+        .handle(&creator(pg), request)
+        .await
+        .unwrap()
+        .data;
+    pg.stored(ticket.id()).await
 }
 
 async fn manual_scale(pg: &PgWorld) -> Scale {
@@ -148,19 +172,25 @@ async fn manual_objects(pool: &PgPool) -> (i64, i64, i64) {
 }
 
 const SNAPSHOT: [&str; 10] = [
-    "SELECT (to_jsonb(s) - 'kind')::text FROM weighing.scales s ORDER BY id",
-    "SELECT to_jsonb(t)::text FROM weighing.tickets t ORDER BY id",
+    "SELECT (to_jsonb(s) - 'kind' - 'open_tickets_reported_at')::text FROM weighing.scales s ORDER BY id",
+    "SELECT (to_jsonb(t) - 'removal_reason' - 'removed_by_user_id' - ARRAY['warns_single_discount',
+                           'single_discount_approved_at', 'single_discount_approved_by_user_id',
+                           'single_discount_reason', 'warns_heavy_weight', 'weight_checked_at',
+                           'weight_checked_by_user_id', 'weight_checked_kg',
+                           'warns_no_discount'])::text
+     FROM weighing.tickets t ORDER BY id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_products r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_participants r ORDER BY ticket_id, partner_type",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_discounts r ORDER BY ticket_id, alias_id",
     "SELECT (to_jsonb(r) - 'not_posted_at' - 'not_posted_by_user_id' - 'not_posted_reason'
              - 'covered_by' - 'covered_by_id' - 'covered_quantity_grams'
-             - 'posted_anyway_for')::text
+             - 'posted_anyway_for' - 'ever_posted' - 'stock_rejection_title_id' - 'without_harvest' - 'residue_movement_id' - 'residue_product_id'
+                         - 'residue_grams' - 'residue_skipped')::text
      FROM weighing.ticket_stock r ORDER BY ticket_id",
     "SELECT to_jsonb(r)::text FROM weighing.ticket_corrections r ORDER BY ticket_id",
     "SELECT to_jsonb(a)::text FROM weighing.participant_aliases a ORDER BY id",
     "SELECT to_jsonb(a)::text FROM weighing.product_aliases a ORDER BY id",
-    "SELECT to_jsonb(a)::text FROM weighing.discount_aliases a ORDER BY id",
+    "SELECT (to_jsonb(a) - 'impurity')::text FROM weighing.discount_aliases a ORDER BY id",
 ];
 
 async fn snapshot(pool: &PgPool) -> Vec<Vec<String>> {
@@ -295,7 +325,7 @@ async fn the_manual_tickets_table_refuses_rows_out_of_shape(pool: PgPool) {
         "manual_tickets_reason_text_check"
     );
     assert_eq!(
-        insert(9, "other", Some("a".repeat(201)), None, None).await,
+        insert(9, "other", Some("a".repeat(10_001)), None, None).await,
         "manual_tickets_reason_text_length_check"
     );
     assert_eq!(
@@ -395,7 +425,7 @@ async fn twenty_creates_at_once_take_numbers_1_to_20_on_one_manual_scale(pool: P
 }
 
 #[sqlx::test(migrations = false)]
-async fn companies_number_apart_a_failure_leaves_no_gap_and_a_purged_number_never_returns(
+async fn companies_number_apart_a_failure_leaves_no_gap_and_a_deleted_number_never_returns(
     pool: PgPool,
 ) {
     let pg = PgWorld::new(pool.clone()).await;
@@ -414,6 +444,7 @@ async fn companies_number_apart_a_failure_leaves_no_gap_and_a_purged_number_neve
                 product_id: Some(pg.world.soybean),
                 partners: vec![(PartnerType::Producer, pg.world.magno)],
                 own_stock: false,
+                discounts: Vec::new(),
             },
             None,
             &|_slot| {
@@ -439,8 +470,9 @@ async fn companies_number_apart_a_failure_leaves_no_gap_and_a_purged_number_neve
         .unwrap()
         .items
         .remove(0);
-    pg.tickets()
-        .purge(&third, &action(third.id()))
+    sqlx::query("DELETE FROM weighing.tickets WHERE id = $1")
+        .bind(third.id())
+        .execute(&pool)
         .await
         .unwrap();
 
@@ -714,17 +746,29 @@ async fn an_own_stock_exit_refused_for_lack_of_stock_is_part_of_the_surplus_and_
     .execute(&pool)
     .await
     .unwrap();
+    let find = || {
+        find_refused_own_stock_exits(
+            &pool,
+            pg.company_id(),
+            std::slice::from_ref(&pg.world.soybean),
+            pg.world.harvest,
+            at("2026-10-01T00:00:00-03:00"),
+            at("2026-10-31T00:00:00-03:00"),
+        )
+    };
+    let without_harvest = async |chosen: bool| {
+        sqlx::query("UPDATE weighing.ticket_stock SET without_harvest = $2 WHERE ticket_id = $1")
+            .bind(ticket.id())
+            .bind(chosen)
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
 
-    let refused = find_refused_own_stock_exits(
-        &pool,
-        pg.company_id(),
-        &[pg.world.soybean],
-        pg.world.harvest,
-        at("2026-10-01T00:00:00-03:00"),
-        at("2026-10-31T00:00:00-03:00"),
-    )
-    .await
-    .unwrap();
+    without_harvest(true).await;
+    assert!(find().await.unwrap().is_empty());
+    without_harvest(false).await;
+    let refused = find().await.unwrap();
     assert_eq!(refused.len(), 1);
     assert_eq!(refused[0].id, ticket.id());
     assert_eq!(refused[0].customer_id, Some(pg.world.joao));
@@ -854,6 +898,307 @@ async fn the_list_filters_by_origin_and_finds_a_manual_ticket_by_every_search(po
     ));
 }
 
+async fn listed_and_counted(pg: &PgWorld, filter: &TicketFilter) -> (Vec<String>, i64) {
+    let page = pg
+        .tickets()
+        .list(
+            pg.company_id(),
+            filter,
+            &PageRequest::new(None, Some(50)).unwrap(),
+        )
+        .await
+        .unwrap();
+    let mut codes: Vec<String> = page
+        .items
+        .iter()
+        .map(|ticket| ticket.scale_code().to_string())
+        .collect();
+    codes.sort();
+    (codes, page.total)
+}
+
+#[sqlx::test(migrations = false)]
+async fn each_filter_reaches_its_own_condition_in_the_list_and_in_the_count(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let mut scale_tickets = Vec::new();
+    for number in 1..=5 {
+        let mut request = pg.request();
+        request.external_id = format!("900{number}");
+        request.scale_code = format!("S-{number}");
+        request.third_party = number == 1;
+        if number == 2 {
+            request.participants[0].external_id = "16".to_string();
+            request.participants[0].name = "Quirino Xavante".to_string();
+        }
+        if number == 3 {
+            request.participants[0].external_id = "17".to_string();
+            request.participants[0].name = "João Antônio".to_string();
+        }
+        if number == 4 {
+            request.tractor_plate = Some("QWE4R56".to_string());
+        }
+        scale_tickets.push(pg.import(request).await);
+    }
+    create(&pg, manual(&pg)).await;
+    create(
+        &pg,
+        RegisterManualTicketRequest {
+            partners: vec![(PartnerType::Producer, pg.world.joao)],
+            source_document: Some("NF 777".to_string()),
+            ..manual(&pg)
+        },
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO weighing.ticket_corrections (ticket_id, corrected_at, user_id, reason, fields)
+         VALUES ($1, now(), $2, 'Placa digitada errada', ARRAY['tractor_plate'])",
+    )
+    .bind(scale_tickets[1].id())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE weighing.ticket_stock
+         SET stock_status = 'posted', stock_movement_id = $2, negative_balance_grams = -1
+         WHERE ticket_id = $1",
+    )
+    .bind(scale_tickets[2].id())
+    .bind(Uuid::now_v7())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO weighing.ticket_scale_removals
+           (id, ticket_id, status, outcome, detected_at, kept_at, kept_by_user_id, created_at)
+         VALUES (gen_random_uuid(), $1, 'in_review', 'pending', now(), NULL, NULL, now()),
+                (gen_random_uuid(), $2, 'kept', 'kept', now(), now(), gen_random_uuid(), now())",
+    )
+    .bind(scale_tickets[3].id())
+    .bind(scale_tickets[4].id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE weighing.ticket_stock
+         SET stock_status = 'rejected', stock_rejection = 'period_closed'
+         WHERE ticket_id = $1",
+    )
+    .bind(scale_tickets[0].id())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let any = TicketFilter::default;
+    let nothing = || TicketSearch::new("zzz");
+    let searching = |search: TicketSearch| TicketFilter {
+        search: Some(search),
+        ..TicketFilter::default()
+    };
+
+    let cases: Vec<(TicketFilter, Vec<&str>)> = vec![
+        (
+            TicketFilter {
+                scale_id: Some(pg.world.scale.id()),
+                ..any()
+            },
+            vec!["S-1", "S-2", "S-3", "S-4", "S-5"],
+        ),
+        (
+            TicketFilter {
+                period: Period::new(
+                    Some(at("2026-10-13T09:00:00-03:00")),
+                    Some(at("2026-10-13T10:00:00-03:00")),
+                )
+                .unwrap(),
+                ..any()
+            },
+            vec!["M-1", "M-2"],
+        ),
+        (
+            TicketFilter {
+                scale_code: Some("S-1".to_string()),
+                ..any()
+            },
+            vec!["S-1"],
+        ),
+        (
+            TicketFilter {
+                direction: Some(scale_tickets[0].direction()),
+                ..any()
+            },
+            vec!["M-1", "M-2", "S-1", "S-2", "S-3", "S-4", "S-5"],
+        ),
+        (
+            TicketFilter {
+                third_party: Some(true),
+                ..any()
+            },
+            vec!["S-1"],
+        ),
+        (
+            TicketFilter {
+                corrected: Some(true),
+                ..any()
+            },
+            vec!["S-2"],
+        ),
+        (
+            TicketFilter {
+                stock_status: Some(StockStatus::Posted),
+                ..any()
+            },
+            vec!["S-3"],
+        ),
+        (
+            TicketFilter {
+                product_alias_id: Some(scale_tickets[0].product().unwrap().alias_id()),
+                ..any()
+            },
+            vec!["S-1", "S-2", "S-3", "S-4", "S-5"],
+        ),
+        (
+            TicketFilter {
+                participant_alias_id: Some(
+                    scale_tickets[1]
+                        .participant(PartnerType::Producer)
+                        .unwrap()
+                        .alias_id(),
+                ),
+                ..any()
+            },
+            vec!["S-2"],
+        ),
+        (
+            TicketFilter {
+                product_id: Some(pg.world.soybean),
+                ..any()
+            },
+            vec!["M-1", "M-2"],
+        ),
+        (
+            TicketFilter {
+                partner: Some(PartnerFilter {
+                    partner_id: pg.world.joao,
+                    partner_type: Some(PartnerType::Producer),
+                }),
+                ..any()
+            },
+            vec!["M-2"],
+        ),
+        (
+            TicketFilter {
+                negative_balance: Some(true),
+                ..any()
+            },
+            vec!["S-3"],
+        ),
+        (
+            TicketFilter {
+                awaiting_month: Some(true),
+                ..any()
+            },
+            vec!["S-1"],
+        ),
+        (
+            TicketFilter {
+                awaiting_month: Some(false),
+                ..any()
+            },
+            vec!["M-1", "M-2", "S-2", "S-3", "S-4", "S-5"],
+        ),
+        (
+            TicketFilter {
+                removed_at_scale: Some(true),
+                ..any()
+            },
+            vec!["S-4", "S-5"],
+        ),
+        (
+            TicketFilter {
+                scale_review: Some(ScaleReview::Removal),
+                ..any()
+            },
+            vec!["S-4"],
+        ),
+        (
+            TicketFilter {
+                scale_kept: Some(true),
+                ..any()
+            },
+            vec!["S-5"],
+        ),
+        (
+            TicketFilter {
+                scale_redo_target: Some(true),
+                ..any()
+            },
+            vec!["S-1", "S-2", "S-3", "S-5"],
+        ),
+        (
+            TicketFilter {
+                origin: Some(OriginFilter::Manual),
+                ..any()
+            },
+            vec!["M-1", "M-2"],
+        ),
+        (
+            searching(TicketSearch {
+                text: "S-5".to_string(),
+                ..nothing()
+            }),
+            vec!["S-5"],
+        ),
+        (
+            searching(TicketSearch {
+                plate: Some("QWE4R56".to_string()),
+                ..nothing()
+            }),
+            vec!["S-4"],
+        ),
+        (
+            searching(TicketSearch {
+                name: Some(NormalizedName::new("joao antonio")),
+                ..nothing()
+            }),
+            vec!["S-3"],
+        ),
+        (
+            searching(TicketSearch {
+                document_key: Some("000123".to_string()),
+                ..nothing()
+            }),
+            vec!["M-1"],
+        ),
+        (
+            searching(TicketSearch {
+                manual_number: Some(2),
+                ..nothing()
+            }),
+            vec!["M-2"],
+        ),
+        (
+            searching(TicketSearch {
+                product_ids: vec![pg.world.soybean],
+                ..nothing()
+            }),
+            vec!["M-1", "M-2"],
+        ),
+        (
+            searching(TicketSearch {
+                partner_ids: vec![pg.world.magno],
+                ..nothing()
+            }),
+            vec!["M-1"],
+        ),
+    ];
+    for (filter, expected) in cases {
+        let (codes, total) = listed_and_counted(&pg, &filter).await;
+        assert_eq!(codes, expected, "{filter:?}");
+        assert_eq!(total, expected.len() as i64, "{filter:?}");
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_duplicate_check_matches_scale_and_manual_tickets_of_the_brasilia_day(pool: PgPool) {
     let pg = PgWorld::new(pool.clone()).await;
@@ -936,13 +1281,13 @@ async fn the_export_carries_the_origin_and_keeps_the_manual_scale_out_of_the_sca
         .unwrap();
     assert!(manual_line.contains(&format!("{};;", ticket.id())));
     assert!(manual_line.ends_with(&format!(
-        "Manual;M-1;Outro: Balança da filial parada;NF 000.123/A;{};;;;;;;",
+        "Manual;M-1;Outro: Balança da filial parada;NF 000.123/A;{};;;;;;;;;;;;;Não;;;;;",
         ticket.manual().unwrap().created_by_user_id
     )));
     assert!(
         lines
             .iter()
-            .any(|line| line.ends_with("Balança;;;;;;;;;;;"))
+            .any(|line| line.ends_with("Balança;;;;;;;;;;;;;;;;;Não;;;;;"))
     );
     let codes = file(&files, "balanca/codigos_da_balanca.csv");
     assert!(codes.contains(";Ticket manual;"));
@@ -1262,7 +1607,7 @@ async fn a_manual_ticket_is_corrected_in_the_database_with_registry_ids(pool: Pg
     assert_eq!(stored.corrections(), corrected.corrections());
     assert!(stored.manual().unwrap().source_document.is_none());
     assert!(stored.participant(PartnerType::Carrier).is_none());
-    assert_eq!(stored.stock().status(), StockStatus::Requested);
+    assert!(stored.waits_for_approval());
     let producer: Option<Uuid> = sqlx::query_scalar(
         "SELECT a.partner_id FROM weighing.ticket_participants p
          JOIN weighing.participant_aliases a ON a.id = p.alias_id
@@ -1282,6 +1627,64 @@ async fn a_manual_ticket_is_corrected_in_the_database_with_registry_ids(pool: Pg
     .await
     .unwrap();
     assert_eq!(document, (None, None));
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_discounts_of_manual_tickets_share_one_alias_per_kind_and_count_as_moisture(
+    pool: PgPool,
+) {
+    use crate::application::usecases::ticket::update::{UpdateTicketRequest, UpdateTicketUseCase};
+    use crate::enterprise::value_objects::manual_discount::ManualDiscountKind::{
+        Impurity, Moisture,
+    };
+
+    let pg = PgWorld::new(pool.clone()).await;
+    let request = |discounts| RegisterManualTicketRequest {
+        discounts,
+        ..manual(&pg)
+    };
+    let percentages = || vec![(Moisture, Decimal::from(4)), (Impurity, Decimal::ONE)];
+    let (first, second) = tokio::join!(
+        create(&pg, request(percentages())),
+        create(&pg, request(percentages().into_iter().rev().collect()))
+    );
+
+    assert_eq!(pg.stored(first.id()).await, first);
+    assert_eq!(first.final_weight_grams(), 28_500_000);
+    assert_eq!(first.discounts(), second.discounts());
+    let aliases = rows(
+        &pool,
+        "SELECT a.external_id || ':' || a.name || ':' || a.moisture || ':' || a.impurity
+         FROM weighing.discount_aliases a
+         JOIN weighing.scales s ON s.id = a.scale_id AND s.kind = 'manual'
+         ORDER BY 1",
+    )
+    .await;
+    assert_eq!(
+        aliases,
+        [
+            "impurity:Impureza:false:true",
+            "moisture:Umidade:true:false"
+        ]
+    );
+
+    let clean = create(&pg, skipped(&pg)).await;
+    let corrected = UpdateTicketUseCase::new(pg.tickets(), pg.sources())
+        .handle(
+            &member(pg.company_id(), &["ticket:update"]),
+            UpdateTicketRequest {
+                gross_weight_kg: Some(16_000),
+                manual_discounts: Some(vec![(Moisture, Decimal::from(2))]),
+                ..UpdateTicketRequest::new(clean.id(), "Faltou a umidade")
+            },
+        )
+        .await
+        .unwrap()
+        .data;
+    let stored = pg.stored(clean.id()).await;
+    assert_eq!(stored.discounts(), corrected.discounts());
+    assert_eq!(stored.corrections(), corrected.corrections());
+    assert_eq!(stored.final_weight_grams(), 980_000);
 }
 
 async fn insert_automatic_reversal(pool: &PgPool, ticket_id: Uuid) {
@@ -1513,7 +1916,7 @@ async fn a_search_of_digits_finds_the_manual_number_and_the_filters_work_on_manu
 ) {
     let pg = PgWorld::new(pool.clone()).await;
     let bare = |at_time: &str| RegisterManualTicketRequest {
-        tractor_plate: None,
+        tractor_plate: Some("AAA1A11".to_string()),
         trailer_plates: Vec::new(),
         source_document: None,
         second_weighing_at: at(at_time),
@@ -1580,4 +1983,229 @@ async fn a_manual_ticket_is_stored_with_no_third_party_mark_and_no_name_copy(poo
     assert!(!third_party);
     assert_eq!(last_sent, None);
     assert_eq!(names, 0);
+}
+
+async fn decide(pg: &PgWorld, ticket: &Ticket, decision: ManualTicketDecision) -> Ticket {
+    DecideManualTicketUseCase::new(pg.tickets(), pg.sources())
+        .handle(
+            &owner(pg.company_id()),
+            DecideManualTicketRequest {
+                id: ticket.id(),
+                version: ticket.version(),
+                decision,
+            },
+        )
+        .await
+        .unwrap()
+        .data
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_waiting_ticket_is_stored_counted_listed_and_only_the_approval_asks_for_the_stock(
+    pool: PgPool,
+) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let waiting = create_waiting(&pg, manual(&pg)).await;
+    let refused = create_waiting(&pg, manual(&pg)).await;
+    let before_the_rule = create(&pg, manual(&pg)).await;
+    assert!(waiting.waits_for_approval());
+    assert_eq!(requests(&pool).await, 1);
+
+    let refused = decide(
+        &pg,
+        &refused,
+        ManualTicketDecision::Refuse {
+            reason: "Peso não confere".to_string(),
+        },
+    )
+    .await;
+    assert_eq!(pg.stored(refused.id()).await, refused);
+    assert_eq!(
+        refused.manual().unwrap().approval.refusal_reason(),
+        Some("Peso não confere")
+    );
+    assert_eq!(
+        pg.stored(before_the_rule.id())
+            .await
+            .manual()
+            .unwrap()
+            .approval,
+        ManualApproval::NotRequired
+    );
+
+    let summary = pg
+        .tickets()
+        .scale_review_summary(pg.company_id(), &[])
+        .await
+        .unwrap();
+    assert_eq!((summary.awaiting_approval, summary.rejected), (1, 0));
+    for (filter, code) in [
+        (ApprovalFilter::Waiting, "M-1"),
+        (ApprovalFilter::Refused, "M-2"),
+        (ApprovalFilter::Clear, "M-3"),
+    ] {
+        let filter = TicketFilter {
+            manual_approval: Some(filter),
+            ..TicketFilter::default()
+        };
+        assert_eq!(
+            listed_and_counted(&pg, &filter).await,
+            (vec![code.to_string()], 1)
+        );
+        assert_eq!(listed_and_counted(&another(&pool), &filter).await.1, 0);
+    }
+
+    let approved = decide(&pg, &waiting, ManualTicketDecision::Approve).await;
+    assert_eq!(pg.stored(waiting.id()).await, approved);
+    assert_eq!(approved.stock().status(), StockStatus::Requested);
+    assert_eq!(requests(&pool).await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_nobody_approved_is_not_grain_received_or_sent_until_it_is_approved(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let sent = RegisterManualTicketRequest {
+        direction: "outbound".to_string(),
+        ..manual(&pg)
+    };
+    create(&pg, manual(&pg)).await;
+    let waiting = create_waiting(&pg, manual(&pg)).await;
+    let waiting_exit = create_waiting(&pg, sent).await;
+    let refused = create_waiting(&pg, manual(&pg)).await;
+    let reason = "Peso não confere".to_string();
+    decide(&pg, &refused, ManualTicketDecision::Refuse { reason }).await;
+    let day = |text: &str| text.parse::<NaiveDate>().unwrap();
+    let read = || async {
+        let mut conn = pool.acquire().await.unwrap();
+        let (company, product) = (pg.company_id(), pg.world.soybean);
+        let totals = find_inbound_totals(&pool, company, day("2026-10-13"), day("2026-10-13"))
+            .await
+            .unwrap();
+        let months = find_weighed_by_month(
+            &mut conn,
+            company,
+            product,
+            day("2026-10-01"),
+            day("2026-11-01"),
+        )
+        .await
+        .unwrap();
+        assert_eq!((totals.len(), months.len()), (1, 1));
+        (
+            totals[0].final_kg,
+            months[0].inbound_grams,
+            months[0].outbound_grams,
+        )
+    };
+
+    assert_eq!(read().await, (30_000, 30_000_000, 0));
+
+    decide(&pg, &waiting, ManualTicketDecision::Approve).await;
+    decide(&pg, &waiting_exit, ManualTicketDecision::Approve).await;
+
+    assert_eq!(read().await, (60_000, 60_000_000, 30_000_000));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_harvest_counts_the_manual_tickets_waiting_for_approval_that_belong_to_it(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let in_harvest = |at_text: &str| RegisterManualTicketRequest {
+        harvest_id: Some(pg.world.harvest),
+        second_weighing_at: at(at_text),
+        ..manual(&pg)
+    };
+    let by_date = create_waiting(&pg, manual(&pg)).await;
+    create_waiting(&pg, in_harvest("2025-02-01T09:00:00-03:00")).await;
+    create_waiting(
+        &pg,
+        RegisterManualTicketRequest {
+            second_weighing_at: at("2025-02-01T09:00:00-03:00"),
+            ..manual(&pg)
+        },
+    )
+    .await;
+    create(&pg, manual(&pg)).await;
+    let refused = create_waiting(&pg, manual(&pg)).await;
+    let reason = "Peso não confere".to_string();
+    decide(&pg, &refused, ManualTicketDecision::Refuse { reason }).await;
+    let count = |company: Uuid, product: Uuid, harvest: Uuid| {
+        let pool = pool.clone();
+        async move {
+            count_manual_tickets_awaiting_approval(
+                &pool,
+                company,
+                &[product],
+                harvest,
+                at("2026-10-01T00:00:00-03:00"),
+                at("2026-10-31T23:59:59-03:00"),
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let (company, soybean, harvest) = (pg.company_id(), pg.world.soybean, pg.world.harvest);
+
+    assert_eq!(count(company, soybean, harvest).await, 2);
+    assert_eq!(count(company, Uuid::now_v7(), harvest).await, 1);
+    assert_eq!(count(company, soybean, Uuid::now_v7()).await, 1);
+    assert_eq!(count(Uuid::now_v7(), soybean, harvest).await, 0);
+
+    decide(&pg, &by_date, ManualTicketDecision::Approve).await;
+    assert_eq!(count(company, soybean, harvest).await, 1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_ticket_typed_before_the_rule_is_stored_waiting_once_a_correction_moves_the_stock(
+    pool: PgPool,
+) {
+    let pg = PgWorld::new(pool.clone()).await;
+    let ticket = create(&pg, skipped(&pg)).await;
+
+    crate::application::usecases::ticket::update::UpdateTicketUseCase::new(
+        pg.tickets(),
+        pg.sources(),
+    )
+    .handle(
+        &member(pg.company_id(), &["ticket:update"]),
+        crate::application::usecases::ticket::update::UpdateTicketRequest {
+            gross_weight_kg: Some(16_000),
+            ..crate::application::usecases::ticket::update::UpdateTicketRequest::new(
+                ticket.id(),
+                "Peso digitado errado",
+            )
+        },
+    )
+    .await
+    .unwrap();
+
+    let stored = pg.stored(ticket.id()).await;
+    assert_eq!(stored.manual().unwrap().approval, ManualApproval::Waiting);
+    assert!(stored.waits_for_approval());
+    assert_eq!(requests(&pool).await, 0);
+}
+
+async fn requests(pool: &PgPool) -> usize {
+    published::<TicketStockRequested>(pool).await.len()
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_table_refuses_a_decision_out_of_shape(pool: PgPool) {
+    let pg = PgWorld::new(pool.clone()).await;
+    create(&pg, manual(&pg)).await;
+    for change in [
+        "approval_required = true, approval_decided_at = now()",
+        "approval_decided_at = now(), approval_decided_by_user_id = created_by_user_id",
+        "approval_required = true, approval_refusal_reason = 'Peso errado'",
+    ] {
+        let result = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE weighing.manual_tickets SET {change}"
+        )))
+        .execute(&pool)
+        .await;
+        assert_eq!(
+            constraint(result),
+            "manual_tickets_approval_check",
+            "{change}"
+        );
+    }
 }

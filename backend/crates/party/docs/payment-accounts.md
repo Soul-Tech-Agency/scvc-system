@@ -45,7 +45,18 @@ Every audit record of an account (`party.partner_payment_account.register`, `.up
 
 ## The owners are told
 
-Every `register`, and every `update` that changes anything (the primary included), publishes `PartnerPaymentAccountChanged`, so `notification` tells the company's owners by e-mail and by WhatsApp: changing where the money goes is a fraud risk. The message names the method, never the key or the account (see `notification`'s templates).
+Every `register`, and every `update` that changes anything (the primary included), is told to the company's owners in the bell: changing where the money goes is a fraud risk. It also publishes `PartnerPaymentAccountChanged`, which `notification` only records: since the bell shows it, nothing goes out by e-mail or WhatsApp (user, 2026-12-29).
+
+**In the bell (user, 2026-12-29).** `GET /payment-account-changes` answers an owner every account registered or changed, by anyone: the partner, the method, whether it is new, who did it, and when, never the key, the account, or the holder. An account that only stopped being the primary because another became it isn't told, nor is a removal. It is read from the audit, through `PaymentAccountChangeDirectory`, so there is no table of its own.
+
+How it is told (engineering choices after the security review of 2026-12-30, not rules given by the user):
+
+- **One item for each account and author**, with his newest change, grouped before any limit: changing one account many times never pushes another change out. `added` is true when that author registered it in the period.
+- **The last 30 days**, at most the 20 newest items, and `total`, how many there are. With more than 20 the bell shows the total first, with a link to the audit, where every change is.
+- **The owner's own changes come too** (`by_you`), with the same sound and toast as any other, so he notices one made with his access.
+- **Another change of the same account** by the same author has the sound and the toast again: the bell compares the time of the newest change and then the total, so one that reaches the audit late is told too.
+
+**In the other companies.** The bell reads only the active company, so `GET /payment-account-changes/companies` answers a user, for each company he owns now (not removed) with something to tell, its id and its `total`: nothing else crosses companies. It takes no active company, and the assistant and the integration keys are refused. The company switcher shows it. It reads one company at a time, which is enough for the few companies one person owns.
 
 ## Usecases
 
@@ -55,10 +66,12 @@ Every `register`, and every `update` that changes anything (the primary included
 | get / list | owner or `partner_payment_account:read` | a partner's accounts not removed, the primary first, then by `created_at`, `id` |
 | update | owner or `partner_payment_account:update` | everything but `method`; publishes `PartnerPaymentAccountChanged` when anything changes |
 | remove | owner or `partner_payment_account:delete` | see The primary |
+| changes | owner, signed in (no assistant, no integration key) | `ListPaymentAccountChangesUseCase`: what the bell tells the owner, see The owners are told |
+| count_changes | the user himself, signed in (no assistant, no integration key) | `CountPaymentAccountChangesUseCase`: how many changes there are in each company he owns, see The owners are told |
 
 ## Routes
 
-`GET` and `POST /partners/{id}/payment-accounts`; `GET`, `PATCH`, and `DELETE /partners/{id}/payment-accounts/{account_id}`. A partner removed, or an account of another partner, answers 404 `not_found`. Their operation ids are `party_partner_payment_account_*`.
+`GET` and `POST /partners/{id}/payment-accounts`; `GET`, `PATCH`, and `DELETE /partners/{id}/payment-accounts/{account_id}`. A partner removed, or an account of another partner, answers 404 `not_found`. Their operation ids are `party_partner_payment_account_*`. `GET /payment-account-changes` (`party_payment_account_change_list`) is the bell's, and `GET /payment-account-changes/companies` (`party_payment_account_change_count`) the company switcher's.
 
 - `POST` takes `method`, `pix: { key_type, key }`, `bank_account: { bank_code, branch, number, kind }`, `holder: { name, document }`, `notes`, and `primary`. Only the chosen method's object is sent (`pix` for `pix`, `bank_account` for `bank_account`, neither for `boleto`, `check`, and `cash`); another method's object is `invalid` on `method` ("Envie só os dados da forma de pagamento escolhida."). `holder`, `notes`, and `primary` are optional.
 - `PATCH` takes `pix`, `bank_account`, `holder` (`null` clears it), `notes` (`null` clears them), and `primary`, each only when it changes, and only the account's own method's object; `method`, or another method's object, is `invalid` on `method` ("A forma de pagamento não muda. Cadastre outra conta.").

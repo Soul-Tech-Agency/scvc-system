@@ -1,6 +1,6 @@
 # Login: constant-time confirmation and lock-out protection
 
-**Status:** slice 1 merged on 2026-12-24 (PR #56), not deployed; slice 2 ready (all questions answered by the user on 2026-11-27); #89 (a) answered 2026-12-03; ported to main 2026-12-03 from `agent/po-rules` · **Backlog:** #89, #90 (and #125, the analysis it found) · **Modules:** `auth`, `notification` (slice 2: the owner's notice, a new template and event), `app` (the client IP, already read for the limit per IP) · **Company kinds:** above companies (login)
+**Status:** slice 1 merged on 2026-12-24 (PR #56), not deployed; slice 2 in progress (all questions answered by the user on 2026-11-27; ADR 0014, Amendment 1, says how it is built): the tables, the browser's cookie, the counting, and the texts of the three code screens are in code, and the per-user caps stay until the protection is turned on; #89 (a) answered 2026-12-03; ported to main 2026-12-03 from `agent/po-rules` · **Backlog:** #89, #90 (and #125, the analysis it found) · **Modules:** `auth`, `notification` (slice 2: the owner's notice, a new template and event), `app` (the client IP, already read for the limit per IP) · **Company kinds:** above companies (login)
 
 Rules: [auth, Constant time and Lock-out protection](../../../backend/crates/auth/docs/codes-and-security.md). User decisions of 2026-11-27 (SEC-04, R-01, and the answers A1–A3) and of 2026-12-03 (#89 (a) and (b)) in `docs/delivery/decisions.md`.
 
@@ -35,11 +35,11 @@ Rules: [auth, Constant time and Lock-out protection](../../../backend/crates/aut
 ### Slice 2 (R-01). Rule: [Lock-out protection](../../../backend/crates/auth/docs/codes-and-security.md#lock-out-protection-r-01)
 
 - **AC-3** Given an outsider sends 40 wrong codes for Ana's contact from one IP within an hour, when Ana, from another IP and browser, asks a code and confirms it, then she logs in.
-- **AC-4** Given 5 wrong tries for one account in the last hour, when a 6th, 7th, 8th, 9th, and 10th confirmation arrive, then each is answered only after 2, 4, 8, 16, and 30 seconds, and every later one after 30 seconds; after an hour without a wrong try, or after a login of that account, the next try has no delay.
+- **AC-4** Given 5 wrong tries for one contact in the last hour, when a 6th, 7th, 8th, 9th, and 10th wrong confirmation arrive, then each is answered only after 2, 4, 8, 16, and 30 seconds, and every later wrong one after 30 seconds; the right code is always answered at once. A browser that already signed in to the account counts only its own wrong tries. After an hour without a wrong try, or after a login from that browser, the next wrong try has no delay.
 - **AC-5** Given 10 wrong tries from one IP across several accounts in the last hour, then from the 11th the same curve applies to that IP; when the account's and the IP's delays both apply, the longer is used.
 - **AC-6** Given 30 wrong tries in one hour from one IP or device, then for 1 hour its confirmations are refused without comparing the code (`invalid_code` on `POST /auth/sessions`, `too_many_attempts` on contact-change and company-purge confirmations), and other IPs and devices are unaffected.
 - **AC-7** Given Ana's browser already signed in to her account (its device cookie), when its IP is locked, then that browser still confirms Ana's codes.
-- **AC-8** Given an IP or device asked 20 codes in the last 24 hours, then further code requests from it get the uniform `202` and send nothing; the same user, from another IP and device, still gets codes (within the limits per destination).
+- **AC-8** Given an IP or device asked 20 codes in the last 24 hours (sent or not, for contacts with or without an account), then further code requests from it get the uniform `202` and send nothing; the same user, from another IP and device, still gets codes (within the limits per destination).
 - **AC-9** Given Ana's account reaches its 6th wrong try in one hour, then she gets once within 24 hours, by e-mail to her proven e-mail, the subject "Tentativas de entrada na sua conta" and the body "Alguém tentou entrar na sua conta do {app_name} com códigos errados. Ninguém entrou: sem o código, não é possível acessar a conta. Se foi você, não precisa fazer nada. Nunca passe seus códigos para ninguém."; given she has no proven e-mail, the same body goes by WhatsApp to her proven phone. It never carries a code, an IP, or a place.
 - **AC-10** Given a contact without an account, then the delays, answers, and times are the same as for an account (AC-1 still holds).
 
@@ -62,6 +62,6 @@ Rules: [auth, Constant time and Lock-out protection](../../../backend/crates/aut
 
 ## Note for the Architect
 
-ADR 0014 Decision 3 and platform-admin AC-3 count wrong TOTP codes toward the per-user cap of 20 wrong tries, which slice 2 removes: revise them with slice 2.
+Done on 2026-12-30: ADR 0014, Amendment 1, says how wrong TOTP codes are counted and how slice 2 is built.
 
-**For slice 2 (review of 2026-12-24):** a delay of 30 s equals the API request timeout of 30 s, so AC-4 needs a longer timeout on this route (or a lower maximum, a user decision), and a cap on the requests waiting at the same time.
+**For slice 2 (review of 2026-12-24):** a delay of 30 s equals the API request timeout of 30 s, so the routes that wait get 50 seconds, and at most 256 requests wait at the same time (Amendment 1, A2 and A3).

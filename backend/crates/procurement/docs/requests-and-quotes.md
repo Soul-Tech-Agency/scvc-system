@@ -46,7 +46,7 @@ One store's prices for the request. Exists only inside a `PurchaseRequest`.
 | model | `Option<String>` | the product or model, up to 200 characters |
 | quantity | `Option<Decimal>` | this store's quantity, with the rules of the request's; `None` means the request's, so changing the request moves it. The request's unit always applies |
 | freight | `i64` | cents for the whole quote; 0 when not given; greater than or equal to 0 ("O frete não pode ser negativo.") and below R$ 100.000.000,00 ("O frete deve ser menor que R$ 100.000.000,00.") |
-| notes | `Option<String>` | up to 2,000 characters ("A anotação deve ter no máximo 2.000 caracteres."), line breaks allowed (`\r\n` is stored as `\n`), no other control character |
+| notes | `Option<String>` | no limit shown (10.000 at most) ("A anotação deve ter no máximo 10.000 caracteres."), line breaks allowed (`\r\n` is stored as `\n`), no other control character |
 | registered_by | `Option<Uuid>` | the member who registered it, alone or with a new request; set only then, never changed by a correction; `None` for an integration key and for every quote from before it was kept. No route answers it |
 | created_at | `DateTime<Utc>` | set in `new` |
 

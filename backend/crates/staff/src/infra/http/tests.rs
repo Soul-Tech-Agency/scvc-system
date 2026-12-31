@@ -4,18 +4,25 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
 use chrono::{Duration, Utc};
 use serde_json::{Value, json};
-use shared_kernel::{Actor, Caller, CallerKind};
+use shared_kernel::{Actor, AssistantReach, Caller, CallerKind};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::*;
+
+mod absence;
+mod time_clock;
+mod work_schedule;
+use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
+use crate::application::ports::fakes::time_clock_limits::FakeTimeClockLimits;
 use crate::application::ports::finance_directory::{
     DirectoryCategory, DirectorySalaryPayment, FinanceDirectory,
 };
 use crate::application::usecases::fixtures::{World, at, date, days_ago};
-use crate::enterprise::entities::time_punch::{TimePunch, TimePunchRecord};
+use crate::enterprise::entities::time_punch::{RoleChoice, TimePunch, TimePunchRecord};
 use crate::enterprise::value_objects::month::Month;
+use crate::enterprise::value_objects::pairing::PunchRole;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
 use crate::infra::database::testing::{action, actions, migrate};
 
@@ -80,6 +87,8 @@ fn router(
         memberships,
         companies,
         Arc::new(UnwiredFinanceDirectory),
+        Arc::new(FakeCostCenterDirectory::default()),
+        Arc::new(FakeTimeClockLimits::default()),
     )
 }
 
@@ -87,6 +96,7 @@ enum As {
     Owner,
     Member(&'static [&'static str]),
     Key(&'static [&'static str]),
+    Assistant(&'static [&'static str]),
     User(Uuid),
     Stranger,
 }
@@ -151,6 +161,22 @@ impl Api {
                     Actor::user(None, user_id, company_id, false, granted(permissions)),
                 )
             }
+            As::Assistant(permissions) => {
+                let (user_id, connection_id) = (self.world.manager_user, Uuid::now_v7());
+                (
+                    Caller::new(None, CallerKind::User(user_id))
+                        .with_assistant_connection(connection_id),
+                    Actor::assistant(
+                        None,
+                        user_id,
+                        company_id,
+                        false,
+                        granted(permissions),
+                        AssistantReach::Member,
+                        connection_id,
+                    ),
+                )
+            }
             As::Key(permissions) => {
                 let key_id = Uuid::now_v7();
                 (
@@ -183,6 +209,15 @@ impl Api {
     }
 
     async fn store_punch(&self, employee_id: Uuid, moment: chrono::DateTime<Utc>) -> Uuid {
+        self.store_punch_choosing(employee_id, moment, None).await
+    }
+
+    async fn store_punch_choosing(
+        &self,
+        employee_id: Uuid,
+        moment: chrono::DateTime<Utc>,
+        role: Option<PunchRole>,
+    ) -> Uuid {
         let punch = TimePunch::restore(TimePunchRecord {
             id: Uuid::now_v7(),
             company_id: self.world.company_id,
@@ -190,6 +225,7 @@ impl Api {
             punched_at: moment,
             origin: PunchOrigin::Employee,
             disregarded: false,
+            choice: role.map(|role| RoleChoice { role, check: None }),
             version: 1,
             created_at: moment,
         })
@@ -200,6 +236,43 @@ impl Api {
             .unwrap();
         punch.id()
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_employee_picks_the_role_and_the_manager_checks_it(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    api.store_punch(jose, Utc::now() - Duration::hours(3)).await;
+
+    let (status, saved) = api
+        .call(
+            As::User(api.world.jose_user),
+            Method::POST,
+            "/time-punches",
+            Some(json!({ "role": "entrada" })),
+        )
+        .await;
+    let id = saved["data"]["id"].as_str().unwrap().to_string();
+    let uri = format!("/time-punches/{id}/check-role");
+    let (no_reason, refused) = api
+        .owner(Method::POST, &uri, Some(json!({ "accept": false })))
+        .await;
+    let (checked, punch) = api
+        .owner(
+            Method::POST,
+            &uri,
+            Some(json!({ "accept": false, "reason": "Era a saída" })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::CREATED, "{saved}");
+    assert_eq!(saved["data"]["role"], "entrada");
+    assert_eq!(no_reason, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(refused["error"]["field"], "reason");
+    assert_eq!(checked, StatusCode::OK, "{punch}");
+    assert_eq!(punch["data"]["chosen_role"], "entrada");
+    assert_eq!(punch["data"]["role_check"]["accepted"], false);
+    assert_eq!(punch["data"]["role_check"]["reason"], "Era a saída");
 }
 
 fn last_month() -> Month {
@@ -329,6 +402,36 @@ async fn a_terminated_employee_with_another_record_of_the_account_is_told_as_reh
 }
 
 #[sqlx::test(migrations = false)]
+async fn a_change_of_kind_ends_one_record_and_opens_the_other_with_the_same_account(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    let uri = format!("/employees/{jose}/change-kind");
+    let body = json!({ "kind": "day_laborer", "starts_on": days_ago(0) });
+
+    let (denied, _) = api
+        .call(
+            As::Member(&["employee:update"]),
+            Method::POST,
+            &uri,
+            Some(body.clone()),
+        )
+        .await;
+    let (status, started) = api.owner(Method::POST, &uri, Some(body)).await;
+    let (_, ended) = api
+        .owner(Method::GET, &format!("/employees/{jose}"), None)
+        .await;
+
+    assert_eq!(denied, StatusCode::FORBIDDEN);
+    assert_eq!(status, StatusCode::CREATED, "{started}");
+    assert_eq!(started["data"]["kind"], "day_laborer");
+    assert_eq!(started["data"]["user_id"], json!(api.world.jose_user));
+    assert_eq!(started["data"]["admitted_on"], json!(days_ago(0)));
+    assert!(started["data"]["launched_months"].is_array());
+    assert_eq!(ended["data"]["terminated_on"], json!(days_ago(1)));
+    assert_eq!(ended["data"]["user_rehired"], json!(true));
+}
+
+#[sqlx::test(migrations = false)]
 async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: PgPool) {
     let api = api(&pool).await;
     let (status, created) = api
@@ -451,6 +554,11 @@ async fn the_manager_registers_lists_changes_and_terminates_an_employee(pool: Pg
 async fn the_employee_sees_his_own_record_and_nobody_elses(pool: PgPool) {
     let api = api(&pool).await;
     let jose = As::User(api.world.jose_user);
+    sqlx::query("UPDATE staff.employees SET notes = 'Turno da noite' WHERE id = $1")
+        .bind(api.world.jose.id())
+        .execute(&pool)
+        .await
+        .unwrap();
 
     let (status, own) = api.call(jose, Method::GET, "/employees/me", None).await;
     let (other, _) = api
@@ -482,6 +590,7 @@ async fn the_employee_sees_his_own_record_and_nobody_elses(pool: PgPool) {
     assert_eq!(own["data"]["id"], json!(api.world.jose.id()));
     assert_eq!(own["data"]["partner_name"], "José da Silva");
     assert_eq!(own["data"]["job_title"], "Operador de secador");
+    assert_eq!(own["data"].get("notes"), Some(&Value::Null));
     assert_eq!(other, StatusCode::NOT_FOUND);
     assert_eq!(listing, StatusCode::FORBIDDEN);
     assert_eq!(key, StatusCode::NOT_FOUND);
@@ -808,9 +917,64 @@ async fn the_employee_punches_and_reads_his_punches_and_sheet(pool: PgPool) {
     assert_eq!(sheet["data"]["company_name"], "Cerealista Magno");
     assert_eq!(sheet["data"]["employee_document"], "52998224725");
     assert_eq!(sheet["data"]["days_with_punches"], 1);
+    assert_eq!(sheet["data"]["roles_to_check_refuse"], json!(true));
     assert_eq!(manager_status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(forbidden, StatusCode::NOT_FOUND);
     assert_eq!(actions(&pool, "staff.time_punch.register").await.len(), 2);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_picked_role_holds_the_month_until_it_is_checked_even_of_a_former_employee(pool: PgPool) {
+    let api = api(&pool).await;
+    let day = last_month().first_day() + Duration::days(9);
+    let (jose, maria) = (api.world.jose.id(), api.world.maria.id());
+    let (left, former) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{maria}/terminate"),
+            Some(json!({ "terminated_on": day })),
+        )
+        .await;
+    assert_eq!(left, StatusCode::OK, "{former}");
+
+    for (closed_before, employee) in [jose, maria].into_iter().enumerate() {
+        let picked = api
+            .store_punch_choosing(employee, at(day, "07:00"), Some(PunchRole::Entrada))
+            .await;
+        api.store_punch(employee, at(day, "11:00")).await;
+        let uri = format!(
+            "/employees/{employee}/time-sheets/{}/close",
+            last_month().label()
+        );
+        let close = async || {
+            api.call(
+                As::Member(&["time_punch:update"]),
+                Method::POST,
+                &uri,
+                Some(json!({ "signed_on": days_ago(0), "confirm_roles_to_check": true })),
+            )
+            .await
+        };
+
+        let (refused, error) = close().await;
+        let closings = actions(&pool, "staff.time_sheet_closing.register").await;
+        let (checked, punch) = api
+            .call(
+                As::Member(&["time_punch:update"]),
+                Method::POST,
+                &format!("/time-punches/{picked}/check-role"),
+                Some(json!({ "accept": true })),
+            )
+            .await;
+        let (closed, closing) = close().await;
+
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["error"]["code"], "roles_to_check_unconfirmed");
+        assert_eq!(closings.len(), closed_before);
+        assert_eq!(checked, StatusCode::OK, "{punch}");
+        assert_eq!(closed, StatusCode::OK, "{closing}");
+        assert_eq!(closing["data"]["month"], last_month().label());
+    }
 }
 
 #[sqlx::test(migrations = false)]
@@ -822,7 +986,8 @@ async fn the_manager_fixes_a_forgotten_saida_and_closes_the_month(pool: PgPool) 
     let first = api.store_punch(jose, at(day, "07:58")).await;
     api.store_punch(jose, at(day, "11:30")).await;
     api.store_punch(jose, at(day, "13:00")).await;
-    api.store_punch(jose, at(day + Duration::days(1), "07:00"))
+    let morning = api
+        .store_punch(jose, at(day + Duration::days(1), "07:00"))
         .await;
     let sheet_uri = format!("/employees/{jose}/time-sheets/{}", month.label());
 
@@ -850,11 +1015,30 @@ async fn the_manager_fixes_a_forgotten_saida_and_closes_the_month(pool: PgPool) 
         )
         .await;
     let (_, fixed) = api.owner(Method::GET, &sheet_uri, None).await;
-    let (closed_status, closed) = api
+    let (incomplete_status, incomplete) = api
         .owner(
             Method::POST,
             &format!("{sheet_uri}/close"),
             Some(json!({ "signed_on": days_ago(0) })),
+        )
+        .await;
+    api.store_punch(jose, at(day + Duration::days(2), "01:00"))
+        .await;
+    let (unconfirmed_status, unconfirmed) = api
+        .owner(
+            Method::POST,
+            &format!("{sheet_uri}/close"),
+            Some(json!({ "signed_on": days_ago(0) })),
+        )
+        .await;
+    let (closed_status, closed) = api
+        .owner(
+            Method::POST,
+            &format!("{sheet_uri}/close"),
+            Some(json!({
+                "signed_on": days_ago(0),
+                "long_nights": [{ "punch_id": morning, "reason": "Virou a noite" }],
+            })),
         )
         .await;
     let (twice, again) = api
@@ -869,6 +1053,14 @@ async fn the_manager_fixes_a_forgotten_saida_and_closes_the_month(pool: PgPool) 
             Method::POST,
             &format!("/time-punches/{first}/disregard"),
             Some(json!({ "reason": "Duplicada" })),
+        )
+        .await;
+    let (manager_reopens, not_owner) = api
+        .call(
+            As::Member(&["time_punch:read", "time_punch:update"]),
+            Method::POST,
+            &format!("{sheet_uri}/reopen"),
+            Some(json!({ "reason": "Faltou conferir" })),
         )
         .await;
     let (reopened_status, reopened) = api
@@ -909,8 +1101,21 @@ async fn the_manager_fixes_a_forgotten_saida_and_closes_the_month(pool: PgPool) 
     assert_eq!(changed["data"]["adjustments"][0]["kind"], "change");
     assert_eq!(line(&fixed)["minutes"], 3 * 60 + 40 + 4 * 60 + 30);
     assert_eq!(line(&fixed)["pairs"][0]["entrada"]["adjusted"], true);
+    assert_eq!(incomplete_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(incomplete["error"]["code"], "month_incomplete");
+    assert_eq!(
+        incomplete["error"]["message"],
+        format!(
+            "Falta marcação de José da Silva em: {}. Corrija antes de fechar o mês.",
+            (day + Duration::days(1)).format("%d/%m/%Y")
+        )
+    );
+    assert_eq!(unconfirmed_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(unconfirmed["error"]["code"], "long_nights_unconfirmed");
     assert_eq!(closed_status, StatusCode::OK, "{closed}");
     assert_eq!(closed["data"]["month"], month.label());
+    assert_eq!(manager_reopens, StatusCode::FORBIDDEN);
+    assert_eq!(not_owner["error"]["code"], "forbidden");
     assert_eq!(twice, StatusCode::CONFLICT);
     assert_eq!(again["error"]["code"], "month_already_closed");
     assert_eq!(in_closed, StatusCode::UNPROCESSABLE_ENTITY);
@@ -1123,7 +1328,7 @@ async fn every_route_asks_for_its_own_permission(pool: PgPool) {
             Some(json!({ "signed_on": days_ago(0) })),
         ),
         (
-            "time_punch:update",
+            "owner",
             Method::POST,
             format!("/employees/{jose}/time-sheets/{month}/reopen"),
             Some(json!({ "reason": "Ajuste" })),
@@ -1143,22 +1348,56 @@ async fn every_route_asks_for_its_own_permission(pool: PgPool) {
     ];
 
     for (permission, method, uri, body) in routes {
-        let granted: &'static [&'static str] = crate::PERMISSIONS
-            .iter()
-            .find(|candidate| **candidate == permission)
-            .map(std::slice::from_ref)
-            .unwrap();
+        let who = if permission == "owner" {
+            As::Owner
+        } else {
+            let granted: &'static [&'static str] = crate::PERMISSIONS
+                .iter()
+                .find(|candidate| **candidate == permission)
+                .map(std::slice::from_ref)
+                .unwrap();
+            As::Member(granted)
+        };
         let (nobody, _) = api
             .call(As::Member(&[]), method.clone(), &uri, body.clone())
             .await;
-        let (allowed, answer) = api
-            .call(As::Member(granted), method.clone(), &uri, body.clone())
-            .await;
+        let (allowed, answer) = api.call(who, method.clone(), &uri, body.clone()).await;
 
         assert_eq!(nobody, StatusCode::FORBIDDEN, "{method} {uri}");
         assert_ne!(allowed, StatusCode::FORBIDDEN, "{method} {uri}: {answer}");
         assert!(allowed.is_success(), "{method} {uri}: {answer}");
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_notices_answer_who_reads_and_edits_the_punches(pool: PgPool) {
+    let api = api(&pool).await;
+    let jose = api.world.jose.id();
+    api.store_punch(jose, at(days_ago(3), "07:58")).await;
+
+    let (status, view) = api
+        .call(
+            As::Member(&["time_punch:read", "time_punch:update"]),
+            Method::GET,
+            "/time-sheets/notices",
+            None,
+        )
+        .await;
+    let (reader, _) = api
+        .call(
+            As::Member(&["time_punch:read"]),
+            Method::GET,
+            "/time-sheets/notices",
+            None,
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["data"]["incomplete"][0]["employee_id"], json!(jose));
+    assert_eq!(view["data"]["own_adjustments"], json!([]));
+    assert_eq!(view["data"]["own_closings"], json!([]));
+    assert_eq!(view["data"]["own_expected_changes"], json!([]));
+    assert_eq!(reader, StatusCode::FORBIDDEN);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1182,6 +1421,11 @@ async fn the_employee_never_adjusts_closes_or_reopens_not_even_his_own(pool: PgP
             Method::POST,
             format!("/time-punches/{punch}/disregard"),
             json!({ "reason": "Duplicada" }),
+        ),
+        (
+            Method::POST,
+            format!("/time-punches/{punch}/check-role"),
+            json!({ "accept": true }),
         ),
         (
             Method::POST,
@@ -1379,7 +1623,7 @@ async fn a_punch_refuses_any_time_the_phone_sends_and_takes_the_servers(pool: Pg
 
     for sent in [
         json!({ "punched_at": "2020-01-01T07:30:00-03:00" }),
-        json!({ "last_punch_id": null, "role": "saida" }),
+        json!({ "last_punch_id": null, "role": "saida", "time": "07:30" }),
     ] {
         assert_eq!(api.tap(Some(sent)).await.0, StatusCode::BAD_REQUEST);
     }
@@ -1449,13 +1693,13 @@ fn every_operation_has_a_unique_staff_id_and_the_company_header() {
             assert!(operation["responses"]["500"].is_object(), "{method} {path}");
         }
     }
-    assert_eq!(ids.len(), 21);
+    assert_eq!(ids.len(), 36);
 }
 
 #[test]
 fn always_present_nullable_fields_are_required_and_nullable() {
     let spec = spec();
-    let expected: [(&str, &[&str]); 5] = [
+    let expected: [(&str, &[&str]); 9] = [
         (
             "EmployeeData",
             &[
@@ -1469,6 +1713,8 @@ fn always_present_nullable_fields_are_required_and_nullable() {
                 "user_member_since",
                 "user_rehired",
                 "notes",
+                "expected_to_punch",
+                "cost_center_id",
                 "deleted_at",
             ],
         ),
@@ -1482,8 +1728,21 @@ fn always_present_nullable_fields_are_required_and_nullable() {
                 "employee_name",
                 "employee_document",
                 "closing",
+                "totals",
             ],
         ),
+        (
+            "SheetDayData",
+            &[
+                "expected_minutes",
+                "difference_minutes",
+                "situation",
+                "absence_id",
+            ],
+        ),
+        ("SheetTotalsData", &["hours"]),
+        ("DayEmployeeData", &["employee_name", "situation"]),
+        ("OwnExpectedChangeData", &["user_name", "ends_on"]),
         (
             "ClosingData",
             &[
@@ -1523,8 +1782,13 @@ fn own_routes_adjustments_and_closings_need_a_session() {
         ("/employees/{id}/time-punches", "post"),
         ("/time-punches/{id}", "patch"),
         ("/time-punches/{id}/disregard", "post"),
+        ("/time-punches/{id}/check-role", "post"),
         ("/employees/{id}/time-sheets/{month}/close", "post"),
         ("/employees/{id}/time-sheets/{month}/reopen", "post"),
+        ("/employees/{id}/work-schedules/{starts_on}", "put"),
+        ("/employees/{id}/work-schedules/{starts_on}", "delete"),
+        ("/employees/{id}/absences", "post"),
+        ("/absences/{id}", "delete"),
         ("/employees/{id}/purge", "post"),
     ] {
         assert_eq!(
@@ -1535,6 +1799,8 @@ fn own_routes_adjustments_and_closings_need_a_session() {
     }
 }
 
+const SECTOR: Uuid = Uuid::from_u128(0x5ec7);
+
 async fn salary_api(pool: &PgPool) -> Api {
     let mut api = api(pool).await;
     api.router = router_with_finance(
@@ -1543,6 +1809,11 @@ async fn salary_api(pool: &PgPool) -> Api {
         Arc::new(api.world.memberships()),
         Arc::new(api.world.companies()),
         Arc::new(api.world.finance()),
+        Arc::new(FakeCostCenterDirectory(vec![(
+            api.world.company_id,
+            SECTOR,
+        )])),
+        Arc::new(FakeTimeClockLimits::default()),
     );
     api
 }
@@ -1554,7 +1825,8 @@ fn salaried_body(api: &Api) -> Value {
         "job_title": "Operador",
         "admitted_on": "2024-03-01",
         "salary": 250_000,
-        "salary_category_id": api.world.salary_category
+        "salary_category_id": api.world.salary_category,
+        "previous_month_paid": false
     })
 }
 
@@ -1621,6 +1893,45 @@ async fn the_manager_registers_a_salaried_employee_and_sees_his_launched_months(
     assert_eq!(reader["data"]["salary_category_id"], Value::Null);
     assert_eq!(forbidden, StatusCode::FORBIDDEN);
     assert_eq!(elsewhere, StatusCode::NOT_FOUND);
+
+    let stop = format!("/employees/{id}/salary-launches/stop");
+    let body = json!({ "month": "2020-01", "reason": "Afastado" });
+    let (refused, _) = api
+        .call(
+            As::Member(&["employee:read", "employee_payment:read"]),
+            Method::POST,
+            &stop,
+            Some(body.clone()),
+        )
+        .await;
+    let (stopped, answer) = api.owner(Method::POST, &stop, Some(body)).await;
+    let (_, launches) = api
+        .owner(
+            Method::GET,
+            &format!("/employees/{id}/salary-launches"),
+            None,
+        )
+        .await;
+    let (resumed, back) = api
+        .owner(
+            Method::POST,
+            &format!("/employees/{id}/salary-launches/resume"),
+            Some(json!({ "month": "2020-01" })),
+        )
+        .await;
+
+    assert_eq!(refused, StatusCode::FORBIDDEN);
+    assert_eq!(stopped, StatusCode::OK);
+    assert_eq!(
+        answer["data"]["canceled_months"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(
+        launches["stops"],
+        json!([{ "first_month": "2020-01", "last_month": null, "reason": "Afastado" }])
+    );
+    assert_eq!(resumed, StatusCode::OK);
+    assert_eq!(back["data"]["stops"], json!([]));
 }
 
 #[sqlx::test(migrations = false)]
@@ -1676,6 +1987,124 @@ async fn a_salaried_kind_or_field_needs_employee_payment_read_and_create(pool: P
     assert_eq!(allowed, StatusCode::CREATED, "{answer}");
     assert_eq!(missing, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(invalid["error"]["field"], "pay_day");
+}
+
+/// The clock is the real one, so a pay day is asked about only once it has passed this month.
+#[sqlx::test(migrations = false)]
+async fn a_previous_month_past_its_due_date_is_refused_without_an_answer(pool: PgPool) {
+    let api = salary_api(&pool).await;
+    let today = days_ago(0);
+    let mut body = json!({
+        "partner_id": api.world.carlos_partner,
+        "kind": "contractor",
+        "job_title": "Manutenção",
+        "admitted_on": "2024-03-01",
+        "salary": 250_000,
+        "pay_day": 1,
+        "salary_category_id": api.world.salary_category
+    });
+
+    let (_, preview) = api
+        .owner(
+            Method::GET,
+            "/employees/salary-preview?kind=contractor&pay_day=1&admitted_on=2024-03-01",
+            None,
+        )
+        .await;
+    if today != Month::of(today).first_day() {
+        let (refused, answer) = api
+            .owner(Method::POST, "/employees", Some(body.clone()))
+            .await;
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert_eq!(answer["error"]["code"], "previous_month_unanswered");
+    }
+    body["previous_month_paid"] = json!(true);
+    let (status, created) = api.owner(Method::POST, "/employees", Some(body)).await;
+
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let reference = Month::of(today).previous().label();
+    let informed = &created["data"]["salary_informed_paid_month"];
+    if today == Month::of(today).first_day() {
+        assert_eq!(preview["data"]["previous_month"], Value::Null);
+        assert_eq!(*informed, Value::Null);
+    } else {
+        assert_eq!(
+            preview["data"]["previous_month"]["reference_month"],
+            reference.as_str()
+        );
+        assert_eq!(*informed, reference.as_str());
+    }
+    let overdue = created["data"]["launched_months"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|month| month["due_on"].as_str().unwrap() < today.to_string().as_str());
+    assert!(!overdue, "{created}");
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_choice_of_showing_without_punches_is_set_and_cleared(pool: PgPool) {
+    let api = salary_api(&pool).await;
+    let path = format!("/employees/{}", api.world.antonio.id());
+
+    let (_, before) = api.owner(Method::GET, &path, None).await;
+    let (status, chosen) = api
+        .owner(
+            Method::PATCH,
+            &path,
+            Some(json!({ "expected_to_punch": true })),
+        )
+        .await;
+    let (_, day) = api.owner(Method::GET, "/time-sheets/day", None).await;
+    let (_, kept) = api
+        .owner(
+            Method::PATCH,
+            &path,
+            Some(json!({ "job_title": "Colheita" })),
+        )
+        .await;
+    let (_, cleared) = api
+        .owner(
+            Method::PATCH,
+            &path,
+            Some(json!({ "expected_to_punch": null })),
+        )
+        .await;
+
+    assert_eq!(before["data"]["expected_to_punch"], Value::Null);
+    assert_eq!(status, StatusCode::OK, "{chosen}");
+    assert_eq!(chosen["data"]["expected_to_punch"], true);
+    assert!(
+        day["data"]["employees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["employee_id"] == json!(api.world.antonio.id())),
+        "{day}"
+    );
+    assert_eq!(kept["data"]["expected_to_punch"], true);
+    assert_eq!(cleared["data"]["expected_to_punch"], Value::Null);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_sector_is_set_kept_and_cleared_and_an_unknown_one_is_404(pool: PgPool) {
+    let api = salary_api(&pool).await;
+    let path = format!("/employees/{}", api.world.antonio.id());
+    let patch = async |body: Value| api.owner(Method::PATCH, &path, Some(body)).await;
+
+    let (_, before) = api.owner(Method::GET, &path, None).await;
+    let (status, chosen) = patch(json!({ "cost_center_id": SECTOR })).await;
+    let (_, kept) = patch(json!({ "job_title": "Colheita" })).await;
+    let (unknown, body) = patch(json!({ "cost_center_id": Uuid::now_v7() })).await;
+    let (_, cleared) = patch(json!({ "cost_center_id": null })).await;
+
+    assert_eq!(before["data"]["cost_center_id"], Value::Null);
+    assert_eq!(status, StatusCode::OK, "{chosen}");
+    assert_eq!(chosen["data"]["cost_center_id"], json!(SECTOR));
+    assert_eq!(kept["data"]["cost_center_id"], json!(SECTOR));
+    assert_eq!(unknown, StatusCode::NOT_FOUND);
+    assert_eq!(body["error"]["code"], "not_found");
+    assert_eq!(cleared["data"]["cost_center_id"], Value::Null);
 }
 
 #[sqlx::test(migrations = false)]
@@ -1844,6 +2273,7 @@ mod qa {
             "salary_category_id",
             "salary_category_name",
             "salary_starts_month",
+            "salary_informed_paid_month",
         ] {
             assert_eq!(row[field], Value::Null, "list {field}");
             assert_eq!(one["data"][field], Value::Null, "get {field}");
@@ -1899,7 +2329,11 @@ mod qa {
             .owner(
                 Method::PATCH,
                 &format!("/employees/{jose}"),
-                Some(json!({ "salary": 250_000, "salary_category_id": api.world.salary_category })),
+                Some(json!({
+                    "salary": 250_000,
+                    "salary_category_id": api.world.salary_category,
+                    "previous_month_paid": true
+                })),
             )
             .await;
         assert_eq!(set, StatusCode::OK, "{answer}");
@@ -1986,7 +2420,7 @@ mod qa {
         assert_eq!(null_owner, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(
             stop["error"]["message"],
-            "Para parar de lançar, desligue o funcionário."
+            "Para não lançar mais, use Parar de lançar na página do funcionário."
         );
         // A non-salary change by someone without the finance permission keeps the terms.
         assert_eq!(patch_reader, StatusCode::OK, "{patched}");
@@ -2063,7 +2497,11 @@ mod qa {
             .owner(
                 Method::PATCH,
                 &format!("/employees/{maria}"),
-                Some(json!({ "salary": 250_000, "salary_category_id": other_category })),
+                Some(json!({
+                    "salary": 250_000,
+                    "salary_category_id": other_category,
+                    "previous_month_paid": true
+                })),
             )
             .await;
 
@@ -2116,6 +2554,21 @@ mod qa_delta1 {
                 Some(json!({ "admitted_on": new_admission })),
             )
             .await;
+        let (pending, waiting) = api
+            .owner(
+                Method::PATCH,
+                &format!("/employees/{id}"),
+                Some(json!({ "admitted_on": latest })),
+            )
+            .await;
+        sqlx::query(
+            "UPDATE staff.salary_launches
+             SET status = 'launched', employee_payment_id = $1, title_id = $1",
+        )
+        .bind(Uuid::now_v7())
+        .execute(&api.pool)
+        .await
+        .unwrap();
         let (allowed, ok) = api
             .owner(
                 Method::PATCH,
@@ -2124,6 +2577,8 @@ mod qa_delta1 {
             )
             .await;
 
+        assert_eq!(pending, StatusCode::CONFLICT, "{waiting}");
+        assert_eq!(waiting["error"]["code"], "salary_launch_pending");
         assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(body["error"]["code"], "invalid");
         assert_eq!(body["error"]["field"], "admitted_on");
@@ -2271,6 +2726,8 @@ async fn the_preview_with_a_partner_shows_the_salary_already_paid(pool: PgPool) 
             api.world.carlos_partner,
             reference.first_day(),
         )),
+        Arc::new(FakeCostCenterDirectory::default()),
+        Arc::new(FakeTimeClockLimits::default()),
     );
 
     let (status, preview) = api

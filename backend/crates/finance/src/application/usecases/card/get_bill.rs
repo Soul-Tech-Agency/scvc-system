@@ -2,8 +2,8 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::repositories::traits::credit_card_repository::BillDetail;
-use crate::application::usecases::Repositories;
-use crate::application::usecases::document::{PAYROLL_LINE, sees_payroll};
+use crate::application::usecases::document::{PAYROLL_LINE, hidden_partners, sees_payroll};
+use crate::application::usecases::{Ports, Repositories};
 
 pub struct GetCardBillRequest {
     pub id: Uuid,
@@ -15,11 +15,15 @@ pub struct GetCardBillResponse {
 
 pub struct GetCardBillUseCase {
     repositories: Repositories,
+    ports: Ports,
 }
 
 impl GetCardBillUseCase {
-    pub fn new(repositories: Repositories) -> Self {
-        Self { repositories }
+    pub fn new(repositories: Repositories, ports: Ports) -> Self {
+        Self {
+            repositories,
+            ports,
+        }
     }
 
     pub async fn handle(
@@ -29,10 +33,11 @@ impl GetCardBillUseCase {
     ) -> Result<GetCardBillResponse, UseCaseError> {
         actor.require("title:read")?;
 
+        let hidden_partners = hidden_partners(self.ports.partners.as_ref(), actor).await?;
         let mut data = self
             .repositories
             .credit_cards
-            .bill(actor.company_id(), request.id)
+            .bill(actor.company_id(), request.id, &hidden_partners)
             .await?
             .ok_or(UseCaseError::NotFound("card_bill"))?;
 

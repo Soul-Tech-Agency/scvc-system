@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::visibility;
+use super::{hidden_partners, visibility};
+use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::usecases::Repositories;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -31,6 +32,7 @@ pub struct SettlementBlock {
 /// the count depends on the caller.
 pub async fn title_summaries(
     repositories: &Repositories,
+    partners: &dyn PartnerDirectory,
     actor: &Actor,
     title_ids: &[Uuid],
 ) -> Result<HashMap<Uuid, TitleDocumentsSummary>, UseCaseError> {
@@ -38,9 +40,15 @@ pub async fn title_summaries(
         return Ok(HashMap::new());
     }
     let visibility = visibility(actor);
+    let hidden_partners = hidden_partners(partners, actor).await?;
     Ok(repositories
         .documents
-        .title_documents(actor.company_id(), title_ids)
+        .title_documents(
+            actor.company_id(),
+            title_ids,
+            &hidden_partners,
+            visibility.payroll,
+        )
         .await?
         .into_iter()
         .map(|(id, found)| {

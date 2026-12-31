@@ -17,11 +17,11 @@ import { isKnownHistory } from "../lib/known-chart";
 import { isKnownValue } from "../lib/known-value";
 import { hasPastValues, numberModel, showsHistory } from "../lib/number-model";
 import { editCardPath } from "../lib/paths";
-import { CARD, EDITOR, RETRY } from "../lib/texts";
+import { CARD, CHART_NOTES, EDITOR, RETRY } from "../lib/texts";
 import { stateText } from "../lib/value-text";
 import { CardFrame, CLAMPED } from "./card-frame";
 import { CardFigure } from "./card-value";
-import { StaleTime } from "./chart-lines";
+import { ChartLine, StaleTime } from "./chart-lines";
 import { drawnMonths, HistoryLines, WholeHistory } from "./number-history";
 import { STATE_ICON, STATE_TEXT, UnsupportedBody } from "./unsupported-card";
 
@@ -181,6 +181,11 @@ export function DashboardCard({
       });
   const isUnsupported = shown !== null && !isKnownValue(shown);
   const units = !isUnsupported && shown?.state === "ok" ? mixedUnitsText(shown, card, catalog, cards) : null;
+  const warns = (warning: CardValue["warnings"][number]["code"]) =>
+    !isUnsupported && shown?.state === "ok" && shown.warnings.some(({ code }) => code === warning);
+  const isPayrollHidden = warns("payroll_hidden");
+  const isByValueLeftOut = warns("contracts_by_value_left_out");
+  const hasNotice = units !== null || isPayrollHidden || isByValueLeftOut;
   const model = place && history ? numberModel(place, hasPastValues(card, catalog, cards), card.model) : null;
   const hasHistory = !isUnsupported && showsHistory(model, shown);
   const answer = history?.answer;
@@ -228,7 +233,7 @@ export function DashboardCard({
                 </>
               ),
             }
-          : isBare && shown?.state === "ok" && words.length > (units ? 0 : 1)
+          : isBare && shown?.state === "ok" && words.length > (hasNotice ? 0 : 1)
             ? { always: true, content: today }
             : undefined
       }
@@ -252,8 +257,10 @@ export function DashboardCard({
           </span>
         </p>
       ) : null}
+      {isPayrollHidden ? <ChartLine>{CHART_NOTES.payroll_hidden}</ChartLine> : null}
+      {isByValueLeftOut ? <ChartLine>{CARD.byValueLeftOut}</ChartLine> : null}
       {!isIncomplete && !isUnsupported && (shown === null || shown.state === "ok" || shown.state === "division_by_zero") ? (
-        <Words lines={isBare ? words.slice(0, units ? 0 : 1) : words} />
+        <Words lines={isBare ? words.slice(0, hasNotice ? 0 : 1) : words} />
       ) : null}
       {hasHistory && shown ? (
         <>

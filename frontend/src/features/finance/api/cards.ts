@@ -50,8 +50,11 @@ export async function updateCard(id: string, body: UpdateCardBody, companyId?: s
   return dataOf(result).data;
 }
 
-export async function removeCard(id: string, companyId?: string): Promise<void> {
-  await api.DELETE("/cards/{id}", { params: { path: { id } }, headers: companyHeaders(companyId) });
+export type RemoveCardInput = { id: string; confirmClosedMonths?: boolean };
+
+export async function removeCard({ id, confirmClosedMonths }: RemoveCardInput, companyId?: string): Promise<void> {
+  const query = confirmClosedMonths ? { confirm_closed_months: true } : {};
+  await api.DELETE("/cards/{id}", { params: { path: { id }, query }, headers: companyHeaders(companyId) });
 }
 
 export function cardQueryOptions(id: string, companyId?: string) {
@@ -103,7 +106,7 @@ export function useUpdateCard(id: string) {
 export function useRemoveCard(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => removeCard(id, companyId),
+    mutationFn: (input: RemoveCardInput) => removeCard(input, companyId),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => queryClient.invalidateQueries({ queryKey: cardKeys.lists() }),
   });

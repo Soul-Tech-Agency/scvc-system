@@ -3,8 +3,10 @@ use shared_kernel::idempotency::{Attempt, Outcome, RequestKey, once};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::repeated::{NewTitle, repeated};
 use super::{InstallmentInput, TitleView, capped_installments, drafts, label_ids, title_json};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::period_lock::due_months;
 use crate::application::usecases::purchase_request_expense::{
     has_expense_refusal, refuse_payroll, require_bought, title_changed,
 };
@@ -26,6 +28,8 @@ pub struct RegisterTitleRequest {
     pub retry: Option<RequestKey>,
     pub purchase_request_id: Option<Uuid>,
     pub purchase_request_version: Option<i64>,
+    /// Save it although a live title looks the same (FIN-P4).
+    pub confirm_duplicate: bool,
 }
 
 pub struct RegisterTitleResponse {
@@ -119,6 +123,12 @@ impl RegisterTitleUseCase {
             request.purchase_request_version,
         )
         .await?;
+        if !request.confirm_duplicate
+            && let Some(refusal) =
+                repeated(&self.repositories, actor, &NewTitle::of(&title)).await?
+        {
+            return Err(refusal);
+        }
 
         let action = ActionPerformed::new(actor, "finance.title.register", "title", title.id())
             .after(title_json(&title))
@@ -126,6 +136,7 @@ impl RegisterTitleUseCase {
             .subject_ids(title.partner_id());
         let mut changes = Changes::audited(action);
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), title.id()));
+        changes.periods.extend(due_months(&title));
         changes.titles.push(Stored::New(title.clone()));
         changes.events.extend(title_changed(actor, &title, true));
         self.repositories
@@ -167,10 +178,12 @@ impl RegisterTitleUseCase {
 
 #[cfg(test)]
 mod tests {
-    use shared_kernel::DomainError;
+    use shared_kernel::{DetailedStatus, DomainError, ErrorDuplicateTitle};
 
     use super::*;
     use crate::application::usecases::fixtures::{Kit, date, personal_values};
+    use crate::enterprise::entities::category::Category;
+    use crate::enterprise::value_objects::category_kind::CategoryKind;
 
     fn request(kind: &str, partner_id: Uuid, category_id: Uuid) -> RegisterTitleRequest {
         RegisterTitleRequest {
@@ -192,7 +205,149 @@ mod tests {
             retry: None,
             purchase_request_id: None,
             purchase_request_version: None,
+            confirm_duplicate: false,
         }
+    }
+
+    fn repeated_ones(
+        result: Result<RegisterTitleResponse, UseCaseError>,
+    ) -> Vec<ErrorDuplicateTitle> {
+        match result.err().unwrap() {
+            UseCaseError::Detailed(refusal) => {
+                assert_eq!(refusal.status, DetailedStatus::Conflict);
+                assert_eq!(refusal.code, "possible_duplicate_title");
+                refusal.duplicates
+            }
+            other => panic!("expected the warning: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_bill_with_an_installment_due_in_a_closed_month_is_not_registered() {
+        let kit = Kit::new();
+        kit.store.close_month(kit.company_id, date("2026-04-01"));
+
+        assert!(matches!(
+            RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                .handle(
+                    &kit.owner(),
+                    request("payable", kit.supplier, kit.expense().id()),
+                )
+                .await,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-04-01")
+        ));
+        assert!(kit.store.titles().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_equal_bill_warns_with_the_saved_one_and_is_saved_once_confirmed() {
+        let kit = Kit::new();
+        let usecase = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let same = || request("payable", kit.supplier, kit.expense().id());
+        let saved = usecase.handle(&kit.owner(), same()).await.unwrap();
+
+        let shown = repeated_ones(usecase.handle(&kit.owner(), same()).await);
+        let hidden = repeated_ones(usecase.handle(&kit.member(&["title:create"]), same()).await);
+
+        let expected = ErrorDuplicateTitle {
+            id: Some(saved.data.title.id()),
+            description: Some("Energia de março".to_string()),
+            amount: 50_000,
+            due_on: date("2026-04-10"),
+        };
+        assert_eq!(shown, std::slice::from_ref(&expected));
+        assert_eq!(
+            hidden,
+            [ErrorDuplicateTitle {
+                id: None,
+                description: None,
+                ..expected
+            }]
+        );
+        assert_eq!(kit.store.live_titles().len(), 1);
+
+        usecase
+            .handle(
+                &kit.owner(),
+                RegisterTitleRequest {
+                    confirm_duplicate: true,
+                    ..same()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(kit.store.live_titles().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn another_partner_total_or_first_due_date_or_no_partner_never_warns() {
+        let kit = Kit::new();
+        let usecase = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let same = || request("payable", kit.supplier, kit.expense().id());
+        usecase.handle(&kit.owner(), same()).await.unwrap();
+        let without_partner = || RegisterTitleRequest {
+            partner_id: None,
+            ..same()
+        };
+        let mut dearer = same();
+        dearer.installments[0].amount += 1;
+        let mut later = same();
+        later.installments[1].due_on = date("2026-04-11");
+
+        for other in [
+            RegisterTitleRequest {
+                partner_id: Some(kit.buyer),
+                ..same()
+            },
+            dearer,
+            later,
+            without_partner(),
+            without_partner(),
+        ] {
+            usecase.handle(&kit.owner(), other).await.unwrap();
+        }
+
+        assert_eq!(kit.store.live_titles().len(), 6);
+    }
+
+    #[tokio::test]
+    async fn a_payroll_bill_warns_only_who_reads_payroll() {
+        let kit = Kit::new();
+        let mut payroll =
+            Category::new(kit.company_id, "Folha da fazenda", CategoryKind::Expense).unwrap();
+        payroll.mark_payroll(true).unwrap();
+        kit.store
+            .seed(|state| state.categories.push(payroll.clone()));
+        let usecase = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        usecase
+            .handle(&kit.owner(), request("payable", kit.supplier, payroll.id()))
+            .await
+            .unwrap();
+        let same = || request("payable", kit.supplier, kit.expense().id());
+
+        let shown = repeated_ones(
+            usecase
+                .handle(
+                    &kit.member(&["title:create", "title:read", "payroll:read"]),
+                    same(),
+                )
+                .await,
+        );
+        assert_eq!(shown[0].description.as_deref(), Some("Energia de março"));
+        assert_eq!(kit.store.live_titles().len(), 1);
+
+        usecase
+            .handle(&kit.member(&["title:create"]), same())
+            .await
+            .unwrap();
+        assert_eq!(kit.store.live_titles().len(), 2);
+
+        let ordinary = repeated_ones(
+            usecase
+                .handle(&kit.member(&["title:create", "title:read"]), same())
+                .await,
+        );
+        assert_eq!(ordinary.len(), 1);
     }
 
     fn keyed(kit: &Kit, key: Uuid, body: char) -> RegisterTitleRequest {
@@ -245,7 +400,10 @@ mod tests {
         let kit = Kit::new();
         let usecase = RegisterTitleUseCase::new(kit.repositories.clone(), kit.ports.clone());
         let (owner, key) = (kit.owner(), Uuid::now_v7());
-        let request = keyed(&kit, key, 'a');
+        let request = RegisterTitleRequest {
+            confirm_duplicate: true,
+            ..keyed(&kit, key, 'a')
+        };
         let attempt = Attempt::new(&owner, request.retry.clone().unwrap()).unwrap();
         usecase.handle(&owner, keyed(&kit, key, 'a')).await.unwrap();
 

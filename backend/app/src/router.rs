@@ -19,17 +19,20 @@ use utoipa::ToSchema;
 use utoipa_scalar::{Scalar, Servable};
 
 use crate::adapters::{
-    AuditTaxRuleHistory, DashboardCatalogOptions, DashboardEvaluationSources, DashboardSavedCards,
-    FarmingFieldDirectory, FarmingPlantingDirectory, FinanceCostDirectory,
-    FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory, FinanceHarvestClosingDirectory,
-    FinancePayrollDirectory, FinancePlantingExpenses, FinanceSalaryDirectory, FiscalNoteDirectory,
-    InventoryFinanceClosedHarvests, InventoryHarvestCatalog, InventoryManualExits,
-    InventoryProductCatalog, InventoryStockDirectory, PartyAssistantCompanyDirectory,
-    PartyAuthActorDirectory, PartyCompanyDirectory, PartyMemberDirectory, PartyMembershipDirectory,
-    PartyOwnerCount, PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory,
+    AuditPaymentAccountChanges, AuditStockChanges, AuditTaxRuleHistory, DashboardCatalogOptions,
+    DashboardEvaluationSources, DashboardSavedCards, FarmingFieldDirectory,
+    FarmingGrainMerchantTickets, FarmingPlantingDirectory, FinanceClosedMonths,
+    FinanceCostDirectory, FinanceExpensePaymentDirectory, FinanceGrainDebtDirectory,
+    FinanceHarvestClosingDirectory, FinancePayrollDirectory, FinancePlantingExpenses,
+    FinanceSalaryDirectory, FinanceTicketLinkDirectory, FinanceUndoGuard, FiscalNoteDirectory,
+    FiscalNoteReader, InventoryFinanceClosedHarvests, InventoryHarvestCatalog,
+    InventoryManualExits, InventoryProductCatalog, InventoryStockDirectory,
+    PartyAssistantCompanyDirectory, PartyAuthActorDirectory, PartyCompanyDirectory,
+    PartyCompanyLinkDirectory, PartyMemberDirectory, PartyMembershipDirectory, PartyOwnerCount,
+    PartyOwnerDirectory, PartyPartnerDirectory, PartyUserDirectory, PayrollCostCenterDirectory,
     ProcurementPurchaseRequestDirectory, StaffEmployeeDirectory, StaffPayrollEmployeeDirectory,
-    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, fiscal_ports,
-    partner_purge_guard, printable_forms_ports,
+    TasksTaskDirectory, WeighingCoveredTickets, WeighingTicketDirectory, WeighingTicketUndo,
+    fiscal_ports, partner_purge_guard, printable_forms_ports,
 };
 use crate::config::{Config, Environment, MediaConfig};
 use crate::gateways::Gateways;
@@ -159,6 +162,9 @@ pub async fn permissions(
 #[derive(Serialize, ToSchema)]
 pub struct AssistantEmployeesBody {
     data: Vec<AssistantEmployee>,
+    /// The names of the company's other partners that hold the full name of one in `data`, so a
+    /// homonym is not taken for the employee
+    namesakes: Vec<String>,
     /// The company's payroll titles (an employee's pay or a payroll category) and their
     /// settlements, removed ones included (#111, AC-8c)
     payroll_record_ids: Vec<uuid::Uuid>,
@@ -196,9 +202,11 @@ pub async fn assistant_employees(
         return Err(UseCaseError::NotFound("route"));
     }
     let company_id = actor.company_id();
+    let employees = middleware::employee_partner_ids(&pool, company_id).await?;
+    let ids: Vec<uuid::Uuid> = employees.iter().map(|partner| partner.id).collect();
     Ok(Json(AssistantEmployeesBody {
-        data: middleware::employee_partner_ids(&pool, company_id)
-            .await?
+        namesakes: party::find_partner_namesakes(&pool, company_id, &ids).await?,
+        data: employees
             .into_iter()
             .map(|partner| AssistantEmployee {
                 id: partner.id,
@@ -331,8 +339,12 @@ fn api_routes(
     let memberships = Arc::new(PartyMembershipDirectory::new(pool.clone()));
     let products = Arc::new(InventoryProductCatalog::new(pool.clone()));
     let harvests = Arc::new(InventoryHarvestCatalog::new(pool.clone()));
+    let closed_months = Arc::new(FinanceClosedMonths::new(pool.clone()));
+    let closed_months_of_writes = Arc::new(FinanceClosedMonths::apart(&pool));
     let closed_harvests = Arc::new(InventoryFinanceClosedHarvests::new(pool.clone()));
     let grain_debt_finance = Arc::new(FinanceGrainDebtDirectory::new(pool.clone()));
+    let linked_undo =
+        weighing::LinkedUndo::new(Arc::new(FinanceTicketLinkDirectory::new(pool.clone())));
 
     let staged_uploads = PgStagedUploads::new(pool.clone(), gateways.file_storage.clone());
     let staged: Arc<dyn StagedUploads> = Arc::new(staged_uploads.clone());
@@ -381,7 +393,12 @@ fn api_routes(
             config.cameras().is_some(),
         )))
         .merge(company_kind::serving(
-            party::router(pool.clone(), catalog.clone(), partner_purge_guard(&pool)),
+            party::router(
+                pool.clone(),
+                catalog.clone(),
+                partner_purge_guard(&pool),
+                Arc::new(AuditPaymentAccountChanges::new(pool.clone())),
+            ),
             party::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
@@ -400,18 +417,40 @@ fn api_routes(
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
                 Arc::new(WeighingCoveredTickets),
+                Arc::new(FinanceUndoGuard::new(pool.clone())),
+                closed_months_of_writes.clone(),
                 config.inventory_batch,
                 inventory::GrainDebtDirectories {
                     shareholders: grain_debt_finance.clone(),
                     sales: grain_debt_finance.clone(),
                     users: Arc::new(PartyMemberDirectory::new(pool.clone())),
-                    board_prices: grain_debt_finance,
+                    board_prices: grain_debt_finance.clone(),
                 },
+                Arc::new(AuditStockChanges::new(pool.clone())),
+                Arc::new(WeighingTicketUndo(linked_undo.clone())),
             ),
             inventory::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
-            inventory::residue_settings_router(pool.clone()),
+            inventory::grain_merchant_balances_router(
+                pool.clone(),
+                memberships.clone(),
+                Arc::new(PartyCompanyLinkDirectory::new(pool.clone())),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+            ),
+            inventory::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            inventory::residue_settings_router(pool.clone()).merge(inventory::old_exits_router(
+                pool.clone(),
+                inventory::OldExitDirectories {
+                    partners: partners.clone(),
+                    tickets: Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                    sales: grain_debt_finance,
+                    harvest_closings: Arc::new(FinanceHarvestClosingDirectory::new(pool.clone())),
+                    closed_months: closed_months.clone(),
+                },
+            )),
             inventory::RESIDUE_SETTINGS_COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
@@ -425,6 +464,8 @@ fn api_routes(
                 gateways.scale_program.clone(),
                 closed_harvests.clone(),
                 Arc::new(InventoryManualExits::new(pool.clone())),
+                closed_months.clone(),
+                linked_undo.clone(),
             ),
             weighing::COMPANY_KINDS,
         ))
@@ -436,23 +477,31 @@ fn api_routes(
                 harvests.clone(),
                 memberships.clone(),
                 closed_harvests,
+                closed_months,
             ),
+            weighing::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            weighing::ticket_links_router(pool.clone(), linked_undo),
             weighing::COMPANY_KINDS,
         ))
         .merge(company_kind::serving(
             finance::with_staged_uploads(
                 finance::with_owner_directory(
-                    finance::router(
-                        pool.clone(),
-                        partners.clone(),
-                        products.clone(),
-                        harvests.clone(),
-                        Arc::new(WeighingTicketDirectory::new(pool.clone())),
-                        Arc::new(InventoryStockDirectory::new(pool.clone())),
-                        Arc::new(PartyMemberDirectory::new(pool.clone())),
-                        Arc::new(FarmingPlantingDirectory::new(pool.clone())),
-                        Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
-                        gateways.file_storage.clone(),
+                    finance::with_fiscal_notes(
+                        finance::router(
+                            pool.clone(),
+                            partners.clone(),
+                            products.clone(),
+                            harvests.clone(),
+                            Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                            Arc::new(InventoryStockDirectory::new(pool.clone())),
+                            Arc::new(PartyMemberDirectory::new(pool.clone())),
+                            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                            Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+                            gateways.file_storage.clone(),
+                        ),
+                        Arc::new(FiscalNoteDirectory::new(pool.clone())),
                     ),
                     Arc::new(PartyOwnerDirectory::new(pool.clone())),
                 ),
@@ -493,6 +542,21 @@ fn api_routes(
                     fiscal::signature_anchors()?,
                 ),
                 staged.clone(),
+            ),
+            finance::COMPANY_KINDS,
+        ))
+        .merge(company_kind::serving(
+            finance::fiscal_note_titles_router(
+                pool.clone(),
+                partners.clone(),
+                products.clone(),
+                harvests.clone(),
+                Arc::new(WeighingTicketDirectory::new(pool.clone())),
+                Arc::new(InventoryStockDirectory::new(pool.clone())),
+                Arc::new(PartyMemberDirectory::new(pool.clone())),
+                Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+                Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+                Arc::new(FiscalNoteReader::new(&pool, gateways.file_storage.clone())),
             ),
             finance::COMPANY_KINDS,
         ))
@@ -556,6 +620,8 @@ fn api_routes(
                 memberships.clone(),
                 Arc::new(PartyCompanyDirectory::new(pool.clone())),
                 Arc::new(FinanceSalaryDirectory::new(pool.clone())),
+                Arc::new(PayrollCostCenterDirectory::new(pool.clone())),
+                gateways.time_clock_limits.clone(),
             ),
             staff::COMPANY_KINDS,
         ))
@@ -591,6 +657,7 @@ fn api_routes(
                     products: Arc::new(InventoryProductCatalog::new(pool.clone())),
                     stock: Arc::new(InventoryStockDirectory::new(pool.clone())),
                     partners: partners.clone(),
+                    tickets: Arc::new(FarmingGrainMerchantTickets::new(pool.clone())),
                 },
             ),
             farming::COMPANY_KINDS,
@@ -605,6 +672,7 @@ fn api_routes(
                     fields: Arc::new(FarmingFieldDirectory::new(pool.clone())),
                     finance: Arc::new(FinancePayrollDirectory::new(pool.clone())),
                     storage: gateways.file_storage.clone(),
+                    closed_months: closed_months_of_writes,
                 },
                 staged.clone(),
             ),
@@ -662,8 +730,24 @@ fn api_routes(
             Arc::new(FarmingPlantingDirectory::new(pool.clone())),
             Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
             gateways.file_storage.clone(),
+            Arc::new(PartyOwnerDirectory::new(pool.clone())),
         ),
         finance::SHAREHOLDER_COMPANY_KINDS,
+    ));
+    let routes = routes.merge(company_kind::serving(
+        finance::withholdings_router(
+            pool.clone(),
+            partners.clone(),
+            products.clone(),
+            harvests.clone(),
+            Arc::new(WeighingTicketDirectory::new(pool.clone())),
+            Arc::new(InventoryStockDirectory::new(pool.clone())),
+            Arc::new(PartyMemberDirectory::new(pool.clone())),
+            Arc::new(FarmingPlantingDirectory::new(pool.clone())),
+            Arc::new(ProcurementPurchaseRequestDirectory::new(pool.clone())),
+            gateways.file_storage.clone(),
+        ),
+        finance::WITHHOLDING_COMPANY_KINDS,
     ));
 
     let routes = match &config.assistant {
@@ -695,17 +779,25 @@ fn api_routes(
     };
 
     Ok(match &gateways.fiscal {
-        Some(fiscal_gateways) => routes.merge(company_kind::serving(
-            fiscal::router_with_history(
-                pool.clone(),
-                fiscal_ports(&pool),
-                fiscal_gateways.clone(),
-                gateways.file_storage.clone(),
-                config.fiscal_retention_purge_enabled,
-                Arc::new(AuditTaxRuleHistory::new(pool.clone())),
-            ),
-            fiscal::COMPANY_KINDS,
-        )),
+        Some(fiscal_gateways) => {
+            let ports = fiscal_ports(&pool);
+            routes
+                .merge(company_kind::serving(
+                    fiscal::router_with_history(
+                        pool.clone(),
+                        ports.clone(),
+                        fiscal_gateways.clone(),
+                        gateways.file_storage.clone(),
+                        config.fiscal_retention_purge_enabled,
+                        Arc::new(AuditTaxRuleHistory::new(pool.clone())),
+                    ),
+                    fiscal::COMPANY_KINDS,
+                ))
+                .merge(company_kind::serving(
+                    fiscal::invoice_tickets_router(pool.clone(), ports),
+                    fiscal::INVOICE_TICKET_COMPANY_KINDS,
+                ))
+        }
         None => routes,
     })
 }
@@ -771,13 +863,20 @@ pub fn build_internal(pool: PgPool, media: &MediaConfig) -> Result<Router, crate
 
 #[cfg(test)]
 mod tests {
+    mod accepted_before_the_close;
     mod cameras_wiring;
     mod dashboard_wiring;
     mod documents_app_integration;
     mod documents_in_parts;
     mod e2e_nfe_approval;
+    mod farm_balance_at_grain_merchant;
+    mod farm_exits_at_grain_merchant;
     mod fix_invoice_detail_matching;
     mod int84_flags;
+    mod linked_ticket_permission;
+    mod login_device;
+    mod note_tickets;
+    mod old_exits;
     mod partner_incomplete;
     mod partner_purge_blocks;
     mod printable_forms_qa;
@@ -793,8 +892,12 @@ mod tests {
     mod qa_partner_incomplete;
     mod qa_s1i_statements;
     mod qa_s2_small_upload;
+    mod salary_visibility;
     mod service_contracts_served;
     mod tasks_purchase_requests;
+    mod time_clock_invitation;
+    mod titles_from_notes;
+    mod two_at_once;
 
     use axum::body::{Body, to_bytes};
     use axum::http::{HeaderValue, Request, StatusCode};
@@ -807,6 +910,10 @@ mod tests {
 
     mod qa_payroll_pa1;
     mod qa_s5;
+
+    fn closed_months(pool: &sqlx::PgPool) -> Arc<dyn weighing::ClosedMonths> {
+        Arc::new(FinanceClosedMonths::new(pool.clone()))
+    }
 
     fn config(environment: Environment) -> Config {
         Config {
@@ -831,6 +938,7 @@ mod tests {
             awaiting_alert_mode: weighing::AwaitingAlertMode::Hourly,
             messaging: crate::config::Messaging::Log,
             certificate_key: [7; 32],
+            technical_supplier: fiscal::TechnicalSupplier::default(),
             file_storage: crate::config::FileStorageSettings::Local,
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,
@@ -852,6 +960,7 @@ mod tests {
                 shared_kernel::typeset::DEFAULT_CONCURRENCY,
             )
             .unwrap(),
+            time_clock_limits: Arc::new(crate::adapters::time_clock_limits::TimeClockLimits::new()),
         }
     }
 
@@ -1419,7 +1528,9 @@ mod tests {
         assert!(catalog.contains(&"request_record:read"));
         assert!(catalog.contains(&"stock_balance:read"));
         assert!(catalog.contains(&"ticket:create"));
+        assert!(catalog.contains(&"manual_ticket:manage"));
         assert!(catalog.contains(&"sale:update"));
+        assert!(catalog.contains(&"price:negotiate"));
         assert!(catalog.contains(&"invoice:create"));
         assert!(catalog.contains(&"payroll:read"));
         assert!(catalog.contains(&"payroll_summary:read"));
@@ -2080,36 +2191,60 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn the_owners_are_told_of_a_partners_new_payment_account_through_the_dispatcher(
-        pool: PgPool,
-    ) {
+    async fn the_owners_are_told_of_a_partners_new_payment_account_only_in_the_bell(pool: PgPool) {
         let api = Running::start(pool).await;
         let token = api.sign_up_and_log_in().await;
         let company = api.company_of(&token).await;
 
         partner_with_pix(&api, &token, &company).await;
 
-        let sent = api.sent_with("payment_account_changed").await;
-        let mut channels: Vec<(String, String)> = sent
-            .iter()
-            .map(|message| {
-                (
-                    message.channel.as_str().to_string(),
-                    message.destination.clone(),
-                )
-            })
-            .collect();
-        channels.sort();
-        assert_eq!(
-            channels,
-            [
-                ("email".to_string(), "dora@example.com".to_string()),
-                ("whatsapp".to_string(), "+5514955555555".to_string()),
-            ]
-        );
         assert!(
-            sent.iter()
-                .all(|message| !message.body.contains("52998224725"))
+            api.sent_with("payment_account_changed").await.is_empty(),
+            "the bell tells it"
+        );
+        let (status, _, told) = api
+            .call(
+                "GET",
+                "/payment-account-changes",
+                Some(&token),
+                Some(&company),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{told}");
+        assert_eq!(told["total"], 1);
+        assert_eq!(told["data"][0]["partner_name"], "João da Silva");
+        assert_eq!(told["data"][0]["method"], "pix");
+        assert_eq!(told["data"][0]["added"], true);
+        assert_eq!(told["data"][0]["by_you"], true);
+        assert!(!told.to_string().contains("52998224725"));
+        let (status, _, farm) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Luzia",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{farm}");
+        let (status, _, counts) = api
+            .call(
+                "GET",
+                "/payment-account-changes/companies",
+                Some(&token),
+                farm["data"]["id"].as_str(),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{counts}");
+        assert_eq!(
+            counts,
+            json!({ "data": [{ "company_id": company, "total": 1 }] })
         );
         let pending: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM outbox.events WHERE event_type = 'PartnerPaymentAccountChanged'",
@@ -2881,6 +3016,22 @@ mod tests {
             .collect()
     }
 
+    fn implied_besides_the_cameras() -> Value {
+        json!({
+            "employee_payment:read": ["salary:read"],
+            "movement:create": ["stock_entry_exit:create"],
+            "payroll:read": ["salary:read"],
+            "title:read": ["title_without_salary:read", "salary:read"],
+            "title_without_salary:read": ["title:read"]
+        })
+    }
+
+    fn implied_with_the_cameras() -> Value {
+        let mut implied = implied_besides_the_cameras();
+        implied["camera:watch"] = json!(["camera:read"]);
+        implied
+    }
+
     fn assert_every_listed_code_is_served(body: &serde_json::Value) {
         let data: Vec<String> = serde_json::from_value(body["data"].clone()).unwrap();
         let not_configured: Vec<String> =
@@ -2913,7 +3064,7 @@ mod tests {
                 .iter()
                 .any(|code| code.as_str().unwrap().starts_with("camera:"))
         );
-        assert_eq!(body["implied"], json!({}));
+        assert_eq!(body["implied"], implied_besides_the_cameras());
         assert_eq!(body["not_configured"], json!([]));
         assert_every_listed_code_is_served(&body);
     }
@@ -2940,7 +3091,7 @@ mod tests {
             assert!(data.contains(&code), "{code}");
         }
         assert_eq!(body["not_configured"], json!(camera_codes()));
-        assert_eq!(body["implied"], json!({ "camera:watch": ["camera:read"] }));
+        assert_eq!(body["implied"], implied_with_the_cameras());
         assert_every_listed_code_is_served(&body);
     }
 
@@ -2951,7 +3102,7 @@ mod tests {
         let body = serde_json::to_value(permissions_body(&catalog, true)).unwrap();
 
         assert_eq!(body["not_configured"], json!([]));
-        assert_eq!(body["implied"], json!({ "camera:watch": ["camera:read"] }));
+        assert_eq!(body["implied"], implied_with_the_cameras());
         assert_every_listed_code_is_served(&body);
     }
 
@@ -3413,7 +3564,7 @@ mod tests {
         let (_, _, after_the_purge) = api
             .call("GET", &uri, Some(&token), Some(&company), None)
             .await;
-        assert_eq!(after_the_purge["meta"]["total"], 3, "{after_the_purge}");
+        assert_eq!(after_the_purge["meta"]["total"], 4, "{after_the_purge}");
         let text = after_the_purge.to_string();
         for personal in [
             "João",
@@ -3427,7 +3578,15 @@ mod tests {
         }
         for record in after_the_purge["data"].as_array().unwrap() {
             assert!(record["anonymized_at"].is_string(), "{record}");
-            assert_eq!(record["actor_name"], "Dora");
+            if record["actor_kind"] == "system" {
+                assert_eq!(record["action"], "finance.partner_purged", "{record}");
+                assert!(
+                    record["before"].is_null() && record["after"].is_null(),
+                    "{record}"
+                );
+            } else {
+                assert_eq!(record["actor_name"], "Dora");
+            }
         }
         let (still_there, in_plain_text): (i64, i64) = sqlx::query_as(
             "SELECT
@@ -4346,7 +4505,7 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{answer}");
         }
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), None)
+            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
                 .await
                 .unwrap(),
             1
@@ -4432,7 +4591,7 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{answer}");
         }
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), None)
+            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
                 .await
                 .unwrap(),
             1
@@ -4665,9 +4824,13 @@ mod tests {
         }
 
         async fn to_stock(&self) {
-            weighing::request_ticket_stock(self.api.pool.clone(), None)
-                .await
-                .unwrap();
+            weighing::request_ticket_stock(
+                self.api.pool.clone(),
+                closed_months(&self.api.pool),
+                None,
+            )
+            .await
+            .unwrap();
             self.api.dispatcher.deliver_pending().await;
         }
 
@@ -4734,7 +4897,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn a_producer_goes_negative_on_a_ticket_and_a_purchase_and_is_covered_by_a_correction_and_a_sale(
+    async fn a_producer_negative_on_a_ticket_sells_nothing_and_is_covered_by_a_correction_and_a_sale(
         pool: PgPool,
     ) {
         let api = Running::start(pool).await;
@@ -4796,24 +4959,20 @@ mod tests {
             "{position}"
         );
 
-        let purchase = |confirm: Option<bool>| {
-            let mut body = json!({ "producer_id": joao, "product_id": world.soy, "quantity": 5_000_000, "purchased_on": chrono::Utc::now().with_timezone(&chrono_tz::America::Sao_Paulo).date_naive().to_string(), "harvest_id": world.harvest });
-            if let Some(confirm) = confirm {
-                body["confirm_negative_balance"] = json!(confirm);
-            }
-            body
-        };
-        let (status, refused) = world.call("POST", "/purchases", Some(purchase(None))).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
-        assert_eq!(refused["error"]["code"], "negative_balance_unconfirmed");
-        assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
+        let purchase = |producer: &str, confirm: bool| json!({ "producer_id": producer, "product_id": world.soy, "quantity": 5_000_000, "purchased_on": chrono::Utc::now().with_timezone(&chrono_tz::America::Sao_Paulo).date_naive().to_string(), "harvest_id": world.harvest, "confirm_negative_balance": confirm });
+        for confirm in [false, true] {
+            let (status, refused) = world
+                .call("POST", "/purchases", Some(purchase(&joao, confirm)))
+                .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+            assert_eq!(refused["error"]["code"], "purchase_above_balance");
+        }
         let none = world.get(&format!("/purchases?producer_id={joao}")).await;
         assert_eq!(none["meta"]["total"], 0, "{none}");
         let (status, bought) = world
-            .call("POST", "/purchases", Some(purchase(Some(true))))
+            .call("POST", "/purchases", Some(purchase(&maria, false)))
             .await;
         assert_eq!(status, StatusCode::CREATED, "{bought}");
-        assert_eq!(bought["negative_balances"][0]["quantity"], -15_000_000);
         api.dispatcher.deliver_pending().await;
         let stored = world
             .get(&format!(
@@ -4824,9 +4983,10 @@ mod tests {
         assert_ne!(stored["data"]["status"], "canceled", "{stored}");
         assert!(stored["data"]["stock_movement_id"].is_string(), "{stored}");
         assert!(stored["data"]["rejection_code"].is_null(), "{stored}");
-        assert_eq!(world.balance_of(Some(&joao)).await, -15_000_000);
+        assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
+        assert_eq!(world.balance_of(Some(&maria)).await, 15_000_000);
         assert_eq!(world.balance_of(None).await, 5_000_000);
-        assert_eq!(world.position().await["owing_total"], -15_000_000);
+        assert_eq!(world.position().await["owing_total"], -10_000_000);
 
         let (status, from_negative) = world
             .call(
@@ -4854,12 +5014,12 @@ mod tests {
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{loss}");
         assert_eq!(loss["error"]["code"], "insufficient_stock");
-        assert_eq!(world.balance_of(Some(&joao)).await, -15_000_000);
+        assert_eq!(world.balance_of(Some(&joao)).await, -10_000_000);
 
         world
             .created(
                 "/movements",
-                world.transfer("correction", Some(&maria), Some(&joao), 10_000_000),
+                world.transfer("correction", Some(&maria), Some(&joao), 5_000_000),
             )
             .await;
         assert_eq!(world.balance_of(Some(&joao)).await, -5_000_000);
@@ -4869,7 +5029,7 @@ mod tests {
             .call(
                 "POST",
                 &format!("/tickets/{maria_in}/revert"),
-                Some(json!({})),
+                Some(json!({ "reason": "Peso errado" })),
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{reverting}");
@@ -4933,17 +5093,18 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            weighing::request_ticket_stock(api.pool.clone(), None)
+            weighing::request_ticket_stock(api.pool.clone(), closed_months(&api.pool), None)
                 .await
                 .unwrap(),
             0
         );
 
-        let reposted = weighing::repost_due_tickets(api.pool.clone(), None)
-            .await
-            .unwrap();
+        let reposted =
+            weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
+                .await
+                .unwrap();
         api.dispatcher.deliver_pending().await;
-        let again = weighing::repost_due_tickets(api.pool.clone(), None)
+        let again = weighing::repost_due_tickets(api.pool.clone(), closed_months(&api.pool), None)
             .await
             .unwrap();
         api.dispatcher.deliver_pending().await;
@@ -4992,6 +5153,9 @@ mod tests {
     mod qa_negative_manual;
     mod qa_negative_manual_s2;
     mod qa_negstock;
+    mod undo_used_entry;
+    mod undo_with_money;
+    mod withdrawal_fee;
 
     fn code_in(message: &notification::Message) -> String {
         message
@@ -6009,6 +6173,99 @@ mod tests {
         assert_eq!(farm_body["error"]["code"], "not_found");
         assert_eq!(of_anonymous, StatusCode::UNAUTHORIZED);
         assert_eq!(write_of_farm, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test]
+    async fn the_withheld_taxes_exist_only_for_grain_merchants(pool: PgPool) {
+        let api = Running::start(pool.clone()).await;
+        let token = api.sign_up_and_log_in().await;
+        let grain_merchant = api.company_of(&token).await;
+        let (status, _, body) = api
+            .call(
+                "POST",
+                "/companies",
+                Some(&token),
+                None,
+                Some(json!({
+                    "name": "Fazenda Santa Rita",
+                    "document": "11.444.777/0001-61",
+                    "kind": "farm"
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let farm = body["data"]["id"].as_str().unwrap().to_string();
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance.withholding_taxes
+             (id, company_id, name, rate, withheld_by_default, active, payee_id, due_day, created_at)
+             VALUES ($1, $2, 'Funrural', 163, true, true, $3, 20, now())",
+        )
+        .bind(id)
+        .bind(farm.parse::<Uuid>().unwrap())
+        .bind(Uuid::now_v7())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (of_merchant, _, merchant_body) = api
+            .call(
+                "GET",
+                "/withholding-taxes",
+                Some(&token),
+                Some(&grain_merchant),
+                None,
+            )
+            .await;
+        let (of_anonymous, _, _) = api
+            .call("GET", "/withholding-taxes", None, None, None)
+            .await;
+        assert_eq!(of_merchant, StatusCode::OK, "{merchant_body}");
+        assert_eq!(of_anonymous, StatusCode::UNAUTHORIZED);
+
+        for (method, path) in [
+            ("GET", "/withholding-taxes".to_string()),
+            ("POST", "/withholding-taxes".to_string()),
+            ("GET", format!("/withholding-taxes/{id}")),
+            ("PATCH", format!("/withholding-taxes/{id}")),
+            ("DELETE", format!("/withholding-taxes/{id}")),
+            ("GET", format!("/producer-withholdings/{id}")),
+            ("PATCH", format!("/producer-withholdings/{id}")),
+            (
+                "GET",
+                "/purchase-withholdings?from=2026-03-01&to=2026-03-31".to_string(),
+            ),
+            (
+                "GET",
+                "/purchase-withholdings/guides?from=2026-03-01&to=2026-03-31".to_string(),
+            ),
+            ("GET", "/purchase-withholdings/waiting-for-note".to_string()),
+            (
+                "GET",
+                format!("/purchase-withholdings/waiting-for-note/purchases?title_id={id}"),
+            ),
+            ("GET", "/withholding-notices".to_string()),
+            (
+                "POST",
+                "/purchase-withholdings/recompute-competence".to_string(),
+            ),
+        ] {
+            let sent = matches!(method, "POST" | "PATCH").then(|| json!({}));
+            let (status, _, body) = api
+                .call(method, &path, Some(&token), Some(&farm), sent)
+                .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}: {body}");
+            assert_eq!(body["error"]["code"], "not_found", "{method} {path}");
+        }
+
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.withholding_taxes WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kept, 1);
     }
 
     #[sqlx::test]
@@ -8067,7 +8324,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn the_full_assistant_never_corrects_or_reverses_a_settlement_of_an_employee_or_payroll_title(
+    async fn the_full_assistant_never_reverses_a_settlement_of_an_employee_or_payroll_title(
         pool: PgPool,
     ) {
         let Connected {
@@ -8155,23 +8412,21 @@ mod tests {
             .await;
             settlements.push(settlement["data"]["id"].as_str().unwrap().to_string());
         }
-        let correction = json!({ "settled_on": "2026-11-06" });
+        let reversal = json!({ "reason": "Lançada em duplicidade." });
 
         for settlement in &settlements[..2] {
             let path = format!("/settlements/{settlement}");
-            for (method, body) in [("PATCH", correction.clone()), ("DELETE", Value::Null)] {
-                let (status, answer) =
-                    confirmed_send(&api, &access, method, &path, body.clone()).await;
-                assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path} {answer}");
-                assert_eq!(answer["error"]["code"], "forbidden", "{answer}");
-            }
+            let (status, answer) =
+                confirmed_send(&api, &access, "DELETE", &path, reversal.clone()).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{path} {answer}");
+            assert_eq!(answer["error"]["code"], "forbidden", "{answer}");
         }
         let (status, answer) = confirmed_send(
             &api,
             &access,
-            "PATCH",
+            "DELETE",
             &format!("/settlements/{}", settlements[2]),
-            correction,
+            reversal,
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{answer}");
@@ -8703,7 +8958,10 @@ mod tests {
                 StatusCode::FORBIDDEN,
                 "{id} {method} {path} {answer}"
             );
-            if id.ends_with("_purge") && !id.starts_with("fiscal_") {
+            if id.ends_with("_purge")
+                && !id.starts_with("fiscal_")
+                && id != "party_company_cancel_purge"
+            {
                 assert_eq!(
                     answer["error"]["message"],
                     "O assistente não apaga nada de forma definitiva. Para excluir de vez, faça pelo sistema.",
@@ -9006,7 +9264,8 @@ mod tests {
                     },
                     "series": 1,
                     "last_homologation_number": 0,
-                    "last_production_number": 0
+                    "last_production_number": 0,
+                    "payment_means": "15"
                 })),
             )
             .await;
@@ -9623,7 +9882,8 @@ mod tests {
                 "job_title": "Operador de secador",
                 "admitted_on": "2020-01-06",
                 "salary": 300_000,
-                "salary_category_id": category_id
+                "salary_category_id": category_id,
+                "previous_month_paid": false
             });
             body.as_object_mut()
                 .unwrap()
@@ -9754,7 +10014,7 @@ mod tests {
                     &format!("/employees/{}", hired.employee_id),
                     Some(&hired.token),
                     Some(&hired.company),
-                    Some(json!({ "salary": 300_000, "salary_category_id": hired.category_id })),
+                    Some(json!({ "salary": 300_000, "salary_category_id": hired.category_id, "previous_month_paid": false })),
                 )
                 .await;
             assert_eq!(status, StatusCode::OK, "{body}");
@@ -9994,6 +10254,7 @@ mod tests {
             assert_eq!(status, StatusCode::CREATED, "{category}");
             body["salary"] = json!(salary);
             body["salary_category_id"] = category["data"]["id"].clone();
+            body["previous_month_paid"] = json!(false);
         }
         let (status, _, employee) = api
             .call(
@@ -11315,6 +11576,41 @@ mod tests {
         assert!(screen.get("period_balances").is_none(), "{screen}");
     }
 
+    #[sqlx::test]
+    async fn the_assistant_is_told_to_hide_a_plantio_s_manual_payroll_entry(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "read").await;
+        payroll_expense_in_march(&api, &session, &company).await;
+        let planting = Uuid::now_v7();
+        sqlx::query("UPDATE finance.transactions SET planting_id = $1")
+            .bind(planting)
+            .execute(&api.pool)
+            .await
+            .unwrap();
+
+        let path = format!("/transactions?planting_id={planting}");
+        let (status, listed) = mcp_get(&api.router, &path, &access, Some(MCP_SECRET)).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        let (status, employees) = mcp_get(
+            &api.router,
+            "/assistant/employees",
+            &access,
+            Some(MCP_SECRET),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{employees}");
+
+        assert_eq!(listed["data"].as_array().unwrap().len(), 1, "{listed}");
+        assert_eq!(
+            employees["payroll_record_ids"],
+            json!([listed["data"][0]["id"]])
+        );
+    }
+
     /// QA [Backend] of #111 AC-3: only the assistant's token gets the new generic text; the same
     /// denial for a screen and for an integration key keeps the kernel's.
     #[sqlx::test]
@@ -11423,6 +11719,42 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{report}");
         assert_eq!(report["data"]["personnel"]["paid"], 5_000);
         assert_eq!(report["data"]["total"]["paid"], 5_000);
+    }
+
+    #[sqlx::test]
+    async fn the_three_reports_tell_the_assistant_when_the_payroll_is_left_out(pool: PgPool) {
+        let Connected {
+            api,
+            session,
+            company,
+            access,
+        } = connect_assistant_with(pool, "read").await;
+        payroll_expense_in_march(&api, &session, &company).await;
+
+        for (report, mark) in [
+            ("/finance/reports/expenses", "/data/period/payroll_left_out"),
+            ("/finance/reports/categories", "/payroll_left_out"),
+            ("/drying/reports/cost", "/data/payroll_left_out"),
+        ] {
+            for (range, left_out) in [
+                ("from=2026-03-05&to=2026-03-05", true),
+                ("from=2026-03-01&to=2026-03-31", false),
+            ] {
+                let path = format!("{report}?{range}");
+                let (status, answer) = mcp_get(&api.router, &path, &access, Some(MCP_SECRET)).await;
+                assert_eq!(status, StatusCode::OK, "{path}: {answer}");
+                assert_eq!(
+                    answer.pointer(mark).cloned(),
+                    left_out.then_some(json!(true)),
+                    "{path}"
+                );
+                let (status, _, on_screen) = api
+                    .call("GET", &path, Some(&session), Some(&company), None)
+                    .await;
+                assert_eq!(status, StatusCode::OK, "{path}: {on_screen}");
+                assert_eq!(on_screen.pointer(mark), None, "{path}");
+            }
+        }
     }
 
     #[test]
@@ -11573,6 +11905,21 @@ mod tests {
             )
             .await;
         assert!(status.is_success(), "{status}");
+        let (status, _, _) = api
+            .call(
+                "POST",
+                "/partners",
+                Some(&session),
+                Some(&company),
+                Some(json!({
+                    "name": "José da Silva Filho",
+                    "document": "529.982.247-25",
+                    "phone": "(14) 95555-5555",
+                    "types": ["producer"]
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
 
         let (status, employees) = mcp_get(
             &api.router,
@@ -11586,6 +11933,7 @@ mod tests {
             employees["data"],
             json!([{ "id": id, "name": "José da Silva", "document": "11144477735" }])
         );
+        assert_eq!(employees["namesakes"], json!(["José da Silva Filho"]));
         assert_eq!(employees["payroll_record_ids"], json!([]));
         let (status, _, _) = api
             .call(
@@ -11725,6 +12073,7 @@ mod tests {
             "/companies",
             "/auth/sessions",
             "/me/contact-changes",
+            "/payment-account-changes/companies",
             "/company-exports",
             "/assistant-connections?view=own",
             "/members",
@@ -12108,7 +12457,13 @@ mod tests {
             .unwrap()
             .to_string();
         let (s, _, r) = api
-            .call("DELETE", &format!("/settlements/{sid}"), t, c, None)
+            .call(
+                "DELETE",
+                &format!("/settlements/{sid}"),
+                t,
+                c,
+                Some(json!({ "reason": "Lançada em duplicidade." })),
+            )
             .await;
         assert_eq!(s, StatusCode::OK, "{r}");
         let (s, _, r) = api

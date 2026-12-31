@@ -91,6 +91,7 @@ impl CreditCardRepository for FakeFinance {
         &self,
         _company_id: Uuid,
         _id: Uuid,
+        _hidden_partners: &[Uuid],
     ) -> Result<Option<BillDetail>, RepositoryError> {
         Ok(None)
     }

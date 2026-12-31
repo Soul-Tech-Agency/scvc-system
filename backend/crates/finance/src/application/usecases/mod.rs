@@ -3,23 +3,35 @@ pub mod attach_target;
 pub mod bank_statement;
 pub mod barter;
 pub mod board_price;
+#[cfg(test)]
+mod broker_bill_month_tests;
+#[cfg(test)]
+pub(crate) mod broker_load_back_tests;
+#[cfg(test)]
+mod broker_payment_undone_tests;
 pub mod brokerage;
 pub mod card;
 pub mod card_label;
+pub mod cash_forecast;
 pub mod category;
 pub mod commercial;
 pub mod commission;
 pub mod company;
+pub mod company_withdrawal;
 pub mod contract;
+pub mod contract_advance;
 pub mod contract_attachment;
 pub mod contract_link;
 pub mod contracts_totals;
 pub mod document;
 pub mod employee_payment;
+pub mod encontro;
+pub mod encontro_list;
 pub mod expense_report;
 pub mod fixation;
 #[cfg(test)]
 pub(crate) mod fixtures;
+pub mod forget_encontro_reasons;
 pub mod freight;
 pub mod harvest_closing;
 pub mod harvest_position;
@@ -29,6 +41,8 @@ pub mod movement;
 pub mod not_charged;
 pub mod paid_by_other;
 pub mod partner_contract;
+pub mod partner_credit;
+pub mod payment_load;
 pub mod period_close;
 pub mod period_lock;
 #[cfg(test)]
@@ -41,6 +55,12 @@ mod purchase_request_expense_tests;
 pub mod purchase_withholding;
 pub mod quality_standard;
 pub mod receiving_capacity;
+pub mod refund_proof;
+#[cfg(test)]
+mod release_due_tests;
+pub mod reversal;
+#[cfg(test)]
+mod reversal_tests;
 pub mod sale;
 pub mod service_contract;
 pub mod service_statement;
@@ -54,6 +74,7 @@ pub mod title;
 #[cfg(test)]
 mod title_reversal_tests;
 pub mod transaction;
+pub mod undo_check;
 pub(crate) mod unsaved_files;
 pub mod withdrawal;
 pub mod withholding;
@@ -84,6 +105,7 @@ use crate::application::repositories::traits::brokerage_repository::BrokerageRep
 use crate::application::repositories::traits::card_repository::{CardLabel, CardRepository};
 use crate::application::repositories::traits::category_repository::CategoryRepository;
 use crate::application::repositories::traits::commission_repository::CommissionRepository;
+use crate::application::repositories::traits::company_withdrawal_repository::CompanyWithdrawalRepository;
 use crate::application::repositories::traits::contract_attachment_repository::ContractAttachmentRepository;
 use crate::application::repositories::traits::contract_link_repository::ContractLinkRepository;
 use crate::application::repositories::traits::contract_repository::{
@@ -106,7 +128,9 @@ use crate::application::repositories::traits::paid_by_other_repository::{
 use crate::application::repositories::traits::partner_contract_attachment_repository::PartnerContractAttachmentRepository;
 use crate::application::repositories::traits::partner_contract_repository::PartnerContractRepository;
 use crate::application::repositories::traits::purchase_repository::PurchaseRepository;
-use crate::application::repositories::traits::purchase_withholding_repository::PurchaseWithholdingRepository;
+use crate::application::repositories::traits::purchase_withholding_repository::{
+    Guide, GuideFilter, PurchaseWithholdingRepository,
+};
 use crate::application::repositories::traits::quality_standard_repository::QualityStandardRepository;
 use crate::application::repositories::traits::sale_repository::SaleRepository;
 use crate::application::repositories::traits::service_contract_repository::ServiceContractRepository;
@@ -116,7 +140,7 @@ use crate::application::repositories::traits::settlement_repository::{
 };
 use crate::application::repositories::traits::shareholder_repository::ShareholderRepository;
 use crate::application::repositories::traits::sharing_repository::{
-    PaymentView, SharingRepository,
+    BothSidesLabel, PaymentView, SharingRepository,
 };
 use crate::application::repositories::traits::title_repository::TitleRepository;
 use crate::application::repositories::traits::transaction_repository::TransactionRepository;
@@ -158,6 +182,7 @@ pub struct Repositories {
     pub links: Arc<dyn ContractLinkRepository>,
     pub purchases: Arc<dyn PurchaseRepository>,
     pub sales: Arc<dyn SaleRepository>,
+    pub company_withdrawals: Arc<dyn CompanyWithdrawalRepository>,
     pub withdrawals: Arc<dyn WithdrawalRepository>,
     pub input_purchases: Arc<dyn InputPurchaseRepository>,
     pub employee_payments: Arc<dyn EmployeePaymentRepository>,
@@ -201,6 +226,23 @@ pub fn rule(code: &'static str, message: &str) -> UseCaseError {
     })
 }
 
+/// The user with the permission who acts on screen, never an integration key nor the assistant.
+pub fn require_on_screen(
+    actor: &Actor,
+    permission: &'static str,
+    message: &str,
+) -> Result<Uuid, UseCaseError> {
+    actor.require(permission)?;
+    let user_id = actor.caller().require_user()?;
+    if actor.caller().assistant_connection_id().is_some() {
+        return Err(UseCaseError::ForbiddenBecause {
+            permission,
+            message: message.to_string(),
+        });
+    }
+    Ok(user_id)
+}
+
 /// The attempt of a request that came with an `Idempotency-Key`. Call it after the permission
 /// checks.
 pub fn attempt_of(
@@ -210,6 +252,14 @@ pub fn attempt_of(
     retry
         .map(|retry| Attempt::new(actor, retry.clone()))
         .transpose()
+}
+
+/// Whether a typed reason is shown to the caller: only to who could already read it in the audit, a
+/// user with `change_record:read`, not through the assistant.
+pub fn reads_reasons(actor: &Actor) -> bool {
+    actor.has("change_record:read")
+        && actor.user_id().is_some()
+        && actor.caller().assistant_connection_id().is_none()
 }
 
 pub fn conflict(code: &'static str, message: &str) -> UseCaseError {
@@ -484,6 +534,7 @@ pub struct Labels {
     transaction_cards: HashMap<Uuid, CardLabel>,
     settlement_cards: HashMap<Uuid, CardLabel>,
     settlement_bills: HashMap<Uuid, Vec<SettlementBill>>,
+    both_sides: HashMap<Uuid, BothSidesLabel>,
     categories: HashMap<Uuid, Category>,
     tickets: HashMap<Uuid, String>,
     contracts: HashMap<Uuid, Contract>,
@@ -509,6 +560,8 @@ pub struct Labels {
     not_charged: HashMap<Uuid, Vec<NotChargedOfTitles>>,
     not_charged_shares: HashMap<(Uuid, i16), i64>,
     reversed_shares: HashMap<(Uuid, i16), i64>,
+    encontro_shares: HashMap<(Uuid, i16), i64>,
+    guides: HashMap<Uuid, Guide>,
 }
 
 fn share_of(shares: &HashMap<(Uuid, i16), i64>, title_id: Uuid, number: Option<i16>) -> i64 {
@@ -543,6 +596,16 @@ impl Labels {
     /// loaded with [`not_charged_share`](Self::not_charged_share) and never part of it.
     pub fn reversed_share(&self, title_id: Uuid, number: Option<i16>) -> i64 {
         share_of(&self.reversed_shares, title_id, number)
+    }
+
+    /// The title as a month's withheld-tax payable (guia).
+    pub fn guide(&self, title_id: Uuid) -> Option<&Guide> {
+        self.guides.get(&title_id)
+    }
+
+    /// What a live encontro settled of the title's installment (or of the whole title with `None`).
+    pub fn encontro_share(&self, title_id: Uuid, number: Option<i16>) -> i64 {
+        share_of(&self.encontro_shares, title_id, number)
     }
 
     /// Whether the producer is the seller of an open contract of the product; `None` when the
@@ -584,6 +647,11 @@ impl Labels {
 
     pub fn settlement_card(&self, settlement_id: Uuid) -> Option<&CardLabel> {
         self.settlement_cards.get(&settlement_id)
+    }
+
+    /// The payment in two companies this settlement is one side of, while it is live in both.
+    pub fn both_sides(&self, settlement_id: Uuid) -> Option<&BothSidesLabel> {
+        self.both_sides.get(&settlement_id)
     }
 
     pub fn set_settlement_card(&mut self, settlement_id: Uuid, card: Option<CardLabel>) {
@@ -730,6 +798,8 @@ pub struct LabelIds {
     pub not_charged_titles: Vec<Uuid>,
     /// The titles whose live "Não cobrar" amounts are wanted (no reason, no author).
     pub not_charged_amounts: Vec<Uuid>,
+    /// The titles that are a month's withheld-tax payable (guia).
+    pub guides: Vec<Uuid>,
     /// (producer, product) of the withdrawals whose `partner_contract_linkable` is wanted;
     /// `None` when it is not asked.
     pub linkable_pairs: Option<Vec<(Uuid, Uuid)>>,
@@ -892,6 +962,10 @@ pub async fn load_labels(
             .cards
             .of_settlements(company_id, &marked)
             .await?;
+        labels.both_sides = repositories
+            .sharing
+            .paid_on_both_sides(company_id, &marked)
+            .await?;
         let on_credit: Vec<Uuid> = labels
             .settlement_cards
             .iter()
@@ -938,8 +1012,17 @@ pub async fn load_labels(
     titles.sort_by_key(|origin| origin.id());
     titles.dedup();
     if !titles.is_empty() {
-        for title in repositories.titles.by_origins(company_id, &titles).await? {
-            if let Some(origin_id) = title.origin().id() {
+        for title in repositories
+            .titles
+            .by_origins_with_history(company_id, &titles)
+            .await?
+        {
+            let shown = !title.is_reversed()
+                || matches!(
+                    title.origin(),
+                    TitleOrigin::Purchase(_) | TitleOrigin::Withdrawal(_)
+                );
+            if let Some(origin_id) = title.origin().id().filter(|_| shown) {
                 labels.titles.insert(origin_id, title);
             }
         }
@@ -1040,6 +1123,13 @@ pub async fn load_labels(
             .await?;
     }
     let mut members = ids.members;
+    members.extend(
+        labels
+            .offsets
+            .values()
+            .filter(|offset| offset.is_reversal())
+            .filter_map(Offset::created_by),
+    );
     let mut share_ids = ids.not_charged_amounts;
     share_ids.extend(ids.not_charged_titles.iter().copied());
     share_ids.extend(labels.titles.values().map(Title::id));
@@ -1053,7 +1143,17 @@ pub async fn load_labels(
             let key = (share.title_id, share.installment_number);
             labels.not_charged_shares.insert(key, share.amount);
             labels.reversed_shares.insert(key, share.reversed);
+            labels.encontro_shares.insert(key, share.encontro);
         }
+    }
+    if !ids.guides.is_empty() {
+        labels.guides = repositories
+            .purchase_withholdings
+            .guides(company_id, &GuideFilter::named(ids.guides))
+            .await?
+            .into_iter()
+            .map(|guide| (guide.title_id, guide))
+            .collect();
     }
     let not_charged_ids = unique(ids.not_charged_titles);
     if !not_charged_ids.is_empty() {
@@ -1079,6 +1179,7 @@ pub async fn load_labels(
                     .push(NotChargedOfTitles {
                         offset: entry.offset.clone(),
                         settlements,
+                        commission_reversed: entry.commission_reversed,
                     });
             }
         }

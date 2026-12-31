@@ -219,6 +219,7 @@ describe("ChangeRecordsPage", () => {
       "Alteração de produto",
       "Remoção de produto",
       "Apagamento de produto",
+      "Alteração do produto do resíduo",
     ]);
     await userEvent.click(screen.getByRole("option", { name: "Remoção de produto" }));
     await waitFor(() => expect(lastQuery(served).get("action")).toBe("inventory.product.remove"));

@@ -8,7 +8,7 @@ import { serveAccounts, serveCategories, servePartners, serveProducts } from "@/
 import { purchaseRequestKeys } from "@/features/procurement/api/keys";
 import type { PurchaseRequest } from "@/features/procurement/api/purchase-requests";
 import { aChoice, aRequest } from "@/features/procurement/test/factories";
-import { errorJson, renderPage, serveRequest } from "@/features/procurement/test/helpers";
+import { errorJson, renderPage, serveRequest, serveSettings } from "@/features/procurement/test/helpers";
 import { aPartner, aProduct } from "@/test/factories";
 import { API_URL } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
@@ -35,6 +35,7 @@ function bought(request: Partial<PurchaseRequest>) {
 
 function setup(request: Partial<PurchaseRequest>) {
   serveRequest(bought(request));
+  serveSettings();
   servePartners([aPartner({ id: PARTNER_ID, name: "Posto Um", types: ["supplier"] })]);
   serveProducts([aProduct({ id: DIESEL_ID, name: "Diesel S10", category: "fuel", subcategory: "diesel_s10", unit: "liter" })]);
   serveCategories([aCategory({ name: "Combustível" })]);
@@ -77,6 +78,13 @@ describe("InputPurchaseCreateView", () => {
         installments: [{ due_on: "2026-10-14", amount: 41000 }],
       }),
     ]);
+  });
+
+  it("warns when a purchase bought without approval reaches the limit", async () => {
+    setup({ quantity: "2.5", unit: "liter" });
+    serveSettings(true, 30_000);
+
+    expect(await screen.findByText(/^Comprado sem aprovação: a despesa de/)).toBeInTheDocument();
   });
 
   it("fills the quantity when the units are the same", async () => {

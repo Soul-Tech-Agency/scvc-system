@@ -42,6 +42,8 @@ pub struct SendScaleNoticeResponse {
     pub data: Vec<Delivery>,
 }
 
+/// The cap and summary notices ended with the automatic reversal (user, 2026-12-29): their events
+/// are only recorded as handled.
 pub struct SendScaleNoticeUseCase {
     delivery_repository: Arc<dyn DeliveryRepository>,
     recipient_directory: Arc<dyn RecipientDirectory>,
@@ -78,6 +80,11 @@ impl SendScaleNoticeUseCase {
             return Ok(SendScaleNoticeResponse { data: Vec::new() });
         }
 
+        let ended = matches!(
+            request.notice,
+            ScaleNotice::AutoReversalCapReached { .. }
+                | ScaleNotice::AutoReversalsSummarized { .. }
+        );
         let members = self.recipient_directory.members(actor.company_id()).await?;
         let (recipients, content): (Vec<&Recipient>, Content) = match request.notice {
             ScaleNotice::ToReview {
@@ -127,6 +134,7 @@ impl SendScaleNoticeUseCase {
         content.render(Channel::WhatsApp, &self.app_name)?;
         let outgoing = recipients
             .into_iter()
+            .filter(|_| !ended)
             .filter_map(|recipient| Outgoing::by_whatsapp(recipient, content.clone()))
             .collect();
 
@@ -267,31 +275,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_cap_reached_goes_only_to_the_owners() {
-        let company_id = Uuid::now_v7();
-        let (ana, bruno, carla) = (ana(), bruno(), carla());
-        let setup = setup(
-            FakeRecipientDirectory::default()
-                .with_members(company_id, vec![owner(&bruno), owner(&carla), member(&ana)]),
-        );
-
-        setup
-            .usecase
-            .handle(&Actor::system(None, company_id), cap_reached(3))
-            .await
-            .unwrap();
-
-        let sent = setup.gateway.sent();
-        assert_eq!(destinations(&setup), ["+5514988888888", "+5514977777777"]);
-        assert_eq!(sent[0].template, Template::ScaleAutoReversalCapReached);
-        assert_eq!(
-            sent[0].body,
-            "A balança Entrada atingiu o limite de 3 estornos automáticos nas últimas 24 horas. Os próximos tickets excluídos ou alterados nesta balança vão para revisão em Balança: para revisar."
-        );
-    }
-
-    #[tokio::test]
-    async fn the_daily_summary_goes_to_the_scale_responsible() {
+    async fn the_notices_of_the_automatic_reversal_are_recorded_and_not_sent() {
         let company_id = Uuid::now_v7();
         let (ana, bruno) = (ana(), bruno());
         let setup = setup(
@@ -299,54 +283,19 @@ mod tests {
                 .with_members(company_id, vec![owner(&bruno), member(&ana)]),
         );
 
-        setup
-            .usecase
-            .handle(&Actor::system(None, company_id), summarized(ana.user_id))
-            .await
-            .unwrap();
+        for request in [cap_reached(3), summarized(ana.user_id)] {
+            let entry = request.inbox;
+            let deliveries = setup
+                .usecase
+                .handle(&Actor::system(None, company_id), request)
+                .await
+                .unwrap()
+                .data;
 
-        let sent = setup.gateway.sent();
-        assert_eq!(destinations(&setup), ["+5514999999999"]);
-        assert_eq!(sent[0].template, Template::ScaleAutoReversalsSummary);
-        assert_eq!(
-            sent[0].body,
-            "Ontem, 13/12, 2 tickets da balança Entrada foram estornados automaticamente porque foram excluídos na balança: 2148, 2149. Veja em Tickets, no filtro «Excluídos na balança»."
-        );
-    }
-
-    #[tokio::test]
-    async fn the_daily_summary_goes_to_the_owners_when_the_responsible_cannot_get_it() {
-        let company_id = Uuid::now_v7();
-        let (mut ana, bruno, carla) = (ana(), bruno(), carla());
-        ana.phone_proven = false;
-        let setup = setup(
-            FakeRecipientDirectory::default()
-                .with_members(company_id, vec![owner(&bruno), owner(&carla), member(&ana)]),
-        );
-
-        setup
-            .usecase
-            .handle(&Actor::system(None, company_id), summarized(ana.user_id))
-            .await
-            .unwrap();
-
-        assert_eq!(destinations(&setup), ["+5514988888888", "+5514977777777"]);
-    }
-
-    #[tokio::test]
-    async fn the_daily_summary_goes_to_the_owners_when_the_responsible_left_the_company() {
-        let company_id = Uuid::now_v7();
-        let bruno = bruno();
-        let setup =
-            setup(FakeRecipientDirectory::default().with_members(company_id, vec![owner(&bruno)]));
-
-        setup
-            .usecase
-            .handle(&Actor::system(None, company_id), summarized(Uuid::now_v7()))
-            .await
-            .unwrap();
-
-        assert_eq!(destinations(&setup), ["+5514988888888"]);
+            assert!(deliveries.is_empty());
+            assert!(setup.repository.inbox_has(&entry));
+        }
+        assert!(setup.gateway.sent().is_empty());
     }
 
     #[tokio::test]

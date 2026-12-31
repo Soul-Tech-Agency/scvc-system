@@ -1,9 +1,9 @@
 # Module: notification
 
-Sends messages to users by e-mail or WhatsApp: `auth`'s access codes (login, sign-up confirmation, confirmation of a new contact, and confirmation of a company purge), `weighing`'s alerts about tickets that don't reach the stock or wait for a link, `fiscal`'s warnings about A1 certificates about to expire, `party`'s and `data_export`'s notices (a member added, a company purge scheduled, canceled, or done, a partner's payment account added or changed), `finance`'s notices of a withheld tax's new payee or due day and of an account's closed months reopened, `tasks`' day's report, and `procurement`'s notices of a purchase request waiting for approval and of its approval or rejection.
+Sends messages to users by e-mail or WhatsApp: `auth`'s access codes (login, sign-up confirmation, confirmation of a new contact, and confirmation of a company purge), `weighing`'s alerts about tickets that don't reach the stock or wait for a link, `fiscal`'s warnings about A1 certificates about to expire, `party`'s and `data_export`'s notices (a member added, a company purge scheduled, canceled, or done, a partner's payment account added or changed), `finance`'s notice of a withheld tax's new payee or due day, `tasks`' day's report, and `procurement`'s notices of a purchase request waiting for approval and of its approval or rejection.
 
 **Not this module's responsibility:**
-- Deciding when to send a message, and what it is about: `auth` (codes), `weighing` (ticket alerts), `fiscal` (certificate warnings), `party` (member, purge, and payment account notices), `finance` (the withheld tax's payment notice and the reopen notice), `data_export` (the export's notice), `tasks` (the day's report and who receives it), and `procurement` (the approval's notices and who receives them)
+- Deciding when to send a message, and what it is about: `auth` (codes), `weighing` (ticket alerts), `fiscal` (certificate warnings), `party` (member, purge, and payment account notices), `finance` (the withheld tax's payment notice), `data_export` (the export's notice), `tasks` (the day's report and who receives it), and `procurement` (the approval's notices and who receives them)
 - Users' contacts: `party` module (a code brings its destination; every other message's recipients come through the `RecipientDirectory` port)
 - The providers' credentials: environment variables managed by the operator (see `app/CLAUDE.md`)
 
@@ -21,6 +21,8 @@ Business terms (as users say them, in Portuguese) and their names in code.
 
 ## How a message is sent
 
+**Warnings live only in the bell (user, 2026-12-29).** A warning whose card is in the bell is no longer sent by e-mail or WhatsApp: the subscribers of `TicketsAwaitingStockDetected`, `TicketAwaitingLinkDetected`, `TicketsAwaitingLinkSummarized`, `TicketScaleRemovalToReview`, `CertificateExpiryDetected`, and `PartnerPaymentAccountChanged` get a `RecipientDirectory` that answers nobody (`Nobody`, in `infra/events/mod.rs`), so each event, the ones already waiting in the outbox included, is only recorded in the inbox. Past deliveries, templates, and usecases stay. The recipients and texts below for these events say what a release before this one sent. Still sent: the codes, the member added, the purge and the export of a company, and the withheld tax's payment, which has no card yet.
+
 1. If the event is already in the inbox, the usecase stops.
 2. It finds the recipients:
    - **Code** (`LoginCodeRequested`): the user, at the event's `destination`, by the event's `channel`, with the template of the event's `purpose` (`Login`: `LoginCode`; `SignUp`: `SignUpCode`; `ContactChange`: `ContactChangeCode`; `CompanyPurge`: `CompanyPurgeCode`). If `expires_at` has passed, it stops without writing anything.
@@ -32,7 +34,7 @@ Business terms (as users say them, in Portuguese) and their names in code.
    - **Purge scheduled or canceled** (`CompanyPurgeScheduled`, `CompanyPurgeCanceled`): the company's owners (`RecipientDirectory.owners`, which also finds them when the company is removed, since its owners can still ask for its purge), each one by e-mail and by WhatsApp; the names of who asked and who canceled come from the same list or, when not there, from `members`.
    - **Payment account changed** (`PartnerPaymentAccountChanged`): the company's owners (`members`, those that are owners), each one by e-mail and by WhatsApp. The name of who changed it comes from `members`; without `changed_by` it is `Uma integração`, and a user no longer among the members is `Um membro`, so this notice never fails for a name.
    - **Withheld tax's payment changed** (`WithholdingTaxPaymentChanged`): the company's owners (`members`, those that are owners), each one by e-mail and by WhatsApp; who changed it is named as in the payment account notice. A payee without a name in the event (a partner `finance` no longer finds) is `um parceiro removido`, so this notice never fails for a name either.
-   - **Account reopened** (`AccountPeriodReopened`, ADR 0045 D7.1, AC-36): the company's owners (`members`, those that are owners), each one by e-mail and by WhatsApp. Who reopened (`reopened_by`) is named as in the payment account notice. The `reason` is personal data written by the owner: it goes in the message (Q-14), cleaned like the scale texts (control, line-break, and every Unicode format (`Cf`) character removed, whitespace collapsed, cut at 200 characters), and never in logs (except the development `LogGateway`, see below), `Debug` output, error strings, the audit, or the delivery. A `months` list that is empty is rejected with `DomainError::Invalid` (field `months`) and nothing is sent. The account is named by the event's optional `account_name`; an event without it (one stored before the field) says `uma conta`.
+   - **Account reopened** (`AccountPeriodReopened`): nothing is sent (user, 2026-12-29: the bell replaced the e-mail and WhatsApp). The event is only recorded as handled; the template and past deliveries stay.
    - **Export ready** (`CompanyExportReady`): the company is already removed, so the contacts come from `RecipientDirectory.users`: the owner who asked (`requested_by`) gets `CompanyExportReady`, and every other owner in `owner_ids` gets `CompanyPurgedNotice`, each one by e-mail and by WhatsApp.
    - **Day's report** (`DailyReportReady`): the event's `recipient_ids` that are still members of the company (`members`), each one by e-mail and by WhatsApp.
    - **Purchase waiting for approval** (`PurchaseApprovalRequested`): the event's `recipient_ids` that are still members of the company (`members`), each one by e-mail and by WhatsApp. Who chose (`chosen_by`) is named as in the payment account notice.
@@ -174,20 +176,20 @@ Every delivery saved records an `ActionPerformed` (`notification.delivery.regist
 | Event | Source module | What it does |
 |---|---|---|
 | `LoginCodeRequested` | `auth` | sends the code; a sensitive event |
-| `TicketsAwaitingStockDetected` | `weighing` | sends the alert about the scale's tickets |
-| `TicketAwaitingLinkDetected` | `weighing` | sends the alert about one ticket awaiting a link; a sensitive event |
-| `TicketsAwaitingLinkSummarized` | `weighing` | sends the summary of tickets awaiting a link (catch-up, night, or ceiling) |
-| `TicketScaleRemovalToReview` | `weighing` | tells the scale's responsible (else the owners) that a ticket deleted or changed at the scale needs review |
+| `TicketsAwaitingStockDetected` | `weighing` | recorded as handled; nothing is sent, the bell shows it |
+| `TicketAwaitingLinkDetected` | `weighing` | recorded as handled; nothing is sent, the bell shows it; a sensitive event |
+| `TicketsAwaitingLinkSummarized` | `weighing` | recorded as handled; nothing is sent, the bell shows it |
+| `TicketScaleRemovalToReview` | `weighing` | recorded as handled; nothing is sent, the bell shows it |
 | `ScaleAutoReversalCapReached` | `weighing` | tells the owners that a scale reached its daily cap of automatic reversals |
 | `ScaleAutoReversalsSummarized` | `weighing` | sends the scale's responsible (else the owners) the previous day's automatic reversals |
-| `CertificateExpiryDetected` | `fiscal` | sends the certificate warning to the company's owners |
+| `CertificateExpiryDetected` | `fiscal` | recorded as handled; nothing is sent, the bell shows it |
 | `MemberAdded` | `party` | tells the person they were added |
 | `CompanyPurgeScheduled` | `party` | tells the owners the company will be purged, and when |
 | `CompanyPurgeCanceled` | `party` | tells the owners the purge was canceled |
 | `CompanyExportReady` | `data_export` | tells the owner who asked that the .zip is ready, and the other owners that the company was purged |
-| `PartnerPaymentAccountChanged` | `party` | tells the company's owners that a partner's payment account was added or changed |
+| `PartnerPaymentAccountChanged` | `party` | recorded as handled; nothing is sent, the bell shows it |
 | `WithholdingTaxPaymentChanged` | `finance` | tells the company's owners that a withheld tax's payee, due day, or due day adjustment changed |
-| `AccountPeriodReopened` | `finance` | tells the company's owners who reopened which account's months (and the company months reopened with them), and why |
+| `AccountPeriodReopened` | `finance` | recorded as handled; nothing is sent since 2026-12-29 |
 | `DailyReportReady` | `tasks` | sends the day's report to the recipients the company chose |
 | `PurchaseApprovalRequested` | `procurement` | tells the approvers that a purchase request waits for approval |
 | `PurchaseApprovalDecided` | `procurement` | tells whoever chose the store that the purchase was approved or not |

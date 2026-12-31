@@ -142,7 +142,7 @@ describe("inter-company titles (AC-5, AC-11)", () => {
 
     const baixas = await screen.findByRole("table", { name: "Baixas da conta" });
     expect(within(baixas).getByText(`Paga com a conta Cartão SCVC da ${OTHER}`)).toBeInTheDocument();
-    expect(within(baixas).queryByRole("button", { name: /Editar a baixa/ })).not.toBeInTheDocument();
+    expect(within(baixas).queryByRole("button", { name: /Corrigir a baixa/ })).not.toBeInTheDocument();
     expect(within(baixas).getByRole("button", { name: /Estornar a baixa/ })).toBeInTheDocument();
   });
 

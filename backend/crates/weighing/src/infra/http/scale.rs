@@ -349,7 +349,7 @@ pub async fn purge(
     params(("id" = Uuid, Path, description = "The scale's id")),
     request_body(
         content = AutoReversalBody,
-        description = "`enabled: true` turns the automatic reversal of tickets deleted at the scale on from the server's current time (only what is detected from then on); `false` turns it off. Repeating the current state changes nothing"
+        description = "`false` turns the scale's old automatic reversal setting off; repeating it changes nothing. The automatic reversal ended: `true` is refused"
     ),
     responses(
         (status = 200, description = "The scale with its `auto_reversal`: `since` and who turned it on (`enabled_by_name` is `null` for a former member), the daily cap from the scale's volume and the automatic reversals of the last 24 hours", body = ScaleBody),
@@ -358,6 +358,7 @@ pub async fn purge(
         (status = 403, description = "Only an owner switches it; an integration key never does (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such scale in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The scale was removed at the same time (`conflict`)", body = ErrorBody),
+        (status = 422, description = "The automatic reversal ended and can only be turned off (`auto_reversal_ended`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]

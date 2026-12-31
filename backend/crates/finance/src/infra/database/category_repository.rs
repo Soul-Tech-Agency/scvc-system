@@ -308,11 +308,32 @@ impl CategoryRepository for PgCategoryRepository {
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Vec<CategoryTotals>, RepositoryError> {
-        let rows: Vec<(Uuid, i64, i64, i64, i64, i64)> = sqlx::query_as(concat!(
+        self.category_totals(company_id, from, to, false).await
+    }
+
+    async fn report_without_payroll(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<CategoryTotals>, RepositoryError> {
+        self.category_totals(company_id, from, to, true).await
+    }
+}
+
+impl PgCategoryRepository {
+    async fn category_totals(
+        &self,
+        company_id: Uuid,
+        from: NaiveDate,
+        to: NaiveDate,
+        without_payroll: bool,
+    ) -> Result<Vec<CategoryTotals>, RepositoryError> {
+        let rows: Vec<(Uuid, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(concat!(
             "WITH ",
             expense_refunds!(),
             ", ",
-            refunded_by_category!("$2", "$3"),
+            refunded_by_category!("$2", "$3", "$4"),
             ", due AS MATERIALIZED (
                SELECT t.category_id, SUM(i.amount) - COALESCE(SUM(v.amount), 0) AS amount
                FROM finance.titles t
@@ -321,6 +342,7 @@ impl CategoryRepository for PgCategoryRepository {
             reversed_shares!(),
             " v ON v.title_id = i.title_id AND v.installment_number = i.number
                WHERE t.company_id = $1 AND t.deleted_at IS NULL
+                 AND NOT ($4 AND t.origin = 'employee_payment')
                  AND t.reversed_by_offset_id IS NULL AND i.due_on BETWEEN $2 AND $3
                GROUP BY t.category_id
              ), settled AS MATERIALIZED (
@@ -334,12 +356,14 @@ impl CategoryRepository for PgCategoryRepository {
                           AND o.purpose IN ('not_charged', 'creditor_forgave',
                                             'intercompany_not_charged')) AS not_charged,
                       SUM(s.amount) FILTER (WHERE o.purpose = 'paid_by_other') AS paid_by_other,
+                      SUM(s.amount) FILTER (WHERE o.purpose = 'encontro') AS encontro,
                       SUM(s.amount) FILTER (
                         WHERE o.deleted_at IS NULL AND o.purpose = 'reversal') AS reversed
                FROM finance.titles t
                JOIN finance.settlements s ON s.title_id = t.id
                LEFT JOIN finance.offsets o ON o.id = s.offset_id AND o.company_id = s.company_id
                WHERE t.company_id = $1 AND t.deleted_at IS NULL
+                 AND NOT ($4 AND t.origin = 'employee_payment')
                  AND s.company_id = $1 AND s.deleted_at IS NULL AND s.settled_on BETWEEN $2 AND $3
                GROUP BY t.category_id
              ), manual AS MATERIALIZED (
@@ -355,13 +379,14 @@ impl CategoryRepository for PgCategoryRepository {
                      - COALESCE(refunded.amount, 0))::bigint AS done,
                     COALESCE(settled.not_charged, 0)::bigint AS not_charged,
                     COALESCE(settled.paid_by_other, 0)::bigint AS paid_by_other,
-                    COALESCE(settled.reversed, 0)::bigint AS reversed
+                    COALESCE(settled.reversed, 0)::bigint AS reversed,
+                    COALESCE(settled.encontro, 0)::bigint AS encontro_done
              FROM finance.categories c
              LEFT JOIN due ON due.category_id = c.id
              LEFT JOIN settled ON settled.category_id = c.id
              LEFT JOIN manual ON manual.category_id = c.id
              LEFT JOIN refunded ON refunded.category_id = c.id
-             WHERE c.company_id = $1 AND c.deleted_at IS NULL
+             WHERE c.company_id = $1 AND c.deleted_at IS NULL AND NOT ($4 AND c.is_payroll)
                AND ",
             is_own_category!(),
             "
@@ -370,18 +395,22 @@ impl CategoryRepository for PgCategoryRepository {
         .bind(company_id)
         .bind(from)
         .bind(to)
+        .bind(without_payroll)
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
             .into_iter()
             .map(
-                |(category_id, due, done, not_charged, paid_by_other, reversed)| CategoryTotals {
-                    category_id,
-                    due,
-                    done,
-                    not_charged,
-                    paid_by_other,
-                    reversed,
+                |(category_id, due, done, not_charged, paid_by_other, reversed, encontro_done)| {
+                    CategoryTotals {
+                        category_id,
+                        due,
+                        done,
+                        not_charged,
+                        paid_by_other,
+                        reversed,
+                        encontro_done,
+                    }
                 },
             )
             .collect())

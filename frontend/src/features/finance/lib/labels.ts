@@ -30,7 +30,8 @@ export const REMOVED_ACCOUNT_LABEL = "Conta removida";
 export const REMOVED_CATEGORY_LABEL = "Categoria removida";
 export const NOT_APPLICABLE_TEXT = "não se aplica";
 
-export const ACCOUNTS_NO_PERMISSION = "Você não tem permissão para ver as contas.";
+export const ACCOUNTS_NO_PERMISSION =
+  "Você não tem permissão para ver as contas. Peça a um dono a permissão «Contas e caixa: Ver».";
 export const CATEGORIES_NO_PERMISSION = "Você não tem permissão para ver as categorias.";
 
 export function isAccountKind(value: unknown): value is AccountKind {
@@ -110,6 +111,9 @@ export const TITLE_ORIGINS = [
   "intercompany_refund_payable",
   "intercompany_refund_receivable",
   "broker_debit",
+  "service_statement",
+  "waiver_shortfall_charge",
+  "contract_shortfall",
 ] as const;
 export type TitleOrigin = (typeof TITLE_ORIGINS)[number];
 
@@ -134,6 +138,9 @@ export const TITLE_ORIGIN_LABELS: Readonly<Record<TitleOrigin, string>> = {
   intercompany_refund_payable: "Reembolso entre companhias",
   intercompany_refund_receivable: "Reembolso entre companhias",
   broker_debit: "Débito do corretor",
+  service_statement: "Medição de serviço",
+  waiver_shortfall_charge: "Isenção excedida",
+  contract_shortfall: "Diferença de contrato",
 };
 
 export function titleOriginLabel(origin: string): string {
@@ -158,22 +165,16 @@ export function isIntercompanyOrigin(origin: string): origin is IntercompanyOrig
 }
 
 export const WITHHELD_TAX_TOTAL_NOTICE =
-  "Esta conta soma os impostos retidos nas compras do mês. O valor muda quando uma compra do mês muda.";
+  "Esta é a guia do mês: ela soma os impostos retidos nas compras do mês. O valor muda quando uma compra do mês muda.";
 
 export const BROKERAGE_ORIGIN = "brokerage";
 
 export const BROKERAGE_DATE_NOTICE =
   "A data desta conta vem do contrato. Mude a data de pagamento do corretor no contrato.";
 
-export const BROKERAGE_HINTS = {
-  short: "Vem das comissões do corretor.",
-  full: "Vem das comissões do corretor: sai quando o corretor ou as entregas saírem do contrato.",
-};
+export const BROKERAGE_HINT = "Vem das comissões do corretor.";
 
-export const WITHHELD_TAX_HINTS = {
-  short: "Vem dos impostos retidos.",
-  full: "Vem dos impostos retidos: sai quando as compras do mês forem desfeitas.",
-};
+export const WITHHELD_TAX_HINT = "Vem dos impostos retidos.";
 
 const ORIGIN_WORDS: Readonly<Record<OperationOrigin, OriginWords>> = {
   purchase: { indefinite: "uma compra", definite: "a compra" },
@@ -185,6 +186,9 @@ const ORIGIN_WORDS: Readonly<Record<OperationOrigin, OriginWords>> = {
   input_purchase: { indefinite: "uma compra de insumos", definite: "a compra de insumos" },
   employee_payment: { indefinite: "um pagamento a funcionário", definite: "o pagamento a funcionário" },
   broker_debit: { indefinite: "um estorno de comissão", definite: "o estorno da comissão" },
+  service_statement: { indefinite: "uma medição de serviço", definite: "a medição" },
+  waiver_shortfall_charge: { indefinite: "uma cobrança de isenção excedida", definite: "o contrato de serviço" },
+  contract_shortfall: { indefinite: "um encerramento de contrato", definite: "o contrato" },
 };
 
 export function originWords(origin: string): OriginWords {
@@ -204,11 +208,42 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function generatedTitleHint(origin: string, { full = false }: { full?: boolean } = {}): string {
-  if (origin === WITHHELD_TAX_ORIGIN) return full ? WITHHELD_TAX_HINTS.full : WITHHELD_TAX_HINTS.short;
-  if (origin === BROKERAGE_ORIGIN) return full ? BROKERAGE_HINTS.full : BROKERAGE_HINTS.short;
+const ORIGIN_UNDO: Readonly<Record<string, { notice: string; hint: string }>> = {
+  service_statement: {
+    notice: "Esta conta foi criada por uma medição de serviço. Para tirar, estorne a medição.",
+    hint: "Vem de uma medição de serviço: estorne a medição.",
+  },
+  waiver_shortfall_charge: {
+    notice:
+      "Esta conta é de uma cobrança de isenção excedida aprovada. A aprovação não pode ser desfeita. Se não for cobrar, o dono pode usar “Não cobrar”.",
+    hint: "Vem de uma isenção excedida aprovada: não dá para desfazer.",
+  },
+  contract_shortfall: {
+    notice:
+      "Esta conta é a diferença cobrada no encerramento de um contrato. Se o valor não for devido, o dono pode reabrir o contrato, enquanto a conta não tem pagamento, usar “Não cobrar” ou, numa conta a pagar, “Dívida perdoada pelo credor”.",
+    hint: "Vem do encerramento de um contrato: o dono pode reabrir o contrato.",
+  },
+};
+
+export function generatedTitleHint(origin: string): string {
+  if (ORIGIN_UNDO[origin]) return ORIGIN_UNDO[origin].hint;
+  if (origin === WITHHELD_TAX_ORIGIN) return WITHHELD_TAX_HINT;
+  if (origin === BROKERAGE_ORIGIN) return BROKERAGE_HINT;
   const words = originWords(origin);
   return `Vem de ${words.indefinite}: desfaça ${words.definite}.`;
+}
+
+export function createdByNotice(origin: string, canRedo = true): string {
+  if (ORIGIN_UNDO[origin]) return ORIGIN_UNDO[origin].notice;
+  if (origin === "employee_payment") {
+    return `Esta conta é de um pagamento a funcionário. O valor não muda: para corrigir, ${canRedo ? "cancele o pagamento e registre de novo" : "peça a quem pode cancelar o pagamento e registrar de novo"}. O vencimento pode ser mudado enquanto não houver baixa.`;
+  }
+  const operation = isRefundOrigin(origin)
+    ? "um reembolso entre companhias"
+    : isIntercompanyOrigin(origin)
+      ? "um acerto entre companhias"
+      : originWords(origin).indefinite;
+  return `Esta conta foi criada por ${operation}. Para tirar, desfaça a operação.`;
 }
 
 export function capitalizedOrigin(origin: string): string {

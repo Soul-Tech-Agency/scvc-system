@@ -17,12 +17,17 @@ mod withholding_tax_payment_changed;
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
+use shared_kernel::UseCaseError;
 use shared_kernel::events::{EventEnvelope, EventSubscriber};
 use sqlx::PgPool;
+use uuid::Uuid;
 
 use super::Settings;
 use crate::application::gateways::message_gateway::MessageGateway;
-use crate::application::ports::recipient_directory::RecipientDirectory;
+use crate::application::ports::recipient_directory::{
+    MemberRecipient, Recipient, RecipientDirectory,
+};
 use crate::application::repositories::traits::delivery_repository::DeliveryRepository;
 use crate::application::usecases::delivery::purge_user::PurgeUserDeliveriesUseCase;
 use crate::application::usecases::delivery::send_account_period_reopened::SendAccountPeriodReopenedUseCase;
@@ -56,6 +61,25 @@ use tickets_awaiting_stock_detected::TicketsAwaitingStockDetectedSubscriber;
 use user_purged::UserPurgedSubscriber;
 use withholding_tax_payment_changed::WithholdingTaxPaymentChangedSubscriber;
 
+/// The recipients of the warnings that live only in the bell (user, 2026-12-29): nobody, so their
+/// events are recorded as handled and nothing is sent.
+struct Nobody;
+
+#[async_trait]
+impl RecipientDirectory for Nobody {
+    async fn members(&self, _: Uuid) -> Result<Vec<MemberRecipient>, UseCaseError> {
+        Ok(Vec::new())
+    }
+
+    async fn owners(&self, _: Uuid) -> Result<Vec<Recipient>, UseCaseError> {
+        Ok(Vec::new())
+    }
+
+    async fn users(&self, _: &[Uuid]) -> Result<Vec<Recipient>, UseCaseError> {
+        Ok(Vec::new())
+    }
+}
+
 pub fn subscribers(
     pool: PgPool,
     recipient_directory: Arc<dyn RecipientDirectory>,
@@ -64,6 +88,7 @@ pub fn subscribers(
 ) -> Vec<Arc<dyn EventSubscriber>> {
     let deliveries: Arc<dyn DeliveryRepository> = Arc::new(PgDeliveryRepository::new(pool));
     let directory = recipient_directory;
+    let nobody: Arc<dyn RecipientDirectory> = Arc::new(Nobody);
     let gateway = message_gateway;
     let app_name = settings.app_name;
     let app_url = settings.app_url;
@@ -77,7 +102,7 @@ pub fn subscribers(
         Arc::new(TicketsAwaitingStockDetectedSubscriber::new(
             SendAlertUseCase::new(
                 deliveries.clone(),
-                directory.clone(),
+                nobody.clone(),
                 gateway.clone(),
                 app_name.clone(),
             ),
@@ -85,7 +110,7 @@ pub fn subscribers(
         Arc::new(CertificateExpiryDetectedSubscriber::new(
             SendCertificateAlertUseCase::new(
                 deliveries.clone(),
-                directory.clone(),
+                nobody.clone(),
                 gateway.clone(),
                 app_name.clone(),
             ),
@@ -124,7 +149,7 @@ pub fn subscribers(
         Arc::new(PartnerPaymentAccountChangedSubscriber::new(
             SendPaymentAccountChangedUseCase::new(
                 deliveries.clone(),
-                directory.clone(),
+                nobody.clone(),
                 gateway.clone(),
                 app_name.clone(),
             ),
@@ -140,7 +165,7 @@ pub fn subscribers(
         Arc::new(TicketScaleRemovalToReviewSubscriber::new(
             SendScaleNoticeUseCase::new(
                 deliveries.clone(),
-                directory.clone(),
+                nobody.clone(),
                 gateway.clone(),
                 app_name.clone(),
             ),
@@ -178,14 +203,14 @@ pub fn subscribers(
         subscribers.push(Arc::new(TicketAwaitingLinkDetectedSubscriber::new(
             SendAwaitingLinkAlertUseCase::new(
                 deliveries.clone(),
-                directory.clone(),
+                nobody.clone(),
                 gateway.clone(),
                 app_name.clone(),
                 app_url.clone(),
             ),
         )));
         subscribers.push(Arc::new(TicketsAwaitingLinkSummarizedSubscriber::new(
-            SendAwaitingLinkSummaryUseCase::new(deliveries, directory, gateway, app_name, app_url),
+            SendAwaitingLinkSummaryUseCase::new(deliveries, nobody, gateway, app_name, app_url),
         )));
     }
 
@@ -354,9 +379,11 @@ mod persistence_tests {
     use chrono::{TimeDelta, Utc};
     use serde_json::{Value, json};
     use shared_kernel::events::{
-        AccountPeriodReopened, ActionPerformed, CompanyExportReady, CompanyPurgeScheduled,
-        InboxEntry, LoginCodeRequested, MemberAdded, PartnerPaymentAccountChanged, UserPurged,
-        WithholdingTaxPaymentChanged,
+        AccountPeriodReopened, ActionPerformed, AwaitingSummaryReason, CertificateExpiryDetected,
+        CompanyExportReady, CompanyPurgeScheduled, InboxEntry, LoginCodeRequested, MemberAdded,
+        PartnerPaymentAccountChanged, ScaleReviewKind, TicketAwaitingLinkDetected,
+        TicketScaleRemovalToReview, TicketsAwaitingLinkSummarized, TicketsAwaitingStockDetected,
+        UserPurged, WithholdingTaxPaymentChanged,
     };
     use shared_kernel::value_objects::{Channel, LoginCodePurpose};
     use shared_kernel::{Caller, inbox};
@@ -737,49 +764,112 @@ mod persistence_tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_payment_account_notice_is_saved_once_per_owner_and_channel(pool: PgPool) {
+    async fn a_warning_the_bell_shows_is_recorded_once_and_sends_nothing(pool: PgPool) {
         migrate(&pool).await;
         let (company_id, ana, bruno) = (Uuid::now_v7(), ana(), bruno());
-        let gateway = Arc::new(FakeMessageGateway::default());
-        let subscriber = subscriber(
-            &pool,
-            FakeRecipientDirectory::default()
-                .with_members(company_id, vec![owner(&ana), owner(&bruno)]),
-            gateway.clone(),
-            "notification.PartnerPaymentAccountChanged",
-        );
-        let event = EventEnvelope::new(
-            &Caller::system(Some(Uuid::now_v7())),
-            &PartnerPaymentAccountChanged {
-                company_id,
-                company_name: "Fazenda Santa Rita".to_string(),
-                partner_id: Uuid::now_v7(),
-                partner_name: "João".to_string(),
-                account_id: Uuid::now_v7(),
-                method: "pix".to_string(),
-                change: "updated".to_string(),
-                primary: true,
-                changed_by: Some(bruno.user_id),
-            },
-        );
+        let (scale_id, scale_name) = (Uuid::now_v7(), "Balança 1".to_string());
+        let responsible_user_id = ana.user_id;
+        let now = Utc::now();
+        let system = Caller::system(Some(Uuid::now_v7()));
+        let events = [
+            EventEnvelope::new(
+                &system,
+                &TicketsAwaitingStockDetected {
+                    company_id,
+                    scale_id,
+                    scale_name: scale_name.clone(),
+                    responsible_user_id,
+                    ticket_count: 2,
+                },
+            ),
+            EventEnvelope::new(
+                &system,
+                &TicketAwaitingLinkDetected {
+                    company_id,
+                    scale_id,
+                    scale_name: scale_name.clone(),
+                    responsible_user_id,
+                    ticket_id: Uuid::now_v7(),
+                    scale_code: "48213".to_string(),
+                    second_weighing_at: now,
+                    producer_name: None,
+                    missing_product: None,
+                    missing_producer: None,
+                    held: false,
+                    owner_to_confirm: false,
+                },
+            ),
+            EventEnvelope::new(
+                &system,
+                &TicketsAwaitingLinkSummarized {
+                    company_id,
+                    scale_id,
+                    scale_name: scale_name.clone(),
+                    responsible_user_id,
+                    reason: AwaitingSummaryReason::Night,
+                    ticket_count: 2,
+                    from: now,
+                    to: now,
+                    product_codes: Vec::new(),
+                    product_code_count: 0,
+                    producer_code_count: 0,
+                    ceiling_window_start: None,
+                },
+            ),
+            EventEnvelope::new(
+                &system,
+                &TicketScaleRemovalToReview {
+                    company_id,
+                    scale_id,
+                    scale_name,
+                    responsible_user_id,
+                    ticket_id: Uuid::now_v7(),
+                    scale_code: "48213".to_string(),
+                    kind: ScaleReviewKind::Removal,
+                },
+            ),
+            EventEnvelope::new(
+                &system,
+                &CertificateExpiryDetected {
+                    company_id,
+                    company_name: "Fazenda Santa Rita".to_string(),
+                    expires_at: now + TimeDelta::days(7),
+                    days_left: 7,
+                },
+            ),
+            EventEnvelope::new(
+                &system,
+                &PartnerPaymentAccountChanged {
+                    company_id,
+                    company_name: "Fazenda Santa Rita".to_string(),
+                    partner_id: Uuid::now_v7(),
+                    partner_name: "João".to_string(),
+                    account_id: Uuid::now_v7(),
+                    method: "pix".to_string(),
+                    change: "updated".to_string(),
+                    primary: true,
+                    changed_by: Some(bruno.user_id),
+                },
+            ),
+        ];
 
-        subscriber.handle(&event).await.unwrap();
-        subscriber.handle(&event).await.unwrap();
+        for (index, event) in (1..).zip(&events) {
+            let gateway = Arc::new(FakeMessageGateway::default());
+            let subscriber = subscriber(
+                &pool,
+                FakeRecipientDirectory::default()
+                    .with_members(company_id, vec![owner(&ana), owner(&bruno)]),
+                gateway.clone(),
+                &format!("notification.{}", event.event_type),
+            );
 
-        assert_eq!(gateway.sent().len(), 4);
-        let templates: Vec<String> =
-            sqlx::query_scalar("SELECT template FROM notification.deliveries")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(templates, ["payment_account_changed"; 4]);
-        assert_eq!(count(&pool, "notification.inbox").await, 1);
-        let audits = audits(&pool).await;
-        assert_eq!(audits.len(), 4);
-        assert!(audits.iter().all(|audit| {
-            audit["company_id"] == json!(company_id)
-                && audit["after"]["template"] == "payment_account_changed"
-        }));
+            subscriber.handle(event).await.unwrap();
+            subscriber.handle(event).await.unwrap();
+
+            assert!(gateway.sent().is_empty(), "{}", event.event_type);
+            assert_eq!(count(&pool, "notification.inbox").await, index);
+        }
+        assert_eq!(count(&pool, "notification.deliveries").await, 0);
     }
 
     #[sqlx::test(migrations = false)]
@@ -827,9 +917,7 @@ mod persistence_tests {
     }
 
     #[sqlx::test(migrations = false)]
-    async fn an_account_reopen_notice_is_saved_once_per_owner_and_channel_without_the_reason(
-        pool: PgPool,
-    ) {
+    async fn an_account_reopen_is_recorded_once_and_sends_nothing(pool: PgPool) {
         migrate(&pool).await;
         let (company_id, ana, bruno) = (Uuid::now_v7(), ana(), bruno());
         let gateway = Arc::new(FakeMessageGateway::default());
@@ -858,21 +946,9 @@ mod persistence_tests {
         subscriber.handle(&event).await.unwrap();
         subscriber.handle(&event).await.unwrap();
 
-        assert_eq!(gateway.sent().len(), 4);
-        let templates: Vec<String> =
-            sqlx::query_scalar("SELECT template FROM notification.deliveries")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(templates, ["account_period_reopened"; 4]);
+        assert!(gateway.sent().is_empty());
+        assert_eq!(count(&pool, "notification.deliveries").await, 0);
         assert_eq!(count(&pool, "notification.inbox").await, 1);
-        let audits = audits(&pool).await;
-        assert_eq!(audits.len(), 4);
-        assert!(
-            audits
-                .iter()
-                .all(|audit| !audit.to_string().contains("energia"))
-        );
     }
 
     #[sqlx::test(migrations = false)]

@@ -29,7 +29,7 @@ Phone (360 px): list items with the name as a link, "Final da chave ••••
 
 ## Components
 
-`PageHeader`, `DataTable` (small list: `per_page=100`), `ConfirmDialog` (`simple`), `DropdownMenu`, `Empty`, `Alert`, `Skeleton`, `Button`, `DateTime`, `RequirePermission`.
+`PageHeader`, `AttentionStrip` (6.16), `DataTable` (small list: `per_page=100`), `ConfirmDialog` (`simple`), `DropdownMenu`, `Empty`, `Alert`, `Skeleton`, `Button`, `DateTime`, `RequirePermission`.
 
 ## Columns
 
@@ -42,6 +42,15 @@ Phone (360 px): list items with the name as a link, "Final da chave ••••
 | (Ações) | menu | right | — |
 
 The secret never reaches the list. Revoked keys are not listed.
+
+## Keys that show salaries (#158)
+
+Only for the owner: the `AttentionStrip` between the page header and the list, while the page has a key that shows each person's pay and doesn't have Contas a pagar (neither `title:read` nor `title_without_salary:read`). The switch "Ver o salário de cada pessoa" never reaches these keys: it only exists with "Ver" in Contas a pagar. The permissions are the server's (`PAY_BESIDE_THE_BILLS`, in `backend/crates/shared_kernel/src/actor.rs`) and the two that bring the pay by themselves: `transaction:read`, `:update` and `:delete`; `settlement:read` and `:delete`; `title:update` and `:delete`; `change_record:read`; `employee_payment:read`; `payroll:read`.
+
+- **Title:** '1 chave mostra salários sem ter "Ver" em Contas a pagar' / '{n} chaves mostram salários sem ter "Ver" em Contas a pagar'.
+- **One line per key:** "{nome}, criada por {pessoa}: {permissões}.", as in "Contador, criada por Maria Souza: Ver Lançamentos e Ver Baixas.", with the button "Abrir a chave" (its hidden name ends with the key's). Who created it and left the company reads "quem não é mais membro". The name comes from `GET /members?per_page=100` (`party_member_list`), asked for only when there is such a key; until it arrives the line has no creator.
+- **The members can't be read:** one more line, "Não foi possível ler quem criou estas chaves.", with "Tentar de novo". The keys stay on the strip.
+- **Last line:** "A permissão indicada mostra o salário de cada pessoa. Quem usa a chave continua vendo, mesmo que você tire os salários dessa pessoa. Se a chave não precisa disso, abra e desmarque a permissão, ou revogue a chave."
 
 ## Row actions
 
@@ -85,5 +94,5 @@ None (no feature spec). Derived: the list never returns the secret; a revoked ke
 
 ## Open points
 
-- `created_by` is a user id (`IntegrationKeyData`); showing "Criada por {nome}" would need the name from another module, and the API embeds none, so the column is left out.
+- `created_by` is a user id (`IntegrationKeyData`), and the API embeds no name, so there is no "Criada por" column. Only the strip of the keys that show salaries says who created each one, with the names of the members.
 - The routes are confirmed in `openapi.json`: `/integration-keys` (not under `/auth`). The module does not track when a key was last used: that is in the request records (actor `integration`), so the list has no "Último uso" column; a manager who wants it opens `/auditoria/requisicoes?quem={id da chave}`.

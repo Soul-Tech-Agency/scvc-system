@@ -1,13 +1,15 @@
 use axum::Json;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiQuery, ErrorBody};
+use shared_kernel::http::{ApiJson, ApiQuery, ErrorBody};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::InventoryState;
+use crate::application::repositories::traits::stock_balance_repository::SeenBalance;
 use crate::application::usecases::Labels;
+use crate::application::usecases::stock_balance::dismiss_negative::DismissNegativeBalancesRequest;
 use crate::application::usecases::stock_balance::list::ListStockBalancesRequest;
 use crate::enterprise::entities::stock_balance::StockBalance;
 
@@ -95,8 +97,10 @@ pub struct StockBalanceListQuery {
     subcategory: Option<String>,
     include_zero: Option<bool>,
     negative: Option<bool>,
-    /// `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), which no longer raise warnings; the ones without harvest stay, and a harvest reopened comes back. With `negative=true`, the balances the notice counts. `false`, as without it, answers every harvest.
+    /// `true` leaves out the balances of the harvests with a closing in force ("Fechar safra", partial included), except the company's own below zero. With `negative=true`, the balances the notice counts.
     exclude_closed_harvests: Option<bool>,
+    /// `true` leaves out the negative balances the person asking has dismissed ("Estou ciente"), until they double or go below zero again. With `negative=true` and `exclude_closed_harvests=true`, the balances the bell counts.
+    exclude_dismissed: Option<bool>,
 }
 
 #[utoipa::path(
@@ -107,7 +111,7 @@ pub struct StockBalanceListQuery {
     security(("session" = []), ("integration_key" = [])),
     params(StockBalanceListQuery),
     responses(
-        (status = 200, description = "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero (a partner's balance of any product, after a ticket exit, a withdrawal, or a purchase beyond the balance; never the company's own stock). `quantity` is in the product's smallest unit and is below zero only for a partner's balance; `negative` is `quantity < 0`; `value` is in cents (0 for grain and for a negative balance); `average_cost` is in cents per kilogram, liter, or unit, rounded half up, and `null` for grain and for an empty or negative balance", body = StockBalanceListBody),
+        (status = 200, description = "The company's balances, by product name, then owner and harvest; zero balances only with `include_zero=true`; `company_stock=true` keeps the company's own stock and `without_harvest=true` the stock without harvest; `negative=true` keeps only the balances below zero. `quantity` is in the product's smallest unit, below zero when more left than there was; `value` is in cents (0 for grain and for a negative balance); `average_cost` is in cents per kilogram, liter, or unit, and `null` for grain and for an empty or negative balance", body = StockBalanceListBody),
         (status = 400, description = "Malformed query (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `stock_balance:read` (`forbidden`)", body = ErrorBody),
@@ -137,6 +141,7 @@ pub async fn list(
                 include_zero: query.include_zero.unwrap_or(false),
                 negative: query.negative.unwrap_or(false),
                 exclude_closed_harvests: query.exclude_closed_harvests.unwrap_or(false),
+                exclude_dismissed: query.exclude_dismissed.unwrap_or(false),
             },
         )
         .await?;
@@ -147,5 +152,84 @@ pub async fn list(
             .map(|balance| StockBalanceData::new(balance, &response.labels))
             .collect(),
         meta: response.meta,
+    }))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeenBalanceBody {
+    product_id: Uuid,
+    owner_id: Option<Uuid>,
+    harvest_id: Option<Uuid>,
+    /// The quantity the person saw
+    #[schema(maximum = -1, example = -10_000)]
+    quantity: i64,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DismissNegativeBalancesBody {
+    #[schema(min_items = 1, max_items = 100)]
+    balances: Vec<SeenBalanceBody>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NegativeBalanceDismissalData {
+    #[schema(example = 2)]
+    dismissed: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NegativeBalanceDismissalBody {
+    data: NegativeBalanceDismissalData,
+}
+
+#[utoipa::path(
+    post,
+    path = "/stock-balances/dismiss-negative",
+    operation_id = "inventory_negative_balance_dismiss",
+    tag = "inventory",
+    security(("session" = [])),
+    request_body(
+        content = DismissNegativeBalancesBody,
+        description = "`balances` are the ones the notice counted, as read (`negative=true&exclude_closed_harvests=true&exclude_dismissed=true`), so nothing the person has not seen is hidden. Any other field answers 400 `bad_request`"
+    ),
+    responses(
+        (status = 200, description = "\"Estou ciente\": hides from the notice, for this person only, the balances sent that are still below zero, and answers how many; one covered meanwhile, a partner's in a closed harvest, or already hidden is skipped, and with none left nothing is written. No balance changes, and `GET /stock-balances` without `exclude_dismissed` still lists them. A balance is counted again once it is at least twice as negative as when it was hidden, or covered (0 or more) and negative again", body = NegativeBalanceDismissalBody),
+        (status = 400, description = "Malformed request or an unknown field (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `stock_balance:read`, or not a person: an integration key or an assistant connection gets `forbidden`", body = ErrorBody),
+        (status = 409, description = "A balance changed at the same time (`conflict`): nothing is hidden", body = ErrorBody),
+        (status = 422, description = "No balance or more than 100, or one not below zero (`invalid` on `balances`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn dismiss_negative(
+    State(usecases): InventoryState,
+    actor: Actor,
+    ApiJson(body): ApiJson<DismissNegativeBalancesBody>,
+) -> Result<Json<NegativeBalanceDismissalBody>, UseCaseError> {
+    let response = usecases
+        .dismiss_negative_balances
+        .handle(
+            &actor,
+            DismissNegativeBalancesRequest {
+                balances: body
+                    .balances
+                    .into_iter()
+                    .map(|seen| SeenBalance {
+                        product_id: seen.product_id,
+                        owner_id: seen.owner_id,
+                        harvest_id: seen.harvest_id,
+                        quantity: seen.quantity,
+                    })
+                    .collect(),
+            },
+        )
+        .await?;
+    Ok(Json(NegativeBalanceDismissalBody {
+        data: NegativeBalanceDismissalData {
+            dismissed: response.dismissed,
+        },
     }))
 }

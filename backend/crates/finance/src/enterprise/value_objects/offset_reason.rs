@@ -54,6 +54,18 @@ pub const REVERSAL_REASON: OffsetReasonRules = OffsetReasonRules {
     too_long: "O motivo deve ter no máximo 200 caracteres.",
 };
 
+const ENCONTRO_REASON: OffsetReasonRules = OffsetReasonRules {
+    field: "reason",
+    short: "Informe o motivo do encontro de contas.",
+    invalid: "O motivo tem caracteres inválidos.",
+    too_long: "O motivo deve ter no máximo 200 caracteres.",
+};
+
+/// ADR 0048 D2.2: an encontro asks for a reason, of any length up to the maximum.
+pub fn check_encontro_reason(input: &str) -> Result<String, DomainError> {
+    ENCONTRO_REASON.check_from(1, input)
+}
+
 impl OffsetReasonRules {
     fn invalid(&self, message: &str) -> DomainError {
         DomainError::Invalid {
@@ -63,12 +75,16 @@ impl OffsetReasonRules {
     }
 
     pub fn check(&self, input: &str) -> Result<String, DomainError> {
+        self.check_from(REASON_MIN_CHARS, input)
+    }
+
+    fn check_from(&self, min: usize, input: &str) -> Result<String, DomainError> {
         if input.chars().any(is_reason_forbidden) {
             return Err(self.invalid(self.invalid));
         }
         let text = input.trim_matches(is_reason_space);
         let count = text.chars().count();
-        if count < REASON_MIN_CHARS {
+        if count < min {
             return Err(self.invalid(self.short));
         }
         if count > REASON_MAX_CHARS {

@@ -100,6 +100,9 @@ pub struct Withdrawal {
     partner_contract: Option<PartnerContractLink>,
     waiver: WithdrawalWaiverAllocations,
     fee_exemption: Option<FeeExemption>,
+    /// EST-18: the grams that were his; the rest he has to buy, and it pays no fee. `None` (stored
+    /// before the field, or an event without it) means the whole quantity.
+    covered_quantity: Option<i64>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -132,6 +135,7 @@ pub struct WithdrawalRecord {
     pub waived_quantity: i64,
     pub waived_by_service_contract_id: Option<Uuid>,
     pub fee_exemption: Option<FeeExemption>,
+    pub covered_quantity: Option<i64>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -164,6 +168,7 @@ impl Withdrawal {
             partner_contract: None,
             waiver: WithdrawalWaiverAllocations::empty(),
             fee_exemption: None,
+            covered_quantity: None,
             version: 0,
             created_at: Utc::now(),
         })
@@ -171,8 +176,14 @@ impl Withdrawal {
 
     pub fn restore(record: WithdrawalRecord) -> Result<Self, DomainError> {
         check_quantity(record.quantity)?;
-        let waiver =
-            WithdrawalWaiverAllocations::restore(record.waiver_allocations, record.quantity)?;
+        let covered = record.covered_quantity.unwrap_or(record.quantity);
+        if !(0..=record.quantity).contains(&covered) {
+            return Err(DomainError::Invalid {
+                field: "covered_quantity",
+                message: "A quantidade coberta gravada não bate com a retirada.".to_string(),
+            });
+        }
+        let waiver = WithdrawalWaiverAllocations::restore(record.waiver_allocations, covered)?;
         let first = waiver.active().first().map(Allocation::target_id);
         let waived: i64 = waiver.active().iter().map(Allocation::quantity).sum();
         if waived != record.waived_quantity || first != record.waived_by_service_contract_id {
@@ -203,6 +214,7 @@ impl Withdrawal {
             partner_contract: record.partner_contract,
             waiver,
             fee_exemption: record.fee_exemption,
+            covered_quantity: record.covered_quantity,
             version: record.version,
             created_at: record.created_at,
         })
@@ -276,8 +288,24 @@ impl Withdrawal {
         self.waiver.active().iter().map(Allocation::quantity).sum()
     }
 
+    pub fn cover(&mut self, covered: Option<i64>) {
+        self.covered_quantity = covered.map(|covered| covered.clamp(0, self.quantity));
+    }
+
+    pub fn covered_quantity(&self) -> Option<i64> {
+        self.covered_quantity
+    }
+
+    fn covered(&self) -> i64 {
+        self.covered_quantity.unwrap_or(self.quantity)
+    }
+
+    pub fn uncovered_quantity(&self) -> i64 {
+        self.quantity - self.covered()
+    }
+
     pub fn charged_quantity(&self) -> i64 {
-        self.quantity - self.waived_quantity()
+        self.covered() - self.waived_quantity()
     }
 
     pub fn version(&self) -> i64 {
@@ -332,6 +360,47 @@ impl Withdrawal {
         Ok(())
     }
 
+    /// ADR 0055: a load taken from several harvests is one withdrawal per harvest, and their fees
+    /// add up to the fee of a single one. `others` may have withdrawals of other loads.
+    pub fn charge_load_fee(
+        &mut self,
+        fee_per_sack: i64,
+        others: &[Withdrawal],
+    ) -> Result<(), DomainError> {
+        self.charge_fee(fee_per_sack)?;
+        let (mut quantity, mut value) = (self.charged_quantity(), 0);
+        let mut single = true;
+        for other in others.iter().filter(|other| self.shares_load_with(other)) {
+            let Some(charge) = other
+                .charge
+                .filter(|charge| charge.fee_per_sack == fee_per_sack)
+            else {
+                continue;
+            };
+            single = false;
+            quantity += other.charged_quantity();
+            value += charge.value;
+        }
+        if !single {
+            self.charge = Some(WithdrawalCharge {
+                fee_per_sack,
+                value: (value_of(quantity, fee_per_sack)? - value).max(0),
+            });
+        }
+        Ok(())
+    }
+
+    fn shares_load_with(&self, other: &Withdrawal) -> bool {
+        self.ticket_id.is_some()
+            && other.ticket_id == self.ticket_id
+            && other.id != self.id
+            && other.company_id == self.company_id
+            && other.producer_id == self.producer_id
+            && other.product_id == self.product_id
+            && self.charged_quantity() > 0
+            && !other.is_undone()
+    }
+
     fn check_exemption_unwritten(&self) -> Result<(), DomainError> {
         self.check_chargeable()?;
         if !self.waiver.active().is_empty() || self.charge.is_some() || self.fee_exemption.is_some()
@@ -352,12 +421,11 @@ impl Withdrawal {
 
     pub fn waive(&mut self, balances: &[WaiverBalance]) -> Result<(), DomainError> {
         self.check_exemption_unwritten()?;
-        let lines = waiver_lines(balances, self.quantity);
-        if lines.is_empty() {
-            return Ok(());
+        let lines = waiver_lines(balances, self.covered());
+        if !lines.is_empty() {
+            self.waiver
+                .replace(&lines, self.covered(), AllocationChange::replaced(None))?;
         }
-        self.waiver
-            .replace(&lines, self.quantity, AllocationChange::replaced(None))?;
         if self.charged_quantity() == 0 {
             self.charge_fee(0)?;
         }
@@ -435,6 +503,50 @@ mod tests {
         withdrawal.charge_fee(0).unwrap();
         assert_eq!(withdrawal.charge().unwrap().value(), 0);
         assert!(withdrawal.charge_fee(-1).is_err());
+    }
+
+    #[test]
+    fn the_fees_of_one_load_add_up_to_the_fee_of_a_single_withdrawal() {
+        let of_load = |ticket_id, like: &Withdrawal| {
+            Withdrawal::new(WithdrawalDraft {
+                company_id: like.company_id(),
+                movement_id: Uuid::now_v7(),
+                ticket_id,
+                producer_id: like.producer_id(),
+                product_id: like.product_id(),
+                quantity: 30_300,
+                occurred_at: "2026-03-10T15:00:00Z".parse().unwrap(),
+                harvest_id: None,
+            })
+            .unwrap()
+        };
+        let value = |withdrawal: &Withdrawal| withdrawal.charge().unwrap().value();
+        let ticket = Some(Uuid::now_v7());
+        let like = withdrawal();
+        let mut first = of_load(ticket, &like);
+        let mut second = of_load(ticket, &like);
+        let mut elsewhere = of_load(Some(Uuid::now_v7()), &like);
+        let mut without_ticket = of_load(None, &like);
+
+        first.charge_load_fee(100, &[]).unwrap();
+        let others = [first.clone()];
+        second.charge_load_fee(100, &others).unwrap();
+        elsewhere.charge_load_fee(100, &others).unwrap();
+        without_ticket
+            .charge_load_fee(100, &[of_load(None, &like)])
+            .unwrap();
+
+        assert_eq!((value(&first), value(&second)), (51, 50));
+        assert_eq!((value(&elsewhere), value(&without_ticket)), (51, 51));
+
+        second.charge_load_fee(200, &others).unwrap();
+        assert_eq!(value(&second), 101);
+        second.charge_load_fee(0, &others).unwrap();
+        assert_eq!(value(&second), 0);
+
+        first.undo(false);
+        second.charge_load_fee(100, &[first]).unwrap();
+        assert_eq!(value(&second), 51);
     }
 
     const SACK: i64 = 60_000;
@@ -605,8 +717,145 @@ mod tests {
             waived_quantity: withdrawal.waived_quantity(),
             waived_by_service_contract_id: withdrawal.waived_by_service_contract_id(),
             fee_exemption: withdrawal.fee_exemption(),
+            covered_quantity: withdrawal.covered_quantity(),
             version: 0,
             created_at: withdrawal.created_at(),
+        }
+    }
+
+    fn covering(sacks: i64) -> Withdrawal {
+        let mut withdrawal = withdrawal();
+        withdrawal.cover(Some(sacks * SACK));
+        withdrawal
+    }
+
+    #[test]
+    fn the_fee_is_charged_only_on_the_grain_that_was_the_producers() {
+        let mut withdrawal = covering(240);
+
+        withdrawal.waive(&[]).unwrap();
+        assert_eq!(withdrawal.status(), CommercialStatus::Pending);
+        withdrawal.charge_fee(200).unwrap();
+
+        assert_eq!(withdrawal.quantity(), 300 * SACK);
+        assert_eq!(withdrawal.charged_quantity(), 240 * SACK);
+        assert_eq!(withdrawal.uncovered_quantity(), 60 * SACK);
+        assert_eq!(withdrawal.charge().unwrap().value(), 240 * 200);
+        withdrawal.charge_fee(350).unwrap();
+        assert_eq!(withdrawal.charge().unwrap().value(), 240 * 350);
+    }
+
+    #[test]
+    fn grain_that_was_never_his_pays_no_fee_and_never_waits_for_one() {
+        let mut withdrawal = covering(0);
+
+        withdrawal.waive(&[balance(400)]).unwrap();
+
+        assert!(withdrawal.waiver().active().is_empty());
+        assert_eq!(withdrawal.status(), CommercialStatus::Priced);
+        assert_eq!(withdrawal.uncovered_quantity(), withdrawal.quantity());
+        withdrawal.charge_load_fee(200, &[]).unwrap();
+        let charge = withdrawal.charge().unwrap();
+        assert_eq!((charge.fee_per_sack(), charge.value()), (0, 0));
+    }
+
+    #[test]
+    fn a_withdrawal_without_the_covered_quantity_was_all_his() {
+        let mut withdrawal = withdrawal();
+        withdrawal.cover(None);
+
+        assert_eq!(withdrawal.covered_quantity(), None);
+        assert_eq!(withdrawal.uncovered_quantity(), 0);
+        assert_eq!(withdrawal.charged_quantity(), withdrawal.quantity());
+    }
+
+    #[test]
+    fn the_covered_quantity_never_leaves_the_withdrawal() {
+        let mut withdrawal = withdrawal();
+
+        withdrawal.cover(Some(-1));
+        assert_eq!(withdrawal.covered_quantity(), Some(0));
+        withdrawal.cover(Some(withdrawal.quantity() + 1));
+        assert_eq!(withdrawal.covered_quantity(), Some(withdrawal.quantity()));
+    }
+
+    #[test]
+    fn the_waiver_takes_only_the_covered_sacks() {
+        let contract = balance(250);
+        let mut waived = covering(240);
+        waived.waive(&[contract]).unwrap();
+        assert_eq!(waived.waived_quantity(), 240 * SACK);
+        assert_eq!(waived.charged_quantity(), 0);
+        assert_eq!(waived.uncovered_quantity(), 60 * SACK);
+        assert_eq!(waived.status(), CommercialStatus::Priced);
+
+        let mut partly = covering(240);
+        partly.waive(&[balance(100)]).unwrap();
+        partly.charge_fee(200).unwrap();
+        assert_eq!(partly.waived_quantity(), 100 * SACK);
+        assert_eq!(partly.charge().unwrap().value(), 140 * 200);
+    }
+
+    #[test]
+    fn a_load_of_several_harvests_is_charged_once_on_its_covered_parts() {
+        let ticket = Some(Uuid::now_v7());
+        let like = withdrawal();
+        let part = |quantity: i64, covered: i64| {
+            let mut part = Withdrawal::new(WithdrawalDraft {
+                company_id: like.company_id(),
+                movement_id: Uuid::now_v7(),
+                ticket_id: ticket,
+                producer_id: like.producer_id(),
+                product_id: like.product_id(),
+                quantity,
+                occurred_at: "2026-03-10T15:00:00Z".parse().unwrap(),
+                harvest_id: None,
+            })
+            .unwrap();
+            part.cover(Some(covered));
+            part
+        };
+        let value = |withdrawal: &Withdrawal| withdrawal.charge().unwrap().value();
+        let mut first = part(30_300, 30_300);
+        let mut last = part(60_600, 30_300);
+        let mut beyond = part(30_300, 0);
+
+        first.charge_load_fee(100, &[]).unwrap();
+        last.charge_load_fee(100, &[first.clone()]).unwrap();
+        beyond
+            .charge_load_fee(100, &[first.clone(), last.clone()])
+            .unwrap();
+        assert_eq!((value(&first), value(&last), value(&beyond)), (51, 50, 0));
+
+        first
+            .charge_load_fee(100, &[last.clone(), beyond.clone()])
+            .unwrap();
+        assert_eq!(value(&first) + value(&last), 101);
+    }
+
+    #[test]
+    fn a_fee_typed_on_a_shareholder_withdrawal_leaves_out_the_grain_he_did_not_have() {
+        let mut withdrawal = covering(240);
+        withdrawal.exempt_as_shareholder().unwrap();
+        assert_eq!(withdrawal.charge().unwrap().value(), 0);
+
+        withdrawal.charge_fee(150).unwrap();
+
+        assert_eq!(withdrawal.charge().unwrap().value(), 240 * 150);
+    }
+
+    #[test]
+    fn restore_keeps_the_covered_quantity_and_refuses_one_that_does_not_fit() {
+        let mut withdrawal = covering(240);
+        withdrawal.waive(&[balance(100)]).unwrap();
+        let restored = Withdrawal::restore(record_of(&withdrawal)).unwrap();
+        assert_eq!(restored.covered_quantity(), Some(240 * SACK));
+        assert_eq!(restored.charged_quantity(), 140 * SACK);
+
+        for wrong in [-1, 300 * SACK + 1, 99 * SACK] {
+            let mut record = record_of(&withdrawal);
+            record.covered_quantity = Some(wrong);
+            assert!(Withdrawal::restore(record).is_err(), "{wrong}");
         }
     }
 

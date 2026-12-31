@@ -2,8 +2,12 @@ use chrono::NaiveDate;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{HarvestRecordDeps, HarvestRecordDetails, record_action};
+use super::{
+    HarvestRecordDeps, HarvestRecordDetails, TicketChoice, record_action,
+    require_weight_confirmation,
+};
 use crate::application::usecases::application::brasilia_today;
+use crate::enterprise::entities::harvest_record::HarvestRecord;
 
 pub struct UpdateHarvestRecordRequest {
     pub id: Uuid,
@@ -12,7 +16,10 @@ pub struct UpdateHarvestRecordRequest {
     pub final_grams: Option<i64>,
     pub destination_id: Option<Option<Uuid>>,
     pub ticket_code: Option<Option<String>>,
+    pub ticket: Option<Option<TicketChoice>>,
     pub notes: Option<Option<String>>,
+    pub weight_confirmed: bool,
+    pub ticket_code_confirmed: bool,
 }
 
 pub struct UpdateHarvestRecordResponse {
@@ -52,6 +59,13 @@ impl UpdateHarvestRecordUseCase {
         if let Some(ticket_code) = request.ticket_code {
             record.change_ticket_code(ticket_code.as_deref())?;
         }
+        match request.ticket {
+            Some(Some(choice)) => {
+                record.link_ticket(Some(self.deps.chosen_ticket(actor, choice).await?));
+            }
+            Some(None) if actor.user_id().is_some() => record.link_ticket(None),
+            Some(None) | None => {}
+        }
         if let Some(notes) = request.notes {
             record.change_notes(notes.as_deref())?;
         }
@@ -62,12 +76,23 @@ impl UpdateHarvestRecordUseCase {
                     .require_destination(actor.company_id(), record.destination_id())
                     .await?;
             }
+            if record.net_grams() != before.net_grams() {
+                require_weight_confirmation(&record, request.weight_confirmed)?;
+            }
+            let code_changed = record.ticket_code().map(str::to_lowercase)
+                != before.ticket_code().map(str::to_lowercase);
+            let ticket_id = |record: &HarvestRecord| record.ticket().map(|ticket| ticket.id);
+            let chose_another =
+                record.ticket().is_some() && ticket_id(&record) != ticket_id(&before);
+            if (code_changed || chose_another) && !request.ticket_code_confirmed {
+                self.deps.require_new_ticket_code(actor, &record).await?;
+            }
             let action = record_action(actor, "update", Some(&before), Some(&record));
             self.deps.harvest_records.save(&record, &action).await?;
         }
 
         Ok(UpdateHarvestRecordResponse {
-            data: self.deps.one(actor.company_id(), record).await?,
+            data: self.deps.one(actor, record).await?,
         })
     }
 }
@@ -76,6 +101,8 @@ impl UpdateHarvestRecordUseCase {
 mod tests {
     use shared_kernel::DomainError;
 
+    use super::super::TicketState;
+    use super::super::get::{GetHarvestRecordRequest, GetHarvestRecordUseCase};
     use super::*;
     use crate::application::usecases::fixtures::World;
 
@@ -87,8 +114,101 @@ mod tests {
             final_grams: None,
             destination_id: None,
             ticket_code: None,
+            ticket: None,
             notes: None,
+            weight_confirmed: false,
+            ticket_code_confirmed: false,
         }
+    }
+
+    #[tokio::test]
+    async fn a_ticket_corrected_later_only_marks_the_colheita_until_it_is_chosen_again() {
+        let world = World::new();
+        let planting = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let merchant = world.tickets.link(world.company_id, "Cerealista A", true);
+        let at = "2026-03-10T12:00:00Z";
+        let id = world.tickets.ticket(&merchant, "4521", at, 30_000_000);
+        let record = world.harvest_record(&planting, 1_000, 900);
+        let update = UpdateHarvestRecordUseCase::new(world.harvest_record_deps());
+        let get = GetHarvestRecordUseCase::new(world.harvest_record_deps());
+        let choose = || UpdateHarvestRecordRequest {
+            ticket: Some(Some(TicketChoice {
+                grain_merchant_id: merchant.company_id,
+                id,
+            })),
+            ..request(record.id())
+        };
+        let read = async || {
+            let request = GetHarvestRecordRequest { id: record.id() };
+            get.handle(&world.owner(), request).await.unwrap().data
+        };
+        let state = async || read().await.ticket.unwrap().state;
+
+        update.handle(&world.owner(), choose()).await.unwrap();
+        let same = state().await;
+        world.tickets.correct(id, 31_000_000);
+        let changed = read().await;
+        update.handle(&world.owner(), choose()).await.unwrap();
+        let again = state().await;
+        world.tickets.undo(id);
+        let gone = state().await;
+        world.tickets.hide(&merchant);
+        let hidden = state().await;
+        update
+            .handle(
+                &world.owner(),
+                UpdateHarvestRecordRequest {
+                    ticket: Some(None),
+                    ..request(record.id())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(same, Some(TicketState::Same));
+        assert_eq!(changed.ticket.unwrap().state, Some(TicketState::Changed));
+        assert_eq!(changed.record.net_grams(), 1_000);
+        assert_eq!(again, Some(TicketState::Same));
+        assert_eq!(gone, Some(TicketState::Gone));
+        assert_eq!(hidden, None);
+        assert!(read().await.ticket.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_key_that_sends_back_what_it_read_keeps_the_linked_ticket() {
+        let world = World::new();
+        let planting = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let merchant = world.tickets.link(world.company_id, "Cerealista A", true);
+        let at = "2026-03-10T12:00:00Z";
+        let id = world.tickets.ticket(&merchant, "4521", at, 30_000_000);
+        let record = world.harvest_record(&planting, 1_000, 900);
+        let update = UpdateHarvestRecordUseCase::new(world.harvest_record_deps());
+        let choice = TicketChoice {
+            grain_merchant_id: merchant.company_id,
+            id,
+        };
+        let linked = UpdateHarvestRecordRequest {
+            ticket: Some(Some(choice)),
+            ..request(record.id())
+        };
+        update.handle(&world.owner(), linked).await.unwrap();
+        let key = Actor::integration(
+            None,
+            Uuid::now_v7(),
+            world.company_id,
+            ["field_harvest:update".to_string()].into(),
+        );
+
+        let edited = UpdateHarvestRecordRequest {
+            ticket: Some(None),
+            notes: Some(Some("Conferida".to_string())),
+            ..request(record.id())
+        };
+        let answered = update.handle(&key, edited).await.unwrap().data;
+
+        assert_eq!(answered.record.notes(), Some("Conferida"));
+        assert_eq!(answered.record.ticket().map(|ticket| ticket.id), Some(id));
+        assert!(answered.ticket.is_none(), "the key still isn't told");
     }
 
     #[tokio::test]
@@ -136,6 +256,92 @@ mod tests {
         expected.sort();
         assert_eq!(action.subject_ids, expected);
         assert_eq!(action.personal_fields, ["/notes"]);
+    }
+
+    #[tokio::test]
+    async fn only_a_new_net_weight_from_60_tonnes_asks_for_the_confirmation() {
+        let world = World::new();
+        let planting = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let record = world.harvest_record(&planting, 70_000_000, 65_000_000);
+        let usecase = UpdateHarvestRecordUseCase::new(world.harvest_record_deps());
+        let change = |net_grams, weight_confirmed| UpdateHarvestRecordRequest {
+            net_grams: Some(net_grams),
+            final_grams: Some(60_000_000),
+            weight_confirmed,
+            ..request(record.id())
+        };
+
+        let same = usecase
+            .handle(&world.owner(), change(70_000_000, false))
+            .await;
+        let asked = usecase
+            .handle(&world.owner(), change(80_000_000, false))
+            .await;
+        let kept = world.store.harvest_record(record.id()).unwrap();
+        let confirmed = usecase
+            .handle(&world.owner(), change(80_000_000, true))
+            .await;
+
+        assert!(same.is_ok());
+        assert!(matches!(
+            asked,
+            Err(UseCaseError::FieldRule {
+                code: "weight_confirmation_required",
+                field: "net_grams",
+                ..
+            })
+        ));
+        assert_eq!(kept.net_grams(), 70_000_000);
+        assert!(confirmed.is_ok());
+    }
+
+    #[tokio::test]
+    async fn only_a_new_ticket_code_of_another_colheita_asks_for_the_confirmation() {
+        let world = World::new();
+        let planting = world.planting(&world.field(None, "Talhão A", 10_000), &world.soybean());
+        let first = world.harvest_record(&planting, 1_000, 900);
+        let second = world.harvest_record(&planting, 1_000, 900);
+        let usecase = UpdateHarvestRecordUseCase::new(world.harvest_record_deps());
+        let change = |id, ticket_code: &str, ticket_code_confirmed| UpdateHarvestRecordRequest {
+            ticket_code: Some(Some(ticket_code.to_string())),
+            ticket_code_confirmed,
+            ..request(id)
+        };
+        usecase
+            .handle(&world.owner(), change(first.id(), "T-1", false))
+            .await
+            .unwrap();
+
+        let asked = usecase
+            .handle(&world.owner(), change(second.id(), "t-1", false))
+            .await;
+        let confirmed = usecase
+            .handle(&world.owner(), change(second.id(), "t-1", true))
+            .await;
+        let recased = usecase
+            .handle(&world.owner(), change(second.id(), "T-1", false))
+            .await;
+        let notes = usecase
+            .handle(
+                &world.owner(),
+                UpdateHarvestRecordRequest {
+                    notes: Some(Some("Úmida".to_string())),
+                    ..request(first.id())
+                },
+            )
+            .await;
+
+        assert!(matches!(
+            asked,
+            Err(UseCaseError::FieldRule {
+                code: "ticket_code_confirmation_required",
+                field: "ticket_code",
+                ..
+            })
+        ));
+        assert!(confirmed.is_ok());
+        assert!(recased.is_ok());
+        assert!(notes.is_ok());
     }
 
     #[tokio::test]

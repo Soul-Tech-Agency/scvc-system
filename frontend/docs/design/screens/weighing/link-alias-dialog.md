@@ -80,6 +80,8 @@ The "Cadastrar parceiro" and "Cadastrar produto" links of the empty search open 
 
 When the dialog was opened from a ticket that is waiting for its links, the ticket page waits for the job (6.13, 5-second window of 90 seconds) and announces the new situation.
 
+**Tickets left behind (BAL-21).** Changing the link of a producer, customer or product code, a member with `ticket:read` sees under the warning: "{n} tickets já lançados ficam com {nome}. Para passar um para o novo vínculo, desfaça o lançamento dele e relance." (one: "1 ticket já lançado fica com {nome}."), the 5 latest ("Ticket {código} · {data} · {peso}") and "Ver todos na lista de tickets", all in a new tab (`GET /tickets?stock_status=posted` with `participant_alias_id` or `product_alias_id`). The tickets still on their way to the stock (`stock_status=requested`) are only counted: "{n} tickets aguardando o estoque ficam com {nome}." (one: "1 ticket aguardando o estoque fica com {nome}."). With none of both, nothing; a failed read says "Não foi possível conferir os tickets já lançados com este código." and does not block saving. No ticket is changed by itself.
+
 ### Desfazer vínculo
 
 Not in the dialog: it is the item "Desfazer vínculo" of the row menu of a linked code in the two lists (`participant-aliases.md`, `product-aliases.md`), shown with `participant_alias:update` or `product_alias:update`. It opens a `ConfirmDialog` (`simple`):

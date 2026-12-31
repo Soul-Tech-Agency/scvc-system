@@ -14,6 +14,19 @@ pub struct TicketSummary {
     pub second_weighing_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExitTicketSummary {
+    pub id: Uuid,
+    pub scale_code: String,
+    /// The ticket has a harvest of its own.
+    pub harvest_chosen: bool,
+    /// A change at the scale was applied to it: posted again where it was, it has that harvest
+    /// without anybody choosing.
+    pub redone_by_scale: bool,
+    /// In the stock, with nothing being undone or posted again.
+    pub posted: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeighedMonth {
     pub month: NaiveDate,
@@ -36,6 +49,8 @@ pub struct RefusedExitSummary {
     pub quantity_grams: i64,
     pub customer_id: Option<Uuid>,
     pub second_weighing_at: DateTime<Utc>,
+    /// It may redo a ticket deleted at the scale and not reviewed: nothing posts it until then.
+    pub old_one_in_review: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

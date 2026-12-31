@@ -3,7 +3,9 @@ use shared_kernel::RepositoryError;
 use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
+use crate::application::queries::fiscal_note::{MatchQuery, MatchVisibility, OperationMatch};
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 
 /// What `FiscalNoteTitleLock::create` did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +26,15 @@ pub trait FiscalNoteTitleRepository: Send + Sync {
         invoice_id: Uuid,
     ) -> Result<Option<Title>, RepositoryError>;
 
+    /// What is already registered with exactly each query's partner and total
+    /// (`find_matching_operations`).
+    async fn matching(
+        &self,
+        company_id: Uuid,
+        queries: &[MatchQuery],
+        visibility: MatchVisibility,
+    ) -> Result<Vec<OperationMatch>, RepositoryError>;
+
     /// Opens a transaction holding the note's `nfe-title:` advisory lock, the one fiscal's link
     /// (`PATCH /invoices/{id}`) takes before reading finance (Amendment 2 L6). Dropping the
     /// lock without `create` rolls it back.
@@ -39,10 +50,12 @@ pub trait FiscalNoteTitleLock: Send {
     /// The live title of the note, read under the lock.
     async fn live_title(&mut self) -> Result<Option<Uuid>, RepositoryError>;
 
-    /// Writes the title with its installments and its audit, and commits.
+    /// Writes the title with its installments and its audit, and commits. `PeriodClosed` when one
+    /// of `periods` is a closed month, read under its key.
     async fn create(
         self: Box<Self>,
         title: &Title,
+        periods: &[PeriodTouch],
         action: &ActionPerformed,
     ) -> Result<TitleFromNote, RepositoryError>;
 }

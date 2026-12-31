@@ -168,6 +168,7 @@ export const CARD = {
   divisionByZero: "Divisão por zero.",
   tooLarge: "Valor grande demais para mostrar.",
   mixedUnits: (units: string) => `Atenção: este card combina unidades diferentes (${units}).`,
+  byValueLeftOut: "Sem contar contratos por valor.",
   exactValue: (value: string) =>
     `O valor passa do que a tela mostra com exatidão. Valor exato: ${value}.`,
 };
@@ -307,7 +308,7 @@ export const CHART_LINES: Record<ChartId, string> = {
   grain_losses_by_month: "Quantas sacas do estoque da companhia se perderam em cada mês.",
   input_purchases_by_month: "Quanto foi comprado de insumos em cada mês, em reais.",
   harvested_by_month: "Quantas sacas foram colhidas em cada mês.",
-  field_cost_per_hectare: "Quanto custou cada hectare na safra, por talhão.",
+  field_cost_per_hectare: "Quanto custou cada hectare na safra, por talhão, já sem os descontos das contas.",
   withdrawals_by_month: "Quantas sacas os produtores retiraram em cada mês.",
   field_yield_per_hectare: "Quantas sacas cada hectare rendeu na safra, por talhão.",
 };
@@ -456,6 +457,9 @@ export const COMPANY_STOCK = {
   of: (harvest: string) => `Estoque da companhia, safra ${harvest}.`,
 };
 export const SCALE_NOTE = "Pelo peso final, sem as pesagens avulsas.";
+
+export const ENCONTRO_PART = (amount: string) =>
+  `Inclui ${amount} por encontro de contas, sem passar por banco ou caixa.`;
 
 export const CHART_NOTES: Record<Exclude<ChartNote, "offsets_included" | "company_stock">, string> = {
   transfers_left_out: "Transferências entre as suas contas não entram.",

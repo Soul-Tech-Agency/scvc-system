@@ -81,6 +81,7 @@ const REMOVED_SCREENS = [
   { source: "/comercial/padroes-de-classificacao/:path*", destination: "/comercial/contratos" },
   { source: "/financeiro/resumo-por-categoria", destination: "/financeiro/categorias" },
   { source: "/financeiro/relatorio-de-gastos/:path*", destination: "/financeiro/lancamentos" },
+  { source: "/financeiro/posicao-de-socios/:partnerId", destination: "/parceiros/:partnerId/posicao" },
 ];
 
 const nextConfig: NextConfig = {

@@ -22,33 +22,27 @@ function financeLabels(kind: "farm" | "grain_merchant", membership: ReturnType<t
   );
 }
 
-describe("menu entry Posição dos sócios (AC-22, AC-23)", () => {
-  it("is shown to the owner of a cerealista, between Categorias and Configurações", () => {
-    const labels = financeLabels("grain_merchant", owner);
-    expect(labels).toContain("Posição dos sócios");
-    expect(labels.indexOf("Posição dos sócios")).toBe(labels.indexOf("Categorias") + 1);
-    expect(labels.indexOf("Configurações")).toBe(labels.indexOf("Posição dos sócios") + 1);
-  });
-
-  it("is shown with the read permission and hidden without it, with post alone, or with title:read alone", () => {
+describe("menu entry Posição dos sócios (SOC-12)", () => {
+  it("is kept for who has shareholder_account:read and no partner:read", () => {
     expect(financeLabels("grain_merchant", restricted("shareholder_account:read"))).toEqual(["Posição dos sócios"]);
-    expect(financeLabels("grain_merchant", restricted("shareholder_account:post"))).not.toContain("Posição dos sócios");
-    expect(financeLabels("grain_merchant", restricted("title:read"))).not.toContain("Posição dos sócios");
   });
 
-  it("is hidden on a farm even for the owner or with the permission", () => {
-    expect(financeLabels("farm", owner)).not.toContain("Posição dos sócios");
+  it("is out of the menu for everyone else", () => {
+    expect(financeLabels("grain_merchant", owner)).not.toContain("Posição dos sócios");
+    expect(financeLabels("grain_merchant", restricted("shareholder_account:read", "partner:read"))).toEqual([]);
+    expect(financeLabels("grain_merchant", restricted("title:read"))).not.toContain("Posição dos sócios");
     expect(financeLabels("farm", restricted("shareholder_account:read"))).not.toContain("Posição dos sócios");
   });
 
-  it("stays active on the detail route", () => {
-    expect(activeNavHref("/financeiro/posicao-de-socios/0c000000-0000-4000-8000-000000000001", NAV_ITEMS)).toBe(
+  it("marks its entry on the position page for who has no partner:read", () => {
+    const menu = visibleNavigation("grain_merchant", restricted("shareholder_account:read")).flatMap((section) => section.items);
+    expect(activeNavHref("/parceiros/0c000000-0000-4000-8000-000000000001/posicao", menu)).toBe(
       "/financeiro/posicao-de-socios",
     );
   });
 
-  it("does not change what the other finance permissions see", () => {
-    expect(financeLabels("grain_merchant", restricted("finance_report:read"))).toEqual([]);
+  it("lights Parceiros on the position of a sócio", () => {
+    expect(activeNavHref("/parceiros/0c000000-0000-4000-8000-000000000001/posicao", NAV_ITEMS)).toBe("/parceiros");
   });
 });
 
@@ -97,6 +91,7 @@ describe("the sócio permissions and the generic permission helpers", () => {
       "camera:read",
       "camera:watch",
       "shared_account:use",
+      "withdrawal:read",
       "unknown",
       "new_thing:read",
     ]);

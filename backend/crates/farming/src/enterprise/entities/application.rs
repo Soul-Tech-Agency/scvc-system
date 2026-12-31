@@ -5,6 +5,7 @@ use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::entities::field::Field;
+use crate::enterprise::entities::machine::Machine;
 use crate::enterprise::entities::planting::Planting;
 use crate::enterprise::value_objects::area_unit::AreaUnit;
 use crate::enterprise::value_objects::field_operation::FieldOperation;
@@ -122,6 +123,7 @@ pub struct Application {
     applied_area_m2: i64,
     area_per_pump_m2: Option<i64>,
     operation: Option<FieldOperation>,
+    machine_id: Option<Uuid>,
     notes: Option<String>,
     items: Vec<ApplicationItem>,
     stock_status: StockStatus,
@@ -140,6 +142,7 @@ pub struct NewApplication<'a> {
     pub applied_area_m2: Option<i64>,
     pub area_per_pump_m2: Option<i64>,
     pub operation: Option<FieldOperation>,
+    pub machine: Option<&'a Machine>,
     pub notes: Option<&'a str>,
     pub items: &'a [NewItem],
 }
@@ -153,6 +156,7 @@ pub struct ApplicationRecord {
     pub applied_area_m2: i64,
     pub area_per_pump_m2: Option<i64>,
     pub operation: Option<FieldOperation>,
+    pub machine_id: Option<Uuid>,
     pub notes: Option<String>,
     pub items: Vec<ItemRecord>,
     pub stock_status: StockStatus,
@@ -258,6 +262,12 @@ impl Application {
                 "Informe a área que uma bomba cobre.",
             ));
         }
+        if new.machine.is_some_and(|machine| !machine.is_active()) {
+            return Err(invalid(
+                "machine_id",
+                "Esta máquina está desativada. Escolha outra.",
+            ));
+        }
         Ok(Self {
             id: Uuid::now_v7(),
             company_id: new.planting.company_id(),
@@ -267,6 +277,7 @@ impl Application {
             applied_area_m2,
             area_per_pump_m2: new.area_per_pump_m2,
             operation: new.operation,
+            machine_id: new.machine.map(Machine::id),
             notes: NOTES.optional(new.notes)?,
             items: items(new.items)?,
             stock_status: StockStatus::Requested,
@@ -290,6 +301,7 @@ impl Application {
             applied_area_m2: record.applied_area_m2,
             area_per_pump_m2: record.area_per_pump_m2,
             operation: record.operation,
+            machine_id: record.machine_id,
             notes: record.notes,
             items: record
                 .items
@@ -341,6 +353,10 @@ impl Application {
 
     pub fn operation(&self) -> Option<FieldOperation> {
         self.operation
+    }
+
+    pub fn machine_id(&self) -> Option<Uuid> {
+        self.machine_id
     }
 
     pub fn notes(&self) -> Option<&str> {
@@ -523,6 +539,7 @@ impl Application {
 mod tests {
     use super::*;
     use crate::enterprise::entities::planting::NewPlanting;
+    use crate::enterprise::value_objects::machine_kind::MachineKind;
 
     const ALQUEIRE: i64 = 24_200;
 
@@ -568,6 +585,7 @@ mod tests {
             applied_area_m2: None,
             area_per_pump_m2: Some(10 * ALQUEIRE),
             operation: Some(FieldOperation::Spraying),
+            machine: None,
             notes: Some(" Vento fraco "),
             items,
         }
@@ -614,6 +632,29 @@ mod tests {
         assert_eq!(application.pumps(), None);
         assert_eq!(application.dose_per_pump(&application.items()[0]), None);
         assert_eq!(application.items()[0].quantity(), 9_500);
+    }
+
+    #[test]
+    fn only_an_active_machine_is_kept() {
+        let field = field();
+        let planting = planting(&field);
+        let items = [disperse(9_500)];
+        let company_id = field.company_id();
+        let mut machine =
+            Machine::new(company_id, "Trator azul", MachineKind::Tractor, None).unwrap();
+        let register = |machine: &Machine| {
+            Application::new(NewApplication {
+                machine: Some(machine),
+                ..new(&field, &planting, &items)
+            })
+        };
+
+        let kept = register(&machine).unwrap();
+        machine.set_active(false);
+        let refused = register(&machine);
+
+        assert_eq!(kept.machine_id(), Some(machine.id()));
+        assert_eq!(invalid_field(refused).0, "machine_id");
     }
 
     #[test]

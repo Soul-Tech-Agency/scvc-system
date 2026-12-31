@@ -36,16 +36,17 @@ use crate::application::usecases::tax_profile::ensure_defaults;
 use crate::enterprise::entities::certificate::brasilia_date;
 use crate::enterprise::entities::fiscal_profile::{FiscalProfile, incomplete};
 use crate::enterprise::entities::invoice::{Invoice, SefazAnswer};
-use crate::enterprise::entities::tax_rule::{RULE_CHANGED, TaxRule, missing_rule};
+use crate::enterprise::entities::tax_rule::{RULE_CHANGED, TaxRule, TaxRuleVersion, missing_rule};
 use crate::enterprise::value_objects::destination::Destination;
 use crate::enterprise::value_objects::fiscal_operation::FiscalOperation;
 use crate::enterprise::value_objects::invoice::{
     FileKind, InvoiceOperation, IssueStatus, SefazStep,
 };
 use crate::enterprise::value_objects::nfe_environment::NfeEnvironment;
+use crate::enterprise::value_objects::payment_means::PaymentMeans;
 use crate::enterprise::value_objects::sealed_secret::CertificateSecret;
 use crate::enterprise::value_objects::state_registration::StateRegistration;
-use crate::enterprise::value_objects::unit_price::price_per_kilogram;
+use crate::enterprise::value_objects::unit_price::{exact_price_per_kilogram, price_per_kilogram};
 use crate::enterprise::value_objects::vehicle::{
     NoteVehicle, VehicleRole, VehicleUf, plate_invalid, plate_key, uf_missing,
 };
@@ -54,6 +55,26 @@ pub const HOMOLOGATION_RECIPIENT: &str =
     "NF-E EMITIDA EM AMBIENTE DE HOMOLOGACAO - SEM VALOR FISCAL";
 
 const ALREADY_INVOICED: &str = "Esta venda já tem uma nota emitida em processamento ou autorizada.";
+
+const SALE_CHANGED: &str = "A venda mudou enquanto a nota era montada. Monte a nota de novo.";
+
+const SALE_CHANGED_UNSENT: &str = "A venda mudou antes do envio, e a nota não foi enviada à SEFAZ. Confira a venda e envie a nota de novo.";
+
+/// The sale as the note being sent was built from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadSale {
+    id: Uuid,
+    version: i64,
+}
+
+impl From<&SaleInfo> for ReadSale {
+    fn from(sale: &SaleInfo) -> Self {
+        Self {
+            id: sale.id,
+            version: sale.version,
+        }
+    }
+}
 
 pub struct IssuingDeps {
     pub profiles: Arc<dyn FiscalProfileRepository>,
@@ -182,6 +203,26 @@ pub async fn priced_sale(
     Ok(sale)
 }
 
+/// Reads the sale again just before its note becomes `processing`: a priced sale can be split
+/// meanwhile (ADR 0037 D11). Sending a note moves the sale's version too, always after that note was
+/// saved, so a sale that moved is first checked for a live note: a second request at the same time
+/// hears that the note exists, not that the sale changed.
+pub async fn sale_unchanged(
+    deps: &IssuingDeps,
+    company_id: Uuid,
+    read: &SaleInfo,
+) -> Result<(), UseCaseError> {
+    let sales = deps.finance.sales(company_id, &[read.id]).await?;
+    if sales.first() == Some(read) {
+        return Ok(());
+    }
+    already_invoiced(deps, company_id, read.id, None).await?;
+    Err(UseCaseError::Conflict {
+        code: "sale_changed",
+        message: SALE_CHANGED.to_string(),
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrepareMode {
     Issue,
@@ -301,6 +342,35 @@ async fn ticket_vehicles(
             })
         })
         .collect()
+}
+
+const PAYMENT_MEANS_MISSING: &str =
+    "Falta preencher o meio de pagamento das parcelas. Preencha no Perfil fiscal.";
+
+fn filled_settings(
+    rule_name: &str,
+    version: &TaxRuleVersion,
+    profile: &FiscalProfile,
+) -> Result<PaymentMeans, UseCaseError> {
+    let taxes_missing = (!version.pending_taxes().is_empty()).then(|| {
+        format!(
+            "Falta preencher os impostos na regra fiscal {rule_name}. Preencha em Fiscal > Regras fiscais."
+        )
+    });
+    match (taxes_missing, profile.payment_means()) {
+        (None, Some(means)) => Ok(means),
+        (taxes, means) => Err(rule(
+            "nfe_data_pending",
+            &[
+                taxes,
+                means.is_none().then(|| PAYMENT_MEANS_MISSING.to_string()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n"),
+        )),
+    }
 }
 
 pub struct PrepareInput {
@@ -445,6 +515,7 @@ pub async fn prepare(
         .version()
         .cloned()
         .ok_or(UseCaseError::NotFound("tax_rule_version"))?;
+    let payment_means = filled_settings(chosen.name(), &version, &profile)?;
 
     let transport = match &sale.freight {
         None => NfeTransport {
@@ -529,11 +600,13 @@ pub async fn prepare(
                 cfop: version.cfop().as_str().to_string(),
                 quantity_grams: item.quantity,
                 unit_price: price_per_kilogram(item.price_per_sack),
+                unit_price_decimal: exact_price_per_kilogram(item.price_per_sack),
                 value: item.value,
                 taxes: version.taxes().clone(),
             })
             .collect(),
         transport,
+        payment_means,
         installments: sale
             .installments
             .iter()
@@ -685,11 +758,17 @@ pub async fn transmit(
     }
 }
 
+/// Signs and sends a `processing` note. The sale is claimed at the version the note was built from
+/// just before: a split that didn't see the note then loses to it, and a sale already changed
+/// leaves the note `rejected` here, unsent, to be sent again with its own number (ADR 0037 D11).
+/// Both saves are refused when the note is no longer as read here, and nothing is sent: the check
+/// and a stalled sender may hold the same note.
 pub async fn sign_and_send(
     deps: &IssuingDeps,
     actor: &Actor,
     action_name: &str,
-    mut invoice: Invoice,
+    read: Invoice,
+    sale: ReadSale,
     profile: &FiscalProfile,
     document: &NfeDocument,
 ) -> Result<Invoice, UseCaseError> {
@@ -698,21 +777,35 @@ pub async fn sign_and_send(
         .gateway
         .sign(&certificate, document.environment, document)
         .await?;
-    let previous = invoice.status();
-    let before = invoice_json(&invoice);
-    invoice.sign(signed.access_key)?;
-    let action = action(actor, action_name, Some(before), &invoice);
-    deps.invoices
-        .save(
-            &invoice,
-            previous,
-            &[NewFile {
-                kind: FileKind::SignedXml,
-                bytes: signed.xml.clone().into_bytes(),
-            }],
-            &action,
-        )
+    let claimed = deps
+        .finance
+        .claim_sale(read.company_id(), sale.id, sale.version)
         .await?;
+    let mut invoice = read.clone();
+    let mut files = Vec::new();
+    if claimed {
+        invoice.sign(signed.access_key)?;
+        files.push(NewFile {
+            kind: FileKind::SignedXml,
+            bytes: signed.xml.clone().into_bytes(),
+        });
+    } else {
+        invoice.record_answer(SefazAnswer {
+            step: SefazStep::Transmission,
+            result: IssueStatus::Rejected,
+            code: "sale_changed".to_string(),
+            message: SALE_CHANGED_UNSENT.to_string(),
+            reference: None,
+            answered_at: Utc::now(),
+        })?;
+    }
+    let action = action(actor, action_name, Some(invoice_json(&read)), &invoice);
+    deps.invoices
+        .save_unsent(&read, &invoice, &files, &action)
+        .await?;
+    if !claimed {
+        return Ok(invoice);
+    }
     transmit(deps, actor, action_name, invoice, &certificate, &signed.xml).await
 }
 
@@ -732,12 +825,22 @@ pub async fn sign_and_send_detached(
     actor: &Actor,
     action_name: &'static str,
     invoice: Invoice,
+    sale: ReadSale,
     profile: FiscalProfile,
     document: NfeDocument,
 ) -> Result<Invoice, UseCaseError> {
     let (deps, actor) = (Arc::clone(deps), actor.clone());
     detached(async move {
-        sign_and_send(&deps, &actor, action_name, invoice, &profile, &document).await
+        sign_and_send(
+            &deps,
+            &actor,
+            action_name,
+            invoice,
+            sale,
+            &profile,
+            &document,
+        )
+        .await
     })
     .await
 }
@@ -817,6 +920,7 @@ pub fn preview_document(document: &NfeDocument) -> Value {
             "cfop": item.cfop,
             "quantity_grams": item.quantity_grams,
             "unit_price": item.unit_price,
+            "unit_price_decimal": item.unit_price_decimal,
             "value": item.value,
             "taxes": item.taxes,
         })).collect::<Vec<_>>(),
@@ -834,6 +938,7 @@ pub fn preview_document(document: &NfeDocument) -> Value {
                 "uf": vehicle.uf.as_ref().map(VehicleUf::as_str),
             })).collect::<Vec<_>>(),
         },
+        "payment_means": document.payment_means.as_str(),
         "installments": document.installments.iter().map(|installment| json!({
             "number": installment.number,
             "due_on": installment.due_on,
@@ -888,15 +993,18 @@ pub struct Fingerprinted<'a> {
 }
 
 pub fn fingerprint(input: Fingerprinted<'_>) -> String {
-    let value = json!({
+    hash_of(&json!({
         "company_id": input.company_id,
         "operation": input.operation.as_str(),
         "sale_id": input.sale_id,
         "invoice_id": input.invoice_id,
         "tax_rule_id": input.tax_rule_id,
         "document": input.document,
-    });
-    Sha256::digest(canonical(&value).as_bytes())
+    }))
+}
+
+pub fn hash_of(value: &Value) -> String {
+    Sha256::digest(canonical(value).as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()

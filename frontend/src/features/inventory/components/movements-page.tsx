@@ -17,11 +17,12 @@ import { DateTime, EmptyValue, Quantity } from "@/components/shared/formatted-va
 import { PageHeader } from "@/components/shared/page-header";
 import { PeriodFilter } from "@/components/shared/period-filter";
 import { Button } from "@/components/ui/button";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useCanAny } from "@/lib/account/active-company-context";
 import { periodChipValue, phoneChips } from "@/lib/filter-chip-sources";
 import { clearWithHarvest, useHarvestFilter } from "@/lib/harvest-filter";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { todayInBrasilia, usePeriodParams, type PeriodValue } from "@/lib/period";
+import { REGISTER_MOVEMENT } from "@/lib/permissions";
 import { useProductChipName } from "@/lib/record-chip-names";
 import type { Movement, MovementListParams } from "@/lib/records/movements";
 
@@ -38,6 +39,7 @@ import {
   movementOwnerText,
   movementProduct,
   movementQuantity,
+  otherCompanySide,
 } from "../lib/movement-view";
 import { isForbidden } from "../lib/page-errors";
 import { harvestApiParams, ownerApiParams } from "../lib/stock-params";
@@ -82,11 +84,33 @@ function MovementQuantity({ movement, companyId }: { movement: Movement; company
   return <Quantity value={quantity.value} unit={quantity.unit} signed={quantity.signed} />;
 }
 
+function MovementHarvest({ movement, companyId }: { movement: Movement; companyId: string }) {
+  const harvest = movementHarvestText(movement, companyId);
+  if (harvest === null) return <EmptyValue />;
+  const other = otherCompanySide(movement, companyId);
+  return (
+    <>
+      {other === "from" ? <><EmptyValue /> → </> : null}
+      {harvest}
+      {other === "to" ? <> → <EmptyValue /></> : null}
+    </>
+  );
+}
+
 function MovementLink({ movement, companyId }: { movement: Movement; companyId: string }) {
   return (
     <TextLink href={`/estoque/movimentos/${movement.id}`} className="self-start">
       {movementProduct(movement, companyId) || "Movimento"}
     </TextLink>
+  );
+}
+
+function MovementReason({ reason }: { reason: Movement["reason"] }) {
+  if (!reason) return null;
+  return (
+    <span title={reason} className="line-clamp-2 text-sm whitespace-normal text-muted-foreground wrap-anywhere">
+      {`Motivo: ${reason}`}
+    </span>
   );
 }
 
@@ -101,7 +125,7 @@ function openPeriod(container: HTMLElement | null): void {
 
 function MovementsList() {
   const companyId = useActiveCompany()?.company.id ?? "";
-  const canCreate = useCan("movement:create");
+  const canCreate = useCanAny(REGISTER_MOVEMENT);
   const filtersRef = useRef<HTMLDivElement>(null);
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, activeKeys: rawKeys } = useListFilters(movementFilters);
@@ -162,7 +186,7 @@ function MovementsList() {
       id: "kind",
       header: "Tipo",
       cell: (info) => (
-        <span className="flex flex-col items-start gap-1">
+        <span className="flex max-w-64 flex-col items-start gap-1">
           <MovementBadges
             kind={info.row.original.kind}
             reversed={info.row.original.reversed_by_id !== null}
@@ -170,6 +194,7 @@ function MovementsList() {
           <span className="text-sm lg:hidden">
             <OriginText movement={info.row.original} />
           </span>
+          <MovementReason reason={info.row.original.reason} />
         </span>
       ),
     }),
@@ -183,7 +208,7 @@ function MovementsList() {
       id: "harvest",
       header: "Safra",
       meta: { className: "whitespace-normal" },
-      cell: (info) => movementHarvestText(info.row.original, companyId) ?? <EmptyValue />,
+      cell: (info) => <MovementHarvest movement={info.row.original} companyId={companyId} />,
     }),
     helper.display({
       id: "origin",
@@ -355,7 +380,7 @@ function MovementsList() {
           onPerPageChange: pagination.setPerPage,
         }}
         mobileRow={(movement) => {
-          const harvest = movementHarvestText(movement, companyId);
+          const hasHarvest = movementHarvestText(movement, companyId) !== null;
           return (
             <div className="flex flex-col gap-1">
               <div className="flex items-start justify-between gap-3">
@@ -368,7 +393,8 @@ function MovementsList() {
                 </span>
               </div>
               <span className="text-sm text-muted-foreground">
-                {[movementOwnerText(movement, companyId), harvest].filter(Boolean).join(" · ")}
+                {movementOwnerText(movement, companyId)}
+                {hasHarvest ? <> · <MovementHarvest movement={movement} companyId={companyId} /></> : null}
               </span>
               <span className="text-sm text-muted-foreground">
                 <DateTime value={movement.occurred_at} />
@@ -376,6 +402,7 @@ function MovementsList() {
               <span className="text-sm">
                 <OriginText movement={movement} />
               </span>
+              <MovementReason reason={movement.reason} />
             </div>
           );
         }}

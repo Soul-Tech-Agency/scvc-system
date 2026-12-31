@@ -3,8 +3,8 @@
 import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { PendingButton } from "@/components/shared/pending-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { NETWORK_ERROR_CODE, errorMessage, isApiError } from "@/lib/api/api-error";
 
 import { NETWORK_TEXT, REFRESH_LABEL } from "../lib/labels";
@@ -26,7 +26,17 @@ export function problemOf(error: unknown): Problem {
 
 const ICONS = { destructive: CircleAlert, warning: TriangleAlert, info: Info } as const;
 
-export function ProblemAlert({ problem, onRefresh, children }: { problem: Problem; onRefresh?: () => void; children?: ReactNode }) {
+export function ProblemAlert({
+  problem,
+  onRefresh,
+  refreshing = false,
+  children,
+}: {
+  problem: Problem;
+  onRefresh?: () => void;
+  refreshing?: boolean;
+  children?: ReactNode;
+}) {
   const Icon = ICONS[problem.variant];
   return (
     <Alert variant={problem.variant} role={problem.variant === "info" ? "status" : "alert"} tabIndex={-1} data-form-alert="">
@@ -35,9 +45,16 @@ export function ProblemAlert({ problem, onRefresh, children }: { problem: Proble
         <p>{problem.message}</p>
         {children}
         {problem.refresh && onRefresh ? (
-          <Button type="button" variant="outline" className="text-foreground" onClick={onRefresh}>
+          <PendingButton
+            type="button"
+            variant="outline"
+            className="text-foreground"
+            pending={refreshing}
+            pendingLabel="Atualizando…"
+            onClick={onRefresh}
+          >
             {REFRESH_LABEL}
-          </Button>
+          </PendingButton>
         ) : null}
       </AlertDescription>
     </Alert>

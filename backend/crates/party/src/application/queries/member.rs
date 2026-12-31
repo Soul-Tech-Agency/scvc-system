@@ -19,6 +19,13 @@ pub struct MemberName {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberPerson {
+    pub user_id: Uuid,
+    pub name: String,
+    pub current: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberContact {
     pub user_id: Uuid,
     pub name: String,

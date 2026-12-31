@@ -22,6 +22,7 @@ import {
   aTicketParticipant,
 } from "../test/factories";
 import {
+  confirmUndo,
   renderPage,
   serveDiscountAliases,
   serveParticipantAliases,
@@ -143,6 +144,21 @@ describe("TicketCorrectionPage situations", () => {
     ).toBeInTheDocument();
   });
 
+  it("says the same as the ticket when the month is closed or the person can't post in the stock", async () => {
+    const page = open(aTicket({ stock_rejection: "period_closed", closed_month: "2026-10" }));
+    await ready();
+    expect(
+      screen.getByText(/O mês 10\/2026 está fechado\. Um dono precisa reabrir o mês\. Depois, tente de novo\./),
+    ).toBeInTheDocument();
+    page.unmount();
+
+    open(aTicket({ stock_rejection: "insufficient_stock" }), {
+      membership: restrictedTo("ticket:read", "ticket:update"),
+    });
+    await ready();
+    expect(screen.getByText(/Peça a quem lança no estoque a entrada que faltou; depois tente de novo\./)).toBeInTheDocument();
+  });
+
   it("keeps free what does not move the stock while the ticket is in it", async () => {
     open(aTicket());
     await ready();
@@ -197,7 +213,7 @@ describe("TicketCorrectionPage situations", () => {
 
     const plate = await replaceText("Placa do cavalo (opcional)", "xyz9a99");
     await userEvent.click(screen.getByRole("button", { name: "Desfazer lançamento" }));
-    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Desfazer lançamento" }));
+    await confirmUndo(await screen.findByRole("alertdialog"));
 
     expect(await screen.findByText("O estoque está respondendo")).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Peso bruto" }, { timeout: 15_000 })).toHaveValue("32500");
@@ -337,13 +353,12 @@ describe("TicketCorrectionPage fields and messages", () => {
     await waitFor(() => expect(bodies).toEqual([{ second_weighing_at: "2026-10-14T09:20:00-03:00", reason: "Hora errada" }]));
   });
 
-  it("counts the reason without the spaces at the ends and shows the counter", async () => {
+  it("shows no counter under the reason", async () => {
     open(free());
     await ready();
 
-    expect(screen.getByText("0/500")).toBeInTheDocument();
     await typeReason("  abc  ");
-    expect(screen.getByText("3/500")).toBeInTheDocument();
+    expect(screen.queryByText(/\/500/)).not.toBeInTheDocument();
   });
 
   it("refuses a reason over 500 characters", async () => {
@@ -353,11 +368,10 @@ describe("TicketCorrectionPage fields and messages", () => {
     await userEvent.type(screen.getByRole("textbox", { name: "Código do ticket" }), "9");
     const reason = screen.getByRole("textbox", { name: "Motivo da correção" });
     await userEvent.click(reason);
-    await userEvent.paste("x".repeat(501));
+    await userEvent.paste("x".repeat(10_001));
     await save();
 
-    expect(await screen.findByText("Use no máximo 500 caracteres.")).toBeInTheDocument();
-    expect(screen.getByText("501/500")).toBeInTheDocument();
+    expect(await screen.findByText("Use no máximo 10.000 caracteres.")).toBeInTheDocument();
   });
 
   it("does not send the plate when only its case or hyphens differ, and clears it with null", async () => {

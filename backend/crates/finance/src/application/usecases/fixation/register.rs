@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::{FixationView, fixation_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
-    books_json, brokers, price, sale_delivery, settle_books, write_books,
+    books_json, brokers, contract_sale_delivery, price, settle_books, write_books,
 };
 use crate::application::usecases::commercial::FixationPool;
 use crate::application::usecases::sale::sale_json;
@@ -19,6 +19,7 @@ use crate::application::usecases::{
 };
 use crate::enterprise::entities::fixation::Fixation;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
 pub struct RegisterFixationRequest {
@@ -119,11 +120,21 @@ impl RegisterFixationUseCase {
             .iter()
             .map(|fixation| i128::from(fixation.quantity()))
             .sum();
-        if fixed + i128::from(fixation.quantity()) > i128::from(contract.quantity().unwrap_or(0)) {
-            return Err(rule(
-                "fixation_exceeds_contract",
-                "As fixações passam da quantidade do contrato.",
-            ));
+        let asked = fixed + i128::from(fixation.quantity());
+        if asked > i128::from(contract.quantity().unwrap_or(0)) {
+            let delivered = self
+                .repositories
+                .contracts
+                .totals(actor.company_id(), &[contract.id()])
+                .await?
+                .get(&contract.id())
+                .map_or(0, |totals| totals.delivered);
+            if asked > i128::from(delivered) {
+                return Err(rule(
+                    "fixation_exceeds_contract",
+                    "As fixações passam da quantidade do contrato e do que já foi entregue.",
+                ));
+            }
         }
 
         let name = product_name(&self.ports, actor.company_id(), contract.product_id()).await?;
@@ -150,12 +161,16 @@ impl RegisterFixationUseCase {
                     .after(sale_json(&sale))
                     .subject_ids(sale.buyer_id()),
             );
+            changes
+                .periods
+                .push(PeriodTouch::month(sale.company_id(), sale.sold_on()));
             priced.push(sale.id());
-            deliveries.push(sale_delivery(&sale));
+            deliveries.push(contract_sale_delivery(&sale, contract.id()));
             changes.sales.push(Stored::Changed(sale));
         }
         let mut books = price(&self.repositories, actor.company_id(), &deliveries).await?;
         settle_books(&mut books, &self.repositories, &self.ports, actor).await?;
+        pool.finish()?;
         let receivable_id = pool.title_of(fixation.id()).map(|title| title.id());
         pool.write(&mut changes);
         changes.actions.insert(
@@ -175,6 +190,9 @@ impl RegisterFixationUseCase {
             .subject_ids(std::iter::once(contract.partner_id()).chain(brokers(&books))),
         );
         changes.idempotency = attempt.map(|attempt| (attempt.clone(), fixation.id()));
+        changes
+            .periods
+            .push(PeriodTouch::month(actor.company_id(), fixation.fixed_on()));
         changes.fixations.push(fixation.clone());
         changes.touched_contracts.push(contract);
         write_books(&books, &mut changes);
@@ -246,10 +264,41 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract_id),
+                    due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: Some(true),
                 },
             )
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn neither_a_fixation_of_a_closed_month_nor_one_pricing_its_sales_is_registered() {
+        for closed in ["2026-03-01", "2026-02-01"] {
+            let kit = Kit::new();
+            let contract = kit.contract(
+                ContractKind::Sale,
+                2_000,
+                Pricing::ToBeFixed,
+                PaymentModality::Term,
+                Some(30),
+                None,
+            );
+            let delivered = kit.sale(kit.buyer, 600, "2026-02-05T15:00:00Z");
+            allocate(&kit, delivered.id(), contract.id()).await;
+            kit.store.close_month(kit.company_id, date(closed));
+
+            assert!(matches!(
+                RegisterFixationUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(&kit.owner(), request(contract.id(), 1_000))
+                    .await,
+                Err(UseCaseError::PeriodClosed { month, .. }) if month == date(closed)
+            ));
+            assert!(kit.store.state().fixations.is_empty());
+            assert!(kit.store.titles().is_empty());
+        }
     }
 
     #[tokio::test]
@@ -295,6 +344,18 @@ mod tests {
         let receivables = kit.store.live_titles();
         assert_eq!(receivables.len(), 1);
         assert_eq!(receivables[0].amount(), 13_000_000);
+        let dues: Vec<(NaiveDate, i64)> = receivables[0]
+            .installments()
+            .iter()
+            .map(|installment| (installment.due_on(), installment.amount()))
+            .collect();
+        assert_eq!(
+            dues,
+            [
+                (date("2026-04-09"), 7_800_000),
+                (date("2026-04-19"), 5_200_000)
+            ]
+        );
     }
 
     #[tokio::test]
@@ -418,6 +479,38 @@ mod tests {
                 .await
                 .is_ok()
         );
+    }
+
+    #[tokio::test]
+    async fn what_was_delivered_above_the_contract_can_be_fixed_and_no_more() {
+        let kit = Kit::new();
+        let contract = kit.contract(
+            ContractKind::Sale,
+            1_000,
+            Pricing::ToBeFixed,
+            PaymentModality::OnFixation,
+            None,
+            None,
+        );
+        let sale = kit.sale(kit.buyer, 1_050, "2026-03-05T15:00:00Z");
+        allocate(&kit, sale.id(), contract.id()).await;
+        let usecase = RegisterFixationUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        let above = usecase
+            .handle(&kit.owner(), request(contract.id(), 1_051))
+            .await;
+        let delivered = usecase
+            .handle(&kit.owner(), request(contract.id(), 1_050))
+            .await;
+
+        assert!(matches!(
+            above,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "fixation_exceeds_contract",
+                ..
+            }))
+        ));
+        assert!(delivered.is_ok());
     }
 
     fn priced_items(kit: &Kit, sale_id: Uuid) -> Vec<(i64, Option<i64>, Option<i64>)> {
@@ -733,6 +826,10 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await
@@ -796,6 +893,10 @@ mod tests {
                     buyer_id: None,
                     price_per_sack: None,
                     contract_id: Some(contract.id()),
+                    due_on: None,
+                    version: None,
+                    confirm_end_allocations: None,
+                    confirm_over_contract: None,
                 },
             )
             .await

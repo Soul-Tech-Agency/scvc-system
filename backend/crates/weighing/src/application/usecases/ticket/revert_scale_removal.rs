@@ -1,14 +1,15 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use shared_kernel::events::{ActionPerformed, EventEnvelope, TicketStockReversalRequested};
+use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
+use super::linked_undo::LinkedUndo;
 use super::redo::{pair_manually, save_removal_with_redos};
 use super::{
-    TicketAliasMap, TicketLabels, TicketSources, chosen_reason, scale_removal_action,
-    set_chosen_reason, stock_json,
+    TicketAliasMap, TicketLabels, TicketSources, chosen_reason, reversal_requested,
+    scale_removal_action, set_chosen_reason, stock_json, undone_json,
 };
 use crate::application::repositories::traits::ticket_repository::{Recorded, TicketRepository};
 use crate::enterprise::entities::ticket::Ticket;
@@ -30,13 +31,19 @@ pub struct RevertScaleRemovalResponse {
 pub struct RevertScaleRemovalUseCase {
     ticket_repository: Arc<dyn TicketRepository>,
     sources: TicketSources,
+    linked_undo: LinkedUndo,
 }
 
 impl RevertScaleRemovalUseCase {
-    pub fn new(ticket_repository: Arc<dyn TicketRepository>, sources: TicketSources) -> Self {
+    pub fn new(
+        ticket_repository: Arc<dyn TicketRepository>,
+        sources: TicketSources,
+        linked_undo: LinkedUndo,
+    ) -> Self {
         Self {
             ticket_repository,
             sources,
+            linked_undo,
         }
     }
 
@@ -83,6 +90,7 @@ impl RevertScaleRemovalUseCase {
             &aliases,
         )));
         if let Some(movement_id) = reversal.movement_id {
+            let links = self.linked_undo.check(actor, ticket.id()).await?;
             records.push(Recorded {
                 action: ActionPerformed::new(
                     actor,
@@ -91,16 +99,8 @@ impl RevertScaleRemovalUseCase {
                     ticket.id(),
                 )
                 .before(stock_before)
-                .after(stock_json(&ticket)),
-                events: vec![EventEnvelope::new(
-                    actor,
-                    &TicketStockReversalRequested {
-                        residue_movement_id: None,
-                        ticket_id: ticket.id(),
-                        company_id: ticket.company_id(),
-                        movement_id,
-                    },
-                )],
+                .after(undone_json(&ticket, &links)),
+                events: vec![reversal_requested(actor, &ticket, movement_id)],
             });
         }
         let ticket =
@@ -119,14 +119,18 @@ impl RevertScaleRemovalUseCase {
 #[cfg(test)]
 mod tests {
     use shared_kernel::DomainError;
+    use shared_kernel::events::TicketStockReversalRequested;
 
     use super::*;
-    use crate::application::usecases::fixtures::{World, integration, member, owner};
+    use crate::application::usecases::fixtures::{
+        World, integration, linked_to, member, nota, nothing_linked, owner,
+    };
+    use crate::enterprise::value_objects::residue::{ResidueAnswer, TicketResidue};
     use crate::enterprise::value_objects::scale_review::{RemovalOutcome, ScaleRemovalStatus};
     use crate::enterprise::value_objects::stock_status::StockStatus;
 
     fn usecase(world: &World) -> RevertScaleRemovalUseCase {
-        RevertScaleRemovalUseCase::new(world.store.clone(), world.sources())
+        RevertScaleRemovalUseCase::new(world.store.clone(), world.sources(), nothing_linked())
     }
 
     fn revert(id: Uuid, reason: Option<&str>) -> RevertScaleRemovalRequest {
@@ -207,6 +211,87 @@ mod tests {
         assert_eq!(
             revert.after.as_ref().unwrap()["stock_status"],
             "reversal_requested"
+        );
+    }
+
+    fn on_a_nota(world: &World, ticket: &Ticket) -> RevertScaleRemovalUseCase {
+        RevertScaleRemovalUseCase::new(
+            world.store.clone(),
+            world.sources(),
+            linked_to(ticket, nota("1234")),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_linked_ticket_deleted_at_the_scale_leaves_the_stock_only_by_who_may_undo_it() {
+        let (world, ticket) = deleted_in(StockStatus::Posted).await;
+        let usecase = on_a_nota(&world, &ticket);
+
+        assert!(matches!(
+            usecase
+                .handle(
+                    &member(world.company_id, &["ticket:update"]),
+                    revert(ticket.id(), Some("test"))
+                )
+                .await,
+            Err(UseCaseError::ForbiddenBecause { .. })
+        ));
+        assert_eq!(world.store.ticket(ticket.id()).unwrap(), ticket);
+        assert!(world.store.events().is_empty());
+        assert!(world.store.actions().is_empty());
+
+        usecase
+            .handle(
+                &member(world.company_id, &["ticket:update", "linked_ticket:manage"]),
+                revert(ticket.id(), Some("test")),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            removal_status(&world, ticket.id()),
+            ScaleRemovalStatus::Reverting
+        );
+        assert_eq!(
+            world.store.actions()[2].after.as_ref().unwrap()["links"],
+            serde_json::json!([{ "kind": "nfe", "number": "1234" }])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_linked_ticket_out_of_the_stock_is_excluded_by_who_changes_tickets() {
+        let (world, ticket) = deleted_in(StockStatus::Reverted).await;
+
+        on_a_nota(&world, &ticket)
+            .handle(
+                &member(world.company_id, &["ticket:update"]),
+                revert(ticket.id(), Some("test")),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            removal_status(&world, ticket.id()),
+            ScaleRemovalStatus::Excluded
+        );
+    }
+
+    #[tokio::test]
+    async fn undoing_a_load_deleted_at_the_scale_takes_its_residue_back_too() {
+        let (world, ticket) = deleted_in(StockStatus::Posted).await;
+        let residue = TicketResidue::new(Uuid::now_v7(), Uuid::now_v7(), 600_000).unwrap();
+        world.store.update_ticket(ticket.id(), |ticket| {
+            ticket.record_residue(Some(ResidueAnswer::Recorded(residue)));
+        });
+
+        usecase(&world)
+            .handle(&owner(world.company_id), revert(ticket.id(), Some("test")))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            world.store.published::<TicketStockReversalRequested>()[0].residue_movement_id,
+            Some(residue.movement_id())
         );
     }
 

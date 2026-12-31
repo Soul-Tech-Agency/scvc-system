@@ -33,7 +33,7 @@ Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-0
 - As the owner, I want the real cost of each employee (pay + charges + provisions), so that I know what a person costs.
 - As the owner, I want the cost per talhao, machine and silo to include the people's cost, so that the cost reports are complete.
 - As the owner, I want to compare farm and grain merchant side by side.
-- As a clerk without the Folha permission, I want to see only totals per cost center, never individual salaries.
+- As a clerk without the Folha permission, I want to see only totals per cost center, never individual salaries (for now the totals per cost center need Folha too: AC-22).
 
 ## Acceptance criteria
 
@@ -53,7 +53,7 @@ Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-0
 - **AC-9.** A correction is a **new version** of the run (or a reversal); earlier versions stay visible to the permitted; reports use the latest version.
 
 **4. Data entry**
-- **AC-10.** Phase 1: a manual entry form, and CSV/Excel import with a documented template and column mapping; a bad row is reported with its line and reason and never half-imports a run.
+- **AC-10.** Phase 1: a manual entry form, and CSV/Excel import with a documented template and column mapping; a bad row is reported with its line and reason and never half-imports a run. An `.xlsx` follows the CSV's template, limits and row errors; only its first visible sheet is read, and no formula or macro is run (user, 2026-12-29, FOL-C5).
 - **AC-11.** Phase 2 (designed for, **not built**): import of the accountant's export layout and extraction from the PDF.
 
 **5. Employer charges: estimated vs actual**
@@ -75,8 +75,8 @@ Source: the user's brief of 2026-11-05 (`inbox/specs/user-payroll-spec-2026-11-0
 - **AC-21.** Cost per employee over time, cost per cost center, and a farm vs grain merchant side-by-side comparison.
 
 **9. Permissions, LGPD, assistant**
-- **AC-22.** Individual values are restricted to the owner and a dedicated "Folha" permission **[AC-33]**; everyone else sees only aggregated totals per cost center.
-- **AC-23.** The assistant reads aggregated figures (by company, competencia, cost center); individual salaries only for users with the Folha permission; it never writes payroll data.
+- **AC-22.** Individual values are restricted to the owner and a dedicated "Folha" permission **[AC-33]**; everyone else sees only aggregated totals per cost center. For now the totals per cost center open only with `payroll:read` (the safe default while the owner's answer is open: question 5 of 2026-12-30): a center of one person gives that person's pay, and hiding it doesn't protect it, because the company's totals give it by subtraction.
+- **AC-23.** The assistant reads aggregated figures (by company, competencia, cost center; the cost per cost center never reaches it: `mcp-assistant.md` AC-8c); individual salaries only for users with the Folha permission; it never writes payroll data.
 - **AC-24.** Every change is recorded in the audit log (who, when, what; salary values are never in a log line).
 
 **Brief acceptance criteria (fixture: the farm's real October/2026 run)**
@@ -117,7 +117,7 @@ None open. Q-1..Q-7 were **answered by the user on 2026-11-05** and are AC-32 to
 ## Answered questions from the Architect's ADR 0017 (user, 2026-11-05: U-1..U-9 = 1a 2a 3a 4a 5b 6a 7b 8a 9a)
 
 - **AC-40 (U-1, salary already paid).** When the accountant's net is **higher** than a salary payable already settled, the screen offers **"Lancar complemento"** (a new payable for the difference, after preview and confirmation, as AC-32); when it is **lower**, only a warning, nothing changes. Refines AC-32.
-- **AC-41 (U-2, aggregates permission).** A new permission **"Custos de pessoal (totais)"** shows the aggregated figures (totals per cost center, company totals) without individual values; "Folha" (AC-33) shows individual values. Refines AC-22: members with neither see nothing; the assistant's aggregate reads (AC-23) follow this permission.
+- **AC-41 (U-2, aggregates permission).** A new permission **"Custos de pessoal (totais)"** shows the aggregated figures (totals per cost center, company totals) without individual values; "Folha" (AC-33) shows individual values. Refines AC-22: members with neither see nothing; the assistant's aggregate reads (AC-23) follow this permission. For now it shows the company totals only: the totals per cost center follow AC-22.
 - **AC-42 (U-3, DCTFWeb DARF).** The member **types the breakdown of the guide by revenue code** (reading it from the PDF comes later); without the breakdown, the guide is booked deducting the withheld employee INSS and IRRF, and marked **"guia sem discriminacao"**. The **Funrural part is not personnel cost**: it is a tax on the sale of production and goes to **its own category**, outside employer cost and outside the payroll reports. Refines AC-13 and AC-17.
 - **AC-43 (U-4, accrual basis).** Employer cost is on an **accrual basis**: the monthly provisions (vacation, 13th) are the cost, and the payments of vacation and 13th **consume the provision** and are not counted again as cost. Replaces the brief's formula of AC-17 (proventos + charges + provisions), which would count vacation and 13th twice.
 - **AC-44 (U-5, provision base).** The provision base is **salary + the average of variable pay** (overtime, DSR reflex, bonuses) over the **last 12 months**, or the months available while fewer than 12 exist in the system (legal basis; e.g. the 48 h of overtime in Oct/2026 enter the average). Refines AC-15. Rejected: base salary only.

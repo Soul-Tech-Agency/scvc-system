@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use chrono::NaiveDate;
 use serde_json::{Value, json};
 use shared_kernel::events::{ActionPerformed, EventEnvelope, WithholdingCompetenceStale};
+use shared_kernel::period_lock::share_periods;
 use shared_kernel::{Caller, RepositoryError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -11,6 +12,7 @@ use uuid::Uuid;
 use super::monthly_withholding_repository::MonthRow;
 use super::title_repository::{TitleRow, assemble};
 use super::unit_of_work::{apply_months, enqueue, referenced_installments, withheld_total};
+use super::withholding_notices::write_notices;
 use super::{conflict, corrupt};
 use crate::application::repositories::traits::competence_mover::{
     ApplyRequest, CompetenceMover, PlanRequest, Planned, RecomputeScope, Recomputed,
@@ -27,13 +29,14 @@ use crate::application::usecases::withholding_competence::{
 use crate::enterprise::entities::monthly_withholding::{
     MonthlyWithholding, MonthlyWithholdingRecord, adjusted_due_date, describe,
 };
+use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 use crate::enterprise::value_objects::calendar::first_of_month;
 use crate::enterprise::value_objects::competence::{
     Competence, CompetenceSource, CompetenceWarning, DocumentKeys, FiscalDate, IgnoredNote,
     PendingCompetence, PendingReason, Resolved, WarningCode, key_month, keys_in_name, resolve,
 };
 use crate::enterprise::value_objects::competence_plan::{
-    Plan, PlanMode, PlanMonth, PlanPurchase, plan,
+    Plan, PlanItem, PlanMode, PlanMonth, PlanPurchase, plan,
 };
 
 const BATCH: usize = 500;
@@ -360,11 +363,13 @@ struct LockedPurchase {
     taxes: Vec<Uuid>,
 }
 
-/// Locks 4 to 6 taken (or, for the dry run, the same rows read in one snapshot).
+/// Locks 4 to 6 taken (or, for the dry run, the same rows read in one snapshot). `closed` are the
+/// closed ones among `months`, read under their keys: no move leaves or enters them.
 pub(super) struct Locked {
     company_id: Uuid,
     purchases: Vec<LockedPurchase>,
     months: BTreeSet<NaiveDate>,
+    closed: BTreeSet<NaiveDate>,
 }
 
 impl Locked {
@@ -447,6 +452,48 @@ async fn load_purchases(
     Ok(found)
 }
 
+/// The months among these that the company closed (ADR 0045 D7.2).
+pub(super) async fn closed_among(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    months: &BTreeSet<NaiveDate>,
+) -> Result<BTreeSet<NaiveDate>, RepositoryError> {
+    let months: Vec<NaiveDate> = months.iter().copied().collect();
+    let closed: Vec<NaiveDate> = sqlx::query_scalar(
+        "SELECT month FROM finance.month_closes
+         WHERE company_id = $1 AND month = ANY($2) AND reopened_at IS NULL",
+    )
+    .bind(company_id)
+    .bind(&months)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(closed.into_iter().collect())
+}
+
+/// The shared keys of every month a move may leave or enter, before any purchase or payable is
+/// locked, so a month never closes between the check and the write.
+async fn share_months(
+    conn: &mut PgConnection,
+    company_id: Uuid,
+    purchase_ids: &[Uuid],
+    candidates: &BTreeSet<NaiveDate>,
+) -> Result<(), RepositoryError> {
+    let stored: Vec<NaiveDate> = sqlx::query_scalar(
+        "SELECT DISTINCT COALESCE(competence, date_trunc('month', purchased_on::timestamp)::date)
+         FROM finance.purchases WHERE company_id = $1 AND id = ANY($2)",
+    )
+    .bind(company_id)
+    .bind(purchase_ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let months: BTreeSet<NaiveDate> = candidates.iter().copied().chain(stored).collect();
+    let keys: Vec<(Uuid, NaiveDate)> = months
+        .into_iter()
+        .map(|month| (company_id, month))
+        .collect();
+    share_periods(conn, &keys).await
+}
+
 async fn lock(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -455,9 +502,18 @@ async fn lock(
     extra_title_ids: &[Uuid],
     for_update: bool,
 ) -> Result<Locked, RepositoryError> {
+    if for_update {
+        share_months(conn, company_id, purchase_ids, candidates).await?;
+    }
     let purchases = load_purchases(conn, company_id, purchase_ids, for_update).await?;
     let mut months = candidates.clone();
     months.extend(purchases.iter().map(|purchase| purchase.competence.month()));
+    if for_update {
+        let keys: Vec<(Uuid, NaiveDate)> =
+            months.iter().map(|month| (company_id, *month)).collect();
+        share_periods(conn, &keys).await?;
+    }
+    let closed = closed_among(conn, company_id, &months).await?;
     let mut taxes: Vec<Uuid> = purchases
         .iter()
         .flat_map(|purchase| purchase.taxes.iter().copied())
@@ -511,6 +567,7 @@ async fn lock(
         company_id,
         purchases,
         months,
+        closed,
     })
 }
 
@@ -579,25 +636,31 @@ async fn plan_locked(
     for purchase in &locked.purchases {
         let (fiscal, documents) = found.remove(&purchase.id).unwrap_or_default();
         let resolved = resolve(purchase.purchased_on, today, &fiscal, &documents);
+        let undone_held = purchase.canceled && !purchase.counted.is_empty();
+        let target = resolved
+            .resolution()
+            .map(|resolution| resolution.month)
+            .filter(|_| !undone_held);
         ignored.extend(resolved.ignored().iter().map(|note| (purchase.id, *note)));
-        if let Resolved::Known(resolution) = &resolved
-            && !locked.months.contains(&resolution.month)
-        {
+        if target.is_some_and(|month| !locked.months.contains(&month)) {
             stale.push(purchase.id);
             continue;
         }
-        if let Some(resolution) = resolved.resolution() {
+        if target.is_some() || undone_held {
             for (tax_id, _) in &purchase.counted {
                 keys.insert((*tax_id, purchase.competence.month()));
-                keys.insert((*tax_id, resolution.month));
+                keys.extend(target.map(|month| (*tax_id, month)));
             }
         }
+        let period_closed = locked.closed.contains(&purchase.competence.month())
+            || target.is_some_and(|month| locked.closed.contains(&month));
         inputs.push(PlanPurchase {
             id: purchase.id,
             producer_id: purchase.producer_id,
             purchased_on: purchase.purchased_on,
             canceled: purchase.canceled,
             reverted: purchase.reverted,
+            period_closed,
             stored: purchase.competence.clone(),
             resolved,
             counted: purchase.counted.clone(),
@@ -666,6 +729,37 @@ async fn month_rows(
     .map(MonthRow::into_month)
     .map(|month| ((month.tax_id(), month.month()), month))
     .collect())
+}
+
+/// What a trigger moved by itself, one notice per purchase, for who cares for the payables.
+fn move_notices(
+    company_id: Uuid,
+    moving: &[&PlanItem],
+    taxes: &HashMap<Uuid, TaxRow>,
+    audit: &CompetenceAudit,
+) -> Vec<WithholdingNotice> {
+    moving
+        .iter()
+        .filter_map(|item| {
+            let mut names: Vec<&str> = item
+                .amounts
+                .iter()
+                .filter_map(|(tax_id, _)| taxes.get(tax_id))
+                .map(|tax| tax.name.as_str())
+                .collect();
+            names.sort_unstable();
+            Some(WithholdingNotice::new(
+                company_id,
+                &names,
+                WithholdingChange::MonthMoved {
+                    purchase_id: item.purchase_id,
+                    previous: item.competence,
+                    month: item.resolved?,
+                },
+                audit.requested_by.or(audit.caller.user_id()),
+            ))
+        })
+        .collect()
 }
 
 /// Writes the plan: the purchases (each with its version bump), the month rows and payables,
@@ -740,14 +834,15 @@ async fn write(
     let mut created: HashMap<(Uuid, NaiveDate), MonthlyWithholding> = HashMap::new();
     let mut per_item: BTreeMap<Uuid, Vec<MonthlyWithholdingChange>> = BTreeMap::new();
     for item in &moving {
-        let Some(target) = item.resolved else {
-            continue;
-        };
         for (tax_id, amount) in &item.amounts {
+            if item.reverted.contains(tax_id) {
+                continue;
+            }
             let tax = taxes
                 .get(tax_id)
                 .ok_or_else(|| conflict("withholding_taxes"))?;
-            for (month, delta) in [(item.competence, -amount), (target, *amount)] {
+            let entering = item.resolved.map(|month| (month, *amount));
+            for (month, delta) in std::iter::once((item.competence, -amount)).chain(entering) {
                 let row = match created.get(&(*tax_id, month)) {
                     Some(row) => *row,
                     None => {
@@ -803,6 +898,33 @@ async fn write(
             return Err(conflict("purchases"));
         }
     }
+    let undone: Vec<Uuid> = moving
+        .iter()
+        .filter(|item| item.resolved.is_none())
+        .map(|item| item.purchase_id)
+        .collect();
+    if !undone.is_empty() {
+        let (reverted_purchases, reverted_taxes): (Vec<Uuid>, Vec<Uuid>) = moving
+            .iter()
+            .flat_map(|item| {
+                item.reverted
+                    .iter()
+                    .map(move |tax_id| (item.purchase_id, *tax_id))
+            })
+            .unzip();
+        sqlx::query(
+            "UPDATE finance.purchase_withholdings
+             SET status = CASE
+                 WHEN (purchase_id, tax_id) IN (SELECT * FROM unnest($2::uuid[], $3::uuid[]))
+                 THEN 'reverted' ELSE 'canceled' END
+             WHERE purchase_id = ANY($1) AND status = 'withheld'",
+        )
+        .bind(&undone)
+        .bind(&reverted_purchases)
+        .bind(&reverted_taxes)
+        .execute(&mut *conn)
+        .await?;
+    }
     let changes: Vec<MonthlyWithholdingChange> = per_item.values().flatten().cloned().collect();
     apply_months(conn, &changes, audit.forced).await?;
     let mut actions: Vec<ActionPerformed> = Vec::new();
@@ -826,6 +948,9 @@ async fn write(
     }
     if !actions.is_empty() {
         enqueue(conn, &actions, &[]).await?;
+    }
+    if audit.trigger != CompetenceTrigger::Recompute {
+        write_notices(conn, &move_notices(company_id, &moving, &taxes, audit)).await?;
     }
     Ok(true)
 }

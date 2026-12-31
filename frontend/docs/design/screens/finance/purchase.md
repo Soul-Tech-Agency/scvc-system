@@ -57,8 +57,8 @@ Desktop, a purchase priced by a contract a fixar (the example of AC-4):
 |                                                                              |
 | Como corrigir                                                                |
 |   Se esta compra foi registrada por engano, você pode estornar. O estoque    |
-|   volta ao que era e a conta a pagar é removida. Para mudar o preço ou a     |
-|   quantidade, estorne e registre a compra de novo.   [ Estornar compra ]     |
+|   volta ao que era e a conta a pagar fica como Estornada. Para mudar o       |
+|   preço ou a quantidade, estorne e registre de novo. [ Estornar compra ]     |
 |                                                                              |
 | Ver o histórico desta compra                                                 |
 +------------------------------------------------------------------------------+
@@ -80,11 +80,21 @@ A purchase with a tax withheld (the Funrural at 1,63%) adds the status block's n
 |   Valor da compra      R$ 24.200,00                                          |
 |   Impostos retidos     R$ 394,46                                             |
 |   A pagar ao produtor  R$ 23.805,54                                          |
+|   Mês do imposto       03/2026                                               |
 | +--------------------------------------------------------------------------+ |
 | | Imposto       Percentual        Valor        Situação                    | |
 | | Funrural      1,63%             R$ 394,46    [Retido]                    | |
 | +--------------------------------------------------------------------------+ |
-| O imposto vai para a conta do governo do mês. A companhia retém e paga.      |
+| (i) Mantida no mês já pago                                                   |
+|     O imposto desta compra continua em 03/2026, porque a guia desse mês já   |
+|     tinha pagamento. Pela nota, o mês seria 04/2026.                         |
+|     [ Simular a mudança ]                                                    |
+| Guias que mudam                                                              |
+| | Guia                 | Antes      | Depois     | Diferença  |              |
+| | Funrural de 03/2026  | R$ 720,46  | R$ 326,00  | -R$ 394,46 |              |
+| | Funrural de 04/2026  | R$ 326,00  | R$ 720,46  | R$ 394,46  |              |
+| [ Aplicar a mudança ]                                                        |
+| O imposto vai para a guia do mês. A companhia retém e paga.                  |
 | Ver os impostos retidos de 03/2026                                           |
 ```
 
@@ -103,7 +113,7 @@ Phone (360 px): the status block comes first and is the largest thing on the pag
 | Badge | the situation (6.9: Sem preço, Precificada, Cancelada, Desfeita) |
 | Description | "{produtor} · {data} às {hora}" (only the date without a time) |
 | Button "Definir preço" | `default`; owner or `purchase:update`; only while Sem preço; **below 768 px only** (`md:hidden`). From 768 px the one primary button is the status block's "Definir preço", next to the words that explain it, so a desktop page never has two (6.15) |
-| Menu "Mais ações" | "Ver o movimento" (owner or `movement:read`; when it exists); "Ver conta a pagar" (owner or `title:read`; when it exists); "Mudar os impostos retidos" (owner or `purchase:update` **and** `withholding_tax:read`; the purchase is Sem preço, or Precificada with a conta that has no baixa; goes to `/comercial/compras/{id}/impostos`); "Ver os impostos retidos do mês" (owner or `purchase:read`; when the purchase has a withholding; goes to `/financeiro/impostos-retidos?periodo=personalizado&de={primeiro dia}&ate={último dia}` of the purchase's month); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Estornar compra" (owner or `movement:create`, `text-destructive`; only when the purchase has a movement and is Precificada or Sem preço) |
+| Menu "Mais ações" | "Ver o movimento" (owner or `movement:read`; when it exists); "Ver conta a pagar" (owner or `title:read`; when it exists); "Mudar os impostos retidos" (owner or `purchase:update` **and** `withholding_tax:read`; the purchase is Sem preço, or Precificada with a conta that has no baixa; goes to `/comercial/compras/{id}/impostos`); "Ver os impostos retidos do mês" (owner or `purchase:read`; when the purchase has a withholding; goes to `/financeiro/impostos-retidos?periodo=personalizado&de={primeiro dia}&ate={último dia}` of the tax's month, `competence`, never the month of `purchased_on`); "Ver histórico" (owner or `change_record:read`); a `Separator`; "Estornar compra" (owner or `movement:create`, `text-destructive`; only when the purchase has a movement and is Precificada or Sem preço) |
 
 ## The status block
 
@@ -115,7 +125,7 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Precificada | "A compra está registrada: {valor} a pagar a {produtor}." and the link "Ver a conta a pagar" (with `title:read`). **With taxes withheld** the value is the net and the sentence goes on: "A compra está registrada: R$ 29.511,00 a pagar a Pedro (R$ 30.000,00 menos R$ 489,00 de impostos retidos)." | none |
 | Cancelada, with `rejection_code` | "O estoque recusou esta compra." + the cause (table below) | "Registrar compra" (`outline` link to `/comercial/compras/nova?produtor=…&produto=…&safra=…`, with `purchase:create`; a purchase that had no harvest sends `safra=sem`, which opens the form on "Sem safra") |
 | Cancelada, without a cause, the grain never moved | "Esta compra foi cancelada e não gera conta a pagar." | none |
-| Cancelada, the movement was undone | "O estoque desfez o movimento desta compra. A conta a pagar foi removida e o grão voltou ao saldo do produtor." | none |
+| Cancelada, the movement was undone | "O estoque desfez o movimento desta compra. A conta a pagar foi estornada e o grão voltou ao saldo do produtor." | none |
 | Desfeita | `warning`: "O estoque desfez o movimento desta compra, mas a conta a pagar já tinha baixa e foi mantida. Estorne as baixas da conta para fechá-la." and the link "Ver a conta a pagar" | none |
 
 **Waiting for the stock** (6.13): while the purchase is Sem preço or Precificada and has no movement, the block adds the line "Aguardando o estoque: o grão ainda não passou para a companhia. Costuma levar poucos segundos." and the page asks for it every 3 seconds, up to 40 times, paused while the tab is hidden. When the movement appears, a polite status says "O estoque registrou a compra." (no second toast); when the stock refuses, the badge becomes Cancelada and the block turns into the refusal, as an `Alert` with `role="alert"` only if the person was on the page when it happened. After 2 minutes: "O estoque ainda não respondeu. Isso pode levar alguns minutos." and the `outline` `sm` button "Atualizar".
@@ -133,6 +143,8 @@ One block, always first. Its title is the situation's word, with the hidden pref
 
 `rejection_code` is only on a canceled or reverted purchase and is `null` otherwise; a Cancelada purchase with no code is the row "Cancelada, without a cause" of the status table.
 
+**A note that arrived late** (`late_note`): under the block, an `Alert` says what the tax would change and offers "Reter o imposto", or only warns when the producer was already paid (`missing-notes.md`, section 3).
+
 ## Content below the block
 
 ### A compra
@@ -144,12 +156,14 @@ One block, always first. Its title is the situation's word, with the hidden pref
 | Safra | the name as a link to `/estoque/safras/{harvest_id}` (with `harvest:read`), "Sem safra" (`harvest_id` is `null`), or "Safra removida" (`harvest_id` is set and `harvest_name` is `null`) | `harvest_id`, `harvest_name` |
 | Quantidade | `Quantity` in sacas with the kilos beside it | `quantity` |
 | Data | `purchased_on`, with the hour of `purchased_at` when known | `purchased_on`, `purchased_at` |
+| Nota do produtor | "Tem nota", "A nota ainda vai chegar" ("A nota já chegou" once a note is linked to the purchase or is on its bill, as "Notas fiscais" below finds it: only the words change, not the stored answer), "Não tem nota", or "Não informado" (a purchase registered before the question existed: it is a neutral text, with no warning). Beside it, with `purchase:update` and `withholding_tax:read` and while the producer was not paid (Sem preço, or a conta with no baixa), the link "Informar se há nota" (no answer yet) or "Mudar a resposta", to `purchase-withholding-form.md` | `producer_note` (`with_note`, `note_to_come`, `without_note`, `null`) |
+| Motivo do imposto tirado | the text typed when a tax was taken off; absent without one | `withholding_reason` |
 | Contrato | the full name of `contract.md`, "How a contract is named" ("Contrato de compra 004/2026 · {produtor}"; "Contrato de compra · {produtor}" without a number) with the quantity and the price ("500,00 sc, a fixar"), as a link to `/comercial/contratos/{contract_id}` (with `contract:read`); absent without a contract (`contract_id` is `null`) | `contract_id`, `contract_number`, `contract_partner_name`, `contract_quantity`, `contract_pricing` (`fixed`, `to_be_fixed`), `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` |
 | Comissão do corretor | shown only when `commission` is not `null`. The API sends it **only to a caller with `commission:read`** and `null` to anyone else, exactly as for a purchase that has none (Q121, decided), so the screen has no permission check of its own and **the row is simply absent in both cases**: nothing says that a commission exists to a member who may not see it. When present: "{valor} · {situação}" ("R$ 50,00 · Ganha"; "Aguardando o preço" while the value is `null`), with the link "Ver as comissões deste contrato" (to `/financeiro/comissoes?contrato={contract_id}&periodo=todos`). The situations are those of `commissions.md` (Aguardando preço, Ganha, Cancelada, Revertida) | `commission` (`id`, `value`, `status`) |
 
 ### Valores
 
-A table of one row (a purchase has one item), `text-base`, right-aligned numbers:
+A table of one row (a purchase has one item), `text-base`, right-aligned numbers. A purchase with two prices (`over_contract`, below) has a row for each part:
 
 | Column | Content | API field |
 |---|---|---|
@@ -157,6 +171,8 @@ A table of one row (a purchase has one item), `text-base`, right-aligned numbers
 | Preço | `Money` with `per="sc"`; "—" while Sem preço | `items[0].price_per_sack` |
 | De onde vem o preço | by origin: "Lousa de {preço da lousa} (desde {data e hora}) mais adicional de {adicional}" (a `spot_price`: `spot_price.board_price`, `spot_price.board_price_effective_at`, `spot_price.premium`) · "Lousa de {…} mais adicional do contrato de {adicional}" (a contract a fixar: `items[0].board_price`, `items[0].board_price_effective_at`, `contract_premium`) · "Preço do contrato" (`contract_pricing` is `fixed`) · "—" (no price) | `spot_price`, `items[0]`, `contract_*` |
 | Valor | `Money` | `items[0].value` (and `value` of the purchase) |
+
+**Two prices** (`purchase-form.md`, "The sacks above a fixed-price contract"): the row "300,00 sc · R$ 110,00 / sc · Preço do contrato · R$ 33.000,00", the row "100,00 sc · R$ 120,00 / sc · Acima do contrato · R$ 12.000,00", and the total "Valor da compra · R$ 45.000,00" (`value`). The second row is `over_contract` (`quantity`, `price_per_sack`, `value`); the first is the rest of `quantity` and `value` at `over_contract.contract_price_per_sack`, and is absent when no sack is left for it. `items[0].price_per_sack` is then a rounded average and is not shown, except to who has no `contract:read`: `over_contract.quantity` and `value` come `null`, and the single row says "Preço médio". On a phone each part is a card, with the total under them.
 
 Under it, when the price came from the lousa: "A lousa muda ao longo do dia. Esta compra guarda a que usou: se uma lousa nova for lançada depois, o preço dela não muda." (AC-5).
 
@@ -169,6 +185,7 @@ Shown when the purchase has withholdings (`withholdings` is not empty). The **va
 | Valor da compra | `Money`: the gross value; "—" while Sem preço | `gross_value` |
 | Impostos retidos | `Money`: the sum of the amounts; "—" while Sem preço | `withheld_value` |
 | A pagar ao produtor | `Money`: the net value; "—" while Sem preço | `net_value` |
+| Mês do imposto | `mm/aaaa`: the month of the guide the tax is in (from the nota fiscal; it can differ from the purchase's date) | `competence` |
 
 And a table, one row per tax:
 
@@ -179,7 +196,31 @@ And a table, one row per tax:
 | Valor | `Money`; "—" while Sem preço (it is worked out when the price is defined) | right, `tabular-nums` | `withholdings[].amount` |
 | Situação | the badge of 6.9: **Retido**, **Cancelado**, or **Revertido** | left | `withholdings[].status` (`withheld`, `canceled`, `reverted`) |
 
-Under the table: "O imposto vai para a conta do governo do mês. A companhia retém e paga." and, with a link for a member who may read it, "Ver os impostos retidos de {mm/aaaa}". While **Sem preço**, a line says "O valor retido é calculado quando o preço for definido." When a withholding is **Revertido** (the purchase was undone after its month was paid), the line "A compra foi desfeita depois de o imposto do mês ser pago com ela. O valor continua na conta do governo daquele mês, para o contador compensar." explains it; a **Cancelado** one says "Saiu da conta do governo do mês." in its `title`.
+Under the table: "O imposto vai para a guia do mês. A companhia retém e paga." and, with a link for a member who may read it, "Ver os impostos retidos de {mm/aaaa}" (the month of `competence`). While **Sem preço**, a line says "O valor retido é calculado quando o preço for definido." When a withholding is **Revertido** (the purchase was undone after its month was paid), the line "A compra foi desfeita, ou deixou de reter o imposto, depois de a guia do mês ser paga, mesmo em parte. O valor continua nessa guia, para o contador compensar." explains it; a **Cancelado** one says "Saiu da guia do mês." in its `title`.
+
+**Why the tax stayed in a month** (#172, slice 1). When `competence_pending` is not `null`, an `Alert` (`info`, `role="status"`, icon `Info`) sits under the table: the mark is its `AlertTitle` and the sentence its text. The list "Impostos retidos" uses the same marks and sentences (`taxMonthNotice` in `lib/withholdings.ts`). `{mes}` is `competence`, `{nota}` is `competence_pending`:
+
+| `competence_pending_reason` | Mark | Sentence |
+|---|---|---|
+| `held_leaving_settled`, `emptying_settled_month` | Mantida no mês já pago | "O imposto desta compra continua em {mes}, porque a guia desse mês já tinha pagamento. Pela nota, o mês seria {nota}." |
+| `held_entering_settled` | Não mudou de mês | "O imposto desta compra continua em {mes}, porque a guia de {nota} já tinha pagamento. Pela nota, o mês seria {nota}." |
+| `held_installments` | Não mudou de mês | "O imposto desta compra continua em {mes}, porque as parcelas da guia desse mês não deixam tirar o valor. Acerte as parcelas e simule de novo." |
+| `held_period_closed`, one of the two months closed now | Mês fechado | "O imposto desta compra continua em {mes}, porque um dos dois meses, {mes} ou {nota}, está fechado. O dono precisa reabrir o mês e simular a mudança." |
+| `held_period_closed`, both open now (reopened) | Passa para {nota} | the sentence of `awaiting_recompute` |
+| `held_period_closed`, for who can't read the months (`account:read`) | Não mudou de mês | "O imposto desta compra continua em {mes}, porque um dos dois meses, {mes} ou {nota}, estava fechado. Com os dois abertos, o dono simula a mudança." (*proposed*) |
+| `awaiting_recompute` | Passa para {nota} | "Pela nota, o mês é {nota}. Falta o dono confirmar a mudança." |
+| any other | Passa para {nota} | "As notas fiscais indicam a competência {nota}, mas esta compra ainda não foi movida para lá." |
+
+When `competence_pending` equals `competence` the purchase was undone, checked before the reasons, and the mark is always "Compra desfeita": with the guide paid, "Esta compra foi desfeita, mas a guia de {mes} já foi paga, então o valor continua no mês. Confira com o contador."; with `held_installments`, "Esta compra foi desfeita, mas as parcelas da guia de {mes} não permitem tirar o valor. Acerte as parcelas e simule de novo." (*proposed*); any other, "Esta compra foi desfeita depois que o mês {mes} fechou, e o valor continua na guia do mês." and what is left: closed now, "O dono precisa reabrir o mês e simular a mudança."; reopened, "O mês já foi reaberto: falta o dono confirmar a mudança."; not known, "Com o mês aberto, o dono simula a mudança." (*proposed*).
+
+The server keeps the reason until the owner applies the change: reopening a month or undoing a payment does not erase it. So whether a month is closed is read now, from `GET /period-closes/months?year={aaaa}` (one read per year, only when a purchase on the screen has `held_period_closed`), and the payment is told in the past ("já tinha pagamento"): the simulation says what holds today.
+
+**Correcting the month** (#172, slice 2). While the mark shows, the owner has "Simular a mudança" (`outline`) under the sentence; anyone else reads "Só o dono pode corrigir o mês do imposto.", with no button. It is the simulation of "Funrural deste mês" (`period-close-month.md`) for this purchase alone: one call, nothing saved. Under the alert, `role="status"`:
+
+- "Guias que mudam" (Guia, Antes, Depois, Diferença) and "Guias que não serão alteradas" (Guia, Hoje, Pelo recálculo, Diferença, Motivo), with the texts of that page; a closed month says "Há um mês fechado nesta mudança. Reabra-o e simule de novo." (*proposed*). Below 768 px each guide is a list item with its values as pairs.
+- No guide changes: "Nenhuma guia muda. Não há o que corrigir nesta compra."; only the month written in the purchase: "Nenhuma guia muda de valor. Só o mês registrado na compra é acertado."
+- "Aplicar a mudança", only when there is something to apply, opens a `ConfirmDialog`: "Aplicar a mudança do mês?", with the text of that page. It sends exactly what was simulated. Success: toast "Mês do imposto corrigido.", the purchase is read again, the alert goes away, and the focus goes to the heading "Impostos retidos". A refusal (`recompute_plan_changed` when something was saved after the simulation) stays in the dialog, and nothing changes. After a refusal or a lost answer the purchase is read again behind the dialog: if the change had already been saved, the alert goes away, and closing the dialog takes the simulation away too.
+- The simulation failed: `ErrorAlert` with the API's message and "Tentar de novo".
 
 The button "Mudar os impostos retidos" (`outline` `sm`, owner or `purchase:update` and `withholding_tax:read`) sits in the section's header and goes to `purchase-withholding-form.md`. It is disabled with the reason "A conta a pagar desta compra já tem baixa. Estorne as baixas para mudar os impostos." when `title_has_settlements` is true, and absent on a Cancelada or Desfeita purchase. A purchase with **no** withholdings shows no section; the same button is in the menu "Mais ações" for the cases where a tax should be added.
 
@@ -187,20 +228,20 @@ The button "Mudar os impostos retidos" (`outline` `sm`, owner or `purchase:updat
 
 | Label | Content | API field |
 |---|---|---|
-| Conta a pagar | the description as a link to `/financeiro/contas-a-pagar/{title_id}`, "vence em {title_next_due_on}" (or "{title_installments_count} parcelas") and the situation badge (`title_status`, with the mark Vencida when `title_overdue`); "Ainda não há: ela nasce quando o preço for definido." while Sem preço; "Removida." when Cancelada | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without a conta) |
+| Conta a pagar | the description as a link to `/financeiro/contas-a-pagar/{title_id}`, "vence em {title_next_due_on}" (or "{title_installments_count} parcelas") and the situation badge (`title_status`, with the mark Vencida when `title_overdue`); "Ainda não há: ela nasce quando o preço for definido." while Sem preço; when Cancelada, the reversed conta with the badge "Estornada", or "Nada a pagar: a compra foi cancelada." when the API sends no `title_id` | `title_id`, `title_description`, `title_amount`, `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without a conta) |
 | Movimento | "Ver o movimento" (a link to `/estoque/movimentos/{stock_movement_id}`, with `movement:read`); "Aguardando o estoque" while it does not exist | `stock_movement_id` |
 
 ### Notas fiscais
 
-The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`), for `operation="purchase"`: the notes the company received about this purchase (the producer's note, for example) and the button "Anexar nota" (owner or `invoice:create`), which opens `screens/fiscal/invoice-attach-form.md` with the purchase already set as the link. The producer issues the note of what he sells and not every purchase has one, so an empty block says only "Nenhuma nota anexada a esta compra." It is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`.
+The block `OperationInvoices` (`components/shared`, specified in `screens/fiscal/issue-invoice-dialog.md`), for `operation="purchase"`: the notes the company received about this purchase (the producer's note, for example) and the button "Anexar nota" (owner or `invoice:create`), which opens `screens/fiscal/invoice-attach-form.md` with the purchase already set as the link. The producer issues the note of what he sells and not every purchase has one, so an empty block says only "Nenhuma nota anexada a esta compra." When the note is not linked to the purchase but is on its bill, the block says where: "A nota está na conta a pagar desta compra." and the link "Ver a conta a pagar" (`title:read`); "Anexar nota" stays. The page knows it from the purchase's `late_note` or, with `title:read`, from the bill's `indicators.missing_invoice: false`; a reversed bill is not asked, because it never counts as missing a note. Nothing is said while that is being read. The block is drawn for a member who is an owner or holds `invoice:read` or `invoice:create`.
 
 ### Como corrigir
 
 | Situation | Text | Action |
 |---|---|---|
-| Sem preço | "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne." | "Definir preço" (`outline`: the primary one is in the status block), "Estornar compra" (`outline`, `text-destructive`) |
-| Precificada | "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar é removida. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa." | "Estornar compra" |
-| Precificada, and the conta has a baixa | the text above and, in an `Alert` (warning): "A conta a pagar desta compra tem baixa. Estorne a baixa antes, para a conta sair junto: senão a compra fica como «Desfeita» e a conta é mantida." and the link "Ver a conta a pagar" | "Estornar compra" stays available |
+| Sem preço | "Defina o preço para gerar a conta a pagar. Se a compra foi registrada por engano, estorne." Each half is asked of who can: "Peça a quem pode definir o preço para gerar…" without `purchase:update`, "…peça a quem pode estornar." without `movement:create` | "Definir preço" (`outline`: the primary one is in the status block), "Estornar compra" (`outline`, `text-destructive`) |
+| Precificada | "Se esta compra foi registrada por engano, você pode estornar. O estoque volta ao que era e a conta a pagar fica como Estornada. Para mudar o preço ou a quantidade, estorne e registre a compra de novo. Para mudar só os impostos retidos, use «Mudar os impostos retidos» enquanto a conta a pagar não tem baixa." Who can't reverse and register again (`movement:create`, `purchase:create` and what the form reads) sees "…peça a quem pode estornar e registrar a compra de novo." | "Estornar compra" |
+| Precificada, and the conta has a baixa | the text above and, in an `Alert` (warning): "A conta a pagar desta compra tem baixa. Estorne a baixa antes: com baixa, a compra não é desfeita." and the link "Ver a conta a pagar" | "Estornar compra" stays available |
 | Cancelada | "Nada a corrigir: esta compra não vale. Registre outra, se for o caso." | "Registrar compra" (`outline` link, as in the status block) |
 | Desfeita | "Estorne as baixas da conta a pagar." | "Ver a conta a pagar" |
 
@@ -229,7 +270,7 @@ The fields are the price block of `purchase-form.md` ("Pela lousa do dia" or "Po
 
 | Action | What it does | Call |
 |---|---|---|
-| Definir preço (submit; pending "Salvando…") | on 200 the dialog closes, toast "Preço definido.", the page asks for the purchase again and shows the new block (and the conta) | `PATCH /purchases/{id}` with **one** of `spot_price: { board_price_id, premium }` (both optional: the lousa in effect at the end of the purchase's date, and no adicional) or `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar); both together is a 422 `invalid` on `contract`, neither changes nothing; never `purchased_at`: any other field is a 400 (`finance_purchase_update`) |
+| Definir preço (submit; pending "Salvando…") | on 200 the dialog closes, toast "Preço definido.", the page asks for the purchase again and shows the new block (and the conta) | `PATCH /purchases/{id}` with **one** of `spot_price: { board_price_id, premium }` (both optional: the lousa in effect at the end of the purchase's date, and no adicional) or `contract: { contract_id, board_price_id }` (`board_price_id` only for a contract a fixar); both together is a 422 `invalid` on `contract`, neither changes nothing; never `purchased_at`: any other field is a 400 (`finance_purchase_update`). Above a fixed-price contract, also `price_per_sack`, `over_contract_quantity` and `confirm_over_contract` (`purchase-form.md`) |
 | Cancelar, `X`, Esc | closes with no question | none |
 
 Errors: `purchase_not_pending` ("Esta compra já tem preço ou foi cancelada.") as an `Alert` destructive inside the dialog with the button "Atualizar"; `board_price_missing`, `board_price_not_in_effect`, `contract_mismatch`, `contract_harvest_mismatch`, and `contract_closed` under their fields, as in the form; 409 `conflict` (the purchase or the contract changed at the same time) as an `Alert` with "Atualizar"; the rest as in section 9.
@@ -245,6 +286,7 @@ Opens the `ReverseMovementDialog` (kind "purchase") of `screens/inventory/moveme
 | Open the page | loads the purchase with its item, the lousa entry, the contract, the conta, and the movement | `GET /purchases/{id}` (`finance_purchase_get`) |
 | Definir preço | the dialog above | `PATCH /purchases/{id}` |
 | Estornar compra | the dialog above | `POST /movements/{id}/reverse` |
+| Simular a mudança; Aplicar a mudança (owner) | the month of the tax, in "Impostos retidos" | `POST /purchase-withholdings/recompute-competence` with `purchase_ids: [id]`: `mode: "dry_run"`, then `mode: "apply"` with the simulation's `plan_digest` |
 | Atualizar (after the wait ran out) | asks the purchase again | `GET /purchases/{id}` |
 | Ver o movimento; Ver a conta a pagar; Ver histórico | navigate | none |
 | Anexar nota; ver as notas da compra | the block "Notas fiscais" | `GET /invoices?operation=purchase&operation_id={id}&direction=received`; the attach form (fiscal) |
@@ -255,11 +297,12 @@ As built (flat names; Q34 and Q37 answered):
 
 | Part | Fields |
 |---|---|
-| Purchase | `id`, `producer_id`, `producer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name` (both `null` for sem safra), `quantity`, `purchased_on`, `purchased_at` (`null` when unknown), `status`, `stock_movement_id` (`null` until the grain moved), `rejection_code` (when the stock refused), `value`, `created_at` |
+| Purchase | `id`, `producer_id`, `producer_name`, `product_id`, `product_name`, `harvest_id`, `harvest_name` (both `null` for sem safra), `quantity`, `purchased_on`, `purchased_at` (`null` when unknown), `status`, `stock_movement_id` (`null` until the grain moved), `rejection_code` (when the stock refused), `producer_note` (`null` when it was never asked), `value`, `created_at` |
 | Price | `spot_price: { board_price_id, board_price, board_price_effective_at, premium }` or `null`; `contract_id`, `contract_number` (`null` without a number), `contract_kind`, `contract_partner_name`, `contract_quantity`, `contract_pricing`, `contract_price_per_sack`, `contract_premium`, `contract_payment_modality` (all `null` without a contract) |
 | Item (one) | `items[0]`: `quantity`, `price_per_sack`, `board_price_id`, `board_price`, `board_price_effective_at`, `value` |
+| Above the contract | `over_contract: { contract_price_per_sack, price_per_sack, quantity, value }`, only with two prices (`quantity` and `value` are `null` without `contract:read`) |
 | Conta | `title_id`, `title_description`, `title_amount` (the **net** value when taxes were withheld), `title_status`, `title_overdue`, `title_next_due_on`, `title_installments_count`, `title_has_settlements` (all `null` without one) |
-| Taxes and values | `withholdings` (`tax_id`, `name`, `rate`, `amount`, `status`), `gross_value`, `withheld_value`, `net_value` (the last three `null` while Sem preço) |
+| Taxes and values | `withholdings` (`tax_id`, `name`, `rate`, `amount`, `status`), `gross_value`, `withheld_value`, `net_value` (the last three `null` while Sem preço), `competence`, `competence_pending`, `competence_pending_reason` (both `null` while no other month waits) |
 | Broker | `commission` (`id`, `value`, `status`), or `null` (no commission, or a caller without `commission:read`) |
 
 The product's category and unit are not in the response: a purchase is always of a grain, written in sacas and kilos.

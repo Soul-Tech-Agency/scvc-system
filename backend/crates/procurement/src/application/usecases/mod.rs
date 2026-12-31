@@ -771,6 +771,7 @@ mod tests {
                 &owner,
                 UpdateSettingsRequest {
                     approval_required: Some(true),
+                    approval_from: None,
                 },
             )
             .await

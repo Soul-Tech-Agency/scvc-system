@@ -568,12 +568,76 @@ async fn only_the_owner_changes_the_approval_setting(pool: PgPool) {
         )
         .await;
 
-    assert_eq!(default, json!({ "approval_required": false }));
+    assert_eq!(
+        default,
+        json!({ "approval_required": false, "approval_from": null })
+    );
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(unknown, StatusCode::BAD_REQUEST);
-    assert_eq!(changed, json!({ "approval_required": true }));
+    assert_eq!(
+        changed,
+        json!({ "approval_required": true, "approval_from": null })
+    );
     assert_eq!(read_status, StatusCode::OK);
     assert_eq!(read["data"]["approval_required"], true);
+}
+
+#[sqlx::test(migrations = false)]
+async fn only_purchases_from_the_amount_on_need_approval(pool: PgPool) {
+    let api = api(&pool).await;
+    api.require_approval().await;
+    let set = api
+        .ok(
+            Method::PATCH,
+            "/procurement/settings",
+            Some(json!({ "approval_from": 43_000 })),
+        )
+        .await;
+    let (invalid, refused) = api
+        .owner_call(
+            Method::PATCH,
+            "/procurement/settings",
+            Some(json!({ "approval_from": 0 })),
+        )
+        .await;
+    let (id, [a, b, _]) = api.quoted().await;
+    let buy = format!("/purchase-requests/{id}/buy");
+
+    let (at_status, at) = api
+        .owner_call(
+            Method::POST,
+            &buy,
+            Some(json!({ "quote_id": a, "reason": "Entrega", "bought_by": "Marcelino" })),
+        )
+        .await;
+    let below = api
+        .ok(
+            Method::POST,
+            &buy,
+            Some(json!({ "quote_id": b, "bought_by": "Marcelino" })),
+        )
+        .await;
+    let cleared = api
+        .ok(
+            Method::PATCH,
+            "/procurement/settings",
+            Some(json!({ "approval_from": null })),
+        )
+        .await;
+
+    assert_eq!(
+        set,
+        json!({ "approval_required": true, "approval_from": 43_000 })
+    );
+    assert_eq!(invalid, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&refused), ("invalid", Some("approval_from")));
+    assert_eq!(at_status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(error(&at), ("approval_required", None));
+    assert_eq!(below["status"], "bought");
+    assert_eq!(
+        cleared,
+        json!({ "approval_required": true, "approval_from": null })
+    );
 }
 
 #[sqlx::test(migrations = false)]
@@ -1285,6 +1349,17 @@ async fn the_expense_from_finance_shows_on_the_request(pool: PgPool) {
         Some(json!({ "quote_id": b, "bought_by": "Marcelino" })),
     )
     .await;
+    let count = async || {
+        api.as_actor(
+            api.member(Uuid::now_v7(), &["purchase_request:read", "title:create"]),
+            Method::GET,
+            "/purchase-requests?pending_expense=true&per_page=1",
+            None,
+        )
+        .await
+        .1
+    };
+    let waiting = count().await;
     let title = Uuid::now_v7();
     let recorded = EventEnvelope::new(
         &Caller::system(None),
@@ -1315,7 +1390,10 @@ async fn the_expense_from_finance_shows_on_the_request(pool: PgPool) {
     let pending = api
         .ok(Method::GET, "/purchase-requests?pending_expense=true", None)
         .await;
+    let left = count().await;
 
+    assert_eq!(waiting["meta"]["total"], 1);
+    assert_eq!(left["meta"]["total"], 0);
     assert_eq!(
         shown["expense"],
         json!({ "origin": "title", "origin_id": title, "amount": 40_000, "recorded": true,

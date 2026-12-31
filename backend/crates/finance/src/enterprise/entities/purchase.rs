@@ -5,10 +5,12 @@ use uuid::Uuid;
 use crate::enterprise::entities::withholding_tax::WithholdingTax;
 use crate::enterprise::value_objects::calendar::{date_of, today};
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
-use crate::enterprise::value_objects::competence::Competence;
-use crate::enterprise::value_objects::money::{cents, value_of};
+use crate::enterprise::value_objects::competence::{Competence, PendingReason};
+use crate::enterprise::value_objects::money::{cents, round_div, value_of};
+use crate::enterprise::value_objects::producer_note::ProducerNote;
 use crate::enterprise::value_objects::text::NAME;
 use crate::enterprise::value_objects::withholding_rate::{FULL_RATE, WithholdingRate};
+use crate::enterprise::value_objects::withholding_reason::WithholdingReason;
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
 
 /// How far ahead of the server's clock a caller's may be.
@@ -21,6 +23,7 @@ pub struct PurchaseWithholding {
     rate: WithholdingRate,
     amount: Option<i64>,
     status: WithholdingStatus,
+    guide_title_id: Option<Uuid>,
 }
 
 impl PurchaseWithholding {
@@ -31,6 +34,7 @@ impl PurchaseWithholding {
             rate: tax.rate(),
             amount: None,
             status: WithholdingStatus::Withheld,
+            guide_title_id: None,
         }
     }
 
@@ -53,7 +57,20 @@ impl PurchaseWithholding {
             rate,
             amount,
             status,
+            guide_title_id: None,
         })
+    }
+
+    pub fn on_guide(self, guide_title_id: Option<Uuid>) -> Self {
+        Self {
+            guide_title_id,
+            ..self
+        }
+    }
+
+    /// The month's payable (guia) it is on; `None` on the month's first one.
+    pub fn guide_title_id(&self) -> Option<Uuid> {
+        self.guide_title_id
     }
 
     pub fn tax_id(&self) -> Uuid {
@@ -134,6 +151,24 @@ impl SpotPrice {
     }
 }
 
+/// The lousa a typed price was compared with, when the spot price (lousa plus a premium of at
+/// least zero) cannot hold it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LousaReference {
+    pub board_price_id: Uuid,
+    pub board_price: i64,
+}
+
+/// The sacks above a fixed-price contract, at the price a person typed for them. The item has the
+/// whole purchase: its value is the two parts', and its price, their average.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverContract {
+    pub contract_price_per_sack: i64,
+    pub quantity: i64,
+    pub price_per_sack: i64,
+    pub value: i64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PurchaseItem {
     quantity: i64,
@@ -202,9 +237,13 @@ pub struct Purchase {
     purchased_at: Option<DateTime<Utc>>,
     harvest_id: Option<Uuid>,
     spot_price: Option<SpotPrice>,
+    lousa_reference: Option<LousaReference>,
     contract_id: Option<Uuid>,
+    over_contract: Option<OverContract>,
     item: PurchaseItem,
+    producer_note: Option<ProducerNote>,
     withholdings: Vec<PurchaseWithholding>,
+    withholding_reason: Option<String>,
     status: CommercialStatus,
     stock_movement_id: Option<Uuid>,
     rejection_code: Option<String>,
@@ -235,7 +274,9 @@ pub struct PurchaseRecord {
     pub spot_price: Option<SpotPrice>,
     pub contract_id: Option<Uuid>,
     pub item: PurchaseItem,
+    pub producer_note: Option<ProducerNote>,
     pub withholdings: Vec<PurchaseWithholding>,
+    pub withholding_reason: Option<String>,
     pub status: CommercialStatus,
     pub stock_movement_id: Option<Uuid>,
     pub rejection_code: Option<String>,
@@ -276,6 +317,16 @@ fn agreed_moment(
     Ok(moment)
 }
 
+fn check_typed_price(price_per_sack: i64) -> Result<(), DomainError> {
+    if price_per_sack <= 0 {
+        return Err(DomainError::Invalid {
+            field: "price_per_sack",
+            message: "O preço deve ser maior que zero.".to_string(),
+        });
+    }
+    Ok(())
+}
+
 impl Purchase {
     pub fn new(draft: PurchaseDraft) -> Result<Self, DomainError> {
         check_quantity(draft.quantity)?;
@@ -299,9 +350,13 @@ impl Purchase {
             purchased_at,
             harvest_id: draft.harvest_id,
             spot_price: None,
+            lousa_reference: None,
             contract_id: None,
+            over_contract: None,
             item: PurchaseItem::unpriced(draft.quantity),
+            producer_note: None,
             withholdings: Vec::new(),
+            withholding_reason: None,
             status: CommercialStatus::Pending,
             stock_movement_id: None,
             rejection_code: None,
@@ -329,9 +384,13 @@ impl Purchase {
             purchased_at: record.purchased_at,
             harvest_id: record.harvest_id,
             spot_price: record.spot_price,
+            lousa_reference: None,
             contract_id: record.contract_id,
+            over_contract: None,
             item: record.item,
+            producer_note: record.producer_note,
             withholdings: record.withholdings,
+            withholding_reason: record.withholding_reason,
             status: record.status,
             stock_movement_id: record.stock_movement_id,
             rejection_code: record.rejection_code,
@@ -424,15 +483,32 @@ impl Purchase {
         self.item.value
     }
 
+    /// Whether it has the producer's note; `None` in a purchase nobody answered it for.
+    pub fn producer_note(&self) -> Option<ProducerNote> {
+        self.producer_note
+    }
+
     pub fn withholdings(&self) -> &[PurchaseWithholding] {
         &self.withholdings
     }
 
+    /// Why a tax left this purchase, while it has the producer's note.
+    pub fn withholding_reason(&self) -> Option<&str> {
+        self.withholding_reason.as_deref()
+    }
+
+    pub fn explain_withholdings(&mut self, reason: &WithholdingReason) {
+        self.withholding_reason = Some(reason.as_str().to_string());
+    }
+
+    /// A tax taken off a live purchase and kept as `Reverted` is no longer taken from the producer.
     pub fn withheld_value(&self) -> Option<i64> {
         self.value()?;
+        let canceled = self.status == CommercialStatus::Canceled;
         Some(
             self.withholdings
                 .iter()
+                .filter(|withholding| canceled || withholding.status != WithholdingStatus::Reverted)
                 .filter_map(PurchaseWithholding::amount)
                 .sum(),
         )
@@ -452,8 +528,27 @@ impl Purchase {
         self.check_pending()
     }
 
+    /// Without the producer's note nothing is withheld, so the taxes it had leave it and the
+    /// answer is their reason.
+    pub fn answer_note(&mut self, note: ProducerNote) -> Result<(), DomainError> {
+        self.check_open()?;
+        if note == ProducerNote::WithoutNote {
+            self.withholdings
+                .retain(|withholding| withholding.status == WithholdingStatus::Reverted);
+            self.withholding_reason = None;
+        }
+        self.producer_note = Some(note);
+        Ok(())
+    }
+
+    /// A tax that comes in clears the reason one had left for.
     pub fn withhold(&mut self, taxes: &[WithholdingTax]) -> Result<(), DomainError> {
         self.check_open()?;
+        if self.producer_note == Some(ProducerNote::WithoutNote) && !taxes.is_empty() {
+            return Err(invalid_taxes(
+                "Compra sem nota do produtor não tem imposto retido.",
+            ));
+        }
         let mut ids: Vec<Uuid> = taxes.iter().map(WithholdingTax::id).collect();
         ids.sort();
         ids.dedup();
@@ -461,20 +556,25 @@ impl Purchase {
             return Err(invalid_taxes("Um imposto foi informado mais de uma vez."));
         }
         let mut withholdings = Vec::with_capacity(taxes.len());
+        let mut gained = false;
         for tax in taxes {
             let kept = self
                 .withholdings
                 .iter()
                 .find(|withholding| withholding.tax_id == tax.id() && withholding.counts());
             match kept {
-                Some(kept) => withholdings.push(PurchaseWithholding {
-                    amount: None,
-                    status: WithholdingStatus::Withheld,
-                    ..kept.clone()
-                }),
+                Some(kept) => {
+                    gained |= kept.status == WithholdingStatus::Reverted;
+                    withholdings.push(PurchaseWithholding {
+                        amount: None,
+                        status: WithholdingStatus::Withheld,
+                        ..kept.clone()
+                    });
+                }
                 None => {
                     tax.check_withholdable()?;
                     withholdings.push(PurchaseWithholding::of(tax));
+                    gained = true;
                 }
             }
         }
@@ -487,9 +587,32 @@ impl Purchase {
                 "Os impostos retidos somam 100% ou mais do valor da compra.",
             ));
         }
+        withholdings.extend(
+            self.withholdings
+                .iter()
+                .filter(|withholding| {
+                    withholding.status == WithholdingStatus::Reverted
+                        && !ids.contains(&withholding.tax_id)
+                })
+                .cloned(),
+        );
         withholdings.sort_by(|a, b| (&a.name, a.tax_id).cmp(&(&b.name, b.tax_id)));
         self.withholdings = withholdings;
+        if gained {
+            self.withholding_reason = None;
+        }
         self.compute_withholdings()
+    }
+
+    /// The tax left the purchase, but its month's guide has something paid: the amount stays on that
+    /// guide, in sight, as `Reverted`.
+    pub fn keep_reverted(&mut self, withholding: &PurchaseWithholding) {
+        self.withholdings.push(PurchaseWithholding {
+            status: WithholdingStatus::Reverted,
+            ..withholding.clone()
+        });
+        self.withholdings
+            .sort_by(|a, b| (&a.name, a.tax_id).cmp(&(&b.name, b.tax_id)));
     }
 
     fn compute_withholdings(&mut self) -> Result<(), DomainError> {
@@ -509,6 +632,13 @@ impl Purchase {
             ));
         }
         Ok(())
+    }
+
+    /// Its month is closed: the withholdings stay in it until the owner's recompute.
+    pub fn hold_withholdings(&mut self) {
+        self.competence = self
+            .competence
+            .held(self.competence.month(), PendingReason::HeldPeriodClosed);
     }
 
     pub fn cancel_withholdings(&mut self, reverted: &[Uuid]) {
@@ -547,6 +677,8 @@ impl Purchase {
             board_price_id,
             value: Some(value_of(self.quantity, price_per_sack)?),
         };
+        self.lousa_reference = None;
+        self.over_contract = None;
         self.status = CommercialStatus::Priced;
         self.compute_withholdings()
     }
@@ -568,6 +700,90 @@ impl Purchase {
         self.contract_id = Some(contract_id);
         self.spot_price = None;
         Ok(())
+    }
+
+    /// A spot purchase at the price a person typed, above, below or without a lousa.
+    pub fn price_typed(
+        &mut self,
+        price_per_sack: i64,
+        lousa: Option<LousaReference>,
+    ) -> Result<(), DomainError> {
+        check_typed_price(price_per_sack)?;
+        if let Some(lousa) = lousa
+            && price_per_sack >= lousa.board_price
+        {
+            return self.price_at_spot(SpotPrice::new(
+                lousa.board_price_id,
+                lousa.board_price,
+                price_per_sack - lousa.board_price,
+            )?);
+        }
+        self.price(price_per_sack, lousa.map(|lousa| lousa.board_price_id))?;
+        self.spot_price = None;
+        self.contract_id = None;
+        self.lousa_reference = lousa;
+        Ok(())
+    }
+
+    /// The price a person typed for a purchase contract to be fixed.
+    pub fn price_typed_by_contract(
+        &mut self,
+        contract_id: Uuid,
+        price_per_sack: i64,
+        lousa: Option<LousaReference>,
+    ) -> Result<(), DomainError> {
+        check_typed_price(price_per_sack)?;
+        self.price_by_contract(
+            contract_id,
+            price_per_sack,
+            lousa.map(|lousa| lousa.board_price_id),
+        )?;
+        self.lousa_reference = lousa;
+        Ok(())
+    }
+
+    /// The `excess` above a fixed-price contract takes the price a person typed; what fits keeps
+    /// the contract's. A contract already passed leaves nothing inside it.
+    pub fn price_over_contract(
+        &mut self,
+        contract_price_per_sack: i64,
+        excess: i64,
+        price_per_sack: i64,
+    ) -> Result<(), DomainError> {
+        check_typed_price(price_per_sack)?;
+        let quantity = excess.min(self.quantity);
+        let inside = self.quantity - quantity;
+        let value = value_of(quantity, price_per_sack)?;
+        let total = i128::from(value_of(inside, contract_price_per_sack)?) + i128::from(value);
+        let weighted = i128::from(inside) * i128::from(contract_price_per_sack)
+            + i128::from(quantity) * i128::from(price_per_sack);
+        self.item.price_per_sack = Some(cents(round_div(weighted, i128::from(self.quantity)))?);
+        self.item.value = Some(cents(total)?);
+        self.over_contract = Some(OverContract {
+            contract_price_per_sack,
+            quantity,
+            price_per_sack,
+            value,
+        });
+        self.compute_withholdings()
+    }
+
+    pub fn over_contract(&self) -> Option<OverContract> {
+        self.over_contract
+    }
+
+    pub fn with_over_contract(mut self, over_contract: Option<OverContract>) -> Self {
+        self.over_contract = over_contract;
+        self
+    }
+
+    pub fn lousa_reference(&self) -> Option<LousaReference> {
+        self.lousa_reference
+    }
+
+    pub fn with_lousa_reference(mut self, reference: Option<LousaReference>) -> Self {
+        self.lousa_reference = reference;
+        self
     }
 
     /// Without what `inventory` and the fiscal notes brought after the register.
@@ -601,10 +817,85 @@ impl Purchase {
 }
 
 #[cfg(test)]
+impl Purchase {
+    pub fn put_on_guide(&mut self, guide_title_id: Uuid) {
+        for withholding in &mut self.withholdings {
+            withholding.guide_title_id = Some(guide_title_id);
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use chrono::Days;
 
     use super::*;
+
+    #[test]
+    fn a_typed_price_keeps_the_lousa_above_below_or_without_one() {
+        let lousa = LousaReference {
+            board_price_id: Uuid::now_v7(),
+            board_price: 12_000,
+        };
+        let typed = |price: i64, lousa: Option<LousaReference>| {
+            let mut purchase = purchase(6_000_000);
+            purchase.price_typed(price, lousa).map(|()| purchase)
+        };
+
+        let above = typed(12_200, Some(lousa)).unwrap();
+        assert_eq!(above.spot_price().unwrap().premium(), 200);
+        assert_eq!(above.lousa_reference(), None);
+
+        let below = typed(11_000, Some(lousa)).unwrap();
+        assert_eq!(below.spot_price(), None);
+        assert_eq!(below.lousa_reference(), Some(lousa));
+        assert_eq!(below.value(), Some(1_100_000));
+
+        let without = typed(11_500, None).unwrap();
+        assert_eq!(without.lousa_reference(), None);
+        assert_eq!(without.item().board_price_id(), None);
+        assert!(typed(0, None).is_err());
+    }
+
+    #[test]
+    fn only_the_sacks_above_the_contract_take_the_typed_price() {
+        let by_contract = |sacks: i64, excess: i64, price: i64| {
+            let mut purchase = purchase(sacks * 60_000);
+            purchase.withhold(&[tax("Funrural", 163)]).unwrap();
+            purchase
+                .price_by_contract(Uuid::now_v7(), 11_000, None)
+                .unwrap();
+            purchase
+                .price_over_contract(11_000, excess * 60_000, price)
+                .map(|()| purchase)
+        };
+
+        let split = by_contract(400, 100, 12_000).unwrap();
+        let over = split.over_contract().unwrap();
+        assert_eq!((over.quantity, over.value), (6_000_000, 1_200_000));
+        assert_eq!(split.value(), Some(3_300_000 + 1_200_000));
+        assert_eq!(split.item().quantity(), 24_000_000);
+        assert_eq!(split.item().price_per_sack(), Some(11_250));
+        assert_eq!(split.withheld_value(), Some(73_350));
+
+        let all_above = by_contract(100, 250, 12_000).unwrap();
+        assert_eq!(all_above.over_contract().unwrap().quantity, 6_000_000);
+        assert_eq!(all_above.item().price_per_sack(), Some(12_000));
+        assert_eq!(all_above.value(), Some(1_200_000));
+
+        assert!(by_contract(400, 100, 0).is_err());
+    }
+
+    #[test]
+    fn a_grain_of_dust_above_the_contract_still_has_a_price() {
+        let mut dust = purchase(2);
+        dust.price_by_contract(Uuid::now_v7(), 11_000, None)
+            .unwrap();
+        dust.price_over_contract(11_000, 1, 12_000).unwrap();
+
+        assert_eq!(dust.value(), Some(0));
+        assert_eq!(dust.item().price_per_sack(), Some(11_500));
+    }
 
     fn purchase(quantity: i64) -> Purchase {
         Purchase::new(PurchaseDraft {
@@ -1074,12 +1365,52 @@ mod tests {
     }
 
     #[test]
+    fn without_the_producers_note_the_taxes_leave_and_none_enters() {
+        let funrural = tax("Funrural", 163);
+        let mut purchase = priced_at_60(100);
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        assert_eq!(purchase.net_value(), Some(590_220));
+
+        purchase.answer_note(ProducerNote::WithoutNote).unwrap();
+
+        assert!(purchase.withholdings().is_empty());
+        assert_eq!(purchase.net_value(), Some(600_000));
+        assert!(matches!(
+            purchase.withhold(std::slice::from_ref(&funrural)),
+            Err(DomainError::Invalid {
+                field: "withholding_tax_ids",
+                ..
+            })
+        ));
+        purchase.withhold(&[]).unwrap();
+        purchase.answer_note(ProducerNote::WithNote).unwrap();
+        purchase.withhold(&[funrural]).unwrap();
+        assert_eq!(purchase.net_value(), Some(590_220));
+    }
+
+    #[test]
+    fn an_undone_purchase_takes_no_answer_about_the_note() {
+        let mut purchase = priced_at_60(1);
+        purchase.undo(false, None);
+
+        assert!(matches!(
+            purchase.answer_note(ProducerNote::WithNote),
+            Err(DomainError::Rule {
+                code: "purchase_not_pending",
+                ..
+            })
+        ));
+        assert_eq!(purchase.producer_note(), None);
+    }
+
+    #[test]
     fn canceling_marks_each_withholding_canceled_or_reverted() {
         let funrural = tax("Funrural", 163);
         let senar = tax("Senar", 20);
         let mut purchase = priced_at_60(500);
         purchase.withhold(&[funrural.clone(), senar]).unwrap();
 
+        purchase.undo(false, None);
         purchase.cancel_withholdings(&[funrural.id()]);
 
         let statuses: Vec<WithholdingStatus> = purchase
@@ -1092,6 +1423,45 @@ mod tests {
             [WithholdingStatus::Reverted, WithholdingStatus::Canceled]
         );
         assert_eq!(purchase.withheld_value(), Some(54_900));
+    }
+
+    #[test]
+    fn a_tax_kept_as_reverted_stays_through_the_changes_and_never_counts_in_the_net() {
+        let funrural = tax("Funrural", 163);
+        let senar = tax("Senar", 20);
+        let mut purchase = priced_at_60(500);
+        purchase.withhold(std::slice::from_ref(&funrural)).unwrap();
+        let taken_off = purchase.withholdings()[0].clone();
+        purchase.withhold(&[]).unwrap();
+
+        purchase.keep_reverted(&taken_off);
+        purchase.withhold(&[senar]).unwrap();
+
+        let rows: Vec<_> = purchase
+            .withholdings()
+            .iter()
+            .map(|withholding| (withholding.name(), withholding.status()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("Funrural", WithholdingStatus::Reverted),
+                ("Senar", WithholdingStatus::Withheld)
+            ]
+        );
+        assert_eq!(purchase.withheld_value(), Some(6_000));
+
+        purchase.answer_note(ProducerNote::WithoutNote).unwrap();
+        assert_eq!(purchase.withholdings().len(), 1);
+        assert_eq!(purchase.net_value(), Some(3_000_000));
+
+        purchase.answer_note(ProducerNote::WithNote).unwrap();
+        purchase.withhold(&[funrural]).unwrap();
+        assert_eq!(
+            purchase.withholdings()[0].status(),
+            WithholdingStatus::Withheld
+        );
+        assert_eq!(purchase.withheld_value(), Some(48_900));
     }
 
     #[test]
@@ -1121,9 +1491,7 @@ mod tests {
 
     #[test]
     fn canceling_the_withholdings_clears_a_pending_competence() {
-        use crate::enterprise::value_objects::competence::{
-            CompetenceSource, PendingReason, Resolution,
-        };
+        use crate::enterprise::value_objects::competence::{CompetenceSource, Resolution};
 
         let mut purchase = priced_at_60(10);
         purchase.withhold(&[tax("Funrural", 163)]).unwrap();
@@ -1135,7 +1503,7 @@ mod tests {
         };
         let held = purchase
             .competence()
-            .held(&resolution, PendingReason::HeldLeavingSettled);
+            .held(resolution.month, PendingReason::HeldLeavingSettled);
         purchase.set_competence(held);
 
         purchase.cancel_withholdings(&[]);

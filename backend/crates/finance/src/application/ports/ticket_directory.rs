@@ -24,6 +24,8 @@ pub struct RefusedExit {
     pub quantity_grams: i64,
     pub customer_id: Option<Uuid>,
     pub second_weighing_at: DateTime<Utc>,
+    /// It may redo a ticket deleted at the scale and not reviewed yet: a closing leaves it out.
+    pub old_one_in_review: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +81,17 @@ pub trait TicketDirectory: Send + Sync {
         from: DateTime<Utc>,
         to: DateTime<Utc>,
     ) -> Result<Vec<RefusedExit>, UseCaseError>;
+
+    /// How many tickets typed by hand wait for approval: the ones that chose the harvest, and the
+    /// ones without a harvest, of these products, weighed in the period.
+    async fn manual_tickets_awaiting_approval(
+        &self,
+        company_id: Uuid,
+        product_ids: &[Uuid],
+        harvest_id: Uuid,
+        from: DateTime<Utc>,
+        to: DateTime<Utc>,
+    ) -> Result<i64, UseCaseError>;
 
     async fn service_tickets(
         &self,

@@ -8,7 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, PaymentCardData, present};
+use super::common::{FinanceState, PaymentCardData};
 use crate::application::repositories::traits::credit_card_repository::SettlementBill;
 use crate::application::usecases::Labels;
 use crate::application::usecases::settlement::get::{GetSettlementRequest, GetSettlementUseCase};
@@ -28,6 +28,27 @@ use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
 
 #[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveSettlementBody {
+    /// Why, with line breaks if any. Kept with the reversal and in the audit
+    #[schema(example = "Lançada em duplicidade.")]
+    reason: String,
+    /// `true`: reverses despite `refund_proof_amount_differs`
+    #[serde(default)]
+    confirm_refund_amount: bool,
+    /// `true`: typed by mistake, no money moved: no proof is asked, `reason` takes 10 characters
+    #[serde(default)]
+    no_money_moved: bool,
+    /// `true`: a sale's money stays in the account as the customer's credit
+    #[serde(default)]
+    keep_as_credit: bool,
+    /// `true`: another payment comes next; `false`: none. Required once the operation was undone
+    to_correct: Option<bool>,
+    /// One of the title's `payment_loads`
+    load_sale_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct RegisterSettlementBody {
     title_id: Uuid,
     #[schema(example = 0)]
@@ -35,9 +56,9 @@ pub struct RegisterSettlementBody {
     #[schema(example = 1)]
     installment_number: i16,
     account_id: Uuid,
-    /// Paid with this card (ADR 0053): `account_id` must be the bank account a debit card debits now, or a credit card's own account
+    /// Paid with this card; `account_id`: the bank account a debit card debits now, or the credit card's own
     card_id: Option<Uuid>,
-    /// On a credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit
+    /// Credit card only: in how many bills a payment falls, one when absent. What a receivable brings enters one bill whole, as a credit
     #[schema(minimum = 1, maximum = 99, example = 3)]
     installments: Option<i16>,
     #[schema(example = 1_098_000)]
@@ -51,27 +72,20 @@ pub struct RegisterSettlementBody {
     /// `settled_on` is the payment date: the day the money entered or left the account (PIX, bank transfer, boleto), as on the bank statement. It is never the invoice (NF-e) issue date nor the installment's due date. When the member has not given the payment date, ask for it; do not take it from a note. Tell the member, before the preview: "A data da baixa é a data do pagamento: o dia em que o dinheiro entrou ou saiu da conta (PIX, transferência, boleto), como no extrato do banco. Não é a data de emissão da nota nem o vencimento da parcela."
     #[schema(example = "2026-04-10")]
     settled_on: NaiveDate,
+    /// Why there is interest or a discount; only with one of them
+    adjustment_reason: Option<String>,
+    /// On a broker's payable only: the commissions this payment settles. `amount` is their sum
+    #[serde(default)]
+    commissions: Vec<CommissionPaymentBody>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct UpdateSettlementBody {
-    #[schema(example = 4)]
-    version: Option<i64>,
-    account_id: Option<Uuid>,
-    /// Absent keeps the card, `null` clears it; a new `account_id` without it clears it too
-    #[serde(default, deserialize_with = "present")]
-    #[schema(value_type = Option<Uuid>)]
-    card_id: Option<Option<Uuid>>,
-    #[schema(example = 5_000_000)]
-    amount: Option<i64>,
-    #[schema(example = 0)]
-    interest: Option<i64>,
-    #[schema(example = 0)]
-    discount: Option<i64>,
-    /// `settled_on` is the payment date: the day the money entered or left the account (PIX, bank transfer, boleto), as on the bank statement. It is never the invoice (NF-e) issue date nor the installment's due date. When the member has not given the payment date, ask for it; do not take it from a note. Tell the member, before the preview: "A data da baixa é a data do pagamento: o dia em que o dinheiro entrou ou saiu da conta (PIX, transferência, boleto), como no extrato do banco. Não é a data de emissão da nota nem o vencimento da parcela."
-    #[schema(example = "2026-10-03")]
-    settled_on: Option<NaiveDate>,
+pub struct CommissionPaymentBody {
+    commission_id: Uuid,
+    /// Cents, above zero and at most what is still open of the commission
+    #[schema(example = 5_000)]
+    amount: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -79,6 +93,15 @@ pub struct SettlementOffsetData {
     id: Uuid,
     contract_id: Uuid,
     sale_id: Uuid,
+}
+
+/// SOC-22: a balance between two companies paid in both at once; it is undone only in both
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SettlementBothSidesData {
+    /// The id to undo it by, in `/intercompany-settlements/both-sides/{id}/reverse`
+    id: Uuid,
+    #[schema(example = "Fazenda Exemplo")]
+    company_name: String,
 }
 
 /// ADR 0025 AC-11: a settlement paid with another company's account; the screen labels it "Paga
@@ -146,7 +169,7 @@ pub struct SettlementData {
     #[schema(required = true)]
     offset_id: Option<Uuid>,
     /// Kind `offset`: its offset's purpose (`barter`, `encontro`, `not_charged`, `creditor_forgave`,
-    /// `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`), `null` otherwise
+    /// `intercompany_not_charged`, `paid_by_other`, `intercompany_refund`, `credit_use`, `contract_advance`), `null` otherwise
     #[schema(required = true, example = "not_charged")]
     offset_purpose: Option<String>,
     /// Purpose `paid_by_other` only (ADR 0053): whose card paid it, also when the label was
@@ -158,6 +181,9 @@ pub struct SettlementData {
     /// Kind `intercompany` only (ADR 0025): `account_id` is `null`, the money left another company's account
     #[schema(required = true)]
     intercompany: Option<SettlementIntercompanyData>,
+    /// Only on a live payment made in two companies at once: `DELETE /settlements/{id}` refuses it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    both_sides: Option<SettlementBothSidesData>,
     amount: i64,
     interest: i64,
     discount: i64,
@@ -166,6 +192,10 @@ pub struct SettlementData {
     created_at: DateTime<Utc>,
     #[schema(required = true)]
     deleted_at: Option<DateTime<Utc>>,
+    /// Why the payment carries interest or a discount, when it was typed
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    adjustment_reason: Option<String>,
 }
 
 impl SettlementData {
@@ -233,6 +263,12 @@ impl SettlementData {
                     account_name: view.account_name.clone(),
                     company_name: view.other_company_name.clone(),
                 }),
+            both_sides: labels
+                .both_sides(settlement.id())
+                .map(|label| SettlementBothSidesData {
+                    id: label.pair_id,
+                    company_name: label.other_company_name.clone(),
+                }),
             amount: settlement.amount(),
             interest: settlement.interest(),
             discount: settlement.discount(),
@@ -240,6 +276,7 @@ impl SettlementData {
             settled_on: settlement.settled_on(),
             created_at: settlement.created_at(),
             deleted_at: settlement.deleted_at(),
+            adjustment_reason: settlement.adjustment_reason().map(str::to_string),
         }
     }
 }
@@ -298,6 +335,13 @@ pub async fn register(
 ) -> Result<(StatusCode, Json<SettlementBody>), UseCaseError> {
     let response =
         RegisterSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
+            .with_adjustment_reason(body.adjustment_reason)
+            .with_commissions(
+                body.commissions
+                    .iter()
+                    .map(|mark| (mark.commission_id, mark.amount))
+                    .collect(),
+            )
             .handle(
                 &actor,
                 RegisterSettlementRequest {
@@ -408,14 +452,15 @@ pub async fn get(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The settlement's id")),
+    request_body = RemoveSettlementBody,
     responses(
-        (status = 200, description = "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed; on an offset (`kind: offset`), every settlement of that offset, on the sale's receivable and on the inputs' payables, is reversed with it", body = SettlementBody),
-        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "The settlement, removed (estorno da baixa): its installment owes the amount again and its transaction is removed, except with `keep_as_credit`; an offset (`kind: offset`) is reversed whole", body = SettlementBody),
+        (status = 400, description = "Malformed id or body (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `settlement:delete` (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Missing `settlement:delete`, `keep_as_credit` without `transaction:read` or without a person on screen, or `no_money_moved` from an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such settlement in the company, or it was removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The title changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "Paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
+        (status = 409, description = "The title changed at the same time (`conflict`) or, for the proof of a refund, an amount other than the payment's and `confirm_refund_amount` was not sent (`refund_proof_amount_differs`)", body = ErrorBody),
+        (status = 422, description = "`invalid` on `reason`: no reason, or only spaces; with `no_money_moved`, fewer than 10 characters; `invalid` on `no_money_moved`: with `keep_as_credit`, or on an offset; paid with another company's account (`settlement_intercompany`): reverse it with `DELETE /intercompany-payments/{id}`; paid with a credit card, on a bill that has a payment (`card_bill_has_payment`); paid with a customer's credit (`settlement_of_customer_credit`): undo the use in the credit; settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); in a closed month (`period_closed`); `refund_proof_required`: no proof that the money came back (`POST /documents`, `refund=true`) nor `no_money_moved`, or `refund_proof_is_payment_proof`; `keep_as_credit`: `customer_credit_not_allowed` or `customer_credit_unavailable`; on the bill of an undone operation, `to_correct` absent (`invalid`) or `true` (`correction_of_undone_operation`, also on a broker's bill that falls with the payment); `load_sale_id` absent with `payment_loads` on the title, or not one of its loads (`invalid`); `invalid` on `account_id` (the account was removed: restore it before undoing)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -423,10 +468,28 @@ pub async fn remove(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<RemoveSettlementBody>>,
 ) -> Result<Json<SettlementBody>, UseCaseError> {
+    let (reason, confirmed, no_money, keep, to_correct, load) = body
+        .map(|ApiJson(body)| {
+            (
+                body.reason,
+                body.confirm_refund_amount,
+                body.no_money_moved,
+                body.keep_as_credit,
+                body.to_correct,
+                body.load_sale_id,
+            )
+        })
+        .unwrap_or_default();
     let response =
         RemoveSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
-            .handle(&actor, RemoveSettlementRequest { id })
+            .confirming_refund_amount(confirmed)
+            .stating_no_money_moved(no_money)
+            .keeping_as_credit(keep)
+            .stating_correction(to_correct)
+            .of_load(load)
+            .handle(&actor, RemoveSettlementRequest { id, reason })
             .await?;
     Ok(Json(SettlementBody {
         data: SettlementData::new(&response.data, &response.labels),
@@ -438,18 +501,16 @@ pub async fn remove(
     path = "/settlements/{id}",
     operation_id = "finance_settlement_update",
     tag = "finance",
-    description = "Corrects a settlement (baixa) in place; its transaction follows in the same commit. Partial body: only the fields that change. The installment and the title never change (moving a payment is a reversal and a new settlement), and a barter offset is never corrected. `version` is the title's version, as in `POST /settlements`. A body that changes nothing writes nothing. Owner or `settlement:update`. The settlement date is the payment date (see `settled_on`).",
+    description = "Always refused: a settlement (baixa) is never corrected. Reverse it with a reason (`DELETE /settlements/{id}`) and register another (`POST /settlements`). The route stays for screens of earlier versions, and ignores the body.",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The settlement's id")),
-    request_body = UpdateSettlementBody,
     responses(
-        (status = 200, description = "The corrected settlement (same id); read the title again for the statuses", body = SettlementBody),
-        (status = 400, description = "Malformed id or body, an unknown field such as `title_id` or `installment_number` (`bad_request`), or no active company (`company_required`)", body = ErrorBody),
+        (status = 200, description = "Never: only what earlier versions answered", body = SettlementBody),
+        (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:update` (`forbidden`)", body = ErrorBody),
-        (status = 404, description = "No such settlement in the company, or it was reversed; or the account or the card doesn't exist in the company, or was removed; or the card isn't a debit card (`not_found`)", body = ErrorBody),
-        (status = 409, description = "`version` is not the title's, or a concurrent write on the title won (`conflict`); the card debits another account than the payment's (`card_account_changed`). Nothing written", body = ErrorBody),
-        (status = 422, description = "A barter offset (`settlement_is_offset`); paid with a credit card (`settlement_on_card`: reverse it and register it again), or moved to one (`card_has_bills`); paid with another company's account (`settlement_intercompany`: reverse it with `DELETE /intercompany-payments/{id}`); more than the installment owes without this settlement (`settlement_exceeds_installment`); another amount of what was settled before the installment was marked to be paid back to a person (`installment_marked_for_reimbursement`); `invalid` on `amount`, `interest`, `discount` (negative, above the cap, amount or net not above zero), on `settled_on` (before the account's opening), or on `account_id` (\"A conta {nome} foi removida. Para mudar o valor ou a conta, restaure a conta antes.\": the saved account was removed and the account, the amount, or the net changes)", body = ErrorBody),
+        (status = 404, description = "No such settlement in the company, or it was reversed (`not_found`)", body = ErrorBody),
+        (status = 422, description = "Always (`settlement_edit_ended`), or why this one could not be corrected: a barter offset (`settlement_is_offset`), paid with a credit card (`settlement_on_card`), with another company's account (`settlement_intercompany`) or on the bill of an undone operation (`correction_of_undone_operation`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -457,25 +518,9 @@ pub async fn update(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<UpdateSettlementBody>,
 ) -> Result<Json<SettlementBody>, UseCaseError> {
-    let response =
-        UpdateSettlementUseCase::new(finance.repositories.clone(), finance.ports.clone())
-            .handle(
-                &actor,
-                UpdateSettlementRequest {
-                    id,
-                    version: body.version,
-                    account_id: body.account_id,
-                    card_id: body.card_id,
-                    amount: body.amount,
-                    interest: body.interest,
-                    discount: body.discount,
-                    settled_on: body.settled_on,
-                },
-            )
-            .await?;
-    Ok(Json(SettlementBody {
-        data: SettlementData::new(&response.data, &response.labels),
-    }))
+    let Err(refused) = UpdateSettlementUseCase::new(finance.repositories.clone())
+        .handle(&actor, UpdateSettlementRequest { id })
+        .await;
+    Err(refused)
 }

@@ -18,7 +18,7 @@ import { notify } from "@/lib/notify";
 import { useReturnFocus } from "@/lib/use-return-focus";
 
 import { useDecide, type PurchaseRequest } from "../api/purchase-requests";
-import { cheapestQuotes, joinNames, requestSummary, TEXT_MAX } from "../lib/labels";
+import { cheapestQuotes, joinNames, requestSummary } from "../lib/labels";
 import { optionalText } from "../schemas/procurement-schemas";
 import { BACK_LABEL, StaleAlert, useStaleError } from "./stale-alert";
 
@@ -106,7 +106,7 @@ function ApprovalForm({
           </p>
           {comparison ? <p className="text-muted-foreground">{comparison}</p> : null}
           {choice.chosen_by_name || choice.reason ? (
-            <p className="text-muted-foreground">
+            <p className="wrap-anywhere text-muted-foreground">
               {[
                 choice.chosen_by_name ? `Escolhida por ${choice.chosen_by_name}.` : null,
                 choice.reason ? `Motivo: ${choice.reason}` : null,
@@ -124,7 +124,7 @@ function ApprovalForm({
         optional
         description={approve ? undefined : "Diga ao comprador o que fazer. Exemplo: Compre na Loja B."}
         render={({ field, controlProps }) => (
-          <Textarea {...controlProps} {...field} rows={2} maxLength={TEXT_MAX} />
+          <Textarea {...controlProps} {...field} rows={2} />
         )}
       />
       <p className="text-sm text-muted-foreground">

@@ -201,8 +201,10 @@ describe("commercial mutations", () => {
     expect(client.getQueryData(contractKeys.detail(CONTRACT_ID))).toMatchObject({ notes: "Nº 15" });
     expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.lists(), contractLinkKeys.all]));
     spy.mockClear();
-    await result.current.close.mutateAsync(CONTRACT_ID);
-    await waitFor(() => expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.all, contractLinkKeys.all])));
+    await result.current.close.mutateAsync({ id: CONTRACT_ID });
+    await waitFor(() =>
+      expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.all, contractLinkKeys.all, titleKeys.all])),
+    );
     spy.mockClear();
     await result.current.remove.mutateAsync(CONTRACT_ID);
     await waitFor(() => expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining([contractKeys.all, contractLinkKeys.all])));
@@ -229,7 +231,7 @@ describe("commercial mutations", () => {
       expect.arrayContaining([fixationKeys.all, contractKeys.all, saleKeys.all, titleKeys.all]),
     );
     spy.mockClear();
-    await result.current.remove.mutateAsync("f1");
+    await result.current.remove.mutateAsync({ id: "f1", reason: "Preço digitado errado." });
     await waitFor(() => expect(invalidatedKeys(spy)).toContainEqual(fixationKeys.all));
   });
 

@@ -7,7 +7,7 @@ use crate::enterprise::entities::bank_statement::{first_day, last_day};
 
 pub const ACCOUNT_REQUIRED_FROM_FIRST_MONTH: bool = true;
 
-pub const STOCK_LOCK_ACTIVE: bool = false;
+pub const STOCK_LOCK_ACTIVE: bool = true;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AccountTimeline {

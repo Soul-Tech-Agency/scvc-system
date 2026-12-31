@@ -1,16 +1,34 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::DomainError;
 use uuid::Uuid;
 
 use crate::enterprise::entities::employee::Employee;
 use crate::enterprise::value_objects::calendar::{date_of, to_the_minute, to_the_second};
+use crate::enterprise::value_objects::pairing::PunchRole;
 use crate::enterprise::value_objects::punch_origin::PunchOrigin;
+use crate::enterprise::value_objects::text::ADJUSTMENT_REASON;
 
 pub const NOT_AN_EMPLOYEE_MESSAGE: &str =
     "Você não está cadastrado como funcionário ativo desta companhia.";
 pub const PUNCHED_AT_MESSAGE: &str =
     "O horário não pode ser no futuro nem fora do período de trabalho do funcionário.";
 pub const DISREGARDED_MESSAGE: &str = "Esta marcação foi desconsiderada.";
+
+/// The role the employee picked against the system's suggestion. It stays recorded even when the
+/// office doesn't accept it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleChoice {
+    pub role: PunchRole,
+    pub check: Option<RoleCheck>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoleCheck {
+    pub accepted: bool,
+    pub by: Uuid,
+    pub at: DateTime<Utc>,
+    pub reason: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TimePunch {
@@ -20,6 +38,7 @@ pub struct TimePunch {
     punched_at: DateTime<Utc>,
     origin: PunchOrigin,
     disregarded: bool,
+    choice: Option<RoleChoice>,
     version: i64,
     created_at: DateTime<Utc>,
 }
@@ -31,6 +50,7 @@ pub struct TimePunchRecord {
     pub punched_at: DateTime<Utc>,
     pub origin: PunchOrigin,
     pub disregarded: bool,
+    pub choice: Option<RoleChoice>,
     pub version: i64,
     pub created_at: DateTime<Utc>,
 }
@@ -90,6 +110,7 @@ impl TimePunch {
             punched_at,
             origin,
             disregarded: false,
+            choice: None,
             version: 1,
             created_at: now,
         })
@@ -103,6 +124,7 @@ impl TimePunch {
             punched_at: record.punched_at,
             origin: record.origin,
             disregarded: record.disregarded,
+            choice: record.choice,
             version: record.version,
             created_at: record.created_at,
         })
@@ -110,6 +132,10 @@ impl TimePunch {
 
     pub fn id(&self) -> Uuid {
         self.id
+    }
+
+    pub fn counts_after(&self, last_day: Option<NaiveDate>) -> bool {
+        !self.disregarded && last_day.is_some_and(|last_day| date_of(self.punched_at) > last_day)
     }
 
     pub fn company_id(&self) -> Uuid {
@@ -130,6 +156,24 @@ impl TimePunch {
 
     pub fn disregarded(&self) -> bool {
         self.disregarded
+    }
+
+    pub fn choice(&self) -> Option<&RoleChoice> {
+        self.choice.as_ref()
+    }
+
+    /// The role that decides the pair; `None` leaves it to the order of the punches.
+    pub fn decided_role(&self) -> Option<PunchRole> {
+        self.choice
+            .as_ref()
+            .filter(|choice| choice.check.as_ref().is_none_or(|check| check.accepted))
+            .map(|choice| choice.role)
+    }
+
+    pub fn role_to_check(&self) -> bool {
+        self.choice
+            .as_ref()
+            .is_some_and(|choice| choice.check.is_none())
     }
 
     pub fn version(&self) -> i64 {
@@ -158,6 +202,41 @@ impl TimePunch {
             return Err(disregarded());
         }
         self.disregarded = true;
+        Ok(())
+    }
+
+    pub fn choose_role(&mut self, role: PunchRole) {
+        self.choice = Some(RoleChoice { role, check: None });
+    }
+
+    /// Once per choice; going back to the system's role needs a reason.
+    pub fn check_role(
+        &mut self,
+        accepted: bool,
+        reason: Option<&str>,
+        by: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        if self.disregarded {
+            return Err(disregarded());
+        }
+        let Some(choice) = self.choice.as_mut().filter(|choice| choice.check.is_none()) else {
+            return Err(DomainError::Rule {
+                code: "role_not_to_check",
+                message: "Esta marcação não tem escolha para conferir.".to_string(),
+            });
+        };
+        let reason = if accepted {
+            ADJUSTMENT_REASON.optional(reason)?
+        } else {
+            Some(ADJUSTMENT_REASON.required(reason)?)
+        };
+        choice.check = Some(RoleCheck {
+            accepted,
+            by,
+            at,
+            reason,
+        });
         Ok(())
     }
 
@@ -285,6 +364,46 @@ mod tests {
                 result,
                 Err(DomainError::Rule {
                     code: "punch_disregarded",
+                    ..
+                })
+            ));
+        }
+    }
+
+    #[test]
+    fn a_choice_decides_until_the_office_goes_back_to_the_systems_role() {
+        let worker = employee("2024-03-01", None);
+        let now = moment("2026-10-16T12:00:00Z");
+        let by = Uuid::now_v7();
+        let mut punch = TimePunch::new(&worker, PunchOrigin::Employee, None, now).unwrap();
+        assert_eq!((punch.decided_role(), punch.role_to_check()), (None, false));
+
+        punch.choose_role(PunchRole::Saida);
+        assert_eq!(
+            (punch.decided_role(), punch.role_to_check()),
+            (Some(PunchRole::Saida), true)
+        );
+        assert_eq!(field_of(punch.check_role(false, None, by, now)), "reason");
+
+        let mut accepted = punch.clone();
+        accepted.check_role(true, None, by, now).unwrap();
+        punch
+            .check_role(false, Some("Era o almoço"), by, now)
+            .unwrap();
+
+        assert_eq!(accepted.decided_role(), Some(PunchRole::Saida));
+        assert_eq!(punch.decided_role(), None);
+        assert_eq!(punch.choice().unwrap().role, PunchRole::Saida);
+        for mut checked in [
+            accepted,
+            punch,
+            TimePunch::new(&worker, PunchOrigin::Employee, None, now).unwrap(),
+        ] {
+            assert!(!checked.role_to_check());
+            assert!(matches!(
+                checked.check_role(true, None, by, now),
+                Err(DomainError::Rule {
+                    code: "role_not_to_check",
                     ..
                 })
             ));

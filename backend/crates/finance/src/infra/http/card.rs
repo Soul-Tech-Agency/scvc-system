@@ -8,6 +8,7 @@ use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use super::account::RemoveAccountQuery;
 use super::common::{FinanceState, present};
 use crate::application::repositories::traits::card_repository::{CardView, CreditView};
 use crate::application::usecases::card::get::{GetCardRequest, GetCardUseCase};
@@ -73,7 +74,7 @@ impl RegisterCreditBody {
     }
 }
 
-/// A card never has a field for its full number, its CVV or its expiry date (ADR 0053 D2)
+/// A card never has a field for its full number, its CVV or its expiry date
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RegisterCardBody {
@@ -266,7 +267,7 @@ pub struct CardListQuery {
     path = "/cards",
     operation_id = "finance_card_register",
     tag = "finance",
-    description = "Registers a debit card of the company (ADR 0053). It has no balance: what it pays leaves its bank account. Never send the full number, the CVV or the expiry date.",
+    description = "Registers a debit card of the company. It has no balance: what it pays leaves its bank account. Never send the full number, the CVV or the expiry date.",
     security(("session" = []), ("integration_key" = [])),
     params(("Idempotency-Key" = Option<Uuid>, Header, description = "Optional: a UUID per card, sent again with every retry of the same request. For 7 days, the same key and body answer the card the first request saved, and save nothing")),
     request_body = RegisterCardBody,
@@ -384,7 +385,7 @@ pub async fn get(
     path = "/cards/{id}",
     operation_id = "finance_card_update",
     tag = "finance",
-    description = "Changes a card. Partial body: only the fields that change; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills.",
+    description = "Changes a card: only the fields sent; the kind never changes. A new bank account applies to new payments only. A credit card's new days apply from the bill after the current one, and re-date the later bills.",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The card's id")),
     request_body = UpdateCardBody,
@@ -432,7 +433,10 @@ pub async fn update(
     operation_id = "finance_card_remove",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
-    params(("id" = Uuid, Path, description = "The card's id")),
+    params(
+        ("id" = Uuid, Path, description = "The card's id"),
+        RemoveAccountQuery,
+    ),
     responses(
         (status = 204, description = "Removed (soft); the payments made with it keep its name"),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
@@ -440,7 +444,7 @@ pub async fn update(
         (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such card in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The card changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A credit card with something owed or in credit (`card_has_balance`)", body = ErrorBody),
+        (status = 422, description = "A credit card with something owed or in credit (`card_has_balance`), or its account has closed months and the caller is not an owner confirming with `confirm_closed_months` (`account_has_closed_months`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -448,9 +452,16 @@ pub async fn remove(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<RemoveAccountQuery>,
 ) -> Result<StatusCode, UseCaseError> {
     RemoveCardUseCase::new(finance.repositories.clone())
-        .handle(&actor, RemoveCardRequest { id })
+        .handle(
+            &actor,
+            RemoveCardRequest {
+                id,
+                confirm_closed_months: query.confirm_closed_months,
+            },
+        )
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

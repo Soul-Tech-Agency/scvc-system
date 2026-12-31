@@ -37,7 +37,7 @@ At 1280 px and up, three panes in a row under a toolbar. The page does not scrol
 ```
 
 - **Toolbar** (a `div` with `role="toolbar"` and `aria-label` "Ferramentas do modelo"; one row, wraps on narrow widths): the breadcrumb above; then the name with a ghost pencil button "Renomear modelo" (opens `RenameTemplateDialog`, `templates.md`), the badges `TemplateStatusBadge` (`Rascunho` for a never published template, `Rascunho da v{n}` for a new version), `SaveStatus` ("Salvando…", "Salvo às 14:32", "Não salvo"), the menu "Mais ações do modelo", and the one primary button **Publicar** (`default`, `lg` only on phones).
-- **Mais ações do modelo** (`DropdownMenu`, `MoreHorizontal`): "Renomear modelo", "Copiar modelo", then a separator and "Descartar rascunho" (a new draft of a published template) **or** "Excluir modelo" (a template never published), the same dialogs as `templates.md`. "Arquivar" is not here: an unpublished draft has nothing to archive, and a published template is archived from the list.
+- **Mais ações do modelo** (`DropdownMenu`, `MoreHorizontal`): "Renomear modelo", "Copiar modelo", then a separator and "Descartar rascunho" (a new draft of a published template) **or** "Remover modelo" (a template never published), the same dialogs as `templates.md`. "Arquivar" is not here: an unpublished draft has nothing to archive, and a published template is archived from the list.
 - **Left pane, "Blocos"** (`nav`-like `section` named "Blocos do modelo", 280 px): the counters line, the list of blocks, and "Adicionar bloco" at the bottom (sticky).
 - **Center pane, "Página"**: the zoom control, the `notice` line, the one-page warning, and `PagePreview` (index, rule 1). The page is centered; at "Ajustar" it takes the pane's width up to 794 px (A4 at 96 dpi).
 - **Right pane, "Propriedades"** (340 px; 380 px from 1536 px): the editor of the **selected** block (`builder-properties.md`). With nothing selected: "Escolha um bloco na lista ou na página para mudar as propriedades."
@@ -189,7 +189,7 @@ Ids of blocks and fields (`b_` or `f_` + 8 base32 characters) are created by the
 | Preview busy or limited | the `notice` rows of `index.md`, rule 3 |
 | Published template, no draft | `Empty` "Este modelo está publicado" |
 | Archived template | (open question 4: option **(a)** read-only) `Alert` `info` "Este modelo está arquivado. Reative-o para editar." and every control disabled; the page and the list still show |
-| Never published, only draft | normal; "Excluir modelo" is in the menu |
+| Never published, only draft | normal; "Remover modelo" is in the menu |
 | 404 | `Not found` of 6.7 "Voltar para Modelos" |
 | 403 | `ForbiddenState` |
 | Publish succeeded | toast "Modelo publicado." |

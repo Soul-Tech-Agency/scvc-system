@@ -52,6 +52,11 @@ mod removal;
 const NOT_OFFERED: &str = "Esta conta não está disponível para esta companhia.";
 const PAY: &str = "/intercompany-payments";
 
+/// The body every reversal of a payment needs.
+fn reversal() -> Option<Value> {
+    Some(json!({ "reason": "Lançada em duplicidade." }))
+}
+
 #[derive(Clone, Copy)]
 enum Who<'a> {
     Owner,
@@ -355,7 +360,7 @@ impl Api {
             who,
             Method::DELETE,
             &format!("{PAY}/{}", id.as_str().unwrap()),
-            None,
+            reversal(),
         )
         .await
     }
@@ -1402,7 +1407,7 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.grain,
             Method::DELETE,
             format!("/settlements/{settlement}"),
-            None,
+            reversal(),
             StatusCode::UNPROCESSABLE_ENTITY,
             "settlement_intercompany",
         ),
@@ -1418,7 +1423,7 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.farm,
             Method::DELETE,
             format!("/transactions/{transaction}"),
-            None,
+            reversal(),
             StatusCode::UNPROCESSABLE_ENTITY,
             "transaction_from_intercompany_payment",
         ),
@@ -1517,7 +1522,7 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.grain,
             Method::DELETE,
             &format!("/settlements/{settlement}"),
-            None,
+            reversal(),
         )
         .await;
     assert_eq!(
@@ -1529,7 +1534,7 @@ async fn ac33_every_indirect_path_is_refused_and_changes_nothing(pool: PgPool) {
             api.farm,
             Method::DELETE,
             &format!("/transactions/{transaction}"),
-            None,
+            reversal(),
         )
         .await;
     assert_eq!(
@@ -3047,7 +3052,7 @@ async fn sec_a_third_company_reads_and_reverses_a_payment_like_a_random_id(pool:
                 Who::Owner,
                 method.clone(),
                 &format!("{PAY}/{random}"),
-                None,
+                reversal(),
             )
             .await;
         let expected = refusal(status, &body);
@@ -3058,7 +3063,7 @@ async fn sec_a_third_company_reads_and_reverses_a_payment_like_a_random_id(pool:
                 Who::Owner,
                 method.clone(),
                 &format!("{PAY}/{id}"),
-                None,
+                reversal(),
             )
             .await;
         assert_eq!(refusal(status, &body), expected, "{method}: {body}");
@@ -3133,7 +3138,7 @@ async fn sec_no_refusal_tells_b_the_opening_date_of_a_s_account(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_restored_account_pays_and_reverses_nothing_in_a_closed_month_of_its_company(
+async fn a_removed_or_restored_account_pays_and_reverses_nothing_in_a_closed_month_of_its_company(
     pool: PgPool,
 ) {
     let api = Api::new(&pool).await;
@@ -3146,11 +3151,6 @@ async fn a_restored_account_pays_and_reverses_nothing_in_a_closed_month_of_its_c
     .execute(&pool)
     .await
     .unwrap();
-    let (_, never_removed) = api.pay(100).await;
-    let (status, body) = api
-        .reverse(api.farm, Who::Owner, &never_removed["id"])
-        .await;
-    assert!(status.is_success(), "{status} {body}");
     sqlx::query("UPDATE finance.accounts SET deleted_at = now() WHERE id = $1")
         .bind(api.card)
         .execute(&pool)

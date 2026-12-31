@@ -2,6 +2,7 @@ pub mod close;
 pub mod month;
 pub mod months;
 pub mod reopen;
+pub mod reopened;
 pub mod settings;
 
 use chrono::NaiveDate;

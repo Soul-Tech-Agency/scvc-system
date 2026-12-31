@@ -14,11 +14,22 @@ import {
   SALE_ID,
   TICKET_ID,
   TITLE_ID,
+  aCompanyWithdrawal,
   aSale,
   aSaleContract,
   sacks,
 } from "../test/factories";
-import { renderPage, serveContract, serveContracts, serveNoInvoices, servePartners, serveSale } from "../test/helpers";
+import {
+  farmCompany,
+  lastQuery,
+  renderPage,
+  serveCompanyWithdrawals,
+  serveContract,
+  serveContracts,
+  serveNoInvoices,
+  servePartners,
+  serveSale,
+} from "../test/helpers";
 import { SalePage } from "./sale-page";
 
 vi.mock("next/navigation", async () => (await import("@/test/navigation")).nextNavigationMock);
@@ -106,6 +117,15 @@ const transfer = aSale({
   title_has_settlements: false,
 });
 
+const unpricedTransfer = aSale({
+  ...transfer,
+  status: "pending",
+  value: null,
+  unpriced_quantity: sacks(100),
+  items: [{ ...unpriced, quantity: sacks(100) }],
+  title_id: null,
+});
+
 describe("SalePage", () => {
   it("shows the lousa of the day of a contract by value, and what a sale without one waits for (#149 AC-3c)", async () => {
     serveNoInvoices();
@@ -139,6 +159,15 @@ describe("SalePage", () => {
     expect(screen.queryByRole("link", { name: "Registrar fixação no contrato" })).not.toBeInTheDocument();
   });
 
+  it("reads Compensada when only an encontro de contas closed the receivable", async () => {
+    serveNoInvoices();
+    serveSale(() => ({ ...transfer, title_status: "settled", title_offset_only: true, title_encontro_amount: 1_315_000 }));
+    renderPage(<SalePage id={SALE_ID} />);
+
+    expect(await screen.findByText("Compensada")).toBeInTheDocument();
+    expect(screen.queryByText("Recebida")).not.toBeInTheDocument();
+  });
+
   it("shows a sale of a contract a fixar partly priced by a fixation", async () => {
     serveNoInvoices();
     serveSale(() => partly);
@@ -170,7 +199,7 @@ describe("SalePage", () => {
     );
     expect(screen.getAllByRole("link", { name: "Ticket 48230" })[0]).toHaveAttribute("href", `/balanca/tickets/${TICKET_ID}`);
     expect(screen.getByRole("link", { name: "Ver o ticket 48230" })).toBeInTheDocument();
-    expect(await screen.findByText("Só uma venda precificada recebe nota fiscal.")).toBeInTheDocument();
+    expect(await screen.findByText("A nota só é emitida para uma venda precificada.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Emitir nota fiscal" })).toBeDisabled();
   });
 
@@ -205,6 +234,7 @@ describe("SalePage", () => {
     await userEvent.click(within(dialog).getByRole("combobox", { name: "Comprador" }));
     await userEvent.click(await screen.findByRole("option", { name: /^Empresa B/ }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Preço por saca" }), "5800");
+    expect(within(dialog).getByRole("textbox", { name: "Vencimento" })).toHaveValue("11/03/2026");
     expect(plain(within(dialog).getByText(/^Valor:/, { ignore: "[role=status]" }))).toBe(
       "Valor: R$ 26.100,00. A conta a receber vence em 11/03/2026.",
     );
@@ -243,16 +273,17 @@ describe("SalePage", () => {
     expect(calls).toEqual([]);
   });
 
-  it("cancels a sale that was not a sale, and shows why when it cannot", async () => {
+  it("cancels an exit that was not a sale with what the grain left for, and links the withdrawal it became", async () => {
     serveNoInvoices();
     const success = vi.spyOn(notify, "success");
     let current = noBuyer;
     serveSale(() => current);
-    let fail = true;
+    const withdrawals = serveCompanyWithdrawals(() => [aCompanyWithdrawal()]);
+    const bodies: unknown[] = [];
     server.use(
-      http.post("/sales/{id}/cancel", ({ response }) => {
-        if (fail) {
-          fail = false;
+      http.post("/sales/{id}/cancel", async ({ request, response }) => {
+        bodies.push(await request.json());
+        if (bodies.length === 1) {
           return response(422).json(errorBody("sale_not_pending", "Esta venda já tem preço ou foi cancelada."));
         }
         current = aSale({ ...noBuyer, status: "canceled" });
@@ -261,22 +292,120 @@ describe("SalePage", () => {
     );
     renderPage(<SalePage id={SALE_ID} />);
     await userEvent.click(await screen.findByRole("button", { name: "Cancelar venda" }));
-    let dialog = await screen.findByRole("alertdialog", { name: "Cancelar esta venda?" });
+    let dialog = await screen.findByRole("dialog", { name: "Cancelar esta venda?" });
     expect(plain(within(dialog).getByText(/^A saída de/))).toBe(
-      "A saída de 450,00 sc de Milho não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda.",
+      "A saída de 450,00 sc de Milho não foi uma venda. Ela não gera conta a receber. O estoque não muda. Diga para que o grão saiu.",
     );
-    expect(within(dialog).getByRole("button", { name: "Voltar" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: /^Ir para o (ticket|movimento) da saída$/ })).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByRole("radio", { name: "Uso próprio" })).toHaveFocus());
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    expect(await within(dialog).findByText("Escolha para que o grão saiu.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Informe o motivo.")).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+
+    const answer = async () => {
+      await userEvent.click(within(dialog).getByRole("radio", { name: "Amostra" }));
+      await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Amostra para o laboratório");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    };
+    await answer();
     expect(await within(dialog).findByText("Esta venda já tem preço ou foi cancelada.")).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Atualizar" }));
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await userEvent.click(screen.getByRole("button", { name: "Cancelar venda" }));
-    dialog = await screen.findByRole("alertdialog", { name: "Cancelar esta venda?" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    dialog = await screen.findByRole("dialog", { name: "Cancelar esta venda?" });
+    expect(within(dialog).getByRole("textbox", { name: "Motivo" })).toHaveValue("");
+    expect(withdrawals.queries).toEqual([]);
+    await answer();
     await waitFor(() => expect(success).toHaveBeenCalledWith("Venda cancelada."));
-    expect(await screen.findByText("Esta venda foi cancelada e não gera conta a receber.")).toBeInTheDocument();
+    const sent = { purpose: "sample", reason: "Amostra para o laboratório", recipient_id: null };
+    expect(bodies).toEqual([sent, sent]);
+    expect(await screen.findByText("Esta venda foi cancelada e não gera cobrança.")).toBeInTheDocument();
     expect(screen.getByText("Nada a corrigir: esta venda não vale.")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Ver retirada da companhia" })).toHaveAttribute(
+      "href",
+      `/comercial/vendas/retiradas?movimento=${noBuyer.movement_id}&periodo=todos`,
+    );
+    expect(lastQuery(withdrawals).get("movement_id")).toBe(noBuyer.movement_id);
+  });
+
+  it("calls it a withdrawal of the farm in a farm", async () => {
+    serveNoInvoices();
+    serveSale(() => aSale({ ...noBuyer, status: "canceled" }));
+    serveCompanyWithdrawals(() => [aCompanyWithdrawal()]);
+    renderPage(<SalePage id={SALE_ID} />, { company: farmCompany });
+    expect(await screen.findByRole("link", { name: "Ver retirada da fazenda" })).toBeInTheDocument();
+  });
+
+  it("does not let the person go back while the cancel is on its way", async () => {
+    serveNoInvoices();
+    serveSale(() => noBuyer);
+    let release = () => {};
+    const sent = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post("/sales/{id}/cancel", async ({ response }) => {
+        await sent;
+        return response(200).json({ data: noBuyer });
+      }),
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancelar venda" }));
+    const dialog = await screen.findByRole("dialog", { name: "Cancelar esta venda?" });
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Amostra" }));
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Motivo" }), "Amostra para o laboratório");
+    expect(within(dialog).getByRole("button", { name: "Voltar" })).toBeEnabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Voltar" })).toBeDisabled());
+    release();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("goes back from the cancel without sending anything", async () => {
+    serveNoInvoices();
+    serveSale(() => noBuyer);
+    const calls: string[] = [];
+    server.use(
+      http.post("/sales/{id}/cancel", ({ response }) => {
+        calls.push("cancel");
+        return response(200).json({ data: noBuyer });
+      }),
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancelar venda" }));
+    const dialog = await screen.findByRole("dialog", { name: "Cancelar esta venda?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Voltar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls).toEqual([]);
+  });
+
+  it("cancels a sale to a producer as before: no grain of the company left without a sale", async () => {
+    serveNoInvoices();
+    let current = unpricedTransfer;
+    serveSale(() => current);
+    const withdrawals = serveCompanyWithdrawals(() => []);
+    const bodies: string[] = [];
+    server.use(
+      http.post("/sales/{id}/cancel", async ({ request, response }) => {
+        bodies.push(await request.text());
+        current = aSale({ ...unpricedTransfer, status: "canceled" });
+        return response(200).json({ data: current });
+      }),
+    );
+    renderPage(<SalePage id={SALE_ID} />);
+    expect(await screen.findByText(/, cancele a venda: ela não gera cobrança e o estoque não muda\.$/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancelar venda" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Cancelar esta venda?" });
+    expect(plain(within(dialog).getByText(/^A saída de/))).toBe(
+      "A saída de 100,00 sc de Soja não foi uma venda. A venda é cancelada e não gera conta a receber. O estoque não muda.",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancelar venda" }));
+    expect(await screen.findByText("Esta venda foi cancelada e não gera cobrança.")).toBeInTheDocument();
+    expect(bodies).toEqual([""]);
+    expect(withdrawals.queries).toEqual([]);
+    expect(screen.queryByRole("link", { name: "Ver retirada da companhia" })).not.toBeInTheDocument();
   });
 
   it("shows a sale to a producer priced by the lousa, with its estorno and the note", async () => {
@@ -298,22 +427,49 @@ describe("SalePage", () => {
     expect(await screen.findByRole("alertdialog", { name: "Estornar a venda de Soja?" })).toBeInTheDocument();
   });
 
+  it("says the sale of a grain-debt charge can't be undone yet, paid or not, and points to the debts' history", async () => {
+    serveNoInvoices();
+    serveSale(() => ({ ...transfer, grain_debt_charge: true, title_has_settlements: true }));
+    const { unmount } = renderPage(<SalePage id={SALE_ID} />);
+    expect(
+      await screen.findByText(
+        "Esta venda veio da cobrança de uma dívida de grão. Por enquanto a cobrança não pode ser estornada.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^A conta a receber desta venda tem baixa/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver o histórico das dívidas" })).toHaveAttribute(
+      "href",
+      "/estoque/dividas-de-grao?aba=historico",
+    );
+    expect(screen.queryByRole("button", { name: "Estornar venda" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Mais ações" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Estornar venda" })).not.toBeInTheDocument();
+    unmount();
+
+    renderPage(<SalePage id={SALE_ID} />, { membership: restrictedTo("sale:read") });
+    expect(await screen.findByText(/^Esta venda veio da cobrança de uma dívida de grão/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Ver o histórico das dívidas" })).not.toBeInTheDocument();
+  });
+
+  it("asks a farm only for the price: it has no lousa", async () => {
+    serveNoInvoices();
+    serveSale(() => unpricedTransfer);
+    renderPage(<SalePage id={SALE_ID} />, { company: farmCompany });
+    expect(
+      await screen.findByText("O preço: digite o preço do comprador, ou escolha um contrato de venda."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/lousa/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lançar lousa" })).not.toBeInTheDocument();
+  });
+
   it("offers to post the lousa when a sale to a producer had none", async () => {
     serveNoInvoices();
-    serveSale(() =>
-      aSale({
-        ...transfer,
-        status: "pending",
-        value: null,
-        unpriced_quantity: sacks(100),
-        items: [{ ...unpriced, quantity: sacks(100) }],
-        title_id: null,
-      }),
-    );
+    serveSale(() => unpricedTransfer);
     renderPage(<SalePage id={SALE_ID} />);
     expect(await screen.findByText("O preço: não havia lousa de Soja em vigor naquele momento.")).toBeInTheDocument();
     expect(
-      screen.getByText("Se o preço é a lousa, lance a lousa de Soja para aquele horário: a venda é precificada sozinha."),
+      screen.getByText('Informe o preço em "Definir comprador e preço". Uma lousa de Soja lançada agora não precifica esta venda.'),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Lançar lousa" }));
     expect(await screen.findByRole("dialog", { name: "Lançar lousa" })).toBeInTheDocument();
@@ -326,14 +482,12 @@ describe("SalePage", () => {
     const first = renderPage(<SalePage id={SALE_ID} />);
     expect(
       await screen.findByText(
-        "Esta saída foi registrada à mão e não pode ser estornada. O preço de uma venda já precificada também não muda. Para corrigir o estoque, registre um ajuste ou uma transferência de correção.",
+        "Esta saída foi registrada à mão. Para desfazer, abra o movimento e use Estornar. O preço de uma venda já precificada não muda.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Registrar ajuste" })).toHaveAttribute("href", "/estoque/movimentos/novo?tipo=adjustment");
-    expect(screen.getByRole("link", { name: "Registrar transferência" })).toHaveAttribute(
-      "href",
-      "/estoque/movimentos/novo?tipo=transfer",
-    );
+    const movements = screen.getAllByRole("link", { name: "Ver o movimento" });
+    expect(movements).toHaveLength(2);
+    for (const link of movements) expect(link).toHaveAttribute("href", `/estoque/movimentos/${current.movement_id}`);
     first.unmount();
 
     current = aSale({ ...transfer, status: "reverted", title_has_settlements: true });
@@ -347,7 +501,30 @@ describe("SalePage", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "Situação: Pendente" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Definir comprador e preço" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancelar venda" })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Peça a quem pode definir o comprador e o preço, para gerar a conta a receber. Se esta saída não foi uma venda (uso próprio, doação, amostra), peça para cancelar a venda, com o motivo.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Notas fiscais" })).not.toBeInTheDocument();
+  });
+
+  it("sends who can't reverse a baixa to who can", async () => {
+    let current = aSale({ ...transfer, title_has_settlements: true });
+    serveSale(() => current);
+    const membership = restrictedTo("sale:read");
+    const priced = renderPage(<SalePage id={SALE_ID} />, { membership });
+    expect(
+      await screen.findByText(
+        "A conta a receber desta venda tem baixa. Peça a quem pode estornar a baixa antes: com baixa, a venda não é desfeita.",
+      ),
+    ).toBeInTheDocument();
+    priced.unmount();
+
+    current = aSale({ ...transfer, status: "reverted", title_has_settlements: true });
+    renderPage(<SalePage id={SALE_ID} />, { membership });
+    expect(await screen.findByText(/Peça a quem pode estornar as baixas da conta para fechá-la\.$/)).toBeInTheDocument();
+    expect(screen.getByText("Peça a quem pode estornar as baixas da conta a receber.")).toBeInTheDocument();
   });
 
   it("shows the page states", async () => {

@@ -148,6 +148,10 @@ export function isTimeoutOrBusy(error: unknown): boolean {
   );
 }
 
+export function isExplainedRefusal(error: unknown): boolean {
+  return isApiError(error) && error.code === "forbidden" && error.message !== MESSAGE_BY_STATUS[403];
+}
+
 export function isHandledByTheShell(error: unknown): boolean {
   return isApiError(error) && (error.status === 401 || isCompanyRequired(error));
 }

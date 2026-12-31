@@ -5,10 +5,12 @@ use uuid::Uuid;
 use super::settings_json;
 use crate::application::repositories::traits::unit_of_work::Changes;
 use crate::application::repositories::traits::withholding_tax_repository::ProducerTax;
+use crate::application::usecases::withholding::required_reason;
 use crate::application::usecases::{
     LabelIds, Labels, Ports, Repositories, invalid, load_labels, require_partner,
 };
 use crate::enterprise::entities::producer_withholding::ProducerWithholding;
+use crate::enterprise::entities::withholding_notice::{WithholdingChange, WithholdingNotice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProducerWithholdingInput {
@@ -19,6 +21,7 @@ pub struct ProducerWithholdingInput {
 pub struct UpdateProducerWithholdingsRequest {
     pub producer_id: Uuid,
     pub taxes: Vec<ProducerWithholdingInput>,
+    pub reason: Option<String>,
 }
 
 pub struct UpdateProducerWithholdingsResponse {
@@ -64,6 +67,7 @@ impl UpdateProducerWithholdingsUseCase {
             .await?;
         let mut taxes = stored.clone();
         let mut changes = Changes::default();
+        let mut stopped: Vec<String> = Vec::new();
         for input in &request.taxes {
             let producer_tax = taxes
                 .iter_mut()
@@ -71,6 +75,12 @@ impl UpdateProducerWithholdingsUseCase {
                 .ok_or(UseCaseError::NotFound("withholding_tax"))?;
             if producer_tax.setting == input.withheld {
                 continue;
+            }
+            let default = producer_tax.tax.withheld_by_default();
+            let was_withheld = producer_tax.setting.unwrap_or(default);
+            if input.withheld == Some(false) || (was_withheld && !input.withheld.unwrap_or(default))
+            {
+                stopped.push(producer_tax.tax.name().to_string());
             }
             producer_tax.setting = input.withheld;
             let setting = ProducerWithholding::new(
@@ -86,6 +96,28 @@ impl UpdateProducerWithholdingsUseCase {
         }
 
         if taxes != stored {
+            let mut after = settings_json(request.producer_id, &taxes);
+            let mut personal = Vec::new();
+            if !stopped.is_empty() {
+                stopped.sort_unstable();
+                let reason = required_reason(
+                    "withholding_reason",
+                    "Diga por que este produtor fica sem o imposto.",
+                    request.reason.as_deref(),
+                )?;
+                after["withholding_reason"] = reason.as_str().into();
+                personal.push("/withholding_reason");
+                let names: Vec<&str> = stopped.iter().map(String::as_str).collect();
+                changes.withholding_notices.push(WithholdingNotice::new(
+                    actor.company_id(),
+                    &names,
+                    WithholdingChange::ProducerStopped {
+                        producer_id: request.producer_id,
+                        reason,
+                    },
+                    actor.user_id(),
+                ));
+            }
             changes.actions.push(
                 ActionPerformed::new(
                     actor,
@@ -94,7 +126,8 @@ impl UpdateProducerWithholdingsUseCase {
                     request.producer_id,
                 )
                 .before(settings_json(request.producer_id, &stored))
-                .after(settings_json(request.producer_id, &taxes))
+                .after(after)
+                .personal_fields(personal)
                 .subject_ids([request.producer_id]),
             );
             self.repositories.unit_of_work.commit(changes).await?;
@@ -143,6 +176,7 @@ mod tests {
                     UpdateProducerWithholdingsRequest {
                         producer_id: kit.producer,
                         taxes: vec![input(funrural.id(), Some(false)), input(senar.id(), None)],
+                        reason: Some("Paga na folha de pagamento".to_string()),
                     },
                 )
                 .await
@@ -161,6 +195,87 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_producer_left_without_a_tax_needs_a_reason_and_the_owners_are_told() {
+        let kit = Kit::new();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        let senar = kit.withholding_tax("Senar", 20, false);
+        kit.producer_setting(&senar, true);
+        let usecase =
+            UpdateProducerWithholdingsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let request = |taxes: Vec<ProducerWithholdingInput>, reason: Option<&str>| {
+            UpdateProducerWithholdingsRequest {
+                producer_id: kit.producer,
+                taxes,
+                reason: reason.map(str::to_string),
+            }
+        };
+        let actor = kit.member(&["withholding_tax:update"]);
+        let off = vec![input(senar.id(), None), input(funrural.id(), Some(false))];
+
+        for taxes in [&off[..1], &off[1..]] {
+            for reason in [None, Some(" "), Some("curto")] {
+                assert!(matches!(
+                    usecase
+                        .handle(&actor, request(taxes.to_vec(), reason))
+                        .await,
+                    Err(UseCaseError::Domain(DomainError::Invalid {
+                        field: "withholding_reason",
+                        ..
+                    }))
+                ));
+            }
+        }
+        assert_eq!(kit.store.commits(), 0);
+        usecase
+            .handle(&actor, request(off, Some("Paga na folha de pagamento")))
+            .await
+            .unwrap();
+
+        let notices = kit.store.state().withholding_notices.clone();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].tax_name, "Funrural, Senar");
+        assert_eq!(notices[0].changed_by, actor.user_id());
+        assert_eq!(
+            notices[0].change,
+            WithholdingChange::ProducerStopped {
+                producer_id: kit.producer,
+                reason: required_reason(
+                    "withholding_reason",
+                    "",
+                    Some("Paga na folha de pagamento")
+                )
+                .unwrap(),
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn turning_the_withholding_on_for_a_producer_needs_no_reason() {
+        let kit = Kit::new();
+        let funrural = kit.withholding_tax("Funrural", 163, true);
+        kit.producer_setting(&funrural, false);
+        let usecase =
+            UpdateProducerWithholdingsUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        for withheld in [None, Some(true)] {
+            usecase
+                .handle(
+                    &kit.owner(),
+                    UpdateProducerWithholdingsRequest {
+                        producer_id: kit.producer,
+                        taxes: vec![input(funrural.id(), withheld)],
+                        reason: None,
+                    },
+                )
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(kit.store.commits(), 2);
+        assert!(kit.store.state().withholding_notices.is_empty());
+    }
+
+    #[tokio::test]
     async fn an_update_that_changes_nothing_writes_nothing() {
         let kit = Kit::new();
         let funrural = kit.withholding_tax("Funrural", 163, true);
@@ -172,6 +287,7 @@ mod tests {
                 UpdateProducerWithholdingsRequest {
                     producer_id: kit.producer,
                     taxes: vec![input(funrural.id(), Some(false))],
+                    reason: Some("Paga na folha de pagamento".to_string()),
                 },
             )
             .await
@@ -196,6 +312,7 @@ mod tests {
                     UpdateProducerWithholdingsRequest {
                         producer_id: kit.producer,
                         taxes: vec![input(foreign.id(), Some(false))],
+                        reason: Some("Paga na folha de pagamento".to_string()),
                     }
                 )
                 .await,
@@ -211,6 +328,7 @@ mod tests {
                             input(funrural.id(), Some(false)),
                             input(funrural.id(), None)
                         ],
+                        reason: Some("Paga na folha de pagamento".to_string()),
                     }
                 )
                 .await,
@@ -226,6 +344,7 @@ mod tests {
                     UpdateProducerWithholdingsRequest {
                         producer_id: other.producer,
                         taxes: vec![],
+                        reason: Some("Paga na folha de pagamento".to_string()),
                     }
                 )
                 .await,
@@ -245,6 +364,7 @@ mod tests {
                     UpdateProducerWithholdingsRequest {
                         producer_id: kit.producer,
                         taxes: vec![],
+                        reason: Some("Paga na folha de pagamento".to_string()),
                     }
                 )
                 .await,
@@ -263,6 +383,7 @@ mod tests {
                 UpdateProducerWithholdingsRequest {
                     producer_id: kit.producer,
                     taxes: vec![input(funrural.id(), Some(false))],
+                    reason: Some("Paga na folha de pagamento".to_string()),
                 },
             )
             .await
@@ -271,7 +392,7 @@ mod tests {
         let action = &kit.store.actions()[0];
         assert_eq!(action.action, "finance.producer_withholding.update");
         assert_eq!(action.subject_ids, [kit.producer]);
-        assert!(action.personal_fields.is_empty());
+        assert_eq!(action.personal_fields, ["/withholding_reason"]);
         assert!(
             !action
                 .after

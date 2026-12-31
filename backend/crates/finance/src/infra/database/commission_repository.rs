@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
 use shared_kernel::{PageRequest, RepositoryError};
@@ -6,10 +8,13 @@ use uuid::Uuid;
 
 use super::brokerage_repository::rate_of;
 use super::corrupt;
+use super::figure_rules::{encontro_shares, reversed_shares};
 use crate::application::repositories::traits::commission_repository::{
     CommissionFilter, CommissionPage, CommissionRepository, CommissionTotals,
 };
-use crate::enterprise::entities::commission::{Commission, CommissionRecord};
+use crate::enterprise::entities::commission::{
+    Commission, CommissionLoad, CommissionMark, CommissionRecord,
+};
 use crate::enterprise::value_objects::commission_origin::{CommissionOrigin, CommissionOriginKind};
 use crate::enterprise::value_objects::commission_status::CommissionStatus;
 
@@ -160,6 +165,71 @@ impl CommissionRepository for PgCommissionRepository {
         )
     }
 
+    async fn not_charged(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<HashSet<Uuid>, RepositoryError> {
+        let ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT r.commission_id FROM finance.commission_reversals r
+             JOIN finance.commissions c ON c.id = r.commission_id AND c.company_id = r.company_id
+             WHERE r.company_id = $1 AND c.brokerage_id = ANY($2)
+               AND r.reason_code = 'not_charged'",
+        )
+        .bind(company_id)
+        .bind(brokerage_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(ids.into_iter().collect())
+    }
+
+    async fn loads(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, CommissionLoad>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, bool, Option<DateTime<Utc>>)> = sqlx::query_as(
+            "SELECT c.id, COALESCE(s.ticket_id, s.id, p.id),
+                    CASE WHEN r.id IS NOT NULL OR a.ended_at IS NOT NULL THEN true
+                         WHEN s.status = 'reverted' AND a.quantity < s.quantity THEN false
+                         ELSE COALESCE(s.status, p.status) IN ('canceled', 'reverted') END,
+                    COALESCE(r.created_at, u.created_at)
+             FROM finance.commissions c
+             LEFT JOIN finance.commission_reversals r ON r.commission_id = c.id
+             LEFT JOIN finance.sale_allocations a
+               ON c.origin = 'sale_allocation' AND a.id = c.origin_id
+             LEFT JOIN finance.sales s
+               ON s.id = CASE c.origin WHEN 'sale' THEN c.origin_id ELSE a.sale_id END
+             LEFT JOIN finance.purchases p ON c.origin = 'purchase' AND p.id = c.origin_id
+             LEFT JOIN LATERAL (
+               SELECT max(o.created_at) AS created_at
+               FROM finance.titles t
+               JOIN finance.offsets o ON o.id = t.reversed_by_offset_id
+               WHERE t.company_id = c.company_id AND t.origin = 'purchase' AND t.origin_id = p.id
+             ) u ON true
+             WHERE c.company_id = $1 AND c.brokerage_id = ANY($2)
+               AND COALESCE(s.id, p.id) IS NOT NULL
+               AND r.reason_code IS DISTINCT FROM 'not_charged'",
+        )
+        .bind(company_id)
+        .bind(brokerage_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(commission_id, id, undone, undone_at)| {
+                (
+                    commission_id,
+                    CommissionLoad {
+                        id,
+                        undone,
+                        undone_at,
+                    },
+                )
+            })
+            .collect())
+    }
+
     async fn list(
         &self,
         company_id: Uuid,
@@ -185,25 +255,56 @@ impl CommissionRepository for PgCommissionRepository {
             .fetch_all(&self.pool)
             .await?,
         )?;
-        let (total, earned, without_due_date, open, settled): (i64, i64, i64, i64, i64) =
+        let (total, earned, without_due_date, open, settled, settled_by_encontro): (i64, i64, i64, i64, i64, i64) =
             sqlx::query_as(concat!(
-                "WITH counted AS (
-                   SELECT k.id, k.brokerage_id, k.value,
-                          COALESCE(SUM(k.value) OVER (
+                "WITH marks AS (
+                   SELECT m.commission_id, SUM(m.amount) AS amount
+                   FROM finance.settlement_commissions m
+                   JOIN finance.settlements s ON s.id = m.settlement_id AND s.deleted_at IS NULL
+                   WHERE m.company_id = $1
+                   GROUP BY m.commission_id
+                 ), marked AS (
+                   SELECT k.id, k.brokerage_id, k.earned_on, k.created_at, k.value,
+                          LEAST(k.value, COALESCE(m.amount, 0)) AS marked
+                   FROM finance.commissions k
+                   LEFT JOIN marks m ON m.commission_id = k.id
+                   WHERE k.company_id = $1 AND k.status IN ('earned', 'reverted')
+                 ), counted AS (
+                   SELECT k.id, k.brokerage_id, k.value, k.marked,
+                          SUM(k.marked) OVER (PARTITION BY k.brokerage_id) AS all_marked,
+                          COALESCE(SUM(k.value - k.marked) OVER (
                             PARTITION BY k.brokerage_id
                             ORDER BY k.earned_on, k.created_at, k.id
                             ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS before
-                   FROM finance.commissions k
-                   WHERE k.company_id = $1 AND k.status IN ('earned', 'reverted')
+                   FROM marked k
                  ), paid AS (
-                   SELECT t.origin_id AS brokerage_id, SUM(i.settled) AS settled
+                   SELECT t.origin_id AS brokerage_id, SUM(i.settled - COALESCE(r.amount, 0))
+                            - CASE WHEN EXISTS (
+                                SELECT 1 FROM finance.commissions e
+                                WHERE e.company_id = $1 AND e.brokerage_id = t.origin_id
+                                  AND e.status = 'reversed')
+                              THEN GREATEST(SUM(i.amount) - COALESCE((
+                                SELECT SUM(e.value) FROM counted e
+                                WHERE e.brokerage_id = t.origin_id), 0), 0)
+                              ELSE 0 END AS settled,
+                          COALESCE(SUM(x.amount), 0) AS encontro
                    FROM finance.titles t
                    JOIN finance.installments i ON i.title_id = t.id
+                   LEFT JOIN ",
+                reversed_shares!(),
+                " r ON r.title_id = i.title_id AND r.installment_number = i.number
+                   LEFT JOIN ",
+                encontro_shares!(),
+                " x
+                     ON x.title_id = i.title_id AND x.installment_number = i.number
                    WHERE t.company_id = $1 AND t.origin = 'brokerage' AND t.deleted_at IS NULL
                    GROUP BY t.origin_id
                  ), shares AS (
                    SELECT k.id, k.value,
-                          LEAST(k.value, GREATEST(COALESCE(p.settled, 0) - k.before, 0)) AS share
+                          k.marked + LEAST(k.value - k.marked, GREATEST(
+                            COALESCE(p.settled, 0) - k.all_marked - k.before, 0)) AS share,
+                          LEAST(k.value - k.marked,
+                                GREATEST(COALESCE(p.encontro, 0) - k.before, 0)) AS encontro
                    FROM counted k
                    LEFT JOIN paid p ON p.brokerage_id = k.brokerage_id
                  )
@@ -211,7 +312,9 @@ impl CommissionRepository for PgCommissionRepository {
                         COALESCE(SUM(s.value), 0)::bigint,
                         COALESCE(SUM(s.value) FILTER (WHERE b.due_on IS NULL), 0)::bigint,
                         COALESCE(SUM(s.value - s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint,
-                        COALESCE(SUM(s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint
+                        COALESCE(SUM(s.share) FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint,
+                        COALESCE(SUM(LEAST(s.encontro, s.share))
+                          FILTER (WHERE b.due_on IS NOT NULL), 0)::bigint
                  FROM finance.commissions c
                  LEFT JOIN shares s ON s.id = c.id",
                 filter_commissions!()
@@ -233,7 +336,54 @@ impl CommissionRepository for PgCommissionRepository {
                 without_due_date,
                 open,
                 settled,
+                settled_by_encontro,
             },
         })
+    }
+
+    async fn last_undone_at(
+        &self,
+        company_id: Uuid,
+        brokerage_id: Uuid,
+    ) -> Result<Option<DateTime<Utc>>, RepositoryError> {
+        Ok(sqlx::query_scalar(
+            "SELECT COALESCE(
+               (SELECT max(p.created_at) FROM finance.broker_debit_proposals p
+                WHERE p.company_id = $1 AND p.brokerage_id = $2),
+               (SELECT max(r.created_at) FROM finance.commission_reversals r
+                JOIN finance.commissions c ON c.id = r.commission_id AND c.company_id = r.company_id
+                WHERE r.company_id = $1 AND c.brokerage_id = $2))",
+        )
+        .bind(company_id)
+        .bind(brokerage_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    async fn paid_marks(
+        &self,
+        company_id: Uuid,
+        brokerage_ids: &[Uuid],
+    ) -> Result<Vec<CommissionMark>, RepositoryError> {
+        let rows: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
+            "SELECT m.settlement_id, m.commission_id, m.amount
+             FROM finance.settlement_commissions m
+             JOIN finance.settlements s ON s.id = m.settlement_id AND s.deleted_at IS NULL
+             JOIN finance.commissions c ON c.id = m.commission_id
+             WHERE m.company_id = $1 AND c.brokerage_id = ANY($2)",
+        )
+        .bind(company_id)
+        .bind(brokerage_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(settlement_id, commission_id, amount)| CommissionMark {
+                company_id,
+                settlement_id,
+                commission_id,
+                amount,
+            })
+            .collect())
     }
 }

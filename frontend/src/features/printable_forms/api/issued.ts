@@ -80,6 +80,15 @@ export async function fetchContractPicks(
   return { ...picks, items: picks.items.map(contractPick) };
 }
 
+export function useIsContractByValue(id: string | null, { enabled }: { enabled: boolean }): boolean {
+  const contract = useQuery({
+    queryKey: formsKeys.contract(id ?? ""),
+    queryFn: async ({ signal }) => dataOf(await formsApi.GET("/contracts/{id}", { params: { path: { id: id ?? "" } }, signal })).data,
+    enabled: enabled && id !== null,
+  });
+  return contract.data?.quantity === null;
+}
+
 type IssueRequest = Omit<IssueBody, "request_id" | "template_id"> & { answerLost: boolean };
 
 export async function fetchIssuedForms(query: IssuedListQuery, signal?: AbortSignal): Promise<Page<IssuedFormRow>> {

@@ -1,3 +1,5 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
@@ -11,7 +13,7 @@ import { renderInCompany } from "@/test/render";
 
 import { SERVER_CLOCK_PATH } from "../api/server-clock";
 import type { TitleRow } from "../api/titles";
-import { accountTotals, anAccountDetail } from "./factories";
+import { aTitle, accountTotals, anAccountDetail } from "./factories";
 
 type AccountData = components["schemas"]["AccountData"];
 type CardData = components["schemas"]["CardData"];
@@ -36,6 +38,8 @@ type ContractLinkData = components["schemas"]["ContractLinkData"];
 type PurchaseData = components["schemas"]["PurchaseData"];
 type SaleData = components["schemas"]["SaleData"];
 type WithdrawalData = components["schemas"]["WithdrawalData"];
+type CompanyWithdrawalData = components["schemas"]["CompanyWithdrawalData"];
+type CompanyWithdrawalTotals = components["schemas"]["CompanyWithdrawalTotals"];
 type CommissionData = components["schemas"]["CommissionData"];
 type CommissionTotalsData = components["schemas"]["CommissionTotalsData"];
 
@@ -427,6 +431,16 @@ export function servePurchases(
   return record;
 }
 
+export async function answerNote(answer = "Sim, a nota já está aqui") {
+  await userEvent.click(screen.getByRole("radio", { name: answer }));
+}
+
+export const TAX_REASON = "Produtor isento por liminar";
+
+export async function giveTaxReason() {
+  await userEvent.type(screen.getByRole("textbox", { name: "Por que esta compra fica sem o imposto?" }), TAX_REASON);
+}
+
 export function servePurchase(read: () => PurchaseData): Served {
   const record = served();
   server.use(
@@ -524,9 +538,36 @@ export function serveCommissions(
   return record;
 }
 
+export function serveCompanyWithdrawals(
+  read: (query: URLSearchParams) => CompanyWithdrawalData[],
+  totals: Partial<CompanyWithdrawalTotals> = {},
+): Served {
+  const record = served();
+  server.use(
+    http.get("/company-withdrawals", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      const rows = read(query);
+      return response(200).json({
+        data: rows,
+        meta: {
+          ...meta(query, rows.length),
+          totals: { quantity: 2_400_000, cost: 472_000, quantity_without_cost: 0, ...totals },
+        },
+      });
+    }),
+  );
+  return record;
+}
+
 export function serveNoInvoices(): void {
   server.use(
     http.get("/invoices", ({ response }) => response(200).json({ data: [], meta: { page: 1, per_page: 100, total: 0 } })),
+    http.get("/titles/{id}", ({ response }) =>
+      response(200).json({
+        data: aTitle({ indicators: { missing_invoice: true, missing_receipt: false, receipt_mismatch: false } }),
+      }),
+    ),
   );
 }
 
@@ -561,4 +602,28 @@ export function renderPage(
     </NuqsTestingAdapter>,
     { company, userId, ...(membership ? { membership } : {}) },
   );
+}
+
+export async function giveReason(reason = "Lançada em duplicidade.") {
+  await userEvent.type(await screen.findByRole("textbox", { name: "Motivo do estorno" }), reason);
+}
+
+export async function chooseBeyondStock(choice: "Sobra técnica" | "Cobrir com entrada" = "Sobra técnica") {
+  await userEvent.click(await screen.findByRole("radio", { name: choice }));
+}
+
+export type EncontroRowData = components["schemas"]["EncontroListItemData"];
+
+export function serveEncontros(read: () => EncontroRowData[], total?: number): Served {
+  const record = served();
+  server.use(
+    http.get("/offsets", ({ request, response }) => {
+      const query = new URL(request.url).searchParams;
+      record.queries.push(query);
+      const rows = read();
+      return response(200).json({ data: rows, meta: meta(query, total ?? rows.length) });
+    }),
+    http.get("/offsets/encontro-authors", ({ response }) => response(200).json({ data: [] })),
+  );
+  return record;
 }

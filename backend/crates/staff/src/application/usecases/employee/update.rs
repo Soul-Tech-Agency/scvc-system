@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use chrono::NaiveDate;
@@ -6,15 +7,18 @@ use shared_kernel::{Actor, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, check_account, check_account_free,
-    employee_exists, employee_json, punch_span,
+    EmployeeLabels, PERSONAL_FIELDS, SalaryPorts, account_taken, check_account, check_account_free,
+    check_cost_center, employee_exists, employee_json, punch_span,
 };
+use crate::application::ports::cost_center_directory::CostCenterDirectory;
 use crate::application::ports::membership_directory::MembershipDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
+use crate::application::ports::time_clock_limits::TimeClockLimits;
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::repositories::traits::time_punch_repository::TimePunchRepository;
 use crate::application::usecases::salary::{
-    access, check_category, first_starts_month, paid_reference_months, salary_set_action,
+    access, check_category, first_set, months_with_payment, opened_by_admission,
+    paid_reference_months, pending_is_a_conflict, salary_set_action,
 };
 use crate::application::usecases::{subjects, unique};
 use crate::enterprise::entities::employee::Employee;
@@ -28,7 +32,7 @@ use crate::enterprise::value_objects::employment_kind::EmploymentStatus;
 use crate::enterprise::value_objects::month::Month;
 use crate::enterprise::value_objects::salary::{
     Field, SalaryChange, SalaryTerms, TERMINATED_MESSAGE, admission_past_launch_message,
-    first_due_month,
+    first_due_month, proportional, worked_days,
 };
 
 pub struct UpdateEmployeeRequest {
@@ -44,6 +48,11 @@ pub struct UpdateEmployeeRequest {
     /// The reference month a new `salary` amount applies from (#74 S3); the current month
     /// when absent. Read only when the amount changes on an employee that has terms.
     pub salary_starts_reference_month: Option<NaiveDate>,
+    /// As in the register, when the salary is first set or the admission moves back.
+    pub previous_month_paid: Option<bool>,
+    pub expected_to_punch: Field<bool>,
+    /// His sector, a payroll cost center; `Some(None)` leaves him without one.
+    pub cost_center_id: Field<Uuid>,
     pub version: Option<i64>,
 }
 
@@ -61,6 +70,9 @@ impl UpdateEmployeeRequest {
             pay_day: None,
             salary_category_id: None,
             salary_starts_reference_month: None,
+            previous_month_paid: None,
+            expected_to_punch: None,
+            cost_center_id: None,
             version: None,
         }
     }
@@ -84,6 +96,8 @@ pub struct UpdateEmployeeUseCase {
     partner_directory: Arc<dyn PartnerDirectory>,
     membership_directory: Arc<dyn MembershipDirectory>,
     salary: SalaryPorts,
+    cost_centers: Option<Arc<dyn CostCenterDirectory>>,
+    time_clock_limits: Option<Arc<dyn TimeClockLimits>>,
 }
 
 impl UpdateEmployeeUseCase {
@@ -100,7 +114,22 @@ impl UpdateEmployeeUseCase {
             partner_directory,
             membership_directory,
             salary,
+            cost_centers: None,
+            time_clock_limits: None,
         }
+    }
+
+    /// Tells the limits of the time clock's invitation when the account of a release changes.
+    pub fn with_time_clock_limits(self, limits: Arc<dyn TimeClockLimits>) -> Self {
+        Self {
+            time_clock_limits: Some(limits),
+            ..self
+        }
+    }
+
+    pub fn with_cost_centers(mut self, cost_centers: Arc<dyn CostCenterDirectory>) -> Self {
+        self.cost_centers = Some(cost_centers);
+        self
     }
 
     pub async fn handle(
@@ -137,6 +166,23 @@ impl UpdateEmployeeUseCase {
         }
         if let Some(notes) = &request.notes {
             employee.change_notes(notes.as_deref())?;
+        }
+        if let Some(expected) = request.expected_to_punch {
+            employee.change_expected_to_punch(expected);
+        }
+        if let Some(cost_center_id) = request.cost_center_id {
+            employee.change_cost_center(cost_center_id);
+        }
+        if let Some(cost_center_id) = employee
+            .cost_center_id()
+            .filter(|_| employee.cost_center_id() != before.cost_center_id())
+        {
+            check_cost_center(
+                self.cost_centers.as_deref(),
+                actor.company_id(),
+                cost_center_id,
+            )
+            .await?;
         }
         if let Some(admitted_on) = request.admitted_on {
             employee.change_admission(admitted_on);
@@ -181,18 +227,48 @@ impl UpdateEmployeeUseCase {
             Month::of(today),
         )?);
         let terms_changed = employee.salary().copied() != before_terms;
-        if before_terms.is_none()
-            && let Some(terms) = employee.salary().copied()
+        let mut previous_month = None;
+        if let Some(terms) = employee.salary().copied()
+            && (before_terms.is_none() || employee.admitted_on() < before.admitted_on())
         {
-            let (starts_month, _) = first_starts_month(
-                self.salary.finance.as_ref(),
-                actor.company_id(),
-                employee.partner_id(),
-                employee.admitted_on(),
-                Month::of(today),
-            )
-            .await?;
-            employee.set_salary(Some(terms.starting(starts_month)));
+            let first = if before_terms.is_none() {
+                first_set(
+                    self.salary.finance.as_ref(),
+                    actor.company_id(),
+                    Some(employee.partner_id()),
+                    employee.admitted_on(),
+                    terms,
+                    today,
+                    request.previous_month_paid,
+                )
+                .await?
+            } else {
+                let held: BTreeSet<Month> = self
+                    .salary
+                    .ledger
+                    .held_months(actor.company_id(), employee.id())
+                    .await?
+                    .into_iter()
+                    .collect();
+                let stops = self
+                    .salary
+                    .ledger
+                    .stops(actor.company_id(), employee.id())
+                    .await?;
+                opened_by_admission(
+                    self.salary.finance.as_ref(),
+                    &employee,
+                    terms,
+                    before.admitted_on(),
+                    |month| held.contains(&month.due_month) || stops.covers(month.reference_month),
+                    today,
+                    request.previous_month_paid,
+                )
+                .await?
+            }
+            .answered(request.previous_month_paid)?;
+            previous_month = first.previous_month;
+            employee.set_salary(Some(first.terms));
         }
         if let Some(terms) = employee.salary()
             && employee.admitted_on() > before.admitted_on()
@@ -261,10 +337,16 @@ impl UpdateEmployeeUseCase {
                     subjects(&before).into_iter().chain(subjects(&employee)),
                 )),
         ];
-        if terms_changed {
-            actions.push(salary_set_action(actor, before_terms.as_ref(), &employee));
+        if terms_changed || previous_month.is_some() {
+            actions.push(salary_set_action(
+                actor,
+                before_terms.as_ref(),
+                &employee,
+                previous_month,
+            ));
         }
         let paid = paid_reference_months(self.salary.finance.as_ref(), &employee, today).await?;
+        let with_payment = months_with_payment(self.salary.finance.as_ref(), &employee).await?;
         // A new amount applies from a reference month (AC-46); what was already paid for it
         // is read once, before the transaction (E5-4).
         let raise = match (before_terms, employee.salary()) {
@@ -311,16 +393,34 @@ impl UpdateEmployeeUseCase {
                     today,
                     retry_rejected: terms_changed,
                     paid,
+                    with_payment,
                     raise,
                 },
                 actor,
                 now,
             )
             .await
-            .map_err(pending_is_a_conflict)?;
+            .map_err(pending_is_a_conflict)
+            .map_err(account_taken)?;
         employee.mark_saved();
+        if let Some(limits) = &self.time_clock_limits {
+            limits.linked(actor.company_id(), employee.id(), employee.user_id());
+        }
         let paid_at_old_amount = raise.zip(employee.salary()).and_then(|(raise, terms)| {
-            paid_at_old_amount(&paid_salaries, raise.start, terms.amount())
+            paid_at_old_amount(&paid_salaries, raise.start, |month| {
+                let launched = effects.days_to_pay.get(&month).copied();
+                launched
+                    .unwrap_or_else(|| {
+                        Some(worked_days(
+                            month,
+                            employee.admitted_on(),
+                            employee.terminated_on(),
+                        ))
+                    })
+                    .map_or(terms.amount(), |days| {
+                        proportional(terms.amount(), month, days)
+                    })
+            })
         });
 
         let labels = EmployeeLabels::load(
@@ -338,7 +438,7 @@ impl UpdateEmployeeUseCase {
         Ok(UpdateEmployeeResponse {
             data: employee,
             labels,
-            launched: effects.inserted,
+            launched: effects.launched(),
             amount_changed_months: raise.map(|_| effects.amount_changed_months),
             paid_at_old_amount,
         })
@@ -378,25 +478,12 @@ fn raise_from(
     })
 }
 
-/// A month still being launched in range (`requested`) refuses the raise with a 409.
-fn pending_is_a_conflict(error: UseCaseError) -> UseCaseError {
-    match error {
-        UseCaseError::Domain(shared_kernel::DomainError::Rule {
-            code: "salary_launch_pending",
-            message,
-        }) => UseCaseError::Conflict {
-            code: "salary_launch_pending",
-            message,
-        },
-        other => other,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::cost_center_directory::FakeCostCenterDirectory;
     use crate::application::usecases::fixtures::{
-        World, at, conflict_code, date, invalid_field, member, owner, rule_code, user,
+        FULL_WEEK, World, at, conflict_code, date, invalid_field, member, owner, rule_code, user,
     };
 
     fn usecase(world: &World) -> UpdateEmployeeUseCase {
@@ -407,6 +494,37 @@ mod tests {
             Arc::new(world.memberships()),
             world.salary_ports_now(),
         )
+    }
+
+    #[tokio::test]
+    async fn sets_and_clears_the_sector_checking_only_a_new_one() {
+        let world = World::new();
+        let sector = Uuid::now_v7();
+        let actor = member(world.company_id, &["employee:update"]);
+        let change = |cost_center_id| UpdateEmployeeRequest {
+            cost_center_id: Some(cost_center_id),
+            ..UpdateEmployeeRequest::new(world.jose.id())
+        };
+        let known = usecase(&world).with_cost_centers(Arc::new(FakeCostCenterDirectory(vec![(
+            world.company_id,
+            sector,
+        )])));
+
+        let set = known.handle(&actor, change(Some(sector))).await.unwrap();
+        let unknown = known.handle(&actor, change(Some(Uuid::now_v7()))).await;
+        let kept_after_its_removal = usecase(&world)
+            .handle(&actor, change(Some(sector)))
+            .await
+            .unwrap();
+        let cleared = usecase(&world).handle(&actor, change(None)).await.unwrap();
+
+        assert_eq!(set.data.cost_center_id(), Some(sector));
+        assert!(matches!(
+            unknown.err(),
+            Some(UseCaseError::NotFound("cost_center"))
+        ));
+        assert_eq!(kept_after_its_removal.data.cost_center_id(), Some(sector));
+        assert_eq!(cleared.data.cost_center_id(), None);
     }
 
     #[tokio::test]
@@ -561,6 +679,46 @@ mod tests {
 
         assert_eq!(terminated.data.terminated_on(), Some(date("2025-01-31")));
         assert_eq!(undone.data.terminated_on(), None);
+    }
+
+    #[tokio::test]
+    async fn a_date_that_changes_a_closed_month_is_refused_and_only_then() {
+        let world = World::new();
+        world.schedule(&world.jose, "2025-01-01", FULL_WEEK);
+        world.close_month(&world.jose, "2025-02");
+        let usecase = usecase(&world);
+        let actor = owner(world.company_id);
+        let admitted = |day: &str| UpdateEmployeeRequest {
+            admitted_on: Some(date(day)),
+            ..UpdateEmployeeRequest::new(world.jose.id())
+        };
+        let last_day = |day: Option<&str>| UpdateEmployeeRequest {
+            terminated_on: Some(day.map(date)),
+            ..UpdateEmployeeRequest::new(world.jose.id())
+        };
+
+        for request in [admitted("2025-02-04"), last_day(Some("2025-02-20"))] {
+            let refused = usecase.handle(&actor, request).await;
+
+            assert_eq!(rule_code(refused), "month_closed");
+        }
+        assert_eq!(
+            world.store.employee(world.jose.id()),
+            Some(world.jose.clone())
+        );
+        for request in [
+            admitted("2025-01-20"),
+            last_day(Some("2025-02-28")),
+            last_day(None),
+        ] {
+            assert!(usecase.handle(&actor, request).await.is_ok());
+        }
+
+        world.store.update_employee(world.jose.id(), |jose| {
+            jose.change_termination(Some(date("2025-02-20")));
+        });
+        let undone = usecase.handle(&actor, last_day(None)).await;
+        assert_eq!(rule_code(undone), "month_closed");
     }
 
     #[tokio::test]
@@ -773,7 +931,7 @@ mod tests {
             .handle(
                 &actor,
                 UpdateEmployeeRequest {
-                    notes: Some(Some("x".repeat(201))),
+                    notes: Some(Some("x".repeat(10_001))),
                     ..UpdateEmployeeRequest::new(world.jose.id())
                 },
             )

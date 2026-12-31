@@ -1,3 +1,4 @@
+import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import { issueStatusOf, type Invoice } from "@/lib/records/invoices";
 
 import { REMOVED_CUSTOMER_LABEL } from "./labels";
@@ -10,6 +11,10 @@ export function isIssued(invoice: Invoice): boolean {
 
 export function isReceived(invoice: Invoice): boolean {
   return invoice.direction === "received";
+}
+
+export function canHaveTicket(invoice: Invoice): boolean {
+  return isReceived(invoice) && invoice.kind !== "cte" && invoice.company_role !== "issuer";
 }
 
 export function counterpartyOf(invoice: Invoice): Counterparty {
@@ -50,6 +55,10 @@ export function hasReceivedXml(invoice: Invoice): boolean {
 
 export function invoiceTitle(invoice: Pick<Invoice, "number">): string {
   return `Nota ${invoice.number}`;
+}
+
+export function noteSummary(invoice: Invoice): string {
+  return `${invoiceTitle(invoice)} · ${formatCalendarDate(invoice.issued_on)} · ${formatMoney(invoice.total)}`;
 }
 
 export function invoiceLinkName(invoice: Pick<Invoice, "number" | "series">): string {

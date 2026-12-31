@@ -82,6 +82,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
   },
   "/comercial/lousa": { ...PERIOD, produto: "id" },
   "/comercial/retiradas": { ...TRADE, produtor: "id" },
+  "/comercial/vendas/retiradas": { ...PERIOD, produto: "id", safra: "id", situacao: "option" },
   "/comercial/vendas": { ...TRADE, comprador: "id" },
   "/estoque/dividas-de-grao": { ...PERIOD, produto: "id", dono: "id", safra: "id", acao: "option" },
   "/estoque/movimentos": {
@@ -109,6 +110,14 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
   "/financeiro/compras-de-insumos": { ...PERIOD, fornecedor: "id", produto: "id", situacao: "option" },
   "/financeiro/contas-a-pagar": TITLES,
   "/financeiro/contas-a-receber": TITLES,
+  "/financeiro/encontros-de-contas": {
+    ...PERIOD,
+    parceiro: "id",
+    registrou: "id",
+    lancou: "id",
+    autor: "option",
+    situacao: "option",
+  },
   "/financeiro/fretes": { ...PERIOD, transportadora: "id", paga: "option" },
   "/financeiro/impostos-retidos": {
     ...PERIOD,
@@ -147,6 +156,7 @@ export const REMEMBERED_SCREENS: Readonly<Record<string, RememberedParams>> = {
   },
   "/lavoura/colheitas": { ...PERIOD, safra: "id", talhao: "id", propriedade: "id", destino: "id" },
   "/lavoura/comparacao": { safra: "id", unidade: "option" },
+  "/lavoura/maquinas": { ...PAGE_SIZE, ativa: "option" },
   "/lavoura/talhoes": { propriedade: "id" },
   "/parceiros": { tipo: "option", incompletos: "option" },
   "/tarefas": {

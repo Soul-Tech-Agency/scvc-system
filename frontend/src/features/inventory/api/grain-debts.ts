@@ -12,6 +12,7 @@ import { ApiError, isApiError } from "@/lib/api/api-error";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { isEarlierRecordError, mayHaveBeenSaved, refuseUnexpectedRepeat, useRegisterKeys } from "@/lib/api/register-key";
 import type { components, operations } from "@/lib/api/schema";
+import { harvestClosingKeys } from "@/lib/records/finance-keys";
 import { movementKeys } from "@/lib/records/movements";
 import { stockBalanceKeys } from "@/lib/records/stock-balances";
 
@@ -59,6 +60,10 @@ export type GrainDebtHistoryParams = NonNullable<
 
 export type ChargeGrainDebtBody = Schemas["ChargeGrainDebtBody"];
 
+export type OffsetGrainDebtBody = Schemas["OffsetGrainDebtBody"];
+
+export type WaiveGrainDebtBody = Schemas["WaiveGrainDebtBody"];
+
 export const grainDebtKeys = {
   all: ["grain-debts"] as const,
   lists: () => [...grainDebtKeys.all, "list"] as const,
@@ -102,13 +107,18 @@ export async function chargeGrainDebt(
   body: ChargeGrainDebtBody,
   key: string,
   companyId?: string,
-): Promise<{ action: GrainDebtAction; alreadySaved: boolean }> {
+): Promise<{ action: GrainDebtAction; ownStockLeft: number | null; alreadySaved: boolean }> {
   const result = await api.POST(CHARGE_GRAIN_DEBT_PATH, {
     body,
     params: { header: { "Idempotency-Key": key } },
     headers: companyHeaders(companyId),
   });
-  return { action: dataOf(result).data as GrainDebtAction, alreadySaved: result.response.status === 200 };
+  const { data, negative_balances } = dataOf(result);
+  return {
+    action: data as GrainDebtAction,
+    ownStockLeft: negative_balances?.[0]?.quantity ?? null,
+    alreadySaved: result.response.status === 200,
+  };
 }
 
 type BoardPrice = Schemas["BoardPriceData"];
@@ -170,6 +180,7 @@ function refreshAfterCharge(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: grainDebtKeys.histories() }),
     queryClient.invalidateQueries({ queryKey: stockBalanceKeys.all }),
     queryClient.invalidateQueries({ queryKey: movementKeys.all }),
+    queryClient.invalidateQueries({ queryKey: harvestClosingKeys.all }),
   ]);
 }
 
@@ -205,4 +216,64 @@ export function useRefreshGrainDebts() {
       queryClient.invalidateQueries({ queryKey: grainDebtKeys.lists() }),
       queryClient.invalidateQueries({ queryKey: grainDebtKeys.summary() }),
     ]);
+}
+
+export function useOffsetGrainDebt() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: OffsetGrainDebtBody) =>
+      dataOf(await api.POST("/grain-debts/offset", { body })).data as GrainDebtAction,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSuccess: () => refreshAfterCharge(queryClient),
+  });
+}
+
+export function useWaiveGrainDebt() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: WaiveGrainDebtBody) =>
+      dataOf(await api.POST("/grain-debts/waive", { body })).negative_balances?.[0]?.quantity ?? null,
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSuccess: () => refreshAfterCharge(queryClient),
+  });
+}
+
+export function useReverseGrainDebtWaiver() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ actionId, reason }: { actionId: string; reason: string }) =>
+      dataOf(
+        await api.POST("/grain-debts/waivers/{action_id}/reverse", {
+          params: { path: { action_id: actionId } },
+          body: { reason },
+        }),
+      ),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSuccess: () => refreshAfterCharge(queryClient),
+  });
+}
+
+export function useReverseGrainDebtOffset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (movementId: string) =>
+      dataOf(await api.POST("/movements/{id}/reverse", { params: { path: { id: movementId } } })),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSuccess: () => refreshAfterCharge(queryClient),
+  });
+}
+
+export function useReverseGrainDebtCharge() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ movementId, reason }: { movementId: string; reason: string }) =>
+      dataOf(
+        await api.POST("/movements/{id}/reverse", {
+          params: { path: { id: movementId } },
+          body: { reason },
+        }),
+      ),
+    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
+    onSuccess: () => refreshAfterCharge(queryClient),
+  });
 }

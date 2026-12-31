@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { notify } from "@/lib/notify";
 import { setViewportWidth } from "@/test/match-media";
 import { server } from "@/test/msw/server";
 import { resetNavigation, router } from "@/test/navigation";
@@ -96,6 +97,27 @@ describe("TemplatesPage", () => {
     expect(await screen.findByRole("heading", { name: "Sem permissão para ver esta página" })).toBeInTheDocument();
   });
 
+  it("removes a template that was never published, with the same word from the menu to the notice", async () => {
+    const user = userEvent.setup();
+    const success = vi.spyOn(notify, "success").mockReturnValue("t");
+    const removed: unknown[] = [];
+    serveTemplates(ROWS);
+    server.use(
+      http.delete(url("/printable-forms/templates/:id"), ({ params }) => {
+        removed.push(params.id);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderForms(<TemplatesPage />, { membership: OWNER_ALL });
+    await user.click(await screen.findByRole("button", { name: "Ações do modelo Ficha de compra" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Remover modelo…" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Remover o modelo Ficha de compra?" });
+    await user.click(within(dialog).getByRole("button", { name: "Remover" }));
+
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Modelo removido."));
+    expect(removed).toEqual([ROWS[1].id]);
+  });
+
   it("puts a name in use on the field", async () => {
     const user = userEvent.setup();
     serveTemplates([]);
@@ -124,6 +146,79 @@ describe("TemplatesPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Renomear este modelo (arquivado)" }));
     expect(await screen.findByRole("dialog", { name: "Renomear modelo" })).toBeInTheDocument();
     expect(screen.getByText("Passo 2 de 2")).toBeInTheDocument();
+  });
+
+  it("can't be closed nor go back while it renames, so a failure stays in its own window", async () => {
+    const user = userEvent.setup();
+    let asked = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    serveTemplates(ROWS);
+    server.use(
+      http.post(url("/printable-forms/templates/:id/reactivate"), () => {
+        asked += 1;
+        return asked === 1
+          ? HttpResponse.json(errorJson("template_name_in_use", "Já existe um modelo com este nome."), { status: 409 })
+          : HttpResponse.json(errorJson("internal", "Erro interno. Tente novamente."), { status: 500 });
+      }),
+      http.patch(url("/printable-forms/templates/:id"), async () => {
+        await gate;
+        return HttpResponse.json({ data: aTemplate() });
+      }),
+    );
+    renderForms(<TemplatesPage />, { membership: OWNER_ALL });
+    await user.click(await screen.findByRole("button", { name: "Ações do modelo Contrato antigo" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Reativar" }));
+    await user.click(await screen.findByRole("button", { name: "Renomear este modelo (arquivado)" }));
+    await user.type(await screen.findByRole("textbox", { name: "Novo nome" }), "Contrato de 2025");
+    await user.click(screen.getByRole("button", { name: "Renomear e reativar" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Renomear modelo" });
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Voltar" })).toBeDisabled());
+    await user.keyboard("{Escape}");
+    expect(dialog).toBeInTheDocument();
+
+    release();
+    await waitFor(() => expect(dialog).toHaveAccessibleName("Renomeado, falta reativar"));
+    expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeEnabled();
+  });
+
+  it("can't be closed while it reactivates the renamed template", async () => {
+    const user = userEvent.setup();
+    let asked = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    serveTemplates(ROWS);
+    server.use(
+      http.post(url("/printable-forms/templates/:id/reactivate"), async () => {
+        asked += 1;
+        if (asked === 1) return HttpResponse.json(errorJson("template_name_in_use", "Já existe um modelo com este nome."), { status: 409 });
+        if (asked === 2) return HttpResponse.json(errorJson("internal", "Erro interno. Tente novamente."), { status: 500 });
+        await gate;
+        return HttpResponse.json({ data: aTemplate() });
+      }),
+      http.patch(url("/printable-forms/templates/:id"), () => HttpResponse.json({ data: aTemplate() })),
+    );
+    renderForms(<TemplatesPage />, { membership: OWNER_ALL });
+    await user.click(await screen.findByRole("button", { name: "Ações do modelo Contrato antigo" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Reativar" }));
+    await user.click(await screen.findByRole("button", { name: "Renomear este modelo (arquivado)" }));
+    await user.type(await screen.findByRole("textbox", { name: "Novo nome" }), "Contrato de 2025");
+    await user.click(screen.getByRole("button", { name: "Renomear e reativar" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Renomeado, falta reativar" });
+    await user.click(within(dialog).getByRole("button", { name: "Reativar" }));
+    await waitFor(() => expect(asked).toBe(3));
+    expect(within(dialog).getByRole("button", { name: "Cancelar" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(dialog).toBeInTheDocument();
+
+    release();
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 
   it("shows only usable templates and no status filter to who only issues", async () => {

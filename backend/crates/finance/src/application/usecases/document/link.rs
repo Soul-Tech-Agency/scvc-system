@@ -5,15 +5,18 @@ use shared_kernel::events::ActionPerformed;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::create::{checked_targets, saved_error};
+use super::create::{CreateOutcome, checked_targets, saved_error};
 use super::replace::partners_of_view;
 use super::{
-    DocumentAnswer, Documents, acting_user, answers, audited, delete_version_objects, link_action,
-    require_manage, require_payroll, seen_view,
+    DocumentAnswer, Documents, acting_user, answers, audited, delete_version_objects,
+    duplicate_report, link_action, require_manage, require_payroll, seen_view, visibility,
 };
 use shared_kernel::storage::FileStorage;
 
-use crate::application::repositories::traits::document_repository::{DocumentRepository, Saved};
+use crate::application::repositories::traits::document_repository::{
+    DocumentRepository, DuplicateMatch, DuplicateReason, Saved,
+};
+use crate::application::usecases::refund_proof;
 use crate::enterprise::entities::document::{Document, DocumentLink, DocumentVersion, LinkTarget};
 
 pub struct LinkDocumentUseCase {
@@ -23,6 +26,48 @@ pub struct LinkDocumentUseCase {
 impl LinkDocumentUseCase {
     pub fn new(documents: Documents) -> Self {
         Self { documents }
+    }
+
+    /// Links, but warns first, as the upload does, when it would make one proof of a refund prove
+    /// one more payment.
+    pub async fn handle_unless_repeated(
+        &self,
+        actor: &Actor,
+        document_id: Uuid,
+        targets: Vec<LinkTarget>,
+        confirmed: bool,
+    ) -> Result<CreateOutcome, UseCaseError> {
+        if !confirmed {
+            require_manage(actor)?;
+            let view = seen_view(&self.documents, actor, document_id).await?;
+            let one_more = targets
+                .iter()
+                .any(|target| !view.visible_links().any(|link| link.link.target == *target));
+            if view.document.is_refund() && one_more {
+                let same = DuplicateMatch {
+                    document_id,
+                    reason: DuplicateReason::SameFile,
+                };
+                let (duplicates, restricted_count) = duplicate_report(
+                    &self.documents,
+                    actor.company_id(),
+                    visibility(actor),
+                    &self.documents.hidden_partners(actor).await?,
+                    &[same],
+                )
+                .await?;
+                return Ok(CreateOutcome::PossibleDuplicate {
+                    duplicates,
+                    restricted_count,
+                });
+            }
+        }
+        let answer = self.handle(actor, document_id, targets).await?;
+        Ok(CreateOutcome::Saved {
+            answer: Box::new(answer),
+            created: false,
+            linked_existing: false,
+        })
     }
 
     pub async fn handle(
@@ -37,8 +82,14 @@ impl LinkDocumentUseCase {
         if view.restricted {
             require_payroll(actor)?;
         }
-        let infos =
-            checked_targets(&self.documents, actor, view.document.doc_type(), &targets).await?;
+        let infos = checked_targets(
+            &self.documents,
+            actor,
+            view.document.doc_type(),
+            &targets,
+            view.document.is_refund(),
+        )
+        .await?;
         let links: Vec<DocumentLink> = targets
             .iter()
             .filter(|target| {
@@ -66,12 +117,7 @@ impl LinkDocumentUseCase {
                 other => return Err(saved_error(&other)),
             }
         }
-        let views = self
-            .documents
-            .repositories
-            .documents
-            .views(actor.company_id(), &[document_id])
-            .await?;
+        let views = self.documents.views(actor, &[document_id]).await?;
         answers(&self.documents, actor, views, true)
             .await?
             .into_iter()
@@ -172,6 +218,7 @@ impl UnlinkDocumentUseCase {
             .find(|link| link.link.id == link_id)
             .cloned()
             .ok_or(UseCaseError::NotFound("document_link"))?;
+        refund_proof::refuse_kept(&view, Some(link_id))?;
         let infos = self
             .documents
             .repositories

@@ -26,11 +26,14 @@ export type FixationListParams = ListParams<"finance_fixation_list">;
 export type PurchaseListParams = ListParams<"finance_purchase_list">;
 export type SaleListParams = ListParams<"finance_sale_list">;
 export type WithdrawalListParams = ListParams<"finance_withdrawal_list">;
+export type CompanyWithdrawalListParams = ListParams<"finance_company_withdrawal_list">;
 export type InputPurchaseListParams = ListParams<"finance_input_purchase_list">;
 export type FreightListParams = ListParams<"finance_freight_list">;
 export type WithholdingTaxListParams = ListParams<"finance_withholding_tax_list">;
 export type PurchaseWithholdingListParams = ListParams<"finance_purchase_withholding_list">;
+export type GuidesWaitingForNoteParams = ListParams<"finance_guide_waiting_for_note_list">;
 export type CommissionListParams = ListParams<"finance_commission_list">;
+export type EncontroListParams = ListParams<"finance_offset_list">;
 export type EmployeePaymentListParams = ListParams<"finance_employee_payment_list">;
 export type EmployeePaymentSummaryParams = ListParams<"finance_employee_payment_summary">;
 
@@ -92,11 +95,19 @@ export const fixationKeys = resourceKeys<FixationListParams>("fixations");
 export const purchaseKeys = resourceKeys<PurchaseListParams>("purchases");
 export const saleKeys = resourceKeys<SaleListParams>("sales");
 export const withdrawalKeys = resourceKeys<WithdrawalListParams>("withdrawals");
+export const companyWithdrawalKeys = resourceKeys<CompanyWithdrawalListParams>("company-withdrawals");
 export const inputPurchaseKeys = resourceKeys<InputPurchaseListParams>("input-purchases");
 export const freightKeys = resourceKeys<FreightListParams>("freights");
 export const withholdingTaxKeys = resourceKeys<WithholdingTaxListParams>("withholding-taxes");
 export const purchaseWithholdingKeys = resourceKeys<PurchaseWithholdingListParams>("purchase-withholdings");
+export const waitingForNoteKeys = {
+  guides: (params: GuidesWaitingForNoteParams) =>
+    [...purchaseWithholdingKeys.all, "waiting-for-note", params] as const,
+  purchases: (titleId: string) =>
+    [...purchaseWithholdingKeys.all, "waiting-for-note", "purchases", titleId] as const,
+};
 export const commissionKeys = resourceKeys<CommissionListParams>("commissions");
+export const encontroKeys = resourceKeys<EncontroListParams>("encontros");
 export const employeePaymentKeys = resourceKeys<EmployeePaymentListParams>("employee-payments");
 
 export const employeePaymentSummaryKeys = {
@@ -106,6 +117,7 @@ export const employeePaymentSummaryKeys = {
 
 export const farmPositionKeys = {
   production: (harvestId: string) => [FINANCE_SCOPE, "farm-position", "production", harvestId] as const,
+  merchantBalances: (harvestId: string) => [FINANCE_SCOPE, "farm-position", "merchant-balances", harvestId] as const,
   contracts: (harvestId: string) => [...contractKeys.lists(), "farm-position", harvestId] as const,
 };
 

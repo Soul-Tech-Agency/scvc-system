@@ -2,12 +2,14 @@ import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { errorBody } from "@/test/factories";
+import { aCompany, errorBody } from "@/test/factories";
 import { http } from "@/test/msw/http";
 import { server } from "@/test/msw/server";
 import { resetNavigation } from "@/test/navigation";
+import { restrictedTo } from "@/test/render";
 
 import { financeSettings } from "../test/finance-factories";
+import { serveBoardPrice } from "../test/grain-debts";
 import { renderPage } from "../test/helpers";
 import {
   chooseProduct,
@@ -24,7 +26,7 @@ vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 8_000 });
 
 const PRICE_LINE =
-  "O financeiro cobra a lousa em vigor mais R$ 15,00 por saca. Se não houver lousa em vigor, a venda espera até a lousa ser lançada.";
+  "O financeiro cobra a última lousa lançada mais R$ 15,00 por saca. Se não houver nenhuma lousa, a venda fica sem preço até alguém que pode editar vendas informar.";
 
 const SETTINGS_LINK = "Ver as configurações (abre em outra aba)";
 
@@ -81,7 +83,7 @@ describe("MovementFormPage, the price line of a Venda", () => {
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener");
     expect(buyerBox()).toHaveAccessibleDescription(
-      /^O financeiro cobra a lousa em vigor mais R\$\s15,00 por saca\. .* Ver as configurações \(abre em outra aba\)$/,
+      /^O financeiro cobra a última lousa lançada mais R\$\s15,00 por saca\. .* Ver as configurações \(abre em outra aba\)$/,
     );
     expect(settingsReads).toBe(1);
   });
@@ -118,5 +120,117 @@ describe("MovementFormPage, the price line of a Venda", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
     await waitFor(() => expect(harness.sent).toHaveLength(1));
+  });
+});
+
+describe("MovementFormPage, the price of a Venda of grain", () => {
+  beforeEach(() => {
+    resetNavigation();
+    harness = serveMovementForm();
+    serveSettings();
+  });
+
+  const priceBox = () => screen.findByRole("textbox", { name: "Preço por saca" });
+
+  async function reachGrainDestination(options: Parameters<typeof renderPage>[1] = {}) {
+    renderPage(<MovementFormPage />, { searchParams: "?tipo=transfer&produto=p1&safra=h1", ...options });
+    await userEvent.click(await screen.findByRole("radio", { name: "Venda" }));
+    await continueStep("Produto e quantidade");
+    await userEvent.type(quantityBox(), "3000");
+    await continueStep("Para onde");
+    await userEvent.click(buyerBox());
+    await userEvent.click(await screen.findByRole("option", { name: /João da Silva/ }));
+  }
+
+  const submit = () => userEvent.click(screen.getByRole("button", { name: "Registrar transferência" }));
+
+  it("opens with the lousa plus the markup and sends it", async () => {
+    serveBoardPrice(6_000, "p1");
+    await reachGrainDestination();
+
+    const price = await priceBox();
+    await waitFor(() => expect(price).toHaveDisplayValue(/75,00/));
+    expect(price).toHaveAccessibleDescription(/Última lousa mais R\$\s15,00: R\$\s75,00 por saca\./);
+    expect(screen.queryByText(/O financeiro cobra/)).toBeNull();
+    await submit();
+
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+    expect(harness.sent[0]).toMatchObject({ transfer_purpose: "sale", price_per_sack: 7_500 });
+  });
+
+  it("warns about another price and still registers it", async () => {
+    serveBoardPrice(6_000, "p1");
+    await reachGrainDestination();
+    const price = await priceBox();
+    await waitFor(() => expect(price).toHaveDisplayValue(/75,00/));
+
+    await userEvent.clear(price);
+    await userEvent.type(price, "6500");
+
+    expect(
+      screen.getByText("Preço abaixo da lousa mais o acréscimo. Fica registrado com os dois preços."),
+    ).toBeInTheDocument();
+    await submit();
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+    expect(harness.sent[0]).toMatchObject({ price_per_sack: 6_500 });
+  });
+
+  it("opens empty without a lousa and asks for the price", async () => {
+    await reachGrainDestination();
+
+    expect(await priceBox()).toHaveDisplayValue("");
+    expect(
+      await screen.findByText("Não há lousa lançada para este produto. Informe o preço."),
+    ).toBeInTheDocument();
+    await submit();
+
+    expect(await screen.findByText("Informe o preço por saca.")).toBeInTheDocument();
+    expect(harness.sent).toHaveLength(0);
+  });
+
+  it("keeps the lousa for who may not price a sale", async () => {
+    serveBoardPrice(6_000, "p1");
+    await reachGrainDestination({
+      membership: restrictedTo(
+        "movement:create",
+        "product:read",
+        "harvest:read",
+        "partner:read",
+        "stock_balance:read",
+        "board_price:read",
+      ),
+    });
+
+    expect(await screen.findByText(/O financeiro cobra/)).toHaveTextContent(PRICE_LINE);
+    expect(screen.queryByRole("textbox", { name: "Preço por saca" })).toBeNull();
+    await submit();
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+    expect(harness.sent[0]).not.toHaveProperty("price_per_sack");
+  });
+
+  it("asks a farm for the price without naming or reading the lousa it doesn't have", async () => {
+    serveBoardPrice(6_000, "p1");
+    await reachGrainDestination({ company: aCompany({ kind: "farm" }) });
+
+    const price = await priceBox();
+    expect(price).toHaveDisplayValue("");
+    await userEvent.type(price, "12000");
+    expect(screen.queryByText(/lousa/i)).toBeNull();
+    expect(settingsReads).toBe(0);
+    await submit();
+
+    await waitFor(() => expect(harness.sent).toHaveLength(1));
+    expect(harness.sent[0]).toMatchObject({ transfer_purpose: "sale", price_per_sack: 12_000 });
+  });
+
+  it("tells who may not price a farm's sale where the price goes", async () => {
+    await reachGrainDestination({
+      company: aCompany({ kind: "farm" }),
+      membership: restrictedTo("movement:create", "product:read", "harvest:read", "partner:read", "stock_balance:read"),
+    });
+
+    expect(buyerBox()).toHaveAccessibleDescription("A venda fica sem preço até alguém que pode editar vendas informar.");
+    expect(screen.queryByText(/lousa/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: SETTINGS_LINK })).toBeNull();
   });
 });

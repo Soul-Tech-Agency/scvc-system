@@ -256,6 +256,14 @@ pub struct TransferResultBody {
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
+pub struct RemoveAccountQuery {
+    /// Required `true`, from an owner, for an account with closed months
+    #[serde(default)]
+    pub(super) confirm_closed_months: bool,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct RemovedAccountListQuery {
     #[param(minimum = 1, example = 1)]
     page: Option<u32>,
@@ -449,7 +457,10 @@ pub async fn update(
     operation_id = "finance_account_remove",
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
-    params(("id" = Uuid, Path, description = "The account's id")),
+    params(
+        ("id" = Uuid, Path, description = "The account's id"),
+        RemoveAccountQuery,
+    ),
     responses(
         (status = 200, description = "The account, removed", body = AccountBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
@@ -457,7 +468,7 @@ pub async fn update(
         (status = 403, description = "Missing `account:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such account in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The account was changed, or got a transaction, at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`)", body = ErrorBody),
+        (status = 422, description = "The balance is not zero (`account_has_balance`), or a card not removed debits the account (`account_has_card`), or it is a credit card's own account (`card_has_bills`), or it has closed months and the caller is not an owner confirming with `confirm_closed_months` (`account_has_closed_months`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -465,9 +476,16 @@ pub async fn remove(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<RemoveAccountQuery>,
 ) -> Result<Json<AccountBody>, UseCaseError> {
     let response = RemoveAccountUseCase::new(finance.repositories.clone())
-        .handle(&actor, RemoveAccountRequest { id })
+        .handle(
+            &actor,
+            RemoveAccountRequest {
+                id,
+                confirm_closed_months: query.confirm_closed_months,
+            },
+        )
         .await?;
     Ok(Json(AccountBody {
         data: AccountData::from(&response.data),

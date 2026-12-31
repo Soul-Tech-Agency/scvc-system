@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use shared_kernel::UseCaseError;
-use shared_kernel::nfe::{CompanyRole, Duplicata};
+use shared_kernel::nfe::{CompanyRole, Duplicata, NoteReading};
 use uuid::Uuid;
 
 /// The finance operation a note is linked to in `fiscal.invoice_operations`.
@@ -43,6 +43,8 @@ pub struct NoteForTitle {
     /// The note's number (`nNF`), for the default description.
     pub number: String,
     pub issued_on: NaiveDate,
+    /// The month a late note was recorded in, instead of its own, which was closed.
+    pub recorded_month: Option<NaiveDate>,
     /// The note's total in cents.
     pub total: i64,
     /// `Recipient` makes a payable, `Issuer` a receivable.
@@ -56,6 +58,8 @@ pub struct NoteForTitle {
     pub duplicatas: Vec<Duplicata>,
     pub operation: Option<(NoteOperationKind, Uuid)>,
     pub mark: NoteMark,
+    /// The digest of the kept XML, which tells that it is still the file `reading` read.
+    pub xml_sha256: Option<String>,
     /// `false` for a removed note: finance treats it as not found.
     pub active: bool,
 }
@@ -70,4 +74,13 @@ pub trait FiscalNoteReader: Send + Sync {
         company_id: Uuid,
         invoice_id: Uuid,
     ) -> Result<Option<NoteForTitle>, UseCaseError>;
+
+    /// Whether the note is an entry (`tpNF` 0) or an exit, and one of a sale for future delivery or
+    /// not, from its kept XML; `None` when the file can't be read any more. It reads the file
+    /// storage, so never call it under a lock.
+    async fn reading(
+        &self,
+        company_id: Uuid,
+        invoice_id: Uuid,
+    ) -> Result<Option<NoteReading>, UseCaseError>;
 }

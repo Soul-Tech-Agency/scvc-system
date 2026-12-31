@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, ChevronRight, CircleAlert } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useForm, useFormState, useWatch } from "react-hook-form";
@@ -14,7 +14,9 @@ import { Form } from "@/components/shared/form";
 import { FieldLabelText, FormField } from "@/components/shared/form-field";
 import { MoneyInput } from "@/components/shared/money-input";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { WarningNote } from "@/components/shared/warning-note";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
@@ -26,6 +28,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCan } from "@/lib/account/active-company-context";
 import { ApiError, isApiError } from "@/lib/api/api-error";
@@ -57,7 +60,7 @@ import {
   useRemoveSettlement,
   type Settlement,
 } from "../api/settlements";
-import { titleQueryOptions, type Installment, type Title } from "../api/titles";
+import { titleQueryOptions, type Installment, type PaymentLoad, type Title } from "../api/titles";
 import { CARD_TEXTS, receivedOnCardText, reverseCreditText, reversePurchaseText } from "../lib/card-texts";
 import { paidWithOf, useSentPayment } from "../lib/use-paid-with";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
@@ -74,6 +77,8 @@ import { pendingReimbursementOf } from "../lib/paid-by-other";
 import { toReimburseText } from "../lib/paid-by-other-texts";
 import { titleHref } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
+import { EXPLAINED_REVERSAL_REASON, REVERSAL_REASON } from "../lib/reversal-reason";
+import { REDO_TEXTS, keepProofsLabel, redoNotice, redoTitle } from "../lib/settlement-redo";
 import {
   cardInstallmentsOf,
   settlementFormSchema,
@@ -82,8 +87,8 @@ import {
   type SettlementFormValues,
 } from "../schemas/settlement-schema";
 import { classifyAttachError } from "../documents/lib/attach-errors";
-import { documentInfoOf } from "../documents/lib/info";
-import { refreshAfterDocumentChange } from "../documents/api/hooks";
+import { documentInfoOf, settlementInfoOf } from "../documents/lib/info";
+import { refreshAfterDocumentChange, useLinkDocument, useTitleDocuments } from "../documents/api/hooks";
 import {
   RECEIPT_TEXTS,
   ReceiptPart,
@@ -94,6 +99,14 @@ import {
   receiptSignature,
   type ReceiptFailure,
 } from "../documents/components/receipt-part";
+import {
+  MoneyChoice,
+  REFUND_CHOICE_TEXTS,
+  REFUND_PROOF_CODES,
+  useRefundConfirmation,
+  useRefundProof,
+  type MoneyOutcome,
+} from "../documents/components/refund-proof";
 import {
   OFFERED_KEY,
   useIntercompanyPayment,
@@ -116,7 +129,16 @@ import { PERIOD_CLOSED } from "../period-close/lib/errors";
 import { REVERSE_TEXTS, expenseCardReverseDescription, expenseReverseDescription, expenseReverseTitle } from "../shared-accounts/texts";
 import { AccountSelect } from "./account-select";
 import { CardPurchasePreview } from "./card-purchase-preview";
+import { CommissionPicker, markedPayments, type CommissionMarks } from "./commission-picker";
 import { InfoNotice, RefreshAlert } from "./detail-parts";
+import { usePaymentLoad } from "./payment-load";
+
+export const CREDIT_TEXTS = {
+  legend: "O que fazer com o dinheiro",
+  giveBack: "Devolver o dinheiro",
+  keep: "Deixar como crédito do cliente",
+  kept: "Baixa estornada. O valor ficou como crédito do cliente.",
+} as const;
 
 export const SETTLEMENT_TEXTS = {
   submit: "Dar baixa",
@@ -125,6 +147,7 @@ export const SETTLEMENT_TEXTS = {
   extras: "Juros, multa ou desconto",
   interest: "Juros e multa",
   discount: "Desconto",
+  reason: "Motivo dos juros ou do desconto",
   date: "Data da baixa",
   done: "Baixa registrada.",
   conflict: "Esta conta foi alterada por outra pessoa. Atualize e tente de novo.",
@@ -133,7 +156,8 @@ export const SETTLEMENT_TEXTS = {
   reversed: "Baixa estornada.",
   gone: "Essa baixa não existe mais.",
   seeTitle: { payable: "Ver a conta a pagar", receivable: "Ver a conta a receber" },
-  afterReverseOfUndone: "Depois do estorno, a conta fica em aberto.",
+  afterReverseOfUndone:
+    "A operação desta conta foi desfeita: quando não houver mais baixa, a conta fica estornada, sem nada em aberto.",
   reverseOffsetConfirm: "Estornar compensação",
   offsetReversed: "Compensação estornada.",
   offsetGone: "Essa compensação não existe mais.",
@@ -173,6 +197,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
     settled_on: "date",
     interest: "interest",
     discount: "discount",
+    adjustment_reason: "reason",
     account_id: "account",
     card_id: "account",
     installments: "cardInstallments",
@@ -182,7 +207,7 @@ const API_ERRORS: ApiErrorOptions<SettlementFormInput> = {
 
 export type SettlementTitle = Pick<
   Title,
-  "id" | "kind" | "origin" | "description" | "partner_id" | "partner_name" | "version" | "installments"
+  "id" | "kind" | "origin" | "origin_id" | "description" | "partner_id" | "partner_name" | "version" | "installments"
 >;
 
 export function kindOf(title: Pick<Title, "kind">): TitleKind {
@@ -236,6 +261,7 @@ function SettlementForm({
   registerIntercompany,
   title: given,
   startOn,
+  again,
   onDone,
   onCancel,
   companyId,
@@ -247,6 +273,7 @@ function SettlementForm({
   registerIntercompany: ReturnType<typeof useRegisterIntercompanyPayment>;
   title: SettlementTitle;
   startOn: number | null;
+  again: Settlement | null;
   onDone: () => void;
   onCancel: () => void;
   companyId: string | undefined;
@@ -300,29 +327,46 @@ function SettlementForm({
     [kind, offerOf, everyCard, sentCard],
   );
   const schema = useMemo(
-    () => settlementFormSchema({ owedOf, direction: texts.direction, withCards, isCreditCard: isCreditChoice }),
-    [owedOf, texts.direction, withCards, isCreditChoice],
+    () =>
+      settlementFormSchema({
+        owedOf,
+        direction: texts.direction,
+        withCards,
+        isCreditCard: isCreditChoice,
+        asksReason: (choice) => !offerOf(choice ?? undefined),
+      }),
+    [owedOf, texts.direction, withCards, isCreditChoice, offerOf],
   );
+  const oldDocuments = useTitleDocuments(title.id, {
+    enabled: showReceipt && again !== null && (settlementInfoOf(again).documents_count ?? 0) > 0,
+  });
+  const oldProofs = oldDocuments.data?.settlements.find((each) => each.settlement_id === again?.id)?.documents.filter((document) => !document.refund) ?? [];
+  const [keepProofs, setKeepProofs] = useState(true);
+  const keepProofsId = useId();
+  const link = useLinkDocument();
   const [today] = useState(() => todayInBrasilia());
   const form = useForm<SettlementFormInput, unknown, SettlementFormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
     defaultValues: {
       installment: first ? String(first.number) : null,
-      account: null,
-      amount: first?.open ?? null,
-      date: today,
-      interest: 0,
-      discount: 0,
+      account: again?.card?.id ?? again?.account_id ?? null,
+      amount: again?.amount ?? first?.open ?? null,
+      date: again?.settled_on ?? today,
+      interest: again?.interest ?? 0,
+      discount: again?.discount ?? 0,
       cardInstallments: "1",
+      reason: again?.adjustment_reason ?? "",
     },
   });
   const values = useWatch({ control: form.control });
   const { errors, isSubmitting } = useFormState({ control: form.control });
-  const [typedAmount, setTypedAmount] = useState(false);
+  const [typedAmount, setTypedAmount] = useState(again !== null);
   const answerLost = useRef(false);
-  const accountTouched = useRef(false);
+  const accountTouched = useRef(again !== null);
   const [conflict, setConflict] = useState(false);
+  const canReadCommissions = useCan("commission:read");
+  const [marks, setMarks] = useState<CommissionMarks>({});
   const [extrasOpen, setExtrasOpen] = useState(false);
   const { rows: list, count: accountCount, only } = payableFrom(accounts.data);
   const onlyAccount = !cards.isPending && cardRows.length === 0 ? only : null;
@@ -344,7 +388,7 @@ function SettlementForm({
   const staleAccount =
     Boolean(values.account) && accounts.data !== undefined && account === null && !cardChoice && !cards.isPending && !offeredChoice && offeredSettled;
   const showExtras =
-    extrasOpen || interest > 0 || discount > 0 || Boolean(errors.interest) || Boolean(errors.discount);
+    extrasOpen || interest > 0 || discount > 0 || Boolean(errors.interest) || Boolean(errors.discount) || Boolean(errors.reason);
   const missing = chosen && amount !== null && amount > 0 && amount < chosen.open ? chosen.open - amount : null;
   const pickInstallment = open.length > 1 && startOn === null;
 
@@ -361,6 +405,19 @@ function SettlementForm({
   useEffect(() => {
     if (staleAccount) form.setValue("account", null);
   }, [staleAccount, form]);
+
+  const brokerageId =
+    canReadCommissions && title.origin === "brokerage" && !offeredChoice ? title.origin_id : null;
+  const marked = brokerageId ? markedPayments(marks) : [];
+
+  const changeMarks = (next: CommissionMarks) => {
+    setMarks(next);
+    setTypedAmount(true);
+    const total = markedPayments(next).reduce((sum, mark) => sum + mark.amount, 0);
+    if (Object.keys(next).length > 0) {
+      form.setValue("amount", total || null, { shouldValidate: form.formState.isSubmitted });
+    }
+  };
 
   const changeInstallment = (next: string) => {
     form.setValue("installment", next, { shouldValidate: form.formState.isSubmitted });
@@ -447,6 +504,21 @@ function SettlementForm({
     if (!outcome.hasLeft()) onDone();
   };
 
+  const attachOldProofs = async (settlementId: string) => {
+    if (!keepProofs) return;
+    try {
+      for (const document of oldProofs) {
+        await link.mutateAsync({
+          id: document.id,
+          links: [{ target: "settlement", id: settlementId }],
+          companyId: upload.companyId,
+        });
+      }
+    } catch {
+      notify.error(REDO_TEXTS.proofsFailed);
+    }
+  };
+
   const onSubmit = async (valid: SettlementFormValues) => {
     setConflict(false);
     if (!offeredChoice && !cardChoice && !list.some((each) => each.id === valid.account)) {
@@ -473,6 +545,8 @@ function SettlementForm({
         title_id: title.id,
         installment_number: valid.installment,
         ...paid,
+        ...(valid.reason ? { adjustment_reason: valid.reason } : {}),
+        ...(marked.length > 0 ? { commissions: marked } : {}),
         amount: valid.amount,
         interest: valid.interest,
         discount: valid.discount,
@@ -505,6 +579,7 @@ function SettlementForm({
       }
       throw error;
     }
+    await attachOldProofs(registered.id);
     if (!withReceipt || alreadySaved) outcome.saved(alreadySaved, SETTLEMENT_TEXTS.done);
     if (withReceipt) {
       const snapshot = {
@@ -571,7 +646,7 @@ function SettlementForm({
               answerLost.current = false;
             }}
           />
-          <InfoNotice messages={blocked ? [ACCOUNTS_NO_PERMISSION] : []} />
+          <InfoNotice messages={[...(again ? [redoNotice(again)] : []), ...(blocked ? [ACCOUNTS_NO_PERMISSION] : [])]} />
           {pickInstallment ? (
             <FormField
               control={form.control}
@@ -673,6 +748,7 @@ function SettlementForm({
               </p>
             </div>
           ) : null}
+          {brokerageId ? <CommissionPicker brokerageId={brokerageId} marks={marks} onChange={changeMarks} /> : null}
           <div className="grid grid-cols-1 gap-4 *:min-w-0 sm:grid-cols-2">
             <FormField
               control={form.control}
@@ -685,6 +761,7 @@ function SettlementForm({
                   ref={field.ref}
                   name={field.name}
                   value={field.value}
+                  readOnly={marked.length > 0}
                   onChange={(next) => {
                     setTypedAmount(true);
                     field.onChange(next);
@@ -759,8 +836,31 @@ function SettlementForm({
                   />
                 )}
               />
+              {(interest > 0 || discount > 0) && !offeredChoice ? (
+                <FormField
+                  control={form.control}
+                  name="reason"
+                  label={SETTLEMENT_TEXTS.reason}
+                  className="sm:col-span-2"
+                  render={({ field, controlProps }) => (
+                    <Input {...controlProps} {...field} value={field.value ?? ""} autoComplete="off" />
+                  )}
+                />
+              ) : null}
             </CollapsibleContent>
           </Collapsible>
+          {oldProofs.length > 0 && !offeredChoice ? (
+            <div className="flex items-start gap-2">
+              <Checkbox
+                id={keepProofsId}
+                checked={keepProofs}
+                disabled={isSubmitting}
+                onCheckedChange={(checked) => setKeepProofs(checked === true)}
+                className="mt-1"
+              />
+              <Label htmlFor={keepProofsId}>{keepProofsLabel(oldProofs.length)}</Label>
+            </div>
+          ) : null}
           {showReceipt && !offeredChoice ? <ReceiptPart draft={receipt} disabled={isSubmitting} /> : null}
           {credit && cardChoice && kind === "receivable" ? (
             <InfoNotice messages={[receivedOnCardText(cardChoice.name)]} />
@@ -808,9 +908,14 @@ export type SettlementDialogProps = {
   title: SettlementTitle | null;
   companyId?: string;
   installmentNumber?: number | null;
+  again?: Settlement | null;
   onSettled?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 };
+
+export function buyerNotPaidText(cents: number): string {
+  return `O comprador ainda não pagou: ${formatMoney(cents)} em aberto nas vendas do contrato. A comissão pode ser paga mesmo assim.`;
+}
 
 export function settlementDialogTitle(title: Pick<Title, "description">): string {
   return `Dar baixa em ${title.description}`;
@@ -822,6 +927,7 @@ export function SettlementDialog({
   title,
   companyId,
   installmentNumber = null,
+  again = null,
   onSettled,
   onCloseAutoFocus,
 }: SettlementDialogProps) {
@@ -835,6 +941,11 @@ export function SettlementDialog({
   const sendingInParts = busy && isReleased("finance_document");
   if (failure && (!open || title?.id !== failure.titleId)) setFailure(null);
   const canAttach = useCan("settlement:create");
+  const brokerBill = useQuery({
+    ...titleQueryOptions(title?.id ?? "", companyId),
+    enabled: open && title?.origin === "brokerage",
+  });
+  const owedByBuyers = brokerBill.data?.contract_sales_open_amount ?? 0;
   const canShowReceipt = canAttach && title !== null && !documentInfoOf(title).documents_restricted;
 
   const giveUp = () => {
@@ -888,12 +999,18 @@ export function SettlementDialog({
                 {sendingInParts ? settlementDialogTitle(title) : `${payeeLabel(title)} · ${TITLE_KIND_TEXTS[kind].single}`}
               </DialogDescription>
             </DialogHeader>
+            {title.origin === "brokerage" && owedByBuyers > 0 ? (
+              <p role="status">
+                <WarningNote>{buyerNotPaidText(owedByBuyers)}</WarningNote>
+              </p>
+            ) : null}
             <SettlementForm
               key={`${title.id}-${installmentNumber ?? "next"}`}
               register={register}
               registerIntercompany={registerIntercompany}
               title={title}
               startOn={installmentNumber}
+              again={again}
               onDone={() => {
                 onOpenChange(false);
                 onSettled?.();
@@ -920,6 +1037,10 @@ export function reverseOffsetDescription(settlement: Pick<Settlement, "amount">)
   return `A compensação é desfeita dos dois lados: a conta a receber da venda e a conta a pagar dos insumos voltam a ficar em aberto em ${formatMoney(settlement.amount)}. Nenhuma conta bancária muda. A compensação continua no registro de alterações.`;
 }
 
+function reopens(settlement: Pick<Settlement, "installment_number">): string {
+  return `A parcela ${settlement.installment_number} volta a ficar em aberto.`;
+}
+
 export function reverseSettlementDescription(
   settlement: Pick<Settlement, "account_name" | "installment_number" | "card">,
   undone: boolean,
@@ -928,23 +1049,31 @@ export function reverseSettlementDescription(
   const account = settlement.account_name ? `da conta ${settlement.account_name}` : "de uma conta removida";
   const sentence = settlement.card?.kind === "credit"
     ? (receivable ? reverseCreditText : reversePurchaseText)(settlement.card.name, settlement.installment_number)
-    : `A baixa é desfeita e o lançamento dela sai ${account}. A parcela ${settlement.installment_number} volta a ficar em aberto. A baixa continua no registro de alterações.`;
-  return undone ? `${sentence} ${SETTLEMENT_TEXTS.afterReverseOfUndone}` : sentence;
+    : `A baixa é desfeita e o lançamento dela sai ${account}. ${reopens(settlement)} A baixa continua no registro de alterações.`;
+  return undone ? sentence.replace(reopens(settlement), SETTLEMENT_TEXTS.afterReverseOfUndone) : sentence;
+}
+
+export function keepAsCreditDescription(settlement: Settlement, undone: boolean): string {
+  return `A baixa é desfeita, e o valor de ${formatMoney(settlement.net)} fica como crédito do cliente. O dinheiro continua na conta em que entrou. ${undone ? SETTLEMENT_TEXTS.afterReverseOfUndone : reopens(settlement)}`;
 }
 
 export function ReverseSettlementDialog({
   settlement,
   receivable = false,
+  again = false,
+  loads,
   companyId,
   open,
-  onOpenChange,
+  onOpenChange: changeOpen,
   undone,
   onReversed,
   onRefresh,
   onCloseAutoFocus,
 }: {
-  settlement: Settlement | null;
+  settlement: (Settlement & { refund_proof_required?: boolean | null; can_keep_as_credit?: boolean | null }) | null;
   receivable?: boolean;
+  again?: boolean;
+  loads?: readonly PaymentLoad[];
   companyId?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -954,6 +1083,22 @@ export function ReverseSettlementDialog({
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const remove = useRemoveSettlement(companyId);
+  const proof = useRefundProof(settlement?.refund_proof_required ? settlement.id : null, companyId);
+  const confirmation = useRefundConfirmation(proof);
+  const load = usePaymentLoad(again ? undefined : loads);
+  const [money, setMoney] = useState<MoneyOutcome>("given_back");
+  const offersCredit = settlement?.can_keep_as_credit === true && settlement.card?.kind !== "credit" && !again;
+  const asksProof = proof.field !== null;
+  const keeps = offersCredit && money === "kept";
+  const mistake = asksProof && money === "mistake";
+  const onOpenChange = (next: boolean) => {
+    if (!next) {
+      confirmation.reset();
+      setMoney("given_back");
+      load.reset();
+    }
+    changeOpen(next);
+  };
   const offset = settlement?.offset != null;
   const intercompany = settlement ? intercompanySettlementOf(settlement) : null;
   const canReadPayment = useCan("settlement:read") && CREDIT_CARDS_OFFERED;
@@ -962,7 +1107,8 @@ export function ReverseSettlementDialog({
   const gone = open && canReadPayment && !payment.isFetching && isNotFound(payment.error);
   const leave = useEffectEvent(() => {
     notify.info(REVERSE_TEXTS.expenseGone);
-    onOpenChange(false);
+    confirmation.reset();
+    changeOpen(false);
     onRefresh();
     void refreshAfterSettlement(queryClient);
   });
@@ -989,6 +1135,7 @@ export function ReverseSettlementDialog({
         }
         notice={failed ? <ErrorAlert message={REVERSE_TEXTS.loadError} onRetry={() => void payment.refetch()} /> : null}
         confirmDisabled={unread}
+        proof={proof}
         open={open}
         onOpenChange={onOpenChange}
         onReversed={onReversed}
@@ -1001,13 +1148,41 @@ export function ReverseSettlementDialog({
     <ConfirmDialog
       open={open && settlement !== null}
       onOpenChange={onOpenChange}
-      title={settlement ? reverseSettlementTitle(settlement) : ""}
+      title={settlement ? (again ? redoTitle : reverseSettlementTitle)(settlement) : ""}
       description={
-        settlement ? (offset ? reverseOffsetDescription(settlement) : reverseSettlementDescription(settlement, undone, receivable)) : ""
+        !settlement
+          ? ""
+          : offersCredit
+            ? <span aria-live="polite">{keeps ? keepAsCreditDescription(settlement, undone) : reverseSettlementDescription(settlement, undone, receivable)}</span>
+            : offset
+              ? reverseOffsetDescription(settlement)
+              : `${reverseSettlementDescription(settlement, undone && !again, receivable)}${again ? ` ${REDO_TEXTS.next}` : ""}`
       }
-      confirmLabel={offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm}
+      confirmLabel={
+        again ? REDO_TEXTS.confirm : offset ? SETTLEMENT_TEXTS.reverseOffsetConfirm : SETTLEMENT_TEXTS.reverseConfirm
+      }
       pendingLabel={SETTLEMENT_TEXTS.reversePending}
-      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", PERIOD_CLOSED]}
+      codes={["conflict", "card_bill_has_payment", "card_purchase_has_refund", "installment_marked_for_reimbursement", "customer_credit_not_allowed", "customer_credit_unavailable", "correction_of_undone_operation", "invalid", PERIOD_CLOSED, ...REFUND_PROOF_CODES]}
+      notice={
+        <>
+          {load.field}
+          {offersCredit || asksProof ? (
+            <MoneyChoice
+              legend={offersCredit ? CREDIT_TEXTS.legend : REFUND_CHOICE_TEXTS.legend}
+              options={[
+                { value: "given_back", label: asksProof ? REFUND_CHOICE_TEXTS.givenBack : CREDIT_TEXTS.giveBack },
+                ...(offersCredit ? [{ value: "kept" as const, label: CREDIT_TEXTS.keep }] : []),
+                ...(asksProof ? [{ value: "mistake" as const, label: REFUND_CHOICE_TEXTS.mistake }] : []),
+              ]}
+              value={keeps || mistake ? money : "given_back"}
+              onChange={setMoney}
+            >
+              {keeps || mistake ? null : proof.field}
+            </MoneyChoice>
+          ) : null}
+        </>
+      }
+      confirmDisabled={load.missing || (!keeps && !mistake && proof.preparing)}
       codeHints={{
         conflict: (
           <Button
@@ -1023,17 +1198,20 @@ export function ReverseSettlementDialog({
           </Button>
         ),
       }}
-      onConfirm={async () => {
+      reason={mistake ? EXPLAINED_REVERSAL_REASON : REVERSAL_REASON}
+      onConfirm={async (reason) => {
         if (!settlement) return;
         try {
-          await remove.mutateAsync(settlement.id);
+          if (keeps) await remove.mutateAsync({ id: settlement.id, reason, to_correct: false, keep_as_credit: true, ...load.body });
+          else if (mistake) await remove.mutateAsync({ id: settlement.id, reason, to_correct: again, no_money_moved: true, ...load.body });
+          else await confirmation.reverse((flag) => remove.mutateAsync({ id: settlement.id, reason, to_correct: again, ...load.body, ...flag }));
         } catch (error) {
           if (!isNotFound(error)) throw error;
           notify.info(offset ? SETTLEMENT_TEXTS.offsetGone : SETTLEMENT_TEXTS.gone);
           onRefresh();
           return;
         }
-        notify.success(offset ? SETTLEMENT_TEXTS.offsetReversed : SETTLEMENT_TEXTS.reversed);
+        notify.success(keeps ? CREDIT_TEXTS.kept : offset ? SETTLEMENT_TEXTS.offsetReversed : SETTLEMENT_TEXTS.reversed);
         onReversed();
       }}
       onCloseAutoFocus={onCloseAutoFocus}

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use shared_kernel::PageMeta;
@@ -106,6 +107,7 @@ fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         finance::ApiDoc::openapi(),
         finance::DocumentsApiDoc::openapi(),
         finance::StatementsApiDoc::openapi(),
+        finance::FiscalNoteTitlesApiDoc::openapi(),
         fiscal::ApiDoc::openapi(),
         tasks::ApiDoc::openapi(),
         staff::ApiDoc::openapi(),
@@ -124,6 +126,10 @@ pub fn spec() -> utoipa::openapi::OpenApi {
     let mut spec = ApiDoc::openapi();
     for doc in module_docs() {
         spec.merge(doc);
+    }
+    if let Some(tags) = &mut spec.tags {
+        let mut names = BTreeSet::new();
+        tags.retain(|tag| names.insert(tag.name.clone()));
     }
     document_the_timeout(&mut spec);
     spec
@@ -616,9 +622,20 @@ mod tests {
     fn the_committed_spec_is_up_to_date() {
         let committed = std::fs::read_to_string(export_path()).unwrap_or_default();
 
+        let generated = spec_json().unwrap();
+        let different = committed
+            .lines()
+            .map(Some)
+            .chain(std::iter::repeat(None))
+            .zip(generated.lines().map(Some).chain(std::iter::repeat(None)))
+            .take(committed.lines().count().max(generated.lines().count()) + 1)
+            .enumerate()
+            .find(|(_, (committed, generated))| committed != generated);
+
         assert!(
-            committed == spec_json().unwrap(),
-            "backend/openapi.json is out of date: run `cargo run -p app -- export-openapi`"
+            committed == generated,
+            "backend/openapi.json is out of date: run `cargo run -p app -- export-openapi`; \
+             first difference (index, (committed, generated)): {different:?}"
         );
     }
 

@@ -15,6 +15,9 @@ pub struct InputPurchaseFilter {
     pub status: Option<InputPurchaseStatus>,
     pub period: DatePeriod,
     pub in_barter: Option<bool>,
+    /// With `alike_category_id`: of this supplier or of that category, either one.
+    pub alike_supplier_id: Option<Uuid>,
+    pub alike_category_id: Option<Uuid>,
 }
 
 #[async_trait]
@@ -37,6 +40,20 @@ pub trait InputPurchaseRepository: Send + Sync {
         filter: &InputPurchaseFilter,
         page: &PageRequest,
     ) -> Result<Page<InputPurchase>, RepositoryError>;
+
+    /// Whether the freight is in the cost of a purchase that stands.
+    async fn has_freight(
+        &self,
+        company_id: Uuid,
+        freight_id: Uuid,
+    ) -> Result<bool, RepositoryError>;
+
+    /// Whether the freight came in a purchase already undone, which kept it because it was paid.
+    async fn has_undone_freight(
+        &self,
+        company_id: Uuid,
+        freight_id: Uuid,
+    ) -> Result<bool, RepositoryError>;
 
     async fn barter_contracts(
         &self,

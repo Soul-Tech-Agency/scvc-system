@@ -169,7 +169,7 @@ test.describe("Vínculos entre companhias", () => {
     const links = section(page, "Fazendas vinculadas");
     await links.getByRole("button", { name: "Desfazer o vínculo com Fazenda Santa Luzia" }).click();
     const confirm = page.getByRole("alertdialog", { name: "Desfazer o vínculo com Fazenda Santa Luzia?" });
-    await expect(confirm).toContainText("A Fazenda Santa Luzia deixa de ver o saldo dela nesta cerealista.");
+    await expect(confirm).toContainText("deixa de ver o saldo, os tickets e as saídas dela nesta cerealista.");
     expect(await wcagViolations(page)).toEqual([]);
     await confirm.getByRole("button", { name: "Desfazer vínculo" }).click();
     await expect(confirm).toBeHidden();
@@ -199,7 +199,7 @@ test.describe("Vínculos entre companhias", () => {
     await expect(links.getByRole("button", { name: "Vincular fazenda" })).toHaveCount(0);
     await links.getByRole("button", { name: `Desfazer o vínculo com ${owner.name}` }).click();
     await expect(page.getByRole("alertdialog")).toContainText(
-      `Esta fazenda deixa de ver o saldo dela na ${owner.name}. Para vincular de novo, peça ao dono da cerealista.`,
+      `Esta fazenda deixa de ver o saldo, os tickets e as saídas dela na ${owner.name}. Os tickets já escolhidos em colheitas continuam na fazenda. Para vincular de novo, peça ao dono da cerealista.`,
     );
   });
 

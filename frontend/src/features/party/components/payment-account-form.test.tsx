@@ -200,7 +200,7 @@ describe("PaymentAccountNewPage, saving", { timeout: 30_000 }, () => {
     expect(primary).toHaveAccessibleDescription("A primeira conta é a principal.");
     expect(
       screen.getByText(
-        "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, por e-mail e WhatsApp, sem a chave nem os dados da conta.",
+        "Cadastrar ou mudar uma conta para pagamento gera um aviso aos donos da companhia, no sininho do sistema, sem a chave nem os dados da conta.",
       ),
     ).toBeInTheDocument();
     expect(radio("O próprio João da Silva")).toBeChecked();

@@ -128,7 +128,27 @@
   }
 }
 
+@keyframes bell {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+
+  20% {
+    rotate: 14deg;
+  }
+
+  45% {
+    rotate: -11deg;
+  }
+
+  70% {
+    rotate: 6deg;
+  }
+}
+
 @theme inline {
+  --animate-bell: bell 0.7s ease-in-out;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);

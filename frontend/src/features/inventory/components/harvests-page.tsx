@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleDot, Sprout } from "lucide-react";
+import { CircleDot, Sprout, TriangleAlert } from "lucide-react";
 import { createParser, parseAsString } from "nuqs";
 import { useId, useState } from "react";
 
@@ -19,19 +19,21 @@ import { LoadingState } from "@/components/shared/loading-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { focusPageHeading } from "@/lib/focus-page-heading";
 import { DATE_MESSAGES } from "@/lib/form-schemas";
 import { formatCalendarDate, formatCalendarPeriod } from "@/lib/formatters";
 import { useListFilters, usePaginationParams } from "@/lib/list-params";
 import { todayInBrasilia } from "@/lib/period";
 import { cropLabel } from "@/lib/product-categories";
+import { OUTDATED_CLOSING } from "@/lib/records/harvest-closings";
 import type { Harvest, HarvestListParams } from "@/lib/records/harvests";
 import { isCalendarDate } from "@/lib/validators";
 
-import { useCanReadHarvestClosings, useHarvestClosingLinks } from "../api/harvest-closings";
+import { useCanReadHarvestClosings, useHarvestClosingLinks, type HarvestClosingLinks } from "../api/harvest-closings";
 import { useHarvests } from "../api/harvests";
 import { harvestCountText, harvestSeasonText } from "../lib/labels";
+import { OLD_EXITS_PATH, OLD_EXITS_TITLE } from "../lib/old-exits";
 import { isForbidden } from "../lib/page-errors";
 import { isInProgress } from "../lib/stock-math";
 import { CreateLink, FilteredEmpty, ListCount } from "@/components/shared/list-parts";
@@ -58,6 +60,12 @@ type FilterValues = { cultura: string | null; vigente_em: string | null };
 
 function InProgressBadge() {
   return <StatusBadge variant="success" icon={CircleDot} label={IN_PROGRESS} />;
+}
+
+function OutdatedBadge() {
+  return (
+    <StatusBadge variant="warning" icon={TriangleAlert} label={OUTDATED_CLOSING.label} title={OUTDATED_CLOSING.title} />
+  );
 }
 
 function DateFilter({
@@ -111,14 +119,13 @@ function DateFilter({
   );
 }
 
-function useHarvestActions() {
+function useHarvestActions(closingLinks: (harvestId: string) => HarvestClosingLinks) {
   const canUpdate = useCan("harvest:update");
   const canSeeBalances = useCan("stock_balance:read");
   const canSeeMovements = useCan("movement:read");
   const canSeeContracts = useCan("contract:read");
   const canSeeHistory = useCan("change_record:read");
   const canDelete = useCan("harvest:delete");
-  const closingLinks = useHarvestClosingLinks();
   return (harvest: Harvest, onRemove: () => void): RowAction[] => {
     const { viewHref, closeHref } = closingLinks(harvest.id);
     return [
@@ -153,6 +160,8 @@ function useHarvestActions() {
 
 function HarvestsList() {
   const canCreate = useCan("harvest:create");
+  const isOwner = useIsOwner();
+  const isGrainMerchant = useActiveCompany()?.company.kind === "grain_merchant";
   const pagination = usePaginationParams();
   const { filters, setFilters, clearFilters, isFiltered, activeKeys } =
     useListFilters(harvestFilters);
@@ -162,7 +171,8 @@ function HarvestsList() {
     ...(filters.vigente_em ? { date: filters.vigente_em } : {}),
   };
   const harvests = useHarvests(params);
-  const actionsFor = useHarvestActions();
+  const closingLinks = useHarvestClosingLinks();
+  const actionsFor = useHarvestActions(closingLinks);
   const [today] = useState(() => todayInBrasilia());
   const [removing, setRemoving] = useState<Harvest | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -201,7 +211,12 @@ function HarvestsList() {
     helper.display({
       id: "status",
       header: "Situação",
-      cell: (info) => (isInProgress(info.row.original, today) ? <InProgressBadge /> : null),
+      cell: (info) => (
+        <span className="flex flex-wrap items-center gap-2">
+          {isInProgress(info.row.original, today) ? <InProgressBadge /> : null}
+          {closingLinks(info.row.original.id).outdated ? <OutdatedBadge /> : null}
+        </span>
+      ),
     }),
     helper.display({
       id: "starts",
@@ -248,6 +263,7 @@ function HarvestsList() {
       <PageHeader
         title="Safras"
         count={<ListCount text={total === undefined ? null : harvestCountText(total)} />}
+        links={isOwner && isGrainMerchant ? [{ label: OLD_EXITS_TITLE, href: OLD_EXITS_PATH }] : []}
         primaryAction={
           canCreate ? <CreateLink href="/estoque/safras/nova">Nova safra</CreateLink> : null
         }
@@ -298,6 +314,7 @@ function HarvestsList() {
                 <span className="flex flex-wrap items-center gap-2">
                   <TextLink href={`/estoque/safras/${harvest.id}`}>{harvest.name}</TextLink>
                   {isInProgress(harvest, today) ? <InProgressBadge /> : null}
+                  {closingLinks(harvest.id).outdated ? <OutdatedBadge /> : null}
                 </span>
                 <span className="text-sm text-muted-foreground">
                   {[cropLabel(harvest.crop), harvestSeasonText(harvest.season)].filter(Boolean).join(" · ")}

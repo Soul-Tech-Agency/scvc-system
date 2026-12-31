@@ -44,6 +44,7 @@ import { isForbidden } from "../lib/page-errors";
 import { cardBillPath, historyPath, newTitlePath, titleEditPath, titleHref, titleOriginPath } from "../lib/paths";
 import { peopleToReimburse } from "../lib/paid-by-other";
 import { toReimburseText } from "../lib/paid-by-other-texts";
+import { useSettlementAdvice } from "../lib/settlement-advice";
 import { TitleDocumentMarkers } from "../documents/components/document-indicators";
 import { DOCUMENT_FILTER_TEXTS, documentFilterChips, documentFilterEmpty, documentFilterParams } from "../documents/lib/filters";
 import { documentInfoOf } from "../documents/lib/info";
@@ -243,6 +244,7 @@ function useTitleActions(kind: TitleKind) {
   const canReadInputPurchase = useCan("input_purchase:read");
   const canReadCommissions = useCan("commission:read");
   const isOwner = useIsOwner();
+  const advice = useSettlementAdvice();
   const canReadOrigin: Readonly<Record<string, boolean>> = {
     purchase: canReadPurchase,
     sale: canReadSale,
@@ -261,7 +263,7 @@ function useTitleActions(kind: TitleKind) {
       title.origin !== "manual"
         ? generatedTitleHint(title.origin)
         : title.has_settlements
-          ? TITLES_COMMON_TEXTS.hasSettlements
+          ? advice(TITLES_COMMON_TEXTS.hasSettlements)
           : null;
     return [
       { kind: "link", label: "Ver conta", href: titleHref(title.id, kind) },
@@ -526,6 +528,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
               overdue={title.overdue}
               reverted={title.origin_status === "reverted"}
               notChargedAmount={listNotChargedAmount(title)}
+              offsetOnly={title.encontro_amount === title.settled_amount}
               origin={title.origin}
             />
           ),
@@ -612,7 +615,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
   const statusOptions = [
     { value: "overdue", label: "Vencidas" },
     { value: "settled", label: kindTexts.settledPlural },
-    ...(kind === "receivable" ? [{ value: "reversed", label: "Estornadas" }] : []),
+    { value: "reversed", label: "Estornadas" },
     { value: "todas", label: "Todas" },
   ];
   const originOptions = ORIGINS[kind].map((origin) => ({ value: origin, label: titleOriginLabel(origin) }));
@@ -875,6 +878,7 @@ function TitlesList({ kind, onSettle }: { kind: TitleKind; onSettle: (title: Tit
                 overdue={title.overdue}
                 reverted={title.origin_status === "reverted"}
                 notChargedAmount={listNotChargedAmount(title)}
+                offsetOnly={title.encontro_amount === title.settled_amount}
                 origin={title.origin}
               />
               <TitleDocumentMarkers info={documentInfoOf(title)} />

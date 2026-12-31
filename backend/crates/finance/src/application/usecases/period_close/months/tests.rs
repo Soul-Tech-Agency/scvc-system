@@ -329,7 +329,7 @@ async fn a_closed_account_shows_its_close_and_what_its_reopen_would_reopen() {
         account.can_close,
         Some(Err(CloseBlock::PeriodAlreadyClosed))
     );
-    assert!(!detail.stock_locked);
+    assert!(detail.stock_locked);
     assert!(!detail.changed_after_close);
     assert_eq!(detail.owner_count, 1);
 }

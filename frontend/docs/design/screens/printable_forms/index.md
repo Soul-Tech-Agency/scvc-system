@@ -45,7 +45,7 @@ A new group **Fichas e formulários** (both company kinds), icon `Printer`, plac
 
 | Permission | What the screens show |
 |---|---|
-| `printable_form_template:manage` | the builder; "Novo modelo", "Editar", "Copiar modelo", "Renomear modelo", "Arquivar", "Reativar", "Descartar rascunho", "Excluir modelo"; the whole list of templates (all statuses); the logo picker. Includes reading templates and drafts |
+| `printable_form_template:manage` | the builder; "Novo modelo", "Editar", "Copiar modelo", "Renomear modelo", "Arquivar", "Reativar", "Descartar rascunho", "Remover modelo"; the whole list of templates (all statuses); the logo picker. Includes reading templates and drafts |
 | `printable_form:issue` | "Preencher", "Duplicar"; the fill preview, the options of system lists, "Emitir"; **and, only for what the member issued himself** (decision of 2026-12-22), "Formulários emitidos", the issued form or document, "Reimprimir" and "Baixar PDF" (see "Issue without read" below) |
 | `printable_form:read` | the list of published templates, "Imprimir em branco", "Formulários emitidos" (all of them, whoever issued), an issued form, "Reimprimir", "Baixar PDF" |
 | none of the three | the menu group is not drawn; a direct link shows `ForbiddenState` |

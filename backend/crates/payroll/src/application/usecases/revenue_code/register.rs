@@ -7,7 +7,7 @@ use super::code_json;
 use crate::application::repositories::traits::revenue_code_repository::{
     CODE_EXISTS, RevenueCodeRepository,
 };
-use crate::application::usecases::{PAYROLL_CREATE, conflict, map_conflict, require_write};
+use crate::application::usecases::{PAYROLL_CREATE, conflict, map_conflict, require_guide};
 use crate::enterprise::entities::revenue_code::RevenueCode;
 
 pub struct RegisterRevenueCodeRequest {
@@ -36,7 +36,7 @@ impl RegisterRevenueCodeUseCase {
         actor: &Actor,
         request: RegisterRevenueCodeRequest,
     ) -> Result<RegisterRevenueCodeResponse, UseCaseError> {
-        require_write(actor, PAYROLL_CREATE)?;
+        require_guide(actor, PAYROLL_CREATE)?;
         let code = RevenueCode::new(
             actor.company_id(),
             &request.code,

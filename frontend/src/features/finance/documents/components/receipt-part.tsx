@@ -166,7 +166,13 @@ export async function uploadReceipt(
   settlementId: string,
   snapshot: ReceiptSnapshot,
   idempotencyKey: string,
-  { signal, companyId, onUpload, confirmDuplicate = false }: Pick<UploadOptions, "signal" | "companyId" | "onUpload"> & { confirmDuplicate?: boolean } = {},
+  {
+    signal,
+    companyId,
+    onUpload,
+    confirmDuplicate = false,
+    refund = false,
+  }: Pick<UploadOptions, "signal" | "companyId" | "onUpload"> & { confirmDuplicate?: boolean; refund?: boolean } = {},
 ) {
   if (!snapshot.file) throw new Error("no file");
   return createDocument(
@@ -177,6 +183,7 @@ export async function uploadReceipt(
       file: snapshot.file,
       capturedAt: snapshot.capturedAt,
       confirmDuplicate,
+      refund,
       idempotencyKey,
     },
     { signal, companyId, onUpload },
@@ -213,11 +220,27 @@ export function ReceiptUploadRow({
   );
 }
 
+export function ReceiptData({ draft, disabled }: { draft: ReceiptDraft; disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  const shown = open || Object.values(draft.errors).some(Boolean);
+  return (
+    <Collapsible open={shown} onOpenChange={setOpen}>
+      <CollapsibleTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" className="group -ml-2.5 max-md:h-11">
+          <ChevronRight aria-hidden="true" data-icon="inline-start" className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
+          {RECEIPT_TEXTS.data}
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pt-2">
+        <DocumentFields type={draft.type} values={draft.values} errors={draft.errors} locked={new Set()} derived={new Set()} disabled={disabled} onChange={draft.setValue} />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
 export function ReceiptPart({ draft, disabled }: { draft: ReceiptDraft; disabled: boolean }) {
   const [open, setOpen] = useState(false);
-  const [dataOpen, setDataOpen] = useState(false);
   const shown = open || draft.file !== null || draft.fileError !== null;
-  const dataShown = dataOpen || Object.values(draft.errors).some(Boolean);
   const busy = disabled || draft.preparing;
   return (
     <Collapsible open={shown} onOpenChange={setOpen} className="flex flex-col gap-1">
@@ -259,17 +282,7 @@ export function ReceiptPart({ draft, disabled }: { draft: ReceiptDraft; disabled
             </Select>
           )}
         </FieldBox>
-        <Collapsible open={dataShown} onOpenChange={setDataOpen}>
-          <CollapsibleTrigger asChild>
-            <Button type="button" variant="ghost" size="sm" className="group -ml-2.5 max-md:h-11">
-              <ChevronRight aria-hidden="true" data-icon="inline-start" className="transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
-              {RECEIPT_TEXTS.data}
-            </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="pt-2">
-            <DocumentFields type={draft.type} values={draft.values} errors={draft.errors} locked={new Set()} derived={new Set()} disabled={disabled} onChange={draft.setValue} />
-          </CollapsibleContent>
-        </Collapsible>
+        <ReceiptData draft={draft} disabled={disabled} />
       </CollapsibleContent>
     </Collapsible>
   );

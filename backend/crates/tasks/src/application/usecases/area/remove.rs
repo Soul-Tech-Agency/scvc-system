@@ -106,7 +106,10 @@ mod tests {
 
         assert!(response.data.is_removed());
         assert!(world.store.area(area.id()).unwrap().is_removed());
-        assert_eq!(world.store.task(task.id()).unwrap().area_id(), area.id());
+        assert_eq!(
+            world.store.task(task.id()).unwrap().area_id(),
+            Some(area.id())
+        );
         assert_eq!(world.store.actions()[0].action, "tasks.area.remove");
     }
 

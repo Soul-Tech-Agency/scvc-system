@@ -571,7 +571,7 @@ async fn the_catalog_follows_the_permissions_and_the_kind(pool: PgPool) {
     };
 
     let (_, all) = catalog(api.world.owner(), CompanyKind::GrainMerchant).await;
-    assert_eq!(ids(&all).len(), 18);
+    assert_eq!(ids(&all).len(), 22);
     assert_eq!(all["data"]["accounts"].as_array().unwrap().len(), 1);
     let products = all["data"]["products"].as_array().unwrap();
     assert_eq!(products[2]["crop"], Value::Null);
@@ -1949,6 +1949,7 @@ async fn a_chart_has_the_contracts_shape(pool: PgPool) {
                     month: month_of(today()),
                     payroll: false,
                     amount: 12_345,
+                    encontro: 0,
                 }],
             },
         ));
@@ -3250,6 +3251,57 @@ async fn the_past_months_need_the_permission_of_the_entries_and_today_does_not(p
     let uri = "/dashboard/values";
     let (_, values) = api.send(member, kind, Method::GET, uri, None).await;
     assert_eq!(values["data"]["cards"][0]["value"], "1000.00");
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_value_without_the_payroll_amounts_says_so(pool: PgPool) {
+    let api = api(&pool).await;
+    let ids = ["finance.interest_paid", "finance.interest_received"];
+    let cards = ids.map(|id| card(metric(id, json!({}))));
+    api.store(&cards).await;
+    let hidden = json!([{ "code": "payroll_hidden", "units": [] }]);
+
+    let without = &["finance_report:read"][..];
+    let with = &["finance_report:read", "payroll_summary:read"][..];
+    for (permissions, expected) in [(without, hidden), (with, json!([]))] {
+        let member = api.world.member(permissions);
+        let kind = CompanyKind::Farm;
+        let uri = "/dashboard/values";
+        let (_, values) = api.send(member, kind, Method::GET, uri, None).await;
+        let cards = &values["data"]["cards"];
+        assert_eq!(cards[0]["state"], "ok", "{values}");
+        assert_eq!(cards[0]["warnings"], expected);
+        assert_eq!(cards[1]["warnings"], json!([]));
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_value_without_the_contracts_by_value_says_so(pool: PgPool) {
+    let api = api(&pool).await;
+    api.world.sources.change(|figures| {
+        let open = figures
+            .contracts
+            .entry((api.world.soy_harvest, api.world.soy))
+            .or_default();
+        open.to_deliver_by_value = true;
+    });
+    let params = json!({ "product_id": api.world.soy, "harvest": api.world.soy_harvest });
+    let ids = [
+        "finance.contracts_to_deliver",
+        "finance.contracts_to_receive",
+    ];
+    api.store(&ids.map(|id| card(metric(id, params.clone()))))
+        .await;
+
+    let values = api.values().await;
+
+    assert_eq!(values[0]["state"], "ok");
+    assert_eq!(values[0]["value"], "150.00");
+    assert_eq!(
+        values[0]["warnings"],
+        json!([{ "code": "contracts_by_value_left_out", "units": [] }])
+    );
+    assert_eq!(values[1]["warnings"], json!([]));
 }
 
 #[sqlx::test(migrations = false)]

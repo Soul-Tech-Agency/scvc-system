@@ -1,14 +1,18 @@
 use chrono::Utc;
+use shared_kernel::events::ActionPerformed;
 use shared_kernel::value_objects::CompanyKind;
+use shared_kernel::{DomainError, UseCaseError};
 use uuid::Uuid;
 
 use crate::application::ports::fakes::FakeDirectories;
 use crate::application::ports::finance_directory::{FinancePayment, FinanceTitle, PaymentKind};
+use crate::application::repositories::traits::allocation_repository::AllocationRepository;
+use crate::application::repositories::traits::cost_center_repository::CostCenterRepository;
 use crate::application::usecases::charges::{
     ChargeSources, ChargeStatus, GetChargesRequest, GetChargesUseCase,
 };
 use crate::application::usecases::costs::{
-    CostSources, EmployerCostsUseCase, GetEmployerCostsRequest,
+    CostSources, EmployerCostsUseCase, FieldAmount, FieldCost, GetEmployerCostsRequest,
 };
 use crate::application::usecases::fixtures::october::{October, record_request, seed};
 use crate::application::usecases::fixtures::{World, folha, forbidden, member};
@@ -25,14 +29,17 @@ use crate::application::usecases::run::record::{RecordRunRequest, RecordRunUseCa
 use crate::application::usecases::run::{
     ReportedTotalsInput, RubricLineInput, RunEmployeeInput, SnapshotSources,
 };
+use crate::enterprise::entities::allocation::{Allocation, AllocationSplit, Share};
 use crate::enterprise::entities::charge_profile::ChargeProfile;
 use crate::enterprise::entities::cost_center::CostCenter;
 use crate::enterprise::entities::revenue_code::RevenueCode;
 use crate::enterprise::entities::rubric::{Rubric, RubricTerms};
 use crate::enterprise::services::provisions::RowKind;
 use crate::enterprise::services::reconcile::Action;
+use crate::enterprise::value_objects::competence::Competence;
 use crate::enterprise::value_objects::kinds::{
-    AllocationOrigin, GuideComponent, ManagementCategory, RubricNature,
+    AllocationOrigin, AllocationScope, CostCenterKind, GuideComponent, ManagementCategory,
+    RubricNature,
 };
 use crate::farm_2026_10::{FGTS_TOTAL, REPORTED_NET, TERCEIROS_ESTIMATED};
 
@@ -50,6 +57,11 @@ fn snapshot_sources(world: &World) -> SnapshotSources {
 }
 
 async fn farm() -> Farm {
+    farm_with(false).await
+}
+
+/// `hired_twice`: the first two employment records are of the same person.
+async fn farm_with(hired_twice: bool) -> Farm {
     let mut world = World::farm();
     world.store.put_profile(ChargeProfile::seed(
         world.company_id,
@@ -66,6 +78,13 @@ async fn farm() -> Farm {
             *partner,
             &format!("{index}"),
             &format!("Fictício {index}"),
+        );
+    }
+    if hired_twice {
+        world.directories = world.directories.clone().employee(
+            world.company_id,
+            october.inputs[1].employee_id,
+            october.partners[0],
         );
     }
     RecordRunUseCase::new(
@@ -136,26 +155,22 @@ async fn link_guide(farm: &mut Farm, kind: &str, total: i64, lines: Vec<(GuideCo
         });
         farm.world.store.put_revenue_code(code);
     }
-    RecordGuideUseCase::new(
-        farm.world.store.clone(),
-        farm.world.store.clone(),
-        farm.world.directories(),
-    )
-    .handle(
-        &folha(farm.world.company_id),
-        RecordGuideRequest {
-            competence: "2026-10-01".parse().unwrap(),
-            guide_kind: kind.to_string(),
-            period: None,
-            titles: vec![TitleRequest {
-                title_id,
-                role: "personnel".to_string(),
-            }],
-            lines: requests,
-        },
-    )
-    .await
-    .unwrap();
+    RecordGuideUseCase::new(farm.world.store.clone(), farm.world.payables())
+        .handle(
+            &folha(farm.world.company_id),
+            RecordGuideRequest {
+                competence: "2026-10-01".parse().unwrap(),
+                guide_kind: kind.to_string(),
+                period: None,
+                titles: vec![TitleRequest {
+                    title_id,
+                    role: "personnel".to_string(),
+                }],
+                lines: requests,
+            },
+        )
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -182,6 +197,15 @@ async fn without_guides_the_october_charges_are_estimates_with_terceiros_409_04(
     );
     assert!(charges.social_security_thirteenth.is_none());
     assert!(charges.fgts_by_employee.is_none());
+    let accountant = GetChargesUseCase::new(charge_sources(&farm.world))
+        .handle(
+            &member(farm.world.company_id, &["payroll_guide:manage"]),
+            october_request(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(accountant.fgts, charges.fgts);
+    assert!(accountant.fgts_by_employee.is_none());
     assert!(!charges.profile_missing);
     assert!(
         charges
@@ -299,43 +323,267 @@ async fn a_darf_without_breakdown_deducts_the_withholdings_and_is_flagged() {
     );
 }
 
-#[tokio::test]
-async fn the_cost_center_view_hides_employees_without_folha() {
-    let farm = farm().await;
-    let costs = EmployerCostsUseCase::new(CostSources {
+fn costs_of(farm: &Farm) -> EmployerCostsUseCase {
+    EmployerCostsUseCase::new(CostSources {
         charges: charge_sources(&farm.world),
         allocations: farm.world.store.clone(),
         cost_centers: farm.world.store.clone(),
         employees: farm.world.directories(),
-    });
+    })
+}
 
-    let summary = costs
-        .cost_centers(
-            &member(farm.world.company_id, &["payroll_summary:read"]),
-            GetEmployerCostsRequest {
-                competence: "2026-10-01".parse().unwrap(),
-            },
+fn month(year: i32, month: u32) -> Competence {
+    Competence::of(year, month).unwrap()
+}
+
+fn field_center(farm: &Farm, name: &str, field_id: Uuid) -> CostCenter {
+    let center = CostCenter::new(
+        farm.world.company_id,
+        CostCenterKind::Field,
+        name,
+        Some(field_id),
+        Utc::now(),
+    )
+    .unwrap();
+    farm.world.store.put_cost_center(center.clone());
+    center
+}
+
+async fn allocated(farm: &Farm, employee: usize, shares: &[(Uuid, i32)]) {
+    let actor = folha(farm.world.company_id);
+    let allocation = Allocation::new(
+        farm.world.company_id,
+        farm.october.inputs[employee].employee_id,
+        AllocationScope::Month,
+        month(2026, 10),
+        AllocationOrigin::User,
+        AllocationSplit::new(
+            shares
+                .iter()
+                .map(|(cost_center_id, share)| Share {
+                    cost_center_id: *cost_center_id,
+                    share: *share,
+                })
+                .collect(),
         )
+        .unwrap(),
+        Uuid::now_v7(),
+        Utc::now(),
+    );
+    let action = ActionPerformed::new(
+        &actor,
+        "payroll.allocation.set",
+        "allocation",
+        allocation.id(),
+    );
+    AllocationRepository::set(farm.world.store.as_ref(), &[allocation], None, &action)
+        .await
+        .unwrap();
+}
+
+fn figures(costs: &[FieldCost]) -> Vec<(Uuid, String, i64, bool)> {
+    costs
+        .iter()
+        .map(|cost| {
+            let (amount, one_person) = match cost.amount {
+                FieldAmount::People(amount) => (amount, false),
+                FieldAmount::OnePerson(amount) => (amount, true),
+            };
+            (cost.field_id, cost.month.to_string(), amount, one_person)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_field_has_the_month_s_total_and_says_when_it_is_of_one_person() {
+    let farm = farm().await;
+    let (north, south) = (Uuid::now_v7(), Uuid::now_v7());
+    let north_center = field_center(&farm, "Talhão Norte", north).id();
+    let south_center = field_center(&farm, "Talhão Sul", south).id();
+    allocated(&farm, 0, &[(north_center, 10_000)]).await;
+    allocated(&farm, 1, &[(north_center, 10_000)]).await;
+    allocated(&farm, 2, &[(south_center, 5_000), (farm.admin, 5_000)]).await;
+    let costs = costs_of(&farm);
+    let october = costs
+        .month(farm.world.company_id, month(2026, 10))
+        .await
+        .unwrap();
+    let cost_of = |employee: usize| {
+        let id = farm.october.inputs[employee].employee_id;
+        october
+            .employees
+            .iter()
+            .find(|row| row.cost.employee_id == id)
+            .unwrap()
+            .cost
+            .cost
+    };
+
+    let found = costs
+        .by_field(farm.world.company_id, month(2026, 9), month(2026, 11))
         .await
         .unwrap();
 
-    assert!(summary.employees.is_empty());
-    assert_eq!(summary.centers.len(), 1);
-    assert!(summary.estimated);
+    let mut expected = vec![
+        (
+            north,
+            "2026-10-01".to_string(),
+            cost_of(0) + cost_of(1),
+            false,
+        ),
+        (
+            south,
+            "2026-10-01".to_string(),
+            october.centers[&south_center].amount,
+            true,
+        ),
+    ];
+    expected.sort();
+    assert_eq!(figures(&found), expected);
+    assert_eq!(october.centers[&north_center].people, 2);
+    assert_eq!(october.centers[&farm.admin].people, 3);
+    assert!(
+        costs
+            .by_field(Uuid::now_v7(), month(2026, 10), month(2026, 10))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        costs
+            .by_field(farm.world.company_id, month(2026, 10), month(2026, 9))
+            .await
+            .map(|found| found.len()),
+        Err(UseCaseError::Domain(DomainError::Invalid {
+            field: "to",
+            ..
+        }))
+    ));
+    let since = async |from| {
+        costs
+            .by_field(farm.world.company_id, from, month(2026, 10))
+            .await
+            .map(|found| found.len())
+    };
+    assert!(since(month(2024, 11)).await.is_ok());
+    assert!(matches!(
+        since(month(2024, 10)).await,
+        Err(UseCaseError::Domain(DomainError::Invalid {
+            field: "to",
+            ..
+        }))
+    ));
+}
+
+#[tokio::test]
+async fn the_cost_by_sector_marks_one_person_s_and_refuses_who_sees_only_the_totals() {
+    let farm = farm().await;
+    let silo = CostCenter::new(
+        farm.world.company_id,
+        CostCenterKind::Silo,
+        "Silo 3",
+        None,
+        Utc::now(),
+    )
+    .unwrap();
+    farm.world.store.put_cost_center(silo.clone());
+    allocated(&farm, 0, &[(silo.id(), 10_000)]).await;
+    let costs = costs_of(&farm);
+    let read = async |permission: &'static str, company_id: Uuid| {
+        costs
+            .by_sector(
+                &member(company_id, &[permission]),
+                GetEmployerCostsRequest {
+                    competence: "2026-10-01".parse().unwrap(),
+                },
+            )
+            .await
+    };
+    let month = costs
+        .month(farm.world.company_id, month(2026, 10))
+        .await
+        .unwrap();
+    let (admin_cost, silo_cost) = (
+        month.centers[&farm.admin].amount,
+        month.centers[&silo.id()].amount,
+    );
+
+    let pay = read("payroll:read", farm.world.company_id).await.unwrap();
+    let elsewhere = read("payroll:read", Uuid::now_v7()).await.unwrap();
+
+    assert_eq!(
+        pay.sectors
+            .iter()
+            .map(|sector| {
+                (
+                    sector.cost_center.id(),
+                    sector.amount,
+                    sector.single_person,
+                    sector.pending,
+                )
+            })
+            .collect::<Vec<_>>(),
+        [
+            (farm.admin, admin_cost, false, true),
+            (silo.id(), silo_cost, true, false),
+        ]
+    );
+    assert_eq!(pay.total, admin_cost + silo_cost);
+    assert!(elsewhere.sectors.is_empty());
     assert_eq!(
         forbidden(
-            costs
-                .employees(
-                    &member(farm.world.company_id, &["payroll_summary:read"]),
-                    GetEmployerCostsRequest {
-                        competence: "2026-10-01".parse().unwrap()
-                    }
-                )
+            read("payroll_summary:read", farm.world.company_id)
                 .await
-                .map(|costs| costs.employees.len())
+                .map(|found| found.total)
         ),
         "payroll:read"
     );
+}
+
+#[tokio::test]
+async fn a_person_hired_twice_in_the_month_is_one_person() {
+    let farm = farm_with(true).await;
+    let field = Uuid::now_v7();
+    let center = field_center(&farm, "Talhão Norte", field).id();
+    allocated(&farm, 0, &[(center, 10_000)]).await;
+    allocated(&farm, 1, &[(center, 10_000)]).await;
+
+    let found = costs_of(&farm)
+        .by_field(farm.world.company_id, month(2026, 10), month(2026, 10))
+        .await
+        .unwrap();
+
+    assert_eq!(found.len(), 1);
+    assert!(matches!(found[0].amount, FieldAmount::OnePerson(_)));
+}
+
+#[tokio::test]
+async fn a_field_keeps_its_cost_after_its_center_is_removed_and_registered_again() {
+    let farm = farm().await;
+    let field = Uuid::now_v7();
+    let mut old = field_center(&farm, "Talhão Norte", field);
+    allocated(&farm, 0, &[(old.id(), 10_000)]).await;
+    old.remove(Utc::now());
+    let action = ActionPerformed::new(
+        &folha(farm.world.company_id),
+        "payroll.cost_center.remove",
+        "cost_center",
+        old.id(),
+    );
+    CostCenterRepository::remove(farm.world.store.as_ref(), &old, &action)
+        .await
+        .unwrap();
+    let new = field_center(&farm, "Talhão Norte", field);
+    allocated(&farm, 1, &[(new.id(), 10_000)]).await;
+
+    let found = costs_of(&farm)
+        .by_field(farm.world.company_id, month(2026, 10), month(2026, 10))
+        .await
+        .unwrap();
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].field_id, field);
+    assert!(matches!(found[0].amount, FieldAmount::People(_)));
 }
 
 #[tokio::test]
@@ -944,26 +1192,22 @@ async fn december_guide(farm: &mut Farm, period: &str, total: i64) {
             removed: false,
         },
     );
-    RecordGuideUseCase::new(
-        farm.world.store.clone(),
-        farm.world.store.clone(),
-        farm.world.directories(),
-    )
-    .handle(
-        &folha(farm.world.company_id),
-        RecordGuideRequest {
-            competence: "2026-12-01".parse().unwrap(),
-            guide_kind: "dctfweb_darf".to_string(),
-            period: Some(period.to_string()),
-            titles: vec![TitleRequest {
-                title_id,
-                role: "personnel".to_string(),
-            }],
-            lines: vec![],
-        },
-    )
-    .await
-    .unwrap();
+    RecordGuideUseCase::new(farm.world.store.clone(), farm.world.payables())
+        .handle(
+            &folha(farm.world.company_id),
+            RecordGuideRequest {
+                competence: "2026-12-01".parse().unwrap(),
+                guide_kind: "dctfweb_darf".to_string(),
+                period: Some(period.to_string()),
+                titles: vec![TitleRequest {
+                    title_id,
+                    role: "personnel".to_string(),
+                }],
+                lines: vec![],
+            },
+        )
+        .await
+        .unwrap();
 }
 
 #[tokio::test]

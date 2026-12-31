@@ -40,7 +40,7 @@ const FOLDERS: &[(&str, &str)] = &[
     ),
     (
         "funcionarios",
-        "os funcionários, as suas batidas de ponto e os ajustes das batidas, e os meses fechados.",
+        "os funcionários, as suas batidas de ponto e os ajustes das batidas, os meses fechados, os horários previstos e as ausências.",
     ),
     (
         "folha",

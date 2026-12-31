@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::ports::shareholder_directory::ShareholderDirectory;
 use crate::application::repositories::traits::grain_debt_repository::{
-    GrainDebtRepository, OpenDebt, OpenDebtFilter,
+    GrainDebtRepository, OpenDebt, OpenDebtFilter, PartnerBalance,
 };
 use crate::application::repositories::traits::harvest_repository::HarvestRepository;
 use crate::application::repositories::traits::product_repository::ProductRepository;
@@ -29,9 +29,11 @@ pub struct GrainDebtActions {
     pub waive: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrainDebt {
     pub debt: OpenDebt,
+    /// The partner's balances of the same grain above zero in other harvests, largest first.
+    pub offset_sources: Vec<PartnerBalance>,
     pub owner_is_shareholder: bool,
     pub is_residue: bool,
     pub actions: GrainDebtActions,
@@ -116,6 +118,27 @@ impl ListGrainDebtsUseCase {
         let limit = usize::try_from(page.limit()).unwrap_or(usize::MAX);
         let debts: Vec<OpenDebt> = debts.into_iter().skip(offset).take(limit).collect();
 
+        let balances = if debts.is_empty() {
+            Vec::new()
+        } else {
+            let owners: Vec<Uuid> = debts.iter().map(|debt| debt.owner_id).collect();
+            self.grain_debt_repository
+                .positive_balances(company_id, &owners)
+                .await?
+        };
+        let sources_of = |debt: &OpenDebt| {
+            let mut sources: Vec<PartnerBalance> = balances
+                .iter()
+                .copied()
+                .filter(|balance| {
+                    balance.owner_id == debt.owner_id
+                        && balance.product_id == debt.product_id
+                        && balance.harvest_id != debt.harvest_id
+                })
+                .collect();
+            sources.sort_by_key(|balance| (Reverse(balance.quantity), balance.harvest_id));
+            sources
+        };
         let mut labels = load_labels(
             self.product_repository.as_ref(),
             self.harvest_repository.as_ref(),
@@ -123,7 +146,11 @@ impl ListGrainDebtsUseCase {
             company_id,
             LabelIds {
                 products: debts.iter().map(|debt| debt.product_id).collect(),
-                harvests: debts.iter().filter_map(|debt| debt.harvest_id).collect(),
+                harvests: debts
+                    .iter()
+                    .filter_map(|debt| debt.harvest_id)
+                    .chain(balances.iter().filter_map(|balance| balance.harvest_id))
+                    .collect(),
                 partners: Vec::new(),
             },
         )
@@ -149,7 +176,6 @@ impl ListGrainDebtsUseCase {
             .residue_product_ids(company_id, &products)
             .await?;
         let in_person = acts_in_person(actor);
-        let may_move = in_person && actor.has("movement:create");
         let data = debts
             .into_iter()
             .map(|debt| {
@@ -158,17 +184,19 @@ impl ListGrainDebtsUseCase {
                 let is_grain = labels
                     .product(debt.product_id)
                     .is_some_and(|product| product.is_grain());
+                let offset_sources = if is_grain {
+                    sources_of(&debt)
+                } else {
+                    Vec::new()
+                };
                 GrainDebt {
                     debt,
+                    offset_sources,
                     owner_is_shareholder,
                     is_residue,
                     actions: GrainDebtActions {
-                        charge: in_person
-                            && actor.is_owner()
-                            && is_grain
-                            && !is_residue
-                            && !owner_is_shareholder,
-                        offset: may_move && is_grain,
+                        charge: in_person && actor.is_owner() && is_grain && !is_residue,
+                        offset: in_person && actor.is_owner() && is_grain,
                         waive: in_person && actor.is_owner(),
                     },
                 }
@@ -366,7 +394,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_shareholder_debt_and_a_residue_debt_are_not_charged_but_may_be_offset() {
+    async fn a_shareholder_debt_is_charged_and_a_residue_debt_is_not() {
         let debts = debts();
 
         let response = debts
@@ -378,7 +406,7 @@ mod tests {
         assert_eq!(
             response.data[0].actions,
             GrainDebtActions {
-                charge: false,
+                charge: true,
                 offset: true,
                 waive: true
             }
@@ -394,7 +422,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_member_who_moves_stock_may_offset_but_never_charge_or_waive() {
+    async fn a_member_who_moves_stock_may_not_charge_offset_or_waive() {
         let debts = debts();
 
         let mover = debts
@@ -414,14 +442,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(
-            mover.data[1].actions,
-            GrainDebtActions {
-                charge: false,
-                offset: true,
-                waive: false
-            }
-        );
+        assert_eq!(mover.data[1].actions, GrainDebtActions::default());
         assert_eq!(reader.data[1].actions, GrainDebtActions::default());
     }
 

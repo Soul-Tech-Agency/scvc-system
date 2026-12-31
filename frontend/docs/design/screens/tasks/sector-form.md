@@ -45,7 +45,7 @@ Say where the round goes: a setor belongs to an área, has up to three people wh
 | Nome | `Input`, up to 200 characters, autofocus (new) | yes | empty | "Informe o nome do setor." · "Use até 200 caracteres." · from the API, 409 `sector_name_in_use`: "Já existe um setor com este nome." (under the field, focused) | `name` |
 | Área | `AreaSelect` | yes | the `area` of the link, else empty (a single área is preselected) | "Escolha uma área ativa." | `area_id` |
 | Responsáveis pelo setor (opcional) | `ResponsibleCombobox` (`employee-responsibles.md`, slice 2), `max` 3, chips with the marks | no | empty | "Escolha no máximo 3 responsáveis pelo setor." · "Escolha um membro ou um funcionário atual da companhia." (AC-3) | `caretakers` (`[{ kind, id }]`) |
-| O que olhar (opcional) | `Textarea`, 3 rows, up to 2,000 characters; helper "O que conferir quando passar por aqui. Aparece na vistoria." | no | empty | "Use até 2.000 caracteres." | `what_to_look_at` |
+| O que olhar (opcional) | `Textarea`, 3 rows, no limit shown (10.000 at most); helper "O que conferir quando passar por aqui. Aparece na vistoria." | no | empty | "Use até 10.000 caracteres." | `what_to_look_at` |
 | De quantos em quantos dias é vistoriado | `Input` with `inputMode="numeric"`, a whole number from 1 to 365, suffix "dia(s)"; helper "1 = todo dia. Se passar esse tempo sem nenhuma observação, o setor aparece em 'Falta visitar'." | yes | 1 | "Informe de quantos em quantos dias o setor é vistoriado." (empty, 0, above 365, or not whole) | `frequency_days` |
 
 - **Edit, changing the área** shows a helper under the field: "As observações deste setor passam a aparecer na nova área." (the module says so).

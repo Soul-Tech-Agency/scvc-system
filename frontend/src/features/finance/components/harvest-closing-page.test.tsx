@@ -12,6 +12,8 @@ import {
   CLOSING_ID,
   MOVEMENT_ID,
   TICKET_1201,
+  TICKET_1202,
+  TWO_TICKETS,
   aClosing,
   aClosingProduct,
   serveClosing,
@@ -43,7 +45,7 @@ describe("HarvestClosingPage", () => {
     expect(screen.getByText("Fechada em 30/04/2026 por Ana Souza.")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Estes números ficaram guardados em 30/04/2026 e não mudam, mesmo que a safra continue recebendo compras, vendas e tickets.",
+        "Estes números ficaram guardados em 30/04/2026 e não mudam, mesmo que a safra continue recebendo vendas e tickets da balança.",
       ),
     ).toBeInTheDocument();
     const total = screen.getByRole("heading", { name: "Resultado total" }).parentElement;
@@ -60,9 +62,137 @@ describe("HarvestClosingPage", () => {
     expect(within(trail).getByRole("link", { name: "Safras" })).toHaveAttribute("href", "/estoque/safras");
     expect(within(trail).getByRole("link", { name: "Soja 2025/26" })).toHaveAttribute("href", `/estoque/safras/${POSITION_HARVEST_ID}`);
     expect(screen.queryByRole("link", { name: "Ver a posição de hoje" })).not.toBeInTheDocument();
-    expect(screen.getByText(/ou, se for o dono, reabra a safra e feche de novo/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Cargas pesadas depois do fechamento não entram aqui: elas saem do estoque mesmo sem saldo. Se o estoque da companhia ficar negativo nesta safra, registre a entrada que falta ou um ajuste de estoque, ou reabra a safra e feche de novo. Compra e ticket manual só entram com a safra reaberta.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Fechamentos desta safra" })).not.toBeInTheDocument();
     expect(await seriousAxeViolations(document.body)).toEqual([]);
+  });
+
+  it("says the closing is outdated and what to do, to the owner and to a member (AC-34)", async () => {
+    serveClosing(() => aClosing({ outdated: true }));
+    serveClosings(() => [aClosing({ outdated: true })]);
+    const { unmount } = renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    expect(await screen.findByText("Desatualizado")).toBeInTheDocument();
+    expect(screen.getByText("Este fechamento está desatualizado")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "O estoque da safra mudou depois do fechamento. Os números abaixo são os que ficaram guardados em 30/04/2026. Para guardar os números de agora, reabra a safra e feche de novo.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Estes números ficaram guardados/)).not.toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+    unmount();
+
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />, { membership: restrictedTo("finance_report:read") });
+    expect(await screen.findByText(/peça a um dono para reabrir a safra e feche de novo\.$/)).toBeInTheDocument();
+  });
+
+  it("shows what was left to cover with an entry", async () => {
+    serveClosing(() =>
+      aClosing({
+        products: [
+          aClosingProduct({
+            missing_quantity: 20_799_000,
+            surplus_quantity: 0,
+            surplus_price_per_sack: null,
+            surplus_value: 0,
+            surplus_status: null,
+            surplus_movement_id: null,
+            tickets: TWO_TICKETS.map((ticket) => ({ ...ticket, refused: "lacks_entry" })),
+          }),
+        ],
+      }),
+    );
+    serveClosings(() => [aClosing()]);
+    const { unmount } = renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    expect(await screen.findByRole("heading", { name: "Cargas recusadas de Soja" })).toBeInTheDocument();
+    expect(text(screen.getByText(/^Falta entrada:/))).toBe("Falta entrada: 346,65 sc (20.799 kg)");
+    expect(screen.getByText(/^Quando a safra foi fechada, estas cargas estavam recusadas/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Se a entrada for uma compra ou um ticket manual, .* um dono precisa reabrir a safra antes/),
+    ).toBeInTheDocument();
+    const lacking = screen.getByRole("table", { name: "Cargas que ficaram sem entrada, de Soja" });
+    expect(within(lacking).getByRole("link", { name: "Ver o ticket 1202" })).toHaveAttribute(
+      "href",
+      expect.stringContaining(TICKET_1202),
+    );
+    expect(screen.queryByRole("table", { name: "Cargas lançadas de novo, de Soja" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Sobra técnica de Soja" })).not.toBeInTheDocument();
+    expect(screen.getByText(/para atualizar os números, reabra e feche de novo\./)).toBeInTheDocument();
+    expect(await seriousAxeViolations(document.body)).toEqual([]);
+    unmount();
+
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />, { membership: restrictedTo("finance_report:read") });
+    expect(
+      await screen.findByText(/para atualizar os números, peça a um dono para reabrir a safra e feche de novo\./),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the company's own negative left to cover with an entry, without any load", async () => {
+    serveClosing(() =>
+      aClosing({
+        products: [
+          aClosingProduct({
+            company_stock: -6_000_000,
+            missing_quantity: 6_000_000,
+            surplus_quantity: 0,
+            surplus_price_per_sack: null,
+            surplus_value: 0,
+            surplus_status: null,
+            surplus_movement_id: null,
+            tickets: [],
+          }),
+        ],
+      }),
+    );
+    serveClosings(() => [aClosing()]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    expect(await screen.findByRole("heading", { name: "Estoque negativo de Soja" })).toBeInTheDocument();
+    expect(text(screen.getByText(/^Falta entrada:/))).toBe("Falta entrada: 100,00 sc (6.000 kg)");
+    expect(
+      screen.getByText(
+        "Quando a safra foi fechada, o estoque da companhia estava negativo. O saldo volta ao certo quando a entrada que falta for registrada.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/relance cada ticket/)).not.toBeInTheDocument();
+  });
+
+  it("names a load left out apart, and never asks for its entry", async () => {
+    const [posted, left] = TWO_TICKETS;
+    serveClosing(() =>
+      aClosing({
+        products: [
+          aClosingProduct({
+            company_stock: 15_000_000,
+            missing_quantity: 0,
+            surplus_quantity: 0,
+            surplus_price_per_sack: null,
+            surplus_value: 0,
+            surplus_status: null,
+            surplus_movement_id: null,
+            tickets: [posted, { ...left, refused: "left_out" }],
+          }),
+        ],
+      }),
+    );
+    serveClosings(() => [aClosing()]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    const leftOut = await screen.findByRole("table", { name: "Cargas deixadas de fora, de Soja" });
+    const reposted = screen.getByRole("table", { name: "Cargas lançadas de novo, de Soja" });
+    expect(within(leftOut).getByRole("link", { name: "Ver o ticket 1202" })).toBeInTheDocument();
+    expect(within(leftOut).queryByText("1201")).not.toBeInTheDocument();
+    expect(within(reposted).queryByText("1202")).not.toBeInTheDocument();
+    expect(screen.getByText("Quando a safra foi fechada, estas cargas foram deixadas de fora.")).toBeInTheDocument();
+    expect(screen.queryByText(/^Falta entrada/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/relance cada ticket/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma carga ficou sem entrada.")).not.toBeInTheDocument();
   });
 
   it("follows a sobra waiting for the stock until it is recorded", async () => {
@@ -145,13 +275,19 @@ describe("HarvestClosingPage", () => {
     await user.click(await screen.findByRole("button", { name: "Mais ações do fechamento" }));
     await user.click(await screen.findByRole("menuitem", { name: "Reabrir safra" }));
     const dialog = await screen.findByRole("dialog", { name: "Reabrir a safra Soja 2025/26?" });
+    expect(within(dialog).getByText(/só o que mais tiver saído além do estoque da companhia pode virar sobra nova\.$/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Compras, retiradas e tickets digitados à mão, e o estorno de uma compra ou de um movimento digitado à mão, voltam a ser aceitos. Vendas e tickets da balança continuam como antes.",
+      ),
+    ).toBeInTheDocument();
     const reason = within(dialog).getByLabelText("Motivo da reabertura");
     await waitFor(() => expect(reason).toHaveFocus());
     await user.click(within(dialog).getByRole("button", { name: "Reabrir safra" }));
     expect(await within(dialog).findByText("Informe o motivo da reabertura.")).toBeInTheDocument();
-    await user.type(reason, "ab");
+    await user.type(reason, "Errou ali");
     await user.click(within(dialog).getByRole("button", { name: "Reabrir safra" }));
-    expect(await within(dialog).findByText("Use pelo menos 3 caracteres.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Use pelo menos 10 caracteres.")).toBeInTheDocument();
 
     await user.clear(reason);
     await user.type(reason, "  Compra registrada depois ");
@@ -214,13 +350,64 @@ describe("HarvestClosingPage", () => {
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
+  it("shows only what was kept of a reopened closing, with nothing to do about it", async () => {
+    const none = { surplus_quantity: 0, surplus_price_per_sack: null, surplus_value: 0, surplus_status: null, surplus_movement_id: null };
+    const reopened = aClosing({
+      status: "reopened",
+      reopened_at: "2026-05-12T12:00:00Z",
+      reopened_by_name: "Ana Souza",
+      reopen_reason: "Compra registrada depois",
+      products: [
+        aClosingProduct({
+          ...none,
+          missing_quantity: 20_799_000,
+          tickets: TWO_TICKETS.map((ticket) => ({ ...ticket, refused: "lacks_entry" })),
+        }),
+        aClosingProduct({
+          ...none,
+          product_id: "01960000-0000-7000-8000-0000000000f9",
+          product_name: "Milho",
+          missing_quantity: 6_000_000,
+          tickets: [],
+        }),
+        aClosingProduct({
+          product_id: "01960000-0000-7000-8000-0000000000fa",
+          product_name: "Trigo",
+          surplus_status: "rejected",
+          surplus_movement_id: null,
+          surplus_rejection_code: "invalid",
+        }),
+      ],
+    });
+    serveClosing(() => reopened);
+    serveClosings(() => [reopened]);
+    renderPage(<HarvestClosingPage id={CLOSING_ID} />);
+
+    expect(await screen.findByText("Este fechamento foi reaberto")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Falta entrada:/).map((line) => text(line))).toEqual([
+      "Falta entrada: 346,65 sc (20.799 kg)",
+      "Falta entrada: 100,00 sc (6.000 kg)",
+    ]);
+    expect(screen.getByRole("table", { name: "Cargas que ficaram sem entrada, de Soja" })).toBeInTheDocument();
+    expect(screen.getByText("Quando a safra foi fechada, o estoque da companhia estava negativo.")).toBeInTheDocument();
+    expect(screen.getByText("O estoque não aceitou a quantidade da sobra.")).toBeInTheDocument();
+    for (const instruction of [/registre a entrada/, /Registre a sobra à mão/, /^Cargas pesadas depois do fechamento/]) {
+      expect(screen.queryByText(instruction)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole("link", { name: "Registrar ajuste" })).not.toBeInTheDocument();
+  });
+
   it("hides the reopening from a member who is not an owner", async () => {
     serveClosing(() => aClosing());
     serveClosings(() => [aClosing()]);
     renderPage(<HarvestClosingPage id={CLOSING_ID} />, { membership: restrictedTo("finance_report:read") });
     expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mais ações do fechamento" })).not.toBeInTheDocument();
-    expect(await screen.findByText(/Registre-as à mão: um ajuste de estoque/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        "Cargas pesadas depois do fechamento não entram aqui: elas saem do estoque mesmo sem saldo. Se o estoque da companhia ficar negativo nesta safra, registre a entrada que falta ou um ajuste de estoque, ou peça a um dono para reabrir a safra e fechar de novo. Compra e ticket manual só entram com a safra reaberta.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("warns of the uncovered sales only while the harvest has no closing in force", async () => {

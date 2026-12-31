@@ -191,6 +191,7 @@ function TaskStepFields({ form, current }: { form: TaskForm; current: Task | nul
             control={form.control}
             name="area_id"
             label={TASK_FORM_TEXTS.area}
+            optional={current !== null && current.area === null}
             render={({ field, controlProps }) => (
               <AreaSelect
                 {...controlProps}
@@ -527,7 +528,7 @@ function TaskEditForm({ task }: { task: Task }) {
   const [top, setTop] = useState<{ message: string; refresh: boolean } | null>(null);
   const [names, setNames] = useState<Names>(() => namesOf(task));
   const form = useForm<TaskInput, unknown, TaskValues>({
-    resolver: zodResolver(taskSchema(formerKeys)),
+    resolver: zodResolver(taskSchema(formerKeys, { areaRequired: task.area !== null })),
     mode: "onTouched",
     defaultValues: taskInputOf(task),
   });

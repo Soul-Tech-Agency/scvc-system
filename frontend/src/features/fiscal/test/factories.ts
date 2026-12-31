@@ -33,7 +33,8 @@ export function aFiscalProfile(overrides: Partial<ProfileData> = {}): ProfileDat
     next_production_number: null,
     next_number_locked: false,
     next_production_number_locked: false,
-    certificate: { owner: "BOA SAFRA LTDA:11222333000181", expires_at: "2027-06-30T23:59:59Z" },
+    payment_means: "15",
+    certificate: { owner: "BOA SAFRA LTDA:11222333000181", expires_at: "2099-06-30T23:59:59Z" },
     updated_at: "2026-10-10T12:00:00Z",
     ...overrides,
   };
@@ -117,6 +118,8 @@ export function aProductTax(overrides: Partial<ProductTaxData> = {}): ProductTax
 
 type PurchaseData = components["schemas"]["PurchaseData"];
 type SaleData = components["schemas"]["SaleData"];
+type TicketData = components["schemas"]["TicketData"];
+type TicketParticipantData = components["schemas"]["TicketParticipantData"];
 
 const NO_CONTRACT = {
   contract_id: null,
@@ -172,6 +175,8 @@ export function aPurchase(overrides: Partial<PurchaseData> = {}): PurchaseData {
     competence_source: "purchased_on",
     competence_pending_reason: null,
     competence_warnings: [],
+    withholding_reason: null,
+    producer_note: null,
     ...overrides,
   };
 }
@@ -202,6 +207,68 @@ export function aSale(overrides: Partial<SaleData> = {}): SaleData {
     value: 2_925_000,
     allocations: [],
     unallocated_quantity: 0,
+    version: 1,
+    ...overrides,
+  };
+}
+
+export const BUYER_ID = "01960000-0000-7000-8000-000000000501";
+
+export function aTicketParticipant(overrides: Partial<TicketParticipantData> = {}): TicketParticipantData {
+  return {
+    alias_id: "01960000-0000-7000-8000-000000000701",
+    external_id: "7",
+    name: "COMPRADOR",
+    own_stock: false,
+    partner_id: BUYER_ID,
+    partner_name: "Comprador Exemplo",
+    partner_type: "customer",
+    ...overrides,
+  };
+}
+
+export function anExitTicket(overrides: Partial<TicketData> = {}): TicketData {
+  return {
+    id: "01960000-0000-7000-8000-000000000801",
+    alerted_at: null,
+    closed_month: null,
+    corrected: false,
+    corrections: [],
+    created_at: "2026-10-30T13:00:00Z",
+    deleted_at: null,
+    direction: "outbound",
+    discount_weight_kg: "0",
+    discounts: [],
+    do_not_post: null,
+    external_id: "9001",
+    final_weight_kg: "30000",
+    first_weighing_at: "2026-10-30T12:00:00Z",
+    gross_weight_kg: 45_000,
+    harvest_id: null,
+    harvest_name: null,
+    manual: null,
+    net_weight_kg: 30_000,
+    origin: "scale",
+    participants: [aTicketParticipant()],
+    product: null,
+    scale_change: null,
+    scale_code: "48301",
+    scale_id: "01960000-0000-7000-8000-000000000901",
+    scale_name: "Balança 1",
+    scale_removal: null,
+    scale_responsible_name: null,
+    scale_responsible_user_id: null,
+    second_weighing_at: "2026-10-30T13:00:00Z",
+    stock_movement_id: null,
+    stock_negative_balance: null,
+    stock_rejection: null,
+    stock_rejection_title_id: null,
+    stock_status: "posted",
+    stock_weight_kg: "30000",
+    tare_weight_kg: 15_000,
+    third_party: false,
+    tractor_plate: null,
+    trailer_plates: [],
     ...overrides,
   };
 }

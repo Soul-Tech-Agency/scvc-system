@@ -6,8 +6,10 @@ export type Invoice = components["schemas"]["InvoiceData"];
 export type InvoicePage = components["schemas"]["InvoiceListBody"];
 export type InvoiceListParams = NonNullable<operations["fiscal_invoice_list"]["parameters"]["query"]>;
 export type IssueInvoiceBody = components["schemas"]["IssueInvoiceBody"];
+export type InvoicePreview = components["schemas"]["InvoicePreviewData"];
+export type InvoicePreviewVehicle = components["schemas"]["InvoicePreviewVehicle"];
 
-export type InvoiceIssueStatus = "processing" | "authorized" | "rejected" | "denied" | "canceled";
+export type InvoiceIssueStatus = "processing" | "authorized" | "rejected" | "denied" | "canceled" | "voided";
 export type InvoiceOperation = "sale" | "purchase" | "input_purchase" | "freight";
 export type InvoiceFileKind = "xml" | "pdf";
 
@@ -17,6 +19,7 @@ export const INVOICE_STATUSES: readonly InvoiceIssueStatus[] = [
   "rejected",
   "denied",
   "canceled",
+  "voided",
 ];
 
 export const invoiceKeys = {
@@ -47,6 +50,14 @@ export async function issueInvoice(body: IssueInvoiceBody): Promise<Invoice> {
   return dataOf(await api.POST("/invoices/issue", { body })).data;
 }
 
+export function issuePreviewKey(saleId: string) {
+  return ["invoice-issue-preview", saleId] as const;
+}
+
+export async function previewIssue(saleId: string, signal?: AbortSignal): Promise<InvoicePreview> {
+  return dataOf(await api.POST("/invoices/issue/preview", { body: { sale_id: saleId }, signal })).data;
+}
+
 export type DownloadedFile = { blob: Blob; fileName: string };
 
 export async function downloadInvoiceFile(
@@ -64,4 +75,14 @@ export async function downloadInvoiceFile(
     blob,
     fileName: fileNameFromDisposition(result.response.headers.get("Content-Disposition")) ?? fallback,
   };
+}
+
+export const SALE_CHANGED_CODE = "sale_changed";
+
+export function isUnsentAfterSaleChange(invoice: Pick<Invoice, "issue">): boolean {
+  return issueStatusOf(invoice) === "rejected" && invoice.issue?.answers.at(-1)?.code === SALE_CHANGED_CODE;
+}
+
+export function unsentNoteText(number: string): string {
+  return `A venda mudou antes do envio, e a nota ${number} não foi enviada à SEFAZ. Confira a venda e envie a nota de novo: o número continua reservado para ela.`;
 }

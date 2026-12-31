@@ -127,6 +127,18 @@ impl ProductAliasRepository for FakeStore {
             .count() as i64)
     }
 
+    async fn linked_product_ids(&self, company_id: Uuid) -> Result<Vec<Uuid>, RepositoryError> {
+        let mut ids: Vec<Uuid> = self
+            .product_aliases()
+            .iter()
+            .filter(|alias| alias.company_id() == company_id)
+            .filter_map(ProductAlias::product_id)
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        Ok(ids)
+    }
+
     async fn unlink_product(
         &self,
         company_id: Uuid,

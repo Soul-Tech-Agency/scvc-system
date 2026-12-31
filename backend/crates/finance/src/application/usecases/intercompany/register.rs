@@ -7,7 +7,7 @@ use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
 use super::{
-    Counterparties, OnTheirCard, account_not_offered, before_opening, payable_only,
+    Counterparties, OnTheirCard, account_not_offered, audit_readers, before_opening, payable_only,
     title_own_account, with_refunds,
 };
 use crate::application::repositories::traits::sharing_repository::{OfferState, PaymentView};
@@ -25,6 +25,7 @@ use crate::enterprise::entities::intercompany_payment::{
 use crate::enterprise::entities::settlement::{IntercompanySettlementDraft, Settlement};
 use crate::enterprise::entities::title::{InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::entities::transaction::{Transaction, TransactionDraft};
+use crate::enterprise::value_objects::calendar::check_not_future;
 use crate::enterprise::value_objects::cash_direction::CashDirection;
 use crate::enterprise::value_objects::period_touch::PeriodTouch;
 use crate::enterprise::value_objects::system_category::SystemCategory;
@@ -207,6 +208,7 @@ impl RegisterIntercompanyPaymentUseCase {
             settled_on: request.settled_on,
         })?;
         title.settle(request.installment_number, request.amount)?;
+        check_not_future(request.settled_on, "settled_on")?;
         if card.is_none() && request.settled_on < account.opening_on() {
             return Err(before_opening());
         }
@@ -309,6 +311,7 @@ impl RegisterIntercompanyPaymentUseCase {
             reversal: None,
         });
 
+        let readers = audit_readers(payroll);
         let expense_copy = ActionPerformed::new(
             actor,
             "finance.intercompany_payment.create",
@@ -327,6 +330,7 @@ impl RegisterIntercompanyPaymentUseCase {
             "installments": entry.as_ref().map(|entry| entry.installments.len()),
         }))
         .personal_fields(["/description", "/account_name"])
+        .read_permission(readers)
         .subject_ids(title.partner_id());
         let account_copy = ActionPerformed::new(
             actor,
@@ -353,10 +357,16 @@ impl RegisterIntercompanyPaymentUseCase {
                     .collect::<Vec<_>>()
             }),
         }))
-        .personal_fields(["/description", "/account_name"]);
+        .personal_fields(["/description", "/account_name"])
+        .read_permission(readers);
 
+        let mut periods = vec![PeriodTouch::month(expense_company, request.settled_on)];
+        if card.is_none() {
+            periods.push(PeriodTouch::month(account_company, request.settled_on));
+        }
         let mut changes = Changes {
             idempotency: attempt.map(|attempt| (attempt.clone(), payment_id)),
+            periods,
             actions: both_companies(actor, account_company, expense_copy, account_copy),
             offer_uses: vec![OfferUse {
                 link_id: offer.link_id,
@@ -374,9 +384,6 @@ impl RegisterIntercompanyPaymentUseCase {
             ..Changes::default()
         };
         if let (Some(card), Some(lock), Some(entry)) = (&card, lock, entry) {
-            changes
-                .periods
-                .push(PeriodTouch::month(expense_company, request.settled_on));
             changes.periods.extend(bill_touches(card, &entry));
             changes.credit.locks.push(lock);
             changes.credit.bills = bills_of(card, entry.installments.iter().map(|part| part.month));
@@ -389,9 +396,7 @@ impl RegisterIntercompanyPaymentUseCase {
             card: card.is_some().then_some(OnTheirCard::Payment),
             by_account_side: false,
         };
-        counterparties
-            .check_expense_month(repositories, &changes)
-            .await?;
+        counterparties.check_months(repositories, &changes).await?;
         counterparties.check(repositories, &changes).await?;
         counterparties.commit(repositories, changes).await?;
 

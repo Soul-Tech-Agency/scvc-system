@@ -15,6 +15,7 @@ use crate::enterprise::value_objects::text::{
 pub const FUTURE_CONCLUSION: &str = "A data de conclusão não pode ser no futuro.";
 pub const TASK_CONCLUDED: &str =
     "Uma tarefa concluída não pode ser cancelada. Reabra a tarefa antes.";
+pub const SECTOR_OUTSIDE_AREA: &str = "Escolha um setor ativo desta área.";
 const CANCELED_NOT_CONCLUDED: &str =
     "Uma tarefa cancelada não pode ser concluída. Reabra a tarefa antes.";
 const CONCLUDED_ON_ONLY_WHEN_DONE: &str = "Informe a data de conclusão só ao concluir a tarefa.";
@@ -28,7 +29,7 @@ pub struct Task {
     title: String,
     description: Option<String>,
     notes: Option<String>,
-    area_id: Uuid,
+    area_id: Option<Uuid>,
     sector_id: Option<Uuid>,
     requester_id: Uuid,
     responsibles: Vec<PersonRef>,
@@ -74,7 +75,7 @@ pub struct NewTask<'a> {
     pub title_text: &'a str,
     pub description: Option<&'a str>,
     pub notes: Option<&'a str>,
-    pub area_id: Uuid,
+    pub area_id: Option<Uuid>,
     pub sector_id: Option<Uuid>,
     pub requester_id: Uuid,
     pub rules: &'a PeopleRules,
@@ -91,7 +92,7 @@ pub struct TaskRecord {
     pub title: String,
     pub description: Option<String>,
     pub notes: Option<String>,
-    pub area_id: Uuid,
+    pub area_id: Option<Uuid>,
     pub sector_id: Option<Uuid>,
     pub requester_id: Uuid,
     pub responsibles: Vec<PersonRef>,
@@ -112,12 +113,20 @@ fn invalid(field: &'static str, message: &str) -> DomainError {
     }
 }
 
+fn check_place(area_id: Option<Uuid>, sector_id: Option<Uuid>) -> Result<(), DomainError> {
+    if area_id.is_none() && sector_id.is_some() {
+        return Err(invalid("sector_id", SECTOR_OUTSIDE_AREA));
+    }
+    Ok(())
+}
+
 fn corrupt(message: &str) -> DomainError {
     invalid("status", message)
 }
 
 impl UnnumberedTask {
     pub fn new(new: NewTask<'_>) -> Result<Self, DomainError> {
+        check_place(new.area_id, new.sector_id)?;
         Ok(Self(Task {
             id: Uuid::now_v7(),
             company_id: new.company_id,
@@ -195,7 +204,7 @@ impl Task {
         self.notes.as_deref()
     }
 
-    pub fn area_id(&self) -> Uuid {
+    pub fn area_id(&self) -> Option<Uuid> {
         self.area_id
     }
 
@@ -279,9 +288,15 @@ impl Task {
         Ok(())
     }
 
-    pub fn place(&mut self, area_id: Uuid, sector_id: Option<Uuid>) {
+    pub fn place(
+        &mut self,
+        area_id: Option<Uuid>,
+        sector_id: Option<Uuid>,
+    ) -> Result<(), DomainError> {
+        check_place(area_id, sector_id)?;
         self.area_id = area_id;
         self.sector_id = sector_id;
+        Ok(())
     }
 
     pub fn set_requester(&mut self, requester_id: Uuid) {
@@ -384,7 +399,7 @@ mod tests {
             title_text: " Trocar lâmpada da moega ",
             description: Some("  "),
             notes: Some("Ligar antes"),
-            area_id: Uuid::now_v7(),
+            area_id: Some(Uuid::now_v7()),
             sector_id: None,
             requester_id: Uuid::now_v7(),
             rules: &RESPONSIBLES,
@@ -405,7 +420,7 @@ mod tests {
             title_text: "Varrer",
             description: None,
             notes: None,
-            area_id: Uuid::now_v7(),
+            area_id: Some(Uuid::now_v7()),
             sector_id: None,
             requester_id: Uuid::now_v7(),
             rules: &RESPONSIBLES,
@@ -444,6 +459,27 @@ mod tests {
     }
 
     #[test]
+    fn a_task_may_have_no_area_but_then_no_sector_either() {
+        let mut task = task(&[Uuid::now_v7()]);
+        let (area, sector) = (Uuid::now_v7(), Uuid::now_v7());
+
+        task.place(Some(area), Some(sector)).unwrap();
+        let refused = task.place(None, Some(sector));
+
+        assert!(matches!(
+            refused,
+            Err(DomainError::Invalid { field: "sector_id", message })
+                if message == "Escolha um setor ativo desta área."
+        ));
+        assert_eq!(
+            (task.area_id(), task.sector_id()),
+            (Some(area), Some(sector))
+        );
+        task.place(None, None).unwrap();
+        assert_eq!((task.area_id(), task.sector_id()), (None, None));
+    }
+
+    #[test]
     fn a_new_task_needs_a_title_and_a_responsible() {
         let mut new = NewTask {
             company_id: Uuid::now_v7(),
@@ -451,7 +487,7 @@ mod tests {
             title_text: "",
             description: None,
             notes: None,
-            area_id: Uuid::now_v7(),
+            area_id: Some(Uuid::now_v7()),
             sector_id: None,
             requester_id: Uuid::now_v7(),
             rules: &RESPONSIBLES,
@@ -490,7 +526,7 @@ mod tests {
             title_text,
             description,
             notes,
-            area_id: Uuid::now_v7(),
+            area_id: Some(Uuid::now_v7()),
             sector_id: None,
             requester_id: Uuid::now_v7(),
             rules: &RESPONSIBLES,
@@ -506,7 +542,7 @@ mod tests {
     fn the_texts_obey_the_technical_limits_and_name_their_field() {
         let joao = [Uuid::now_v7()];
         let long_title = "t".repeat(201);
-        let long_free = "d".repeat(2_001);
+        let long_free = "d".repeat(10_001);
 
         assert!(matches!(
             new_with(&long_title, None, None, &joao),

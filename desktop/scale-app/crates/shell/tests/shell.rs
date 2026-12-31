@@ -2,8 +2,9 @@ use std::io::Write;
 
 use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use scale_core::answer::PauseCause;
+use scale_core::body::Fingerprint;
 use scale_core::engine::{Overall, Status};
-use scale_core::store::{Activity, Counts, Store};
+use scale_core::store::{Activity, Counts, Offer, Store};
 use scale_core::{ReadPosition, SourceCursor, SourceError};
 use scale_secrets::{MemorySecretStore, Secret, SecretKey, SecretStore};
 use scale_shell::paths::AppPaths;
@@ -293,6 +294,65 @@ fn changing_the_scale_or_the_database_asks_first_and_resets_the_local_state() {
 }
 
 #[test]
+fn changing_the_database_says_first_how_many_tickets_left_the_queue_unsent() {
+    let mut store = Store::open_in_memory().unwrap();
+    let secrets = MemorySecretStore::new();
+    saved(&mut store, &secrets);
+    let mut f = form();
+    f.db_name = "Outro".into();
+    let asked = |store: &mut Store| match settings::save(store, &cfg(), &secrets, &f, today()) {
+        Ok(SaveResult::NeedsConfirmation {
+            confirm: Confirm::SourceChange,
+            message,
+            ..
+        }) => message,
+        Ok(SaveResult::Refused { message }) => format!("refused: {message}"),
+        other => panic!("{other:?}"),
+    };
+    let wait = |store: &mut Store, id: &str| {
+        let offer = Offer {
+            brand: "bj",
+            external_id: id,
+            scale_code: id,
+            second_weighing_at: now(),
+            content: &serde_json::json!({}),
+            fingerprint: &Fingerprint::from_hex("aa"),
+            manual: false,
+        };
+        store.offer(&offer, now()).unwrap();
+    };
+    let much_later = now() + chrono::Duration::days(31);
+    assert_eq!(asked(&mut store), "");
+
+    wait(&mut store, "1");
+    assert_eq!(
+        asked(&mut store),
+        format!("refused: {}", settings::QUEUE_NOT_EMPTY)
+    );
+    store.housekeeping(much_later).unwrap();
+    assert_eq!(
+        asked(&mut store),
+        "1 ticket saiu da fila sem ser enviado e ainda está em Com erro. Se você continuar, ele some dessa lista. Para enviar antes, clique em Voltar e use Reenviar."
+    );
+    wait(&mut store, "2");
+    store.housekeeping(much_later).unwrap();
+    assert_eq!(
+        asked(&mut store),
+        "2 tickets saíram da fila sem ser enviados e ainda estão em Com erro. Se você continuar, eles somem dessa lista. Para enviar antes, clique em Voltar e use Reenviar em cada um."
+    );
+
+    f.confirmed_source_change = true;
+    assert!(matches!(
+        settings::save(&mut store, &cfg(), &secrets, &f, today()).unwrap(),
+        SaveResult::Saved {
+            source_changed: true,
+            ..
+        }
+    ));
+    assert_eq!(store.unsent().unwrap(), 0);
+}
+
+#[test]
 fn saving_lifts_a_setup_pause_but_not_the_manual_one() {
     let mut store = Store::open_in_memory().unwrap();
     let secrets = MemorySecretStore::new();
@@ -437,14 +497,14 @@ fn the_brand_registry_builds_the_bj_reader() {
     let secrets = MemorySecretStore::new();
     saved(&mut store, &secrets);
     let mut s = settings::load(&cfg()).unwrap().unwrap();
-    let source = sources::source_for(&s, Some(Secret::new("pw"))).unwrap();
+    let source = sources::source_for(&s, Some(Secret::new("pw")), now()).unwrap();
     assert_eq!(source.brand(), "bj");
     assert_eq!(
-        sources::source_for(&s, None).err().as_deref(),
+        sources::source_for(&s, None, now()).err().as_deref(),
         Some("A senha do banco não está salva.")
     );
     s.brand = "toledo".into();
-    assert!(sources::source_for(&s, None).is_err());
+    assert!(sources::source_for(&s, None, now()).is_err());
     let mut f = form();
     f.brand = "toledo".into();
     assert!(matches!(
@@ -929,7 +989,16 @@ fn status_view_card_and_texts() {
     assert_eq!(
         v.expiring.as_deref(),
         Some(
-            "1 ticket espera há mais de 60 dias. Se não for enviado até 20/11/2026, ele sai da fila e precisa de Reenviar."
+            "1 ticket espera há mais de 20 dias. Se não for enviado até 20/11/2026, ele sai da fila e precisa de Reenviar."
+        )
+    );
+    low.expiring = Some((2, Utc.with_ymd_and_hms(2026, 11, 20, 12, 0, 0).unwrap()));
+    assert_eq!(
+        view::status(&low, true, None, None, zone, now())
+            .expiring
+            .as_deref(),
+        Some(
+            "2 tickets esperam há mais de 20 dias. O mais antigo sai da fila em 20/11/2026 se não for enviado; depois disso, use Reenviar."
         )
     );
     assert_eq!(
@@ -1088,84 +1157,52 @@ fn removal_status_shows_the_clock_in_minutes_and_the_report_notices() {
 }
 
 #[test]
-fn the_final_weight_tolerance_is_a_setting_with_a_default() {
+fn a_tolerance_saved_by_an_older_version_is_ignored() {
     let mut store = Store::open_in_memory().unwrap();
     let secrets = MemorySecretStore::new();
     saved(&mut store, &secrets);
-    let s = settings::load(&cfg()).unwrap().unwrap();
-    assert_eq!(s.final_weight_tolerance_kg.to_string(), "1");
-    assert_eq!(
-        settings::view(&cfg(), &secrets, now())
-            .unwrap()
-            .final_weight_tolerance_kg,
-        "1"
-    );
-
+    let before = settings::load(&cfg()).unwrap().unwrap();
     let raw = std::fs::read_to_string(cfg()).unwrap();
     let mut value: serde_json::Value = serde_json::from_str(&raw).unwrap();
-    value
-        .as_object_mut()
-        .unwrap()
-        .remove("final_weight_tolerance_kg")
-        .expect("saved");
+    assert!(value.get("final_weight_tolerance_kg").is_none());
+    value["final_weight_tolerance_kg"] = serde_json::json!("50");
     std::fs::write(cfg(), value.to_string()).unwrap();
-    let old = settings::load(&cfg()).unwrap().unwrap();
-    assert_eq!(
-        old.final_weight_tolerance_kg.to_string(),
-        "1",
-        "an older file reads with the default"
-    );
-    for bad in [
-        serde_json::json!("-5"),
-        serde_json::json!("500"),
-        serde_json::json!("0.0001"),
-        serde_json::json!("abc"),
-        serde_json::json!(-1),
-        serde_json::json!(null),
-        serde_json::json!(true),
-    ] {
-        value["final_weight_tolerance_kg"] = bad.clone();
-        std::fs::write(cfg(), value.to_string()).unwrap();
-        let s = settings::load(&cfg()).unwrap().unwrap();
-        assert_eq!(s.final_weight_tolerance_kg.to_string(), "1", "{bad}");
-    }
-    value["final_weight_tolerance_kg"] = serde_json::json!(2.5);
-    std::fs::write(cfg(), value.to_string()).unwrap();
-    let s = settings::load(&cfg()).unwrap().unwrap();
-    assert_eq!(s.final_weight_tolerance_kg.to_string(), "2.5");
+    assert_eq!(settings::load(&cfg()).unwrap().unwrap(), before);
+}
 
-    for (typed, kept) in [
-        ("0,5", "0.5"),
-        ("2", "2"),
-        ("0", "0"),
-        ("100", "100"),
-        ("1.250", "1.25"),
-    ] {
-        let mut f = form();
-        f.final_weight_tolerance_kg = Some(typed.into());
-        let s = settings::parse_for_test(&f, today(), true, true).unwrap();
-        assert_eq!(s.final_weight_tolerance_kg.to_string(), kept, "{typed}");
-        assert_eq!(
-            settings::format_final_weight_tolerance(s.final_weight_tolerance_kg),
-            kept.replace('.', ","),
-        );
-    }
-    for typed in ["-1", "100,001", "0,0001", "um", "1e2", "1,2,3", ",5", "5,"] {
-        let mut f = form();
-        f.final_weight_tolerance_kg = Some(typed.into());
-        let errors = settings::parse_for_test(&f, today(), true, true).unwrap_err();
-        assert_eq!(
-            errors
-                .iter()
-                .map(|e| (e.field, e.message))
-                .collect::<Vec<_>>(),
-            [(
-                "final_weight_tolerance_kg",
-                settings::FINAL_WEIGHT_TOLERANCE_ERROR
-            )],
-            "{typed}"
-        );
-    }
+#[test]
+fn the_exact_final_weight_starts_once_and_never_moves() {
+    let mut store = Store::open_in_memory().unwrap();
+    let secrets = MemorySecretStore::new();
+    saved(&mut store, &secrets);
+    let since = |store: &Store, at| {
+        let saved = settings::load(&cfg()).unwrap().unwrap();
+        settings::exact_weight_since(store, &cfg(), &saved, at).unwrap()
+    };
+    let later = now() + chrono::Duration::days(3);
+    assert_eq!(since(&store, now()), now());
+    assert_eq!(since(&store, later), now());
+
+    let mut recreated = Store::open_in_memory().unwrap();
+    assert_eq!(since(&recreated, later), now());
+    assert_eq!(
+        settings::save(&mut recreated, &cfg(), &secrets, &form(), today()).unwrap(),
+        SaveResult::Saved {
+            first_run: false,
+            source_changed: false
+        }
+    );
+    let kept = settings::load(&cfg()).unwrap().unwrap();
+    assert_eq!(kept.exact_weight_since, Some(now()));
+
+    let without = settings::Settings {
+        exact_weight_since: None,
+        ..kept
+    };
+    settings::write(&cfg(), &without).unwrap();
+    assert_eq!(since(&recreated, later), now());
+    let again = settings::load(&cfg()).unwrap().unwrap();
+    assert_eq!(again.exact_weight_since, Some(now()));
 }
 
 #[test]

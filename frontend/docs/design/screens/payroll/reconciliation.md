@@ -4,6 +4,12 @@
 
 Feature: `payroll.md` AC-32, AC-34 and "Overlap with #74". Salary of #74: `staff/employee-salary.md`, `finance/employee-payments.md`. Frame: `overview.md`. Patterns: 6.4, 6.5, 6.9, 6.16, 7.1, 8, 9.
 
+## As built (FOL F12, user 2026-12-29)
+
+One table for the month's monthly run: Funcionário, Líquido do contador, Lançado, Pago, Diferença, Situação. "Usar o líquido do contador", after a confirmation with both amounts, shows only on one salary with a difference and no payment, to who has `employee_payment:read` and `employee_payment:create`. It writes the difference as the line "Ajuste ao líquido do contador" of that month's salary (`PUT /employee-payments/{id}/salary-lines`), so the gross, the typed lines and the advances stay and finance applies its own rules and audit; doing it again replaces that line. A salary registered by hand is refused, and the window says "Este salário foi registrado à mão: cancele o pagamento e registre de novo com o valor certo."; who can't cancel and register again (`employee_payment:delete`, `partner:read`, `category:read`) reads "… peça a quem pode cancelar o pagamento e registrar de novo com o valor certo." Reached from the menu Folha and from "Ver conciliação" of a monthly run.
+
+Not built: the filters, the totals, adjusting several rows at once, and the people with a salary who are not in the run. The rest of this file is the original design.
+
 ## Purpose
 
 #74 launches each month's **Salário** of a fixed-salary employee as a conta a pagar (the forecast). The payroll run records what the accountant calculated. They count the same pay from two angles, and this screen **reconciles, never replaces** (AC-32): for each employee and month it shows the accountant's **líquido** next to the **salary payable** and the difference. The líquido is a **reference** (AC-34); nothing is paid from the run. The only thing the screen can change is one payable's amount, through "Ajustar conta ao líquido", after a preview and a confirmation; nothing is ever adjusted automatically; a payable already settled is not changed and its difference stays flagged; the change is audited.

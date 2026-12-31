@@ -6,7 +6,7 @@
 
 | Port | Methods | `app` implements it with |
 |---|---|---|
-| `MemberDirectory` | `members(company_id, user_ids)`: which of them are members of the company now; `allowed(company_id, user_ids, permission)`: which of them are its owners or hold the permission; `people(company_id, user_ids)`: each one's `name` (`None` for a purged user) and whether he is a member now, members who left included | `party::find_membership`, `party::find_member_contacts`, and `party::find_user_contacts` |
+| `MemberDirectory` | `members(company_id, user_ids)`: which of them are members of the company now; `allowed(company_id, user_ids, permission)`: which of them are its owners or hold the permission; `people(company_id, user_ids)`: each one's `name` (`None` for a purged user, a removed account, and someone who was never a member of the company) and whether he is a member now, members who left included | `party::find_membership`, `party::find_member_contacts`, and, for `people`, `party::find_member_people` |
 | `CompanyDirectory` | `name(company_id)`: the company's name, `None` when it is removed | `party::find_companies` |
 
 ## Gateways
@@ -30,7 +30,7 @@
 | `areas.csv` | id, name, created at, removed at |
 | `setores.csv` | id, area id, area, name, what to look at, every how many days, created at, removed at |
 | `responsaveis.csv` | record (Setor, Tarefa, Rotina, or Execução da rotina), record id, user id, kind (membro or funcionário), employee (partner) id: the caretakers and responsibles |
-| `tarefas.csv` | id, number, title, description, notes, area id, area, sector id, sector, requester id, priority, deadline, status, concluded on, cancel reason, situation and days late (on the export's day), origin (Manual or Observação), origin observation id, created at |
+| `tarefas.csv` | id, number, title, description, notes, area id, area (both empty without one), sector id, sector, requester id, priority, deadline, status, concluded on, cancel reason, situation and days late (on the export's day), origin (Manual or Observação), origin observation id, created at |
 | `passos.csv` | id, task id, task number, position, step, done by, done at, created by, created at |
 | `comentarios.csv` | id, task id, task number, comment, author, written at, corrected at |
 | `mudancas_de_situacao.csv` | id, task id, task number, status before (empty on the creation), new status, changed by (empty for an integration key), changed at, approximate time (Sim or Não); only since the history exists. A conclusion older than it, kept when the task was reopened, has no status before, nobody in changed by, and Sim: only its day is known, so its time is 23:59:59 of that day (Brasília), or just before the reopening when that came first |
@@ -41,7 +41,7 @@
 | `execucoes_das_rotinas.csv` | id, routine id, day, title, status (Pendente, Não feita, or Feita), concluded by, concluded at, items checked, items not checked |
 | `destinatarios_do_relatorio.csv` | user id |
 
-**The photos and videos** go in `tarefas/fotos-e-videos/<aaaa-mm-dd>/<área>/<setor>/<ponto>/<HHmm>-<n>.<ext>`, the inspection sheet's folders: the observation's date; the sector's area (or, without a sector, the task's or routine's area); the sector (`sem-setor` without one); the point (`sem-ponto` without one); the observation's time in Brasília; `n` counting 1, 2, 3... inside the folder, in the order of the observations (`created_at`, `id`) and of their files (`uploaded_at`, `id`); `ext` `jpg`, `png`, `webp`, `mp4`, `mov`, or `webm`. Each name becomes a path segment with its accents removed and every run of other characters turned into one hyphen (`Silos e Armazenagem` → `Silos-e-Armazenagem`; an empty one is `sem-nome`); two names that give the same segment in the same folder, compared without case, are told apart with `-2`, `-3`... in the order of their ids.
+**The photos and videos** go in `tarefas/fotos-e-videos/<aaaa-mm-dd>/<área>/<setor>/<ponto>/<HHmm>-<n>.<ext>`, the inspection sheet's folders: the observation's date; the sector's area (or, without a sector, the task's or routine's area; `sem-area` when the task has none); the sector (`sem-setor` without one); the point (`sem-ponto` without one); the observation's time in Brasília; `n` counting 1, 2, 3... inside the folder, in the order of the observations (`created_at`, `id`) and of their files (`uploaded_at`, `id`); `ext` `jpg`, `png`, `webp`, `mp4`, `mov`, or `webm`. Each name becomes a path segment with its accents removed and every run of other characters turned into one hyphen (`Silos e Armazenagem` → `Silos-e-Armazenagem`; an empty one is `sem-nome`); two names that give the same segment in the same folder, compared without case, are told apart with `-2`, `-3`... in the order of their ids.
 
 ## Events
 

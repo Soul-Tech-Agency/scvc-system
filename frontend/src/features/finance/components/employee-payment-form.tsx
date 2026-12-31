@@ -3,8 +3,8 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { Info, Minus, Plus, TriangleAlert } from "lucide-react";
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentProps, type Ref } from "react";
-import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
+import { useForm, useFormState, useWatch, type UseFormReturn } from "react-hook-form";
 
 import { DateInput } from "@/components/shared/date-input";
 import { EarlierRecordActions } from "@/components/shared/earlier-record-actions";
@@ -18,11 +18,12 @@ import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { PARTNERS_NO_PERMISSION, PartnerCombobox } from "@/components/shared/partner-combobox";
 import { StepForm, type StepDefinition, type StepSubmitContext } from "@/components/shared/step-form";
+import { TextLink } from "@/components/shared/text-link";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useActiveCompany, useCan } from "@/lib/account/active-company-context";
+import { useActiveCompany, useCan, useIsOwner } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { ApiError, isApiError } from "@/lib/api/api-error";
 import {
@@ -30,10 +31,13 @@ import {
   REGISTER_KEY_ERRORS,
   RENEWED_CODE,
   isFirstAnswerLost,
+  isLostAnswer,
+  mayHaveBeenSaved,
   useRegisterKey,
+  useRegisterKeys,
 } from "@/lib/api/register-key";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
-import type { ApiErrorOptions } from "@/lib/form-errors";
+import { FORM_ALERT_ERROR, type ApiErrorOptions } from "@/lib/form-errors";
 import { currentMonthInBrasilia, formatYearMonth, isYearMonth } from "@/lib/month";
 import { LONG_TOAST_DURATION, notify } from "@/lib/notify";
 import { todayInBrasilia } from "@/lib/period";
@@ -46,16 +50,29 @@ import { payableFrom, useAccounts } from "../api/accounts";
 import { CATEGORY_PAGE_SIZE, useCategories } from "../api/categories";
 import {
   REGISTER_EMPLOYEE_PAYMENT_PATH,
+  isPartlyPaid,
+  mayBePart,
+  openSalaryOf,
+  scheduledSalaryQueryOptions,
   useEmploymentKind,
+  useOpenScheduledSalary,
   useRegisterEmployeePayment,
   useScheduledSalaryLaunched,
   type SalaryDuplicate,
   type ScheduledSalaryOutcome,
 } from "../api/employee-payments";
-import { cardKeys, categoryKeys, financeAccountKeys } from "../api/keys";
+import { cardKeys, categoryKeys, employeePaymentKeys, financeAccountKeys } from "../api/keys";
+import { REGISTER_SETTLEMENT_PATH, useRegisterSettlement } from "../api/settlements";
 import { CARD_TEXTS, paidOnCreditText } from "../lib/card-texts";
 import { CREDIT_CARDS_OFFERED } from "../lib/credit-cards";
-import { paidWithOf, useClearGoneCard, usePayingCards, useSentPayment, type PayingCards } from "../lib/use-paid-with";
+import {
+  paidWithOf,
+  useClearGoneCard,
+  usePayingCards,
+  useSentPayment,
+  type PaidWith,
+  type PayingCards,
+} from "../lib/use-paid-with";
 import { CardInstallmentsField } from "./card-installments-field";
 import {
   EMPLOYEE_PAYMENT_KINDS,
@@ -70,8 +87,11 @@ import {
   perDayAmount,
 } from "../lib/employee-payments";
 import { ACCOUNTS_NO_PERMISSION, CATEGORIES_NO_PERMISSION } from "../lib/labels";
-import { OPERATION_PATHS, employeePaymentPath } from "../lib/paths";
+import { OPERATION_PATHS, employeePaymentPath, titleHref } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
+import { PERIOD_CLOSED, errorMonth } from "../period-close/lib/errors";
+import { closeMonthPath } from "../period-close/lib/paths";
+import { LOCK_TEXTS } from "../period-close/lib/texts";
 import {
   MAX_HALF_DAYS,
   NOTES_MAX,
@@ -83,6 +103,8 @@ import {
 import { AccountSelect } from "./account-select";
 import { CategorySelect } from "./category-select";
 import { InfoNotice } from "./detail-parts";
+import { useOverContractConfirm } from "./over-contract-confirm";
+import { SALARY_PART_TEXTS, salaryPartDone, useSalaryPartQuestion } from "./salary-part-dialog";
 import { RadioField } from "@/components/shared/radio-field";
 
 export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
@@ -96,7 +118,7 @@ export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
   done: "Pagamento registrado.",
   cleared: "Pagamento registrado. Formulário limpo.",
   advanceHelp:
-    "Cada vale é um pagamento. O salário que você registrar depois é o que foi pago naquele dia: o sistema não desconta nada.",
+    "Cada vale é um pagamento. Ele é descontado do salário do mês de referência, quando o salário é lançado automaticamente.",
   correctMonth: "Corrigir o mês",
   daysHelp: "Dias inteiros ou meios dias.",
   payment: "Como foi pago",
@@ -105,14 +127,47 @@ export const EMPLOYEE_PAYMENT_FORM_TEXTS = {
   expenseHint: "Escolha uma categoria de despesa.",
   visibility: "Quem vê Contas a pagar vê este pagamento.",
   salaryCategory: "Salários",
+  salaryStays: "Salário não passa para outro mês, porque trocaria o salário automático dele.",
+  thirteenthStays: "13º salário não passa para outro mês: a folha usa o mês para saber se é a 1ª ou a 2ª parcela.",
+  lateNoteDropped: "A observação sobre o mês fechado foi retirada.",
+  clearedButNote: "Formulário limpo, menos a observação do mês fechado.",
 };
 
 export function salaryAutoCancelNotice(month: string): string {
   return `Já existe um salário lançado automaticamente para ${formatYearMonth(month)}. Ao registrar este pagamento, ele será cancelado.`;
 }
 
+export function salaryPartNotice(month: string): string {
+  return `Já existe um salário lançado automaticamente para ${formatYearMonth(month)}. Se este pagamento for uma parte dele, você escolhe ao registrar.`;
+}
+
 export function salarySettledNotice(month: string): string {
   return `Já existe um salário lançado para ${formatYearMonth(month)}. Ele já tem baixa e não será cancelado. Confira se este pagamento não fica repetido.`;
+}
+
+export function advanceDeductedNotice(month: string): string {
+  return `Este vale será descontado do salário de ${formatYearMonth(month)}, que ainda não foi pago.`;
+}
+
+export function advanceByHandNotice(month: string, amount: number | null): string {
+  const value = amount !== null && amount > 0 ? formatMoney(amount) : "o valor do vale";
+  return `O salário de ${formatYearMonth(month)} já tem pagamento e não muda. Este vale não será descontado: acerte ${value} à mão.`;
+}
+
+export function advanceMovedNotice(month: string, refused: string): string {
+  return `O vale conta no salário de ${formatYearMonth(month)}, não no de ${formatYearMonth(refused)}. Se você digitar esse salário à mão, desconte o vale nele.`;
+}
+
+export function launchInText(month: string): string {
+  return `Lançar em ${formatYearMonth(month)}`;
+}
+
+export function lateNote(month: string): string {
+  return `Referente a ${formatYearMonth(month)}, lançado depois do fechamento.`;
+}
+
+export function monthMovedText(month: string): string {
+  return `Mês de referência mudou para ${formatYearMonth(month)} e a observação foi preenchida. Nada foi salvo ainda.`;
 }
 
 export function salaryDuplicateDone(duplicate: SalaryDuplicate | null | undefined): string {
@@ -126,19 +181,34 @@ export function salaryDuplicateDone(duplicate: SalaryDuplicate | null | undefine
   return EMPLOYEE_PAYMENT_FORM_TEXTS.done;
 }
 
+export const SALARY_QUESTION_TEXTS = {
+  title: "Cancelar o salário automático?",
+  confirm: "Registrar assim mesmo",
+  back: "Voltar",
+};
+
+export function anotherSalaryTitle(month: string): string {
+  return `Registrar outro salário de ${formatYearMonth(month)}?`;
+}
+
 const FORM_ID = "pagamento-a-funcionario";
 const DRAFT_VERSION = 1;
+const SALARY_ALREADY_PAID = "salary_month_already_paid";
 
 const API_ERRORS: ApiErrorOptions<EmployeePaymentInput> = {
   codes: {
     partner_not_employee: "employee",
     category_kind_mismatch: "category",
+    salary_smaller_than_automatic: "alert",
+    [SALARY_ALREADY_PAID]: "alert",
     card_account_changed: "paidAccount",
     card_has_bills: "paidAccount",
     card_before_start: "paidOn",
     not_found: "alert",
     forbidden: "alert",
     conflict: "toast",
+    settlement_exceeds_installment: "alert",
+    [PERIOD_CLOSED]: "none",
     ...REGISTER_KEY_ERRORS,
   },
   fields: {
@@ -155,8 +225,30 @@ const API_ERRORS: ApiErrorOptions<EmployeePaymentInput> = {
     "paid_from.card_id": "paidAccount",
     "paid_from.installments": "cardInstallments",
     paid_from: "paidAccount",
+    account_id: "paidAccount",
+    settled_on: "paidOn",
+    card_id: "paidAccount",
+    installments: "cardInstallments",
   },
 };
+
+const CLOSED_DATE_FIELDS: Partial<Record<string, "dueOn" | "paidOn">> = {
+  due_on: "dueOn",
+  "paid_from.settled_on": "paidOn",
+};
+
+type ClosedRefusal = { month: string | null; onReferenceMonth: boolean; launchIn: string };
+
+type Purpose = { kind: "part"; titleId: string } | { kind: "whole" | "other" | "payment" };
+
+const ANSWERED_BY: Partial<Record<string, Purpose["kind"]>> = {
+  salary_smaller_than_automatic: "whole",
+  [SALARY_ALREADY_PAID]: "other",
+};
+
+type Done = { alreadySaved: boolean; duplicate: SalaryDuplicate | null; text: string; path: string };
+
+const nothingSent = () => new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
 
 type PaymentForm = UseFormReturn<EmployeePaymentInput, unknown, EmployeePaymentValues>;
 
@@ -173,7 +265,7 @@ function defaultsOf(today: string, month: string, keep?: Partial<EmployeePayment
     paidOn: keep?.paidOn ?? today,
     cardInstallments: "1",
     category: keep?.category ?? null,
-    notes: "",
+    notes: keep?.notes ?? "",
   };
 }
 
@@ -222,6 +314,23 @@ export function consequenceText(
   if (!values.kind || !isYearMonth(values.month) || !isCalendarDate(values.dueOn ?? "")) return null;
   const description = paymentTitleDescription(values.kind, values.month, days === null ? null : days / 2);
   return `A conta a pagar será descrita como «${description}» e vence em ${formatCalendarDate(values.dueOn)}. ${salaryLaunchSentence(values, outcome)}${EMPLOYEE_PAYMENT_FORM_TEXTS.visibility}`;
+}
+
+function useAsksPart(values: { kind?: string | null; employee?: string | null; month?: string; amount?: unknown }): boolean {
+  const canReadPayments = useCan("employee_payment:read");
+  const canSettle = useCan("settlement:create");
+  const salary = useOpenScheduledSalary(
+    values.kind === "salary" ? (values.employee ?? null) : null,
+    values.month ?? null,
+    { enabled: canReadPayments && canSettle },
+  );
+  return (
+    canReadPayments &&
+    canSettle &&
+    typeof values.amount === "number" &&
+    values.amount > 0 &&
+    mayBePart(salary.data, values.amount)
+  );
 }
 
 function halfDaysToText(halves: number): string {
@@ -281,9 +390,50 @@ export function DaysInput({
   );
 }
 
+function MovedNotice({ text }: { text: string }) {
+  if (text === "") return null;
+  return (
+    <Alert variant="info" role="note">
+      <Info aria-hidden="true" />
+      <AlertDescription>{text}</AlertDescription>
+    </Alert>
+  );
+}
+
+function LaunchedNotice({ form, movedFrom }: { form: PaymentForm; movedFrom: string | null }) {
+  const [kind, employee, month, amount] = useWatch({
+    control: form.control,
+    name: ["kind", "employee", "month", "amount"],
+  });
+  const canReadPayments = useCan("employee_payment:read");
+  const launched = useScheduledSalaryLaunched(kind === "salary" || kind === "advance" ? employee : null, month, {
+    enabled: canReadPayments,
+  });
+  const asksPart = useAsksPart({ kind, employee, month, amount });
+  const lines: string[] = [];
+  if (kind === "advance") {
+    if (launched.data === "canceled") lines.push(advanceDeductedNotice(month));
+    if (launched.data === "warning") lines.push(advanceByHandNotice(month, typeof amount === "number" ? amount : null));
+    else if (movedFrom !== null && !launched.isLoading) lines.push(advanceMovedNotice(month, movedFrom));
+  } else if (asksPart) {
+    lines.push(salaryPartNotice(month));
+  } else if (launched.data) {
+    lines.push(launched.data === "canceled" ? salaryAutoCancelNotice(month) : salarySettledNotice(month));
+  }
+  if (lines.length === 0) return null;
+  return (
+    <Alert variant="warning" role="status">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription>{lines.join(" ")}</AlertDescription>
+    </Alert>
+  );
+}
+
 function PaymentStep({
   form,
   suggestion,
+  moved,
+  movedFrom,
   onEmployee,
   onKindTouched,
   onKindChange,
@@ -292,6 +442,8 @@ function PaymentStep({
 }: {
   form: PaymentForm;
   suggestion: string | null;
+  moved: string;
+  movedFrom: string | null;
   onEmployee: (name: string | null) => void;
   onKindTouched: () => void;
   onKindChange: (kind: string) => void;
@@ -302,14 +454,7 @@ function PaymentStep({
   const days = useWatch({ control: form.control, name: "days" });
   const amount = useWatch({ control: form.control, name: "amount" });
   const daily = kind === "daily_wage";
-  const employeeId = useWatch({ control: form.control, name: "employee" });
   const monthValue = useWatch({ control: form.control, name: "month" });
-  const canReadPayments = useCan("employee_payment:read");
-  const launched = useScheduledSalaryLaunched(
-    kind === "salary" ? (employeeId ?? null) : null,
-    typeof monthValue === "string" ? monthValue : null,
-    { enabled: canReadPayments },
-  );
   const halves = daily ? parseHalfDays(days) : null;
   const echo = typeof monthValue === "string" ? referenceMonthEcho(kind, monthValue) : null;
 
@@ -400,21 +545,15 @@ function PaymentStep({
               name={field.name}
               value={field.value}
               onChange={(next) => {
-                onMonthTouched();
                 field.onChange(next);
+                onMonthTouched();
               }}
               onBlur={field.onBlur}
             />
           )}
         />
-        {launched.data && typeof monthValue === "string" ? (
-          <Alert variant="warning" role="status">
-            <TriangleAlert aria-hidden="true" />
-            <AlertDescription>
-              {launched.data === "canceled" ? salaryAutoCancelNotice(monthValue) : salarySettledNotice(monthValue)}
-            </AlertDescription>
-          </Alert>
-        ) : null}
+        <LaunchedNotice form={form} movedFrom={movedFrom} />
+        <MovedNotice text={moved} />
       </div>
       <div className="flex flex-col gap-1">
         <FormField
@@ -442,13 +581,56 @@ function PaymentStep({
   );
 }
 
+function whyItStays(kind: string | null): string | null {
+  if (kind === "salary") return EMPLOYEE_PAYMENT_FORM_TEXTS.salaryStays;
+  return kind === "thirteenth_salary" ? EMPLOYEE_PAYMENT_FORM_TEXTS.thirteenthStays : null;
+}
+
+function ClosedMonthActions({
+  form,
+  closed,
+  closeLink,
+  onLaunchNow,
+}: {
+  form: PaymentForm;
+  closed: ClosedRefusal;
+  closeLink: ReactNode;
+  onLaunchNow: (refusedMonth: string) => void;
+}) {
+  const { errors } = useFormState({ control: form.control });
+  const kind = useWatch({ control: form.control, name: "kind" });
+  if (errors.root?.api?.type !== PERIOD_CLOSED) return null;
+  const stays = closed.onReferenceMonth ? whyItStays(kind) : null;
+  const movable = closed.onReferenceMonth && !stays && closed.month !== closed.launchIn ? closed.month : null;
+  if (!stays && !movable && !closeLink) return null;
+  return (
+    <div className="flex flex-col items-start gap-2">
+      {stays ? <p className="text-sm text-muted-foreground">{stays}</p> : null}
+      {movable ? (
+        <Button type="button" variant="outline" className="max-md:w-full" onClick={() => onLaunchNow(movable)}>
+          {launchInText(closed.launchIn)}
+        </Button>
+      ) : null}
+      {closeLink}
+    </div>
+  );
+}
+
 function TitleStep({
   form,
   cards,
+  closeLink,
+  moved,
+  movedFrom,
+  onDateChange,
   onFixMonth,
 }: {
   form: PaymentForm;
   cards: PayingCards;
+  closeLink: ReactNode;
+  moved: string;
+  movedFrom: string | null;
+  onDateChange: () => void;
   onFixMonth: () => void;
 }) {
   const canReadAccounts = useCan("account:read");
@@ -467,7 +649,9 @@ function TitleStep({
   const lookupMade = !launched.isPending && !launched.isError && canReadPayments;
   const lookupUnavailable =
     values.kind === "salary" && Boolean(values.employee) && isYearMonth(values.month) && (!canReadPayments || launched.isError);
-  const lookup: LaunchLookup = lookupUnavailable ? "unavailable" : lookupMade ? (launched.data ?? null) : null;
+  const asksPart = useAsksPart(values);
+  const known = lookupMade && !asksPart ? (launched.data ?? null) : null;
+  const lookup: LaunchLookup = lookupUnavailable ? "unavailable" : known;
   const text = consequenceText(
     values,
     card?.bank_account_name ?? account?.name ?? null,
@@ -513,7 +697,10 @@ function TitleStep({
                   savedCard={card}
                   ref={field.ref}
                   value={field.value}
-                  onChange={(next) => field.onChange(next)}
+                  onChange={(next) => {
+                    field.onChange(next);
+                    if (form.getFieldState("paidOn").error?.type === PERIOD_CLOSED) form.clearErrors("paidOn");
+                  }}
                   onBlur={field.onBlur}
                 />
               )}
@@ -522,13 +709,17 @@ function TitleStep({
               control={form.control}
               name="paidOn"
               label="Data do pagamento"
+              errorHint={(type) => (type === PERIOD_CLOSED ? closeLink : null)}
               render={({ field, controlProps }) => (
                 <DateInput
                   {...controlProps}
                   ref={field.ref}
                   name={field.name}
                   value={field.value}
-                  onChange={(next) => field.onChange(next)}
+                  onChange={(next) => {
+                    field.onChange(next);
+                    onDateChange();
+                  }}
                   onBlur={field.onBlur}
                 />
               )}
@@ -539,13 +730,17 @@ function TitleStep({
             control={form.control}
             name="dueOn"
             label="Vencimento"
+            errorHint={(type) => (type === PERIOD_CLOSED ? closeLink : null)}
             render={({ field, controlProps }) => (
               <DateInput
                 {...controlProps}
                 ref={field.ref}
                 name={field.name}
                 value={field.value}
-                onChange={field.onChange}
+                onChange={(next) => {
+                  field.onChange(next);
+                  onDateChange();
+                }}
                 onBlur={field.onBlur}
               />
             )}
@@ -578,6 +773,7 @@ function TitleStep({
           date={values.paidOn ?? ""}
         />
       ) : null}
+      <MovedNotice text={moved} />
       <FormField
         control={form.control}
         name="notes"
@@ -586,6 +782,7 @@ function TitleStep({
         description={`${values.notes?.length ?? 0}/${NOTES_MAX}`}
         render={({ field, controlProps }) => <Textarea {...controlProps} {...field} rows={2} />}
       />
+      {values.kind === "advance" ? <LaunchedNotice form={form} movedFrom={movedFrom} /> : null}
       {monthCheck ? (
         <Alert variant="warning" role="status">
           <TriangleAlert aria-hidden="true" />
@@ -630,11 +827,26 @@ function EmployeePaymentForm() {
   const { companyId, renew: renewKey } = useRegisterKey(REGISTER_EMPLOYEE_PAYMENT_PATH);
   const outcome = useRegisterOutcome();
   const answerLost = useRef(false);
+  const salaryQuestion = useOverContractConfirm(SALARY_QUESTION_TEXTS);
+  const salaryConfirmed = useRef<string | null>(null);
+  const partQuestion = useSalaryPartQuestion();
+  const settle = useRegisterSettlement();
+  const settlementKeyOf = useRegisterKeys(REGISTER_SETTLEMENT_PATH);
+  const [unanswered, setUnanswered] = useState<{ typed: string; purpose: Purpose } | null>(null);
+  const partSent = unanswered?.purpose.kind === "part" ? unanswered.purpose : null;
   const canReadPartners = useCan("partner:read");
   const canReadCategories = useCan("category:read");
   const canReadAccounts = useCan("account:read");
   const canReadEmployees = useCan("employee:read");
   const canReadPayments = useCan("employee_payment:read");
+  const canSettle = useCan("settlement:create");
+  const canReadTitles = useCan("title:read");
+  const isOwner = useIsOwner();
+  const [closed, setClosed] = useState<ClosedRefusal | null>(null);
+  const [moved, setMoved] = useState("");
+  const [movedFrom, setMovedFrom] = useState<string | null>(null);
+  const writtenNote = useRef("");
+  const carried = useRef({ note: "", month: "", dueOn: "", paidOn: "" });
   const leavePath = canReadPayments ? OPERATION_PATHS.employeePayments : "/";
   const employee = useWatch({ control: form.control, name: "employee" });
   const payment = useWatch({ control: form.control, name: "payment" });
@@ -690,16 +902,103 @@ function EmployeePaymentForm() {
       queryClient.invalidateQueries({ queryKey: cardKeys.all }),
     ]);
 
-  const onSubmit = async (valid: EmployeePaymentValues, context: StepSubmitContext) => {
-    if (blockers.length > 0) return;
-    const choice = valid.payment.mode === "paid" ? valid.payment.account : "";
-    const paid = sentPayment.of(
-      choice,
-      paidWithOf(choice, cards.find(choice), valid.payment.mode === "paid" ? valid.payment.cardInstallments : undefined),
-    );
-    let saved: Awaited<ReturnType<typeof register.mutateAsync>>;
-    try {
-      saved = await register.mutateAsync({
+  const closeLink =
+    isOwner && closed?.month ? <TextLink href={closeMonthPath(closed.month)}>{LOCK_TEXTS.goToClose}</TextLink> : null;
+
+  const launchNow = (refusedMonth: string, launchIn: string) => {
+    const typed = form.getValues("notes").trimEnd();
+    const note = lateNote(refusedMonth);
+    writtenNote.current = note;
+    carried.current.note = "";
+    monthTouched.current = true;
+    form.clearErrors("root");
+    form.setValue("month", launchIn, { shouldDirty: true });
+    if (!typed.includes(note)) {
+      form.setValue("notes", typed === "" ? note : `${typed}\n${note}`, { shouldDirty: true, shouldValidate: true });
+    }
+    setMoved(monthMovedText(launchIn));
+    setMovedFrom(refusedMonth);
+    form.setFocus("notes");
+  };
+
+  const dropNote = (note: string) => {
+    const { notes } = form.getValues();
+    if (note === "" || !notes.includes(note)) return;
+    form.setValue("notes", notes.replace(note, "").trim(), { shouldDirty: true });
+    setMoved(EMPLOYEE_PAYMENT_FORM_TEXTS.lateNoteDropped);
+  };
+
+  const dropCarriedNote = () => {
+    const { note, ...kept } = carried.current;
+    const now = form.getValues();
+    const changed =
+      (isYearMonth(now.month) && now.month !== kept.month) ||
+      (isCalendarDate(now.dueOn) && now.dueOn !== kept.dueOn) ||
+      (isCalendarDate(now.paidOn) && now.paidOn !== kept.paidOn);
+    if (changed) dropNote(note);
+  };
+
+  const askPurpose = async (valid: EmployeePaymentValues): Promise<Purpose | null> => {
+    if (valid.kind !== "salary") return { kind: "payment" };
+    const { employee_id, reference_month: month, amount } = valid;
+    const page = canReadPayments
+      ? await queryClient
+          .fetchQuery({ ...scheduledSalaryQueryOptions(employee_id, month), staleTime: 0 })
+          .catch(() => null)
+      : null;
+    const salary = page && openSalaryOf(page.data);
+    if (outcome.hasLeft() || (canReadPayments && !mayBePart(salary, amount))) return { kind: "payment" };
+    const answer = await partQuestion.ask({
+      month,
+      amount,
+      salary,
+      canSettle,
+      paysHere: valid.payment.mode === "paid" && salary?.installments === 1,
+      hasNotes: Boolean(valid.notes),
+      billHref: salary && canReadTitles ? titleHref(salary.title_id, "payable") : null,
+    });
+    if (answer === null) return null;
+    if (answer === "part" && salary) return { kind: "part", titleId: salary.title_id };
+    return { kind: salary && isPartlyPaid(salary) ? "other" : "whole" };
+  };
+
+  const payPart = async (
+    titleId: string,
+    { employee_id, reference_month, amount }: EmployeePaymentValues,
+    paid: PaidWith,
+    paidOn: string,
+  ): Promise<Done> => {
+    const { alreadySaved } = await settle.mutateAsync({
+      title_id: titleId,
+      installment_number: 1,
+      ...paid,
+      amount,
+      interest: 0,
+      discount: 0,
+      settled_on: paidOn,
+      answerLost: answerLost.current,
+    });
+    const page = await queryClient
+      .fetchQuery(scheduledSalaryQueryOptions(employee_id, reference_month))
+      .catch(() => null);
+    const left = page?.data.find((salary) => salary.title_id === titleId)?.open_amount ?? null;
+    return {
+      alreadySaved,
+      duplicate: null,
+      text: salaryPartDone(reference_month, left),
+      path: canReadTitles ? titleHref(titleId, "payable") : leavePath,
+    };
+  };
+
+  const savePayment = async (
+    valid: EmployeePaymentValues,
+    paid: PaidWith,
+    typed: string,
+    purpose: Purpose["kind"],
+  ): Promise<Done> => {
+    const save = () =>
+      register.mutateAsync({
+        ...(salaryConfirmed.current === typed ? { confirm_smaller_salary: true } : {}),
         answerLost: answerLost.current,
         employee_id: valid.employee_id,
         kind: valid.kind,
@@ -712,22 +1011,75 @@ function EmployeePaymentForm() {
           ? { due_on: valid.payment.dueOn }
           : { paid_from: { ...paid, settled_on: valid.payment.paidOn } }),
       });
+    const saved = await save().catch(async (refusal: unknown) => {
+      if (!isApiError(refusal) || !(refusal.code in ANSWERED_BY)) throw refusal;
+      const answered = ANSWERED_BY[refusal.code] === purpose;
+      const title = refusal.code === SALARY_ALREADY_PAID ? anotherSalaryTitle(valid.reference_month) : undefined;
+      if (!answered && (outcome.hasLeft() || !(await salaryQuestion.ask(refusal.message, title)))) throw refusal;
+      salaryConfirmed.current = typed;
+      return save();
+    });
+    const duplicate = saved.salary_duplicate ?? null;
+    return {
+      alreadySaved: saved.alreadySaved,
+      duplicate,
+      text: salaryDuplicateDone(duplicate),
+      path: canReadPayments && !saved.alreadySaved ? employeePaymentPath(saved.data.id) : leavePath,
+    };
+  };
+
+  const onSubmit = async (valid: EmployeePaymentValues, context: StepSubmitContext) => {
+    setMoved("");
+    if (blockers.length > 0) return;
+    const typed = JSON.stringify(valid);
+    const purpose = unanswered?.typed === typed ? unanswered.purpose : await askPurpose(valid);
+    if (purpose === null) throw nothingSent();
+    const part = purpose.kind === "part";
+    const choice = valid.payment.mode === "paid" ? valid.payment.account : "";
+    const paid = sentPayment.of(
+      choice,
+      paidWithOf(choice, cards.find(choice), valid.payment.mode === "paid" ? valid.payment.cardInstallments : undefined),
+    );
+    let done: Done;
+    try {
+      done =
+        purpose.kind === "part" && valid.payment.mode === "paid"
+          ? await payPart(purpose.titleId, valid, paid, valid.payment.paidOn)
+          : await savePayment(valid, paid, typed, purpose.kind);
     } catch (error) {
       if (isFirstAnswerLost(error)) answerLost.current = true;
+      if (!isLostAnswer(error)) salaryConfirmed.current = null;
+      setUnanswered(mayHaveBeenSaved(error) ? { typed, purpose } : null);
+      if (part) void queryClient.invalidateQueries({ queryKey: employeePaymentKeys.all });
       sentPayment.refused(error, choice, paid, cards.find(choice));
       if (isApiError(error) && error.code === "card_account_changed") form.setValue("paidAccount", null);
       if (isApiError(error) && (error.status === 404 || error.status === 409 || error.code === "category_kind_mismatch")) {
         void refreshPickers();
       }
-      if (outcome.refusedAfterLeaving(error)) throw new ApiError({ status: 422, code: RENEWED_CODE, message: "" });
+      if (outcome.refusedAfterLeaving(error)) throw nothingSent();
+      if (part && isApiError(error) && error.code === "conflict") {
+        form.setError(FORM_ALERT_ERROR, { type: error.code, message: error.message });
+        throw nothingSent();
+      }
+      if (isApiError(error) && error.code === PERIOD_CLOSED) {
+        setClosed({
+          month: errorMonth(error, PERIOD_CLOSED),
+          onReferenceMonth: error.field === "reference_month",
+          launchIn: currentMonthInBrasilia(),
+        });
+        form.setError(part ? "paidOn" : (CLOSED_DATE_FIELDS[error.field ?? ""] ?? FORM_ALERT_ERROR), {
+          type: PERIOD_CLOSED,
+          message: error.message,
+        });
+      }
       throw error;
     }
     answerLost.current = false;
+    salaryConfirmed.current = null;
+    setUnanswered(null);
     sentPayment.forget();
     if (outcome.signedOut()) return;
-    const { alreadySaved } = saved;
-    const duplicate = saved.salary_duplicate ?? null;
-    const doneText = salaryDuplicateDone(duplicate);
+    const { alreadySaved, duplicate, text: doneText, path } = done;
     if (alreadySaved) notify.info(ALREADY_SAVED_MESSAGE);
     if (duplicate?.outcome === "warning") notify.info(doneText, { duration: LONG_TOAST_DURATION });
     else if (duplicate) notify.success(doneText, { duration: LONG_TOAST_DURATION });
@@ -739,23 +1091,29 @@ function EmployeePaymentForm() {
       return;
     }
     if (!context.another) {
-      router.push(canReadPayments && !alreadySaved ? employeePaymentPath(saved.data.id) : leavePath);
+      router.push(path);
       return;
     }
     const kept = form.getValues();
+    const note = kept.notes.includes(writtenNote.current) ? writtenNote.current : "";
     announcement.current = [
       alreadySaved ? ALREADY_SAVED_MESSAGE : null,
       !alreadySaved || duplicate ? doneText : null,
-      "Formulário limpo.",
+      note ? EMPLOYEE_PAYMENT_FORM_TEXTS.clearedButNote : "Formulário limpo.",
     ]
       .filter(Boolean)
       .join(" ");
-    form.reset(defaultsOf(today, month, kept));
+    carried.current = { note, month: kept.month, dueOn: kept.dueOn, paidOn: kept.paidOn };
+    form.reset(defaultsOf(today, month, { ...kept, notes: note }));
     kindTouched.current = true;
     monthTouched.current = true;
     setSuggested(false);
     setEmployeeName(null);
   };
+
+  const listHref = canReadPayments ? OPERATION_PATHS.employeePayments : undefined;
+  const billHref = partSent && canReadTitles ? titleHref(partSent.titleId, "payable") : undefined;
+  const earlierRecordHref = partSent ? billHref : listHref;
 
   const steps: StepDefinition<EmployeePaymentInput>[] = [
     {
@@ -766,6 +1124,8 @@ function EmployeePaymentForm() {
         <PaymentStep
           form={form}
           suggestion={suggestion}
+          moved={moved}
+          movedFrom={movedFrom}
           onEmployee={(name) => {
             setEmployeeName(name);
             setSuggested(false);
@@ -774,9 +1134,15 @@ function EmployeePaymentForm() {
             kindTouched.current = true;
             setSuggested(false);
           }}
-          onKindChange={applyKindMonth}
+          onKindChange={(kind) => {
+            applyKindMonth(kind);
+            if (whyItStays(kind)) dropNote(writtenNote.current);
+          }}
           onMonthTouched={() => {
             monthTouched.current = true;
+            setMoved("");
+            setMovedFrom(null);
+            dropCarriedNote();
           }}
           currentMonth={month}
         />
@@ -789,16 +1155,33 @@ function EmployeePaymentForm() {
       render: ({ goToStep }) => (
         <>
           <EarlierRecordActions
-            href={canReadPayments ? OPERATION_PATHS.employeePayments : undefined}
-            label="Ver pagamentos a funcionários"
+            href={earlierRecordHref}
+            label={partSent ? SALARY_PART_TEXTS.openBill : "Ver pagamentos a funcionários"}
             onRegisterAsNew={() => {
-              renewKey();
+              if (partSent) settlementKeyOf(partSent.titleId).renew();
+              else renewKey();
               sentPayment.forget();
               if (cards.isGone(form.getValues("paidAccount"))) form.setValue("paidAccount", null);
               answerLost.current = false;
             }}
           />
-          <TitleStep form={form} cards={cards} onFixMonth={() => goToStep("o-pagamento", { focus: "month" })} />
+          {closed ? (
+            <ClosedMonthActions
+              form={form}
+              closed={closed}
+              closeLink={closeLink}
+              onLaunchNow={(refusedMonth) => launchNow(refusedMonth, closed.launchIn)}
+            />
+          ) : null}
+          <TitleStep
+            form={form}
+            cards={cards}
+            closeLink={closeLink}
+            moved={moved}
+            movedFrom={movedFrom}
+            onDateChange={dropCarriedNote}
+            onFixMonth={() => goToStep("o-pagamento", { focus: "month" })}
+          />
         </>
       ),
     },
@@ -807,6 +1190,9 @@ function EmployeePaymentForm() {
   return (
     <>
       <InfoNotice messages={blockers} />
+      <p role="status" className="sr-only">
+        {moved}
+      </p>
       <StepForm
         form={form}
         steps={steps}
@@ -826,6 +1212,8 @@ function EmployeePaymentForm() {
           announcement: () => announcement.current,
         }}
       />
+      {salaryQuestion.dialog}
+      {partQuestion.dialog}
     </>
   );
 }

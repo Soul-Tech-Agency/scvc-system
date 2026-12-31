@@ -3,7 +3,7 @@ use chrono::{DateTime, FixedOffset, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::ticket::ScaleTicket;
+use crate::ticket::{Direction, ScaleTicket};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -87,6 +87,20 @@ pub enum ReadNote {
     },
 }
 
+/// What the scale already knows of a ticket it has not finished.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenDetails {
+    pub scale_code: Option<String>,
+    pub direction: Option<Direction>,
+    pub product_name: Option<String>,
+    pub producer_name: Option<String>,
+    pub customer_name: Option<String>,
+    pub tractor_plate: Option<String>,
+    pub gross_weight_kg: Option<i32>,
+    pub tare_weight_kg: Option<i32>,
+    pub first_weighing_at: Option<DateTime<FixedOffset>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SourceRead {
@@ -100,6 +114,9 @@ pub enum SourceRead {
         /// close it (BJ: an inbound ticket without `PesoFinalTotal`): the second weighing.
         #[serde(default)]
         closing_since: Option<DateTime<FixedOffset>>,
+        /// `None` when the ticket must not show in the system (an excluded product).
+        #[serde(default)]
+        details: Option<OpenDetails>,
     },
     Skipped {
         external_id: String,

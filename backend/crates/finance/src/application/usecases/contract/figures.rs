@@ -3,14 +3,18 @@ use std::collections::HashMap;
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use crate::application::repositories::traits::contract_repository::ContractTotals;
+use crate::application::repositories::traits::contract_repository::{
+    ContractAdvanceLine, ContractTotals,
+};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::barter::{BarterView, barter_views};
+use crate::application::usecases::contract_advance::sees_advances;
 use crate::enterprise::entities::brokerage::Brokerage;
 use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
 use crate::enterprise::entities::contract_link::ContractLink;
+use crate::enterprise::entities::partner_contract::Stamp;
 use crate::enterprise::entities::quality_standard::QualityItems;
 use crate::enterprise::entities::title::Title;
 use crate::enterprise::value_objects::contract_kind::ContractKind;
@@ -47,6 +51,10 @@ pub struct BrokerageOwed {
     pub payable: Option<Title>,
     /// The payable's live "Não cobrar" sum, for its status (#140 W-8 (a)).
     pub payable_not_charged: i64,
+    /// What a reversal took off the payable, for its status too.
+    pub payable_reversed: i64,
+    /// What a live encontro settled of the payable.
+    pub payable_encontro: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,9 +65,17 @@ pub struct ContractView {
     pub owed: Option<BrokerageOwed>,
     /// The live account of what was charged at the closing (#148), only for who reads titles.
     pub shortfall_title_id: Option<Uuid>,
+    /// Stops the warning of what is missing only; no figure changes. Absent once nothing is
+    /// missing, or more is missing than was accepted.
+    pub tolerated: Option<Stamp>,
+    /// Hundredths of a percent of the contract that may be missing without a warning.
+    pub tolerance_percent: Option<i32>,
+    pub within_tolerance: bool,
     pub quality_items: QualityItems,
     pub barter: Option<BarterView>,
     pub attachments: Vec<ContractAttachment>,
+    /// Only for who reads contracts and titles.
+    pub advances: Option<Vec<ContractAdvanceLine>>,
 }
 
 impl ContractView {
@@ -75,9 +91,13 @@ impl ContractView {
             brokerage: None,
             owed: None,
             shortfall_title_id: None,
+            tolerated: None,
+            tolerance_percent: None,
+            within_tolerance: false,
             quality_items,
             barter: None,
             attachments,
+            advances: None,
         }
     }
 
@@ -315,6 +335,11 @@ pub async fn views(
             })
             .collect()
     };
+    let mut tolerances = repositories.contracts.tolerances(company_id, &ids).await?;
+    let mut percents = repositories
+        .contracts
+        .tolerance_percents(company_id, &ids)
+        .await?;
     let mut barters = barter_views(repositories, &contracts).await?;
     let mut attachments: HashMap<Uuid, Vec<ContractAttachment>> = HashMap::new();
     for attachment in repositories
@@ -349,18 +374,55 @@ pub async fn views(
                 &brokerages,
             );
             let quality_items = qualities.remove(&contract.id()).unwrap_or_default();
+            let tolerance_percent = percents.remove(&contract.id());
             ContractView {
+                tolerance_percent,
+                within_tolerance: within(&contract, &figures, tolerance_percent),
                 brokerage: brokerages.get(&contract.id()).cloned(),
                 barter: barters.remove(&contract.id()),
                 attachments: attachments.remove(&contract.id()).unwrap_or_default(),
+                advances: None,
                 owed: None,
                 shortfall_title_id: None,
+                tolerated: tolerances
+                    .remove(&contract.id())
+                    .filter(|(_, accepted)| {
+                        let short = figures.missing.or(figures.missing_value).unwrap_or(0);
+                        short > 0 && short <= *accepted
+                    })
+                    .map(|(stamp, _)| stamp),
                 contract,
                 figures,
                 quality_items,
             }
         })
         .collect())
+}
+
+async fn find_advances(
+    repositories: &Repositories,
+    actor: &Actor,
+    views: &mut [ContractView],
+) -> Result<(), UseCaseError> {
+    if !sees_advances(actor) {
+        return Ok(());
+    }
+    let ids: Vec<Uuid> = views.iter().map(|view| view.contract.id()).collect();
+    let mut advances: HashMap<Uuid, Vec<ContractAdvanceLine>> = HashMap::new();
+    for line in repositories
+        .contracts
+        .advances(actor.company_id(), &ids)
+        .await?
+    {
+        advances
+            .entry(line.advance.contract_id)
+            .or_default()
+            .push(line);
+    }
+    for view in views.iter_mut() {
+        view.advances = Some(advances.remove(&view.contract.id()).unwrap_or_default());
+    }
+    Ok(())
 }
 
 async fn find_shortfall_titles(
@@ -390,14 +452,15 @@ async fn find_shortfall_titles(
     Ok(())
 }
 
-/// What the contracts left to pay or to receive that the caller may see: the broker's part and
-/// the account of the difference.
+/// What the contracts left to pay or to receive that the caller may see: the broker's part, the
+/// account of the difference, and the advances.
 pub async fn owe(
     repositories: &Repositories,
     actor: &Actor,
     views: &mut [ContractView],
 ) -> Result<(), UseCaseError> {
     find_shortfall_titles(repositories, actor, views).await?;
+    find_advances(repositories, actor, views).await?;
     if !actor.has("commission:read") {
         return Ok(());
     }
@@ -426,6 +489,21 @@ pub async fn owe(
         let Some(brokerage) = &view.brokerage else {
             continue;
         };
+        let (payable_not_charged, payable_reversed, payable_encontro) = shares
+            .iter()
+            .filter(|share| {
+                payables.iter().any(|title| {
+                    title.id() == share.title_id
+                        && title.origin() == TitleOrigin::Brokerage(brokerage.id())
+                })
+            })
+            .fold((0, 0, 0), |(not_charged, reversed, encontro), share| {
+                (
+                    not_charged + share.amount,
+                    reversed + share.reversed,
+                    encontro + share.encontro,
+                )
+            });
         view.owed = Some(BrokerageOwed {
             commissions_total: commissions
                 .iter()
@@ -436,19 +514,26 @@ pub async fn owe(
                 .iter()
                 .find(|title| title.origin() == TitleOrigin::Brokerage(brokerage.id()))
                 .cloned(),
-            payable_not_charged: shares
-                .iter()
-                .filter(|share| {
-                    payables.iter().any(|title| {
-                        title.id() == share.title_id
-                            && title.origin() == TitleOrigin::Brokerage(brokerage.id())
-                    })
-                })
-                .map(|share| share.amount)
-                .sum(),
+            payable_not_charged,
+            payable_reversed,
+            payable_encontro,
         });
     }
     Ok(())
+}
+
+/// Whether what is missing fits in the contract's tolerated percentage.
+fn within(contract: &Contract, figures: &ContractFigures, percent: Option<i32>) -> bool {
+    let (short, agreed) = match (figures.missing, contract.quantity()) {
+        (Some(short), Some(quantity)) => (short, quantity),
+        _ => (
+            figures.missing_value.unwrap_or(0),
+            contract.agreed_value().unwrap_or(0),
+        ),
+    };
+    percent.is_some_and(|percent| {
+        short > 0 && i128::from(short) * 10_000 <= i128::from(agreed) * i128::from(percent)
+    })
 }
 
 pub async fn view(
@@ -583,6 +668,7 @@ mod tests {
                     broker_id: kit.producer,
                     rate,
                     due_on: None,
+                    on_net: false,
                 },
             );
             with_commission(
@@ -945,6 +1031,7 @@ mod tests {
                     broker_id: kit.broker,
                     rate,
                     due_on: None,
+                    on_net: false,
                 },
             ),
         )

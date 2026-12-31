@@ -39,6 +39,7 @@ import {
   usePurchaseRequestCount,
   usePurchaseRequests,
   useProcurementSettings,
+  type ProcurementSettings,
   type PurchaseRequestListItem,
 } from "../api/purchase-requests";
 import {
@@ -54,7 +55,9 @@ import {
 } from "../lib/labels";
 import { NEW_REQUEST_PATH, SETTINGS_PATH, editRequestHref, historyHref, requestHref, taskText } from "../lib/paths";
 import { ActionsMenu, type MenuEntry } from "@/components/shared/actions-menu";
+import { freePurchase, rulesFor } from "../lib/approval";
 import { boughtText, expenseState, launchHref, launchKind } from "../lib/expense";
+import type { RenderCategory } from "./bill-fields";
 import { ExpenseBadge, RequestStatusBadge, useSeesExpense } from "./request-badges";
 import { useExpenseRights } from "./request-expense";
 import { RowDialogs, type OpenedRowAction, type RowAction } from "./row-dialogs";
@@ -175,7 +178,7 @@ function ItemCell({ row }: { row: PurchaseRequestListItem }) {
   );
 }
 
-function useRowEntries(approvalRequired: boolean | undefined) {
+function useRowEntries(settings: ProcurementSettings | undefined) {
   const expenseRights = useExpenseRights();
   const can = {
     quoteCreate: useCan("quote:create"),
@@ -192,11 +195,12 @@ function useRowEntries(approvalRequired: boolean | undefined) {
     if (can.quoteCreate && ["waiting", "quoting", "rejected"].includes(status)) {
       entries.push({ kind: "action", label: "Adicionar cotação", onSelect: () => act({ id: row.id, kind: "quote" }) });
     }
-    if (can.quoteUpdate && approvalRequired !== undefined && ["waiting", "rejected"].includes(status) && noQuote) {
+    if (can.quoteUpdate && settings && ["waiting", "rejected"].includes(status) && noQuote) {
+      const purchase = freePurchase(rulesFor(settings, row));
       entries.push({
         kind: "action",
-        label: approvalRequired ? "Escolher loja sem cotação" : "Marcar compra sem cotação",
-        onSelect: () => act({ id: row.id, kind: "buy-free", approvalRequired }),
+        label: purchase.label,
+        onSelect: () => act({ id: row.id, kind: "buy-free", purchase }),
       });
     }
     if (can.approve && status === "awaiting_approval") {
@@ -247,7 +251,7 @@ function PersonFilter({ value, onChange, me }: { value: string | null; onChange:
   );
 }
 
-function RequestsList() {
+function RequestsList({ renderCategory }: { renderCategory: RenderCategory | undefined }) {
   const canCreate = useCan("purchase_request:create");
   const canSeePrices = useCan("quote:read");
   const canProduct = useCan("product:read");
@@ -260,8 +264,7 @@ function RequestsList() {
   const period = usePeriodParams({ defaultPreset: "todos", allowAll: true });
   const [today] = useState(() => todayInBrasilia());
   const settings = useProcurementSettings();
-  const approvalRequired = settings.data?.approval_required;
-  const entriesFor = useRowEntries(approvalRequired);
+  const entriesFor = useRowEntries(settings.data);
   const [action, setAction] = useState<OpenedRowAction | null>(null);
 
   const situation = filters.situacao ?? DEFAULT_SITUATION;
@@ -327,7 +330,7 @@ function RequestsList() {
 
   const listedStatuses = Object.keys(STATUS_LABELS).filter(
     (status) =>
-      !APPROVAL_STATUSES.includes(status as RequestStatus) || approvalRequired === true || situation === status,
+      !APPROVAL_STATUSES.includes(status as RequestStatus) || settings.data?.approval_required === true || situation === status,
   ) as RequestStatus[];
   const situationOptions = [
     { value: ALL_SITUATIONS, label: "Todas" },
@@ -608,12 +611,12 @@ function RequestsList() {
           }}
         />
       )}
-      <RowDialogs action={action} onClose={() => setAction(null)} />
+      <RowDialogs action={action} renderCategory={renderCategory} onClose={() => setAction(null)} />
     </div>
   );
 }
 
-export function PurchaseRequestsPage() {
+export function PurchaseRequestsPage({ renderCategory }: { renderCategory?: RenderCategory }) {
   const canRead = useCan("purchase_request:read");
-  return canRead ? <RequestsList /> : <ForbiddenState />;
+  return canRead ? <RequestsList renderCategory={renderCategory} /> : <ForbiddenState />;
 }

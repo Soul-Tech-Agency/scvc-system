@@ -99,6 +99,53 @@ describe("PurchaseRequestPage", () => {
     expect(screen.getByText("Este pedido não tem cotações: a loja e o valor foram digitados na compra.")).toBeInTheDocument();
   });
 
+  it("asks for approval only from the amount the owner set", async () => {
+    serveSettings(true, 43000);
+    serveRequest(quoting());
+    renderPage(<PurchaseRequestPage id="request-12" />, { membership: BUYER });
+
+    expect(await screen.findByRole("button", { name: "Marcar compra (Loja B)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Escolher Casa do Construtor" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Escolher Loja C" })).toBeInTheDocument();
+    expect(screen.getByText("A compra de R$ 430,00 ou mais espera a aprovação.")).toBeInTheDocument();
+  });
+
+  it("sends a purchase without a quote to approval once the typed value reaches the amount", async () => {
+    serveSettings(true, 43000);
+    serveRequest(aRequest());
+    const bought = servePost("buy", aRequest({ version: 4 }));
+    const chosen = servePost(
+      "choose",
+      aRequest({
+        status: "awaiting_approval",
+        choice: aChoice({ quote_id: null, store_name: "Agropecuária São José", amount: 43000, lowest: null, reason: null }),
+        version: 4,
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage(<PurchaseRequestPage id="request-12" />, { membership: BUYER });
+
+    await user.click(await screen.findByRole("button", { name: "Compra sem cotação" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Compra sem cotação" }));
+    await user.type(dialog.getByRole("combobox", { name: "Loja" }), "Agropecuária São José");
+    const amount = dialog.getByRole("textbox", { name: "Valor da compra" });
+    await user.type(amount, "42999");
+    expect(dialog.getByRole("button", { name: "Marcar compra" })).toBeInTheDocument();
+    expect(dialog.getByRole("combobox", { name: "Quem comprou" })).toBeInTheDocument();
+
+    await user.clear(amount);
+    await user.type(amount, "43000");
+    expect(amount).toHaveFocus();
+    expect(dialog.queryByRole("combobox", { name: "Quem comprou" })).not.toBeInTheDocument();
+    expect(dialog.getByText(/^O pedido vai para a aprovação\./)).toHaveAttribute("role", "status");
+    await user.click(dialog.getByRole("button", { name: "Escolher loja" }));
+
+    await waitFor(() =>
+      expect(chosen.bodies[0]).toEqual({ store_name: "Agropecuária São José", amount: 43000, version: 3 }),
+    );
+    expect(bought.bodies).toHaveLength(0);
+  });
+
   it("asks why when the store is not the cheapest (AC-8)", async () => {
     serveSettings(false);
     serveRequest(quoting());
@@ -173,7 +220,7 @@ describe("PurchaseRequestPage", () => {
     renderPage(<PurchaseRequestPage id="request-12" />);
     expect(
       await screen.findByText(
-        "A companhia não exige mais aprovação. Quem aprova ainda pode decidir; ou desfaça a escolha e marque a compra direto.",
+        "A companhia não exige mais aprovação para esta compra. Quem aprova ainda pode decidir; ou desfaça a escolha e marque a compra direto.",
       ),
     ).toBeInTheDocument();
   });

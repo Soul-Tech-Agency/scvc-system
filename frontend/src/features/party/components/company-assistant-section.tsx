@@ -112,7 +112,12 @@ function EnableDialog({
             Quando um membro conecta o Claude, o que o assistente lê da {company.name} é enviado ao
             provedor de IA que esse membro usa. O assistente vê só o que o membro vê nas telas.
           </p>
-          <p>Os dados de funcionários e o ponto nunca são lidos pelo assistente.</p>
+          <p>
+            O cadastro, os pagamentos, a folha e o ponto dos funcionários ficam de fora: o
+            assistente não lê nem altera. Os relatórios de gastos de meses já terminados incluem o
+            total dos salários, sem dizer de quem. O nome de um funcionário escrito à mão num texto,
+            ou de quem também é membro, ainda pode ir ao provedor de IA.
+          </p>
           <p>
             Cada membro escolhe se conecta; você pode desativar quando quiser e todas as conexões
             acabam na hora.

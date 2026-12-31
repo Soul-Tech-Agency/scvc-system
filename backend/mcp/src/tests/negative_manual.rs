@@ -897,7 +897,7 @@ fn has_fee_free_line(shown: &Value, index: usize) -> bool {
 }
 
 #[tokio::test]
-async fn adr0039_d7_a_shareholders_exit_is_told_fee_free_only_while_the_switch_is_on() {
+async fn adr0039_d7_a_shareholders_exit_is_told_fee_free_whatever_the_old_switch_says() {
     let (server, stock) = server(Shared::default()).await;
     let settings = |on: bool| {
         json!({
@@ -936,7 +936,7 @@ async fn adr0039_d7_a_shareholders_exit_is_told_fee_free_only_while_the_switch_i
         !has_fee_free_line(&not_a_shareholder, 0),
         "{not_a_shareholder}"
     );
-    assert!(!has_fee_free_line(&off, 0), "{off}");
+    assert!(has_fee_free_line(&off, 0), "{off}");
     assert!(!has_fee_free_line(&unread, 0), "{unread}");
     assert_eq!(stock.lock().unwrap().settings_reads, reads_before_entry);
 }

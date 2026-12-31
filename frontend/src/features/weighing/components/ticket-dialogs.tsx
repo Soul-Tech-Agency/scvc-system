@@ -43,6 +43,9 @@ export function useTicketListEntries() {
   const canSeeMovements = useCan("movement:read");
   const canSeeHistory = useCan("change_record:read");
   return (ticket: Ticket, open: (dialog: TicketDialog) => void): MenuEntry[] => {
+    if (ticket.removal) {
+      return canSeeHistory ? [{ kind: "link", label: "Ver histórico", href: auditHref("ticket", ticket.id) }] : [];
+    }
     const inStock = isInStock(ticket.stock_status) ? UNDO_FIRST : null;
     const held = isHeldAtScale(ticket);
     const removal = ticket.scale_removal;

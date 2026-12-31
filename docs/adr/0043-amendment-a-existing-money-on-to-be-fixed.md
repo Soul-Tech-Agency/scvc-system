@@ -4,6 +4,8 @@
 **Changes:** replaces decision U-9 (section 13), D1's bullet "`ToBeFixed` contracts", section 12.9's first item, and AC-6 of the contract-reconciliation spec. Everything else of ADR 0043 stands.
 **Data:** every name, number, price and quantity below is fictitious.
 
+**Amendment 2026-12-30 (EST-10):** the company's own grain may go below zero, so in A2.3 step 4 is no longer refused without step 2: the load enters and the balance stays below zero, with a notice, until step 2. The order stays as written, because it never warns. See Negative balances in [inventory stock balances](../../backend/crates/inventory/docs/stock-balances.md).
+
 ## A1. Existing money on a `ToBeFixed` contract
 
 ### A1.1 Decision

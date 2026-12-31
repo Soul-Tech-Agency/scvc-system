@@ -9,10 +9,12 @@ import {
   contractInSentence,
   contractShortName,
   contractTitle,
+  deliveryEndOf,
   fixationDue,
   fixationDueText,
   paymentSentence,
   paymentShort,
+  shortfallSuggestion,
   toDeliverOf,
   type ContractTerms,
 } from "./contracts";
@@ -46,16 +48,16 @@ describe("payment sentences", () => {
   it("tells a purchase contract a fixar with the adicional", () => {
     const toBeFixed = terms({ pricing: "to_be_fixed", premium: 100 });
     expect(sentence({ ...toBeFixed, modality: "on_fixation", days: 10 })).toBe(
-      "Cada fixação é uma compra, ao preço da lousa do momento mais R$ 1,00 por saca, paga 10 dias depois dela.",
+      "Cada fixação é uma compra, ao preço da última lousa lançada mais R$ 1,00 por saca, paga 10 dias depois dela.",
     );
     expect(sentence({ ...toBeFixed, modality: "on_delivery" })).toBe(
-      "Cada compra é feita ao preço da lousa do momento mais R$ 1,00 por saca e paga no dia dela.",
+      "Cada compra é feita ao preço da última lousa lançada mais R$ 1,00 por saca e paga no dia dela.",
     );
     expect(sentence({ ...toBeFixed, days: 15 })).toBe(
-      "Cada compra é feita ao preço da lousa do momento mais R$ 1,00 por saca e paga 15 dias depois dela.",
+      "Cada compra é feita ao preço da última lousa lançada mais R$ 1,00 por saca e paga 15 dias depois dela.",
     );
     expect(sentence({ ...toBeFixed, days: null, dueOn: "2026-05-10" })).toBe(
-      "Cada compra é feita ao preço da lousa do momento mais R$ 1,00 por saca e paga em 10/05/2026.",
+      "Cada compra é feita ao preço da última lousa lançada mais R$ 1,00 por saca e paga em 10/05/2026.",
     );
   });
 
@@ -147,11 +149,37 @@ describe("grain values and moments", () => {
   });
 });
 
+describe("deliveryEndOf", () => {
+  it("suggests the end of the harvest, never one before the start of the delivery", () => {
+    const harvest = { ends_on: "2026-04-30" };
+    expect(deliveryEndOf(harvest, "2026-03-01")).toBe("2026-04-30");
+    expect(deliveryEndOf(harvest, "2026-04-30")).toBe("2026-04-30");
+    expect(deliveryEndOf(harvest, "2026-05-01")).toBe("");
+    expect(deliveryEndOf(harvest, "")).toBe("2026-04-30");
+  });
+});
+
 describe("toDeliverOf", () => {
   it("never goes below 0, and stays unknown without a quantity", () => {
     expect(toDeliverOf({ quantity: 500, delivered: 200 })).toBe(300);
     expect(toDeliverOf({ quantity: 500, delivered: 600 })).toBe(0);
     expect(toDeliverOf({ quantity: null, delivered: 200 })).toBeNull();
+  });
+});
+
+describe("shortfallSuggestion (CON-32)", () => {
+  it("is the missing sacas times the lousa less the price", () => {
+    expect(shortfallSuggestion(300 * 60_000, 11_000, 12_500)).toBe(450_000);
+    expect(shortfallSuggestion(30_000, 11_000, 11_001)).toBe(1);
+  });
+
+  it.each([
+    ["the lousa equal to the price", 11_000, 11_000],
+    ["the lousa below the price", 11_000, 9_000],
+    ["no price", null, 12_500],
+    ["no lousa", 11_000, undefined],
+  ])("is nothing with %s", (_case, price, lousa) => {
+    expect(shortfallSuggestion(300 * 60_000, price, lousa)).toBeNull();
   });
 });
 

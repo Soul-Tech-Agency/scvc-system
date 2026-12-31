@@ -39,6 +39,7 @@ import { REGISTER_KEY_ERRORS, RENEWED_CODE, isFirstAnswerLost, useRegisterKey } 
 import { sayReadError } from "@/lib/api/say-read-error";
 import { formatCalendarDate, formatMoney } from "@/lib/formatters";
 import type { ApiErrorOptions } from "@/lib/form-errors";
+import { formatYearMonth } from "@/lib/month";
 import { notify } from "@/lib/notify";
 import { rateFromHundredths, rateHundredths } from "@/lib/percent";
 import { todayInBrasilia } from "@/lib/period";
@@ -64,7 +65,7 @@ import {
   type UpdateContractBody,
 } from "../api/contracts";
 import { inputPurchaseKeys } from "../api/keys";
-import { isRateKind, rateText, rateTerms, type RateKind, type RateTerms } from "../lib/brokerage";
+import { isRateKind, rateInWords, rateText, rateTerms, type RateKind, type RateTerms } from "../lib/brokerage";
 import {
   CONTRACT_KINDS,
   CONTRACT_KIND_TEXTS,
@@ -76,6 +77,7 @@ import {
   PRICING_TEXTS,
   contractBarterSentence,
   contractTitle,
+  deliveryEndOf,
   isContractKind,
   isPaymentModality,
   isPricing,
@@ -99,6 +101,7 @@ import { brasiliaParts } from "../lib/moment";
 import { isForbidden, isNotFound } from "../lib/page-errors";
 import { COMMERCIAL_PATHS, contractPath } from "../lib/paths";
 import { usePoliteText } from "../lib/use-polite-text";
+import { PERIOD_CLOSED, periodLockOf } from "../period-close/lib/errors";
 import {
   NUMBER_MAX_LENGTH,
   QUANTITY_UNITS,
@@ -113,6 +116,8 @@ import {
   type ContractFormValues,
 } from "../schemas/contract-schema";
 import { qualityItemErrorPath, rowsOf, sameQualityItems } from "../schemas/quality-items-schema";
+import { BrokerChoiceDialog, brokerChoice, type AppliesTo, type BrokerChoice } from "./broker-choice-dialog";
+import { BrokerLeftoverDialog, type Leftover } from "./broker-leftover-dialog";
 import { BROKER_TEXTS, ContractBrokerFields, fixedDateLocked } from "./contract-broker-fields";
 import { BUYERS_TEXTS } from "./contract-buyers-editor";
 import { ContractBuyersSection } from "./contract-buyers-section";
@@ -124,7 +129,10 @@ import { QualityItemsList } from "./quality-items-list";
 import { SuggestedNumberInput } from "./suggested-number-input";
 import { RadioField } from "@/components/shared/radio-field";
 
+type BrokerAnswer = { appliesTo: AppliesTo; previousDueOn?: string } | null;
+
 export const CONTRACT_FORM_TEXTS = {
+  noNewBroker: "O contrato já começou: para incluir um corretor, use outro contrato.",
   newTitle: "Novo contrato",
   submit: "Cadastrar contrato",
   submitting: "Cadastrando…",
@@ -155,7 +163,7 @@ export const CONTRACT_FORM_TEXTS = {
   quantity: "Quantidade",
   pricePerSack: "Preço por saca",
   premium: "Adicional sobre a lousa",
-  premiumHelp: "Somado à lousa do momento de cada fixação. Pode ser R$ 0,00.",
+  premiumHelp: "Somado à última lousa lançada em cada fixação. Pode ser R$ 0,00.",
   per: "por saca",
   modality: "Modalidade de pagamento",
   onlyToBeFixed: "Só vale para preço a fixar.",
@@ -176,9 +184,12 @@ export const CONTRACT_FORM_TEXTS = {
   harvestLocked: "Já há entregas, fixações ou ligações neste contrato.",
   termHelp: "Vale para as compras e vendas daqui em diante. As que já existem mantêm o vencimento.",
   lostOnRefresh: "Ao atualizar, o que você digitou se perde.",
+  leftoverChanged: "Salve de novo para escolher sobre o que falta agora.",
   removeBrokerConfirm: "Tirar o corretor",
+  removeBrokerStarted:
+    "Depois não dá para incluir outro neste contrato; para trocar, escolha o novo em vez de tirar.",
   removeBrokerText: "As comissões já ganhas neste contrato e a conta a pagar do corretor saem junto. Esta ação não pode ser desfeita.",
-  removeBrokerPaid: "O que já foi pago e ganho fica. As entregas daqui em diante não ganham comissão.",
+  removeBrokerPaid: "O que já foi pago e ganho fica. As cargas com data a partir de hoje não ganham comissão.",
   removeBrokerUnknown:
     "As comissões já ganhas neste contrato e a conta a pagar do corretor, se houver, saem junto. Se a conta já tem pagamento, o que foi pago e ganho fica. Esta ação não pode ser desfeita.",
   noStandard: "Este contrato não tem padrão de classificação.",
@@ -231,6 +242,7 @@ export function contractApiErrors(rateKind: RateKind, byValue = false): ApiError
       contract_closed: "none",
       conflict: "none",
       not_found: "alert",
+      [PERIOD_CLOSED]: "alert",
       ...REGISTER_KEY_ERRORS,
     },
     fields: {
@@ -253,6 +265,8 @@ export function contractApiErrors(rateKind: RateKind, byValue = false): ApiError
       brokerage: "broker",
       broker_id: "broker",
       "brokerage.broker_id": "broker",
+      keeps: "broker",
+      passes: "broker",
       rate: ratePath,
       "rate.value": ratePath,
       "brokerage.rate": ratePath,
@@ -300,13 +314,14 @@ function sameIds(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((id) => right.includes(id));
 }
 
-function rateDefaults(brokerage: ContractBrokerage | null): Pick<ContractFormInput, "rateKind" | "ratePerSack" | "ratePercent" | "rateFixed"> {
+function rateDefaults(brokerage: ContractBrokerage | null): Pick<ContractFormInput, "rateKind" | "ratePerSack" | "ratePercent" | "rateFixed" | "brokerBase"> {
   const terms = brokerage ? rateTerms(brokerage.rate) : null;
   return {
     rateKind: terms?.kind ?? "per_sack",
     ratePerSack: terms?.kind === "per_sack" ? terms.cents : null,
     ratePercent: terms?.kind === "percentage" ? percentValue(terms.percent) : null,
     rateFixed: terms?.kind === "fixed" ? terms.cents : null,
+    brokerBase: brokerage?.on_net ? "net" : "gross",
   };
 }
 
@@ -431,12 +446,15 @@ export function brokerageChanges(
 ): BrokerageBody | null | undefined {
   if (!current) return next ? brokerageBody(next) : undefined;
   if (!next) return null;
-  const full = brokerageBody(next);
-  if (next.broker_id !== current.broker_id) {
-    return { ...full, due_on: dateLocked ? current.due_on : next.due_on };
-  }
+  const { broker_id, rate } = brokerageBody(next);
   const body: BrokerageBody = {};
-  if (!sameRate(current.rate, next.rate)) body.rate = full.rate;
+  if (next.rate.kind === "percentage" && Boolean(next.on_net) !== Boolean(current.on_net)) {
+    body.on_net = Boolean(next.on_net);
+  }
+  if (next.broker_id !== current.broker_id) {
+    return { ...body, broker_id, rate, due_on: dateLocked ? current.due_on : next.due_on };
+  }
+  if (!sameRate(current.rate, next.rate)) body.rate = rate;
   if (!dateLocked && next.due_on !== current.due_on) body.due_on = next.due_on;
   return Object.keys(body).length > 0 ? body : undefined;
 }
@@ -691,7 +709,7 @@ function useContractSteps({
   const chosenHarvest = (harvests.data?.data ?? []).find((harvest) => harvest.id === values.harvest) ?? null;
   useEffect(() => {
     if (editing || !chosenHarvest || form.getValues("deliveryUntil") !== "") return;
-    form.setValue("deliveryUntil", chosenHarvest.ends_on);
+    form.setValue("deliveryUntil", deliveryEndOf(chosenHarvest, form.getValues("deliveryFrom")));
   }, [editing, chosenHarvest, form]);
 
   useEffect(() => {
@@ -700,7 +718,9 @@ function useContractSteps({
     suggestedFor.current = product;
     if (form.getValues("harvest") !== null) return;
     form.setValue("harvest", suggestion.id);
-    if (form.getValues("deliveryUntil") === "") form.setValue("deliveryUntil", suggestion.ends_on);
+    if (form.getValues("deliveryUntil") === "") {
+      form.setValue("deliveryUntil", deliveryEndOf(suggestion, form.getValues("deliveryFrom")));
+    }
   }, [editing, suggestion, product, harvests.isPending, form]);
 
   useEffect(() => {
@@ -835,7 +855,7 @@ function useContractSteps({
           onChange={(next, harvest) => {
             field.onChange(next);
             if (harvest && (form.getValues("deliveryUntil") === "" || !form.getFieldState("deliveryUntil").isDirty)) {
-              form.setValue("deliveryUntil", harvest.ends_on);
+              form.setValue("deliveryUntil", deliveryEndOf(harvest, form.getValues("deliveryFrom")));
             }
           }}
           onBlur={field.onBlur}
@@ -1215,9 +1235,15 @@ function useContractSteps({
     </>
   );
 
+  const brokerClosed = current !== null && !current.brokerage && hasStarted(current);
+
   const extrasStep = (
     <>
-      <ContractBrokerFields form={form} current={current} onAnnounce={onAnnounce} />
+      {brokerClosed ? (
+        <p className="text-sm text-muted-foreground">{CONTRACT_FORM_TEXTS.noNewBroker}</p>
+      ) : (
+        <ContractBrokerFields form={form} current={current} onAnnounce={onAnnounce} />
+      )}
       {dateLocked ? <BrokerDateError form={form} /> : null}
       {kind === "sale" ? <ContractQualityFields form={form} /> : null}
     </>
@@ -1407,6 +1433,29 @@ function ContractCreateForm({ prefill, hasPreset }: { prefill: Prefill; hasPrese
 
 const BLOCKING_CODES = ["contract_in_use", "contract_linked", "conflict", "contract_closed"];
 
+function brokerDateText(month: string): string {
+  return `O mês ${formatYearMonth(month)} está fechado no financeiro. Informe outra data para pagar o novo corretor.`;
+}
+
+function brokerRefusal(
+  error: unknown,
+  { mayChoose, newDueOn }: { mayChoose: boolean; newDueOn: string | null | undefined },
+): unknown {
+  if (!isApiError(error)) return error;
+  const { status, code, field, message } = error;
+  const month = periodLockOf(error)?.month;
+  if (month && newDueOn?.startsWith(month)) {
+    return new ApiError({ status, code: "invalid", field: "brokerage.due_on", message: brokerDateText(month) });
+  }
+  if (mayChoose && field === "brokerage_leftover") return new ApiError({ status: 409, code: "conflict", message });
+  if (field !== "keeps" && field !== "passes") return error;
+  return new ApiError({ status, code, field, message: `${message} ${CONTRACT_FORM_TEXTS.leftoverChanged}` });
+}
+
+function hasStarted(contract: Contract): boolean {
+  return contract.delivered > 0 || contract.fixed > 0 || Boolean(contract.barter) || Boolean(contract.shortfall);
+}
+
 function removalText(brokerage: ContractBrokerage, canReadCommissions: boolean): string {
   if (!canReadCommissions) return CONTRACT_FORM_TEXTS.removeBrokerUnknown;
   if (brokerage.title_has_settlements) return CONTRACT_FORM_TEXTS.removeBrokerPaid;
@@ -1432,6 +1481,11 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
   const steps = useContractSteps({ form, current, locks, today, onAnnounce: announce });
   const [blocking, setBlocking] = useState<string | null>(null);
   const [removal, setRemoval] = useState<{ resolve: (confirmed: boolean) => void } | null>(null);
+  const [leftover, setLeftover] = useState<{
+    newCommission: string | null;
+    resolve: (answer: Leftover) => void;
+  } | null>(null);
+  const canReadTitles = useCan("title:read");
   const blockers = !locks.harvest && !canReadHarvests ? [HARVESTS_NO_PERMISSION] : [];
 
   const refresh = async () => {
@@ -1442,6 +1496,7 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
     form.reset(defaultsOf({ kind: "edit", contract: fresh }, today));
   };
 
+  const [asking, setAsking] = useState<{ choice: BrokerChoice; resolve: (answer: BrokerAnswer) => void } | null>(null);
   const confirmRemoval = () => new Promise<boolean>((resolve) => setRemoval({ resolve }));
 
   const onSubmit = async (valid: ContractFormValues) => {
@@ -1451,7 +1506,25 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
       rateKind: valid.brokerage?.rate.kind ?? "per_sack",
     });
     const body = contractChanges(current, valid, locks, { dateLocked });
-    if (body.brokerage === null && current.brokerage && asksRemoval(current.brokerage, canReadCommissions)) {
+    const mayChoose = canReadTitles && canReadCommissions;
+    const paid = current.brokerage?.title_has_settlements && current.brokerage.title_id && mayChoose;
+    const replacing = Boolean(body.brokerage?.broker_id && body.brokerage.broker_id !== current.brokerage?.broker_id);
+    const choice = body.brokerage && current.brokerage ? brokerChoice(current.brokerage, body.brokerage) : null;
+    if (body.brokerage && choice) {
+      const answer = await new Promise<BrokerAnswer>((resolve) => setAsking({ choice, resolve }));
+      setAsking(null);
+      if (answer === null) throw new ApiError({ status: 0, code: REMOVAL_KEPT, message: "" });
+      body.brokerage.applies_to = answer.appliesTo;
+      if (answer.previousDueOn) body.brokerage.previous_due_on = answer.previousDueOn;
+    }
+    if (paid && (body.brokerage === null || replacing)) {
+      const next = replacing ? valid.brokerage : null;
+      const newCommission = next && rateInWords(next.rate, current.kind, Boolean(next.on_net));
+      const answer = await new Promise<Leftover>((resolve) => setLeftover({ newCommission, resolve }));
+      setLeftover(null);
+      if (answer === null) throw new ApiError({ status: 0, code: REMOVAL_KEPT, message: "" });
+      if (answer !== "keep") body.brokerage_leftover = answer;
+    } else if (body.brokerage === null && current.brokerage && asksRemoval(current.brokerage, canReadCommissions)) {
       if (!(await confirmRemoval())) {
         throw new ApiError({ status: 0, code: REMOVAL_KEPT, message: "" });
       }
@@ -1459,7 +1532,9 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
     if (Object.keys(body).length > 0) {
       try {
         await update.mutateAsync(body);
-      } catch (error) {
+      } catch (failure) {
+        const newDueOn = replacing && body.brokerage?.applies_to !== "unpaid" ? body.brokerage?.due_on : null;
+        const error = brokerRefusal(failure, { mayChoose, newDueOn });
         if (needsPickerRefresh(error)) refreshPickers();
         if (body.barter) refreshBarter();
         if (isApiError(error) && BLOCKING_CODES.includes(error.code)) setBlocking(error.message);
@@ -1494,6 +1569,22 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
         onCancel={() => router.push(contractPath(current.id))}
         onSubmit={onSubmit}
       />
+      {asking && current.brokerage ? (
+        <BrokerChoiceDialog
+          brokerage={current.brokerage}
+          name={brokerName}
+          choice={asking.choice}
+          onAnswer={(appliesTo, previousDueOn) => asking.resolve(appliesTo && { appliesTo, previousDueOn })}
+        />
+      ) : null}
+      {leftover && current.brokerage ? (
+        <BrokerLeftoverDialog
+          brokerage={current.brokerage}
+          name={brokerName}
+          newCommission={leftover.newCommission}
+          onAnswer={leftover.resolve}
+        />
+      ) : null}
       {current.brokerage ? (
         <ConfirmDialog
           open={removal !== null}
@@ -1504,7 +1595,12 @@ function ContractEditForm({ contract, onRefresh }: { contract: Contract; onRefre
             }
           }}
           title={`Tirar o corretor ${brokerName}?`}
-          description={removalText(current.brokerage, canReadCommissions)}
+          description={[
+            removalText(current.brokerage, canReadCommissions),
+            hasStarted(current) ? CONTRACT_FORM_TEXTS.removeBrokerStarted : "",
+          ]
+            .join(" ")
+            .trim()}
           confirmLabel={CONTRACT_FORM_TEXTS.removeBrokerConfirm}
           onConfirm={() => {
             removal?.resolve(true);
@@ -1566,7 +1662,7 @@ function ContractReadOnly({ contract }: { contract: Contract }) {
         {contract.brokerage ? (
           <>
             <LabeledValue label={BROKER_TEXTS.broker} value={contract.brokerage.broker_name ?? REMOVED_PARTNER_LABEL} />
-            <LabeledValue label="Comissão" value={rateText(contract.brokerage.rate, contract.kind)} />
+            <LabeledValue label="Comissão" value={rateText(contract.brokerage.rate, contract.kind, contract.brokerage.on_net)} />
             <LabeledValue
               label={BROKER_TEXTS.dueOn}
               value={contract.brokerage.due_on ? formatCalendarDate(contract.brokerage.due_on) : null}

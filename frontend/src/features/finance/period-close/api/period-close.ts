@@ -1,12 +1,14 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { financeAccountKeys } from "@/features/finance/api/keys";
+import { FINANCE_SCOPE, financeAccountKeys } from "@/features/finance/api/keys";
 import { fetchTransactions, type TransactionPage } from "@/features/finance/api/transactions";
+import { useCan } from "@/lib/account/active-company-context";
 import { getActiveCompanyId } from "@/lib/active-company";
 import { api, companyHeaders, dataOf } from "@/lib/api/client";
 import { singleUpload, uploadWithProgress } from "@/lib/api/upload";
 import { monthEnd } from "@/lib/month";
 
+import { previewFunrural, type FunruralPreview, type RecomputePlan, type RecomputeTarget } from "../lib/funrural";
 import { lastClosedMonth, nextMonthToClose, oldestMonth } from "../lib/months";
 import { periodCloseKeys } from "./keys";
 import type {
@@ -198,6 +200,21 @@ export function useCloseMonths(year: number, { enabled = true }: { enabled?: boo
   });
 }
 
+export function useClosedMonths(months: readonly string[]): (month: string) => boolean | undefined {
+  const canRead = useCan("account:read");
+  const years = canRead ? [...new Set(months.map((month) => Number(month.slice(0, 4))))] : [];
+  const reads = useQueries({
+    queries: years.map((year) => ({
+      queryKey: periodCloseKeys.monthsOfYear(year),
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchCloseMonths(year, signal),
+    })),
+  });
+  return (month) =>
+    reads[years.indexOf(Number(month.slice(0, 4)))]?.data?.some(
+      (row) => row.month === month.slice(0, 7) && row.state === "closed",
+    );
+}
+
 export function useCloseMonth(month: string, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: periodCloseKeys.month(month),
@@ -361,6 +378,44 @@ export function useReopenMonth(companyId?: string) {
     ({ month }) => month,
     companyId,
   );
+}
+
+async function recomputeFunrural(
+  body: { mode: "dry_run" | "apply"; purchase_ids?: string[]; plan_digest?: string },
+  companyId?: string,
+): Promise<RecomputePlan> {
+  return dataOf(
+    await api.POST("/purchase-withholdings/recompute-competence", { body, headers: companyHeaders(companyId) }),
+  ).data;
+}
+
+export type FunruralSimulation = FunruralPreview & { companyId?: string };
+
+export function useSimulateFunrural() {
+  return useMutation({
+    mutationFn: async (target: RecomputeTarget): Promise<FunruralSimulation> => {
+      const companyId = getActiveCompanyId() ?? undefined;
+      const preview = await previewFunrural(target, (purchaseIds) =>
+        recomputeFunrural({ mode: "dry_run", purchase_ids: purchaseIds }, companyId),
+      );
+      return { ...preview, companyId };
+    },
+  });
+}
+
+export function useApplyFunrural() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: periodCloseKeys.writes(),
+    mutationFn: async ({ purchaseIds, planDigest, companyId }: FunruralSimulation) => {
+      if (planDigest === null || purchaseIds.length === 0) return null;
+      return recomputeFunrural({ mode: "apply", purchase_ids: purchaseIds, plan_digest: planDigest }, companyId);
+    },
+    onSettled: (_plan, error) => {
+      const reading = queryClient.invalidateQueries({ queryKey: [FINANCE_SCOPE] });
+      return error ? undefined : reading;
+    },
+  });
 }
 
 export function useSaveCloseSettings() {

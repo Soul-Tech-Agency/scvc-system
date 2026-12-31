@@ -3,6 +3,7 @@ mod field_application_reversal_requested;
 mod field_application_stock_requested;
 mod harvest_closed;
 mod input_purchase_registered;
+mod partner_purged;
 mod purchase_registered;
 mod ticket_stock_requested;
 mod ticket_stock_reversal_requested;
@@ -12,8 +13,12 @@ use std::sync::Arc;
 use shared_kernel::events::EventSubscriber;
 use sqlx::PgPool;
 
+use crate::application::ports::closed_months::ClosedMonths;
+use crate::application::ports::company_directory::CompanyDirectory;
+use crate::application::ports::harvest_closing_directory::HarvestClosingDirectory;
 use crate::application::ports::partner_directory::PartnerDirectory;
 use crate::application::usecases::company_stock::purge::PurgeCompanyStockUseCase;
+use crate::application::usecases::grain_debt::forget_reasons::ForgetWaiverReasonsUseCase;
 use crate::application::usecases::movement::Outcome;
 use crate::application::usecases::movement::post_field_application_stock::PostFieldApplicationStockUseCase;
 use crate::application::usecases::movement::post_ticket_stock::PostTicketStockUseCase;
@@ -24,15 +29,19 @@ use crate::application::usecases::movement::reverse_field_application_stock::Rev
 use crate::application::usecases::movement::reverse_ticket_stock::ReverseTicketStockUseCase;
 use crate::enterprise::outbound_harvest::OutboundHarvest;
 use crate::infra::database::company_stock_repository::PgCompanyStockRepository;
+use crate::infra::database::grain_debt_repository::PgGrainDebtRepository;
 use crate::infra::database::harvest_repository::PgHarvestRepository;
 use crate::infra::database::movement_repository::PgMovementRepository;
 use crate::infra::database::product_repository::PgProductRepository;
+use crate::infra::database::residue_setting_repository::PgResidueSettingRepository;
 use crate::infra::database::stock_balance_repository::PgStockBalanceRepository;
+use crate::infra::database::undo_guard::UndoGuard;
 use company_purged::CompanyPurgedSubscriber;
 use field_application_reversal_requested::FieldApplicationReversalRequestedSubscriber;
 use field_application_stock_requested::FieldApplicationStockRequestedSubscriber;
 use harvest_closed::HarvestClosedSubscriber;
 use input_purchase_registered::InputPurchaseRegisteredSubscriber;
+use partner_purged::PartnerPurgedSubscriber;
 use purchase_registered::PurchaseRegisteredSubscriber;
 use ticket_stock_requested::TicketStockRequestedSubscriber;
 use ticket_stock_reversal_requested::TicketStockReversalRequestedSubscriber;
@@ -49,21 +58,43 @@ fn outcome_name(outcome: &Outcome) -> &'static str {
 pub fn subscribers(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
+    undo_guard: Arc<dyn UndoGuard>,
+    closed_months: Arc<dyn ClosedMonths>,
+    harvest_closings: Arc<dyn HarvestClosingDirectory>,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    subscribers_with(pool, partners, OutboundHarvest::MostRecent)
+    subscribers_with(
+        pool,
+        partners,
+        companies,
+        undo_guard,
+        closed_months,
+        harvest_closings,
+        OutboundHarvest::OldestFirst,
+    )
 }
 
-/// ADR 0055 D5: `OldestFirst` is turned on only when `weighing` keeps the
-/// harvests of a ticket it reposts by itself.
+/// ADR 0055 D5: `MostRecent` is the order from before 2026-12-29, kept to turn back.
 pub fn subscribers_with(
     pool: PgPool,
     partners: Arc<dyn PartnerDirectory>,
+    companies: Arc<dyn CompanyDirectory>,
+    undo_guard: Arc<dyn UndoGuard>,
+    closed_months: Arc<dyn ClosedMonths>,
+    harvest_closings: Arc<dyn HarvestClosingDirectory>,
     outbound_harvest: OutboundHarvest,
 ) -> Vec<Arc<dyn EventSubscriber>> {
-    let movements = Arc::new(PgMovementRepository::new(pool.clone()));
+    let grain_debts = Arc::new(PgGrainDebtRepository::new(
+        pool.clone(),
+        closed_months.clone(),
+    ));
+    let movements = Arc::new(
+        PgMovementRepository::new(pool.clone(), closed_months).with_undo_guard(undo_guard.clone()),
+    );
     let products = Arc::new(PgProductRepository::new(pool.clone()));
     let harvests = Arc::new(PgHarvestRepository::new(pool.clone()));
     let balances = Arc::new(PgStockBalanceRepository::new(pool.clone()));
+    let residue_settings = Arc::new(PgResidueSettingRepository::new(pool.clone()));
     let company_stock = Arc::new(PgCompanyStockRepository::new(pool));
 
     vec![
@@ -75,10 +106,17 @@ pub fn subscribers_with(
                 balances.clone(),
                 partners.clone(),
                 outbound_harvest,
+                companies,
+                residue_settings,
             ),
         )),
         Arc::new(TicketStockReversalRequestedSubscriber::new(
-            ReverseTicketStockUseCase::new(movements.clone(), products.clone()),
+            ReverseTicketStockUseCase::new(
+                movements.clone(),
+                products.clone(),
+                undo_guard,
+                harvest_closings,
+            ),
         )),
         Arc::new(InputPurchaseRegisteredSubscriber::new(
             RegisterInputPurchaseEntriesUseCase::new(movements.clone(), products.clone()),
@@ -108,17 +146,31 @@ pub fn subscribers_with(
         Arc::new(CompanyPurgedSubscriber::new(PurgeCompanyStockUseCase::new(
             company_stock,
         ))),
+        Arc::new(PartnerPurgedSubscriber::new(
+            ForgetWaiverReasonsUseCase::new(grain_debts),
+        )),
     ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::ports::fakes::closed_months::FakeClosedMonths;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
+    use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
+    use crate::application::ports::fakes::undo_check::FakeUndoCheck;
 
     fn registered() -> Vec<Arc<dyn EventSubscriber>> {
         let pool = PgPool::connect_lazy("postgres://nobody@localhost:1/none").unwrap();
-        subscribers(pool, Arc::new(FakePartnerDirectory::default()))
+        subscribers(
+            pool,
+            Arc::new(FakePartnerDirectory::default()),
+            Arc::new(FakeCompanyDirectory::default()),
+            Arc::new(FakeUndoCheck::default()),
+            Arc::new(FakeClosedMonths::default()),
+            Arc::new(FakeHarvestClosingDirectory::default()),
+        )
     }
 
     #[tokio::test]
@@ -151,6 +203,7 @@ mod tests {
                 ),
                 ("inventory.HarvestClosed", "HarvestClosed"),
                 ("inventory.CompanyPurged", "CompanyPurged"),
+                ("inventory.PartnerPurged", "PartnerPurged"),
             ]
         );
     }
@@ -189,40 +242,53 @@ mod tests {
         }
     }
 
+    mod accepted_entry;
+    mod closed_month;
+    mod residue;
     mod delivered {
         use chrono::Utc;
         use shared_kernel::events::{
-            EventEnvelope, InputPurchaseItem, InputPurchaseRegistered, MovementRegistered,
-            PurchaseRegistered, PurchaseRejected, TicketStockPosted, TicketStockRejected,
-            TicketStockRequested, TicketStockReversalRejected, TicketStockReversalRequested,
-            TicketStockReversed,
+            EventEnvelope, InputPurchaseItem, InputPurchaseRegistered, InputReceiptRejected,
+            MovementRegistered, PurchaseRegistered, PurchaseRejected, TicketStockPosted,
+            TicketStockRejected, TicketStockRequested, TicketStockReversalRejected,
+            TicketStockReversalRequested, TicketStockReversed,
         };
-        use shared_kernel::value_objects::TicketStockKind;
+        use shared_kernel::value_objects::{MovementKind, TicketStockKind, TransferPurpose};
         use shared_kernel::{Caller, Page, PageRequest};
         use uuid::Uuid;
 
         use super::*;
         use crate::application::repositories::traits::harvest_repository::HarvestRepository;
         use crate::application::repositories::traits::movement_repository::{
-            MovementFilter, MovementRepository,
+            MovementFilter, MovementRecords, MovementRepository, NegativeBalance, Registration,
         };
         use crate::application::repositories::traits::product_repository::ProductRepository;
         use crate::application::usecases::fixtures::{diesel, harvest, soybean};
-        use crate::enterprise::entities::movement::Movement;
+        use crate::enterprise::entities::movement::{Movement, MovementDraft, MovementLine};
         use crate::enterprise::entities::product::Product;
         use crate::enterprise::value_objects::crop::Crop;
+        use crate::enterprise::value_objects::movement::line_cost::LineCost;
+        use crate::enterprise::value_objects::movement::origin::MovementOrigin;
         use crate::infra::database::testing::{action, migrate};
 
-        struct World {
-            pool: PgPool,
-            company_id: Uuid,
-            joao: Uuid,
-            soybean: Product,
-            diesel: Product,
-            subscribers: Vec<Arc<dyn EventSubscriber>>,
+        fn unrecorded(_: &[Movement], _: &[NegativeBalance]) -> MovementRecords {
+            MovementRecords {
+                actions: Vec::new(),
+                events: Vec::new(),
+            }
         }
 
-        async fn world(pool: PgPool) -> World {
+        pub(super) struct World {
+            pub(super) pool: PgPool,
+            pub(super) company_id: Uuid,
+            pub(super) joao: Uuid,
+            pub(super) soybean: Product,
+            pub(super) diesel: Product,
+            pub(super) closed_months: Arc<FakeClosedMonths>,
+            pub(super) subscribers: Vec<Arc<dyn EventSubscriber>>,
+        }
+
+        pub(super) async fn world(pool: PgPool) -> World {
             migrate(&pool).await;
             let company_id = Uuid::now_v7();
             let joao = Uuid::now_v7();
@@ -235,8 +301,17 @@ mod tests {
                     .unwrap();
             }
             let partners = FakePartnerDirectory::default().with(company_id, joao, "João da Silva");
+            let closed_months = Arc::new(FakeClosedMonths::default());
             World {
-                subscribers: subscribers(pool.clone(), Arc::new(partners)),
+                subscribers: subscribers(
+                    pool.clone(),
+                    Arc::new(partners),
+                    Arc::new(FakeCompanyDirectory::default()),
+                    Arc::new(FakeUndoCheck::default()),
+                    closed_months.clone(),
+                    Arc::new(FakeHarvestClosingDirectory::default()),
+                ),
+                closed_months,
                 pool,
                 company_id,
                 joao,
@@ -246,13 +321,13 @@ mod tests {
         }
 
         impl World {
-            async fn deliver<E: shared_kernel::events::Event>(&self, event: &E) {
+            pub(super) async fn deliver<E: shared_kernel::events::Event>(&self, event: &E) {
                 let envelope = EventEnvelope::new(&Caller::system(None), event);
                 self.deliver_envelope(&envelope).await;
                 self.deliver_envelope(&envelope).await;
             }
 
-            async fn deliver_envelope(&self, envelope: &EventEnvelope) {
+            pub(super) async fn deliver_envelope(&self, envelope: &EventEnvelope) {
                 let subscriber = self
                     .subscribers
                     .iter()
@@ -261,7 +336,86 @@ mod tests {
                 subscriber.handle(envelope).await.unwrap();
             }
 
-            async fn published<E: shared_kernel::events::Event>(&self) -> Vec<E> {
+            /// The harvest of the year, from 01/09/2025 to 30/04/2026.
+            async fn with_harvest(&self) -> Uuid {
+                let current = harvest(
+                    self.company_id,
+                    "Soja 2025/26",
+                    Crop::Soybean,
+                    "2025-09-01",
+                    "2026-04-30",
+                );
+                PgHarvestRepository::new(self.pool.clone())
+                    .register(&current, &action(current.id()))
+                    .await
+                    .unwrap();
+                current.id()
+            }
+
+            /// What each harvest holds, whoever the owner; the empty ones are left out.
+            async fn held(&self) -> Vec<(Option<Uuid>, i64)> {
+                sqlx::query_as(
+                    "SELECT harvest_id, quantity FROM inventory.stock_balances
+                     WHERE company_id = $1 AND quantity <> 0 ORDER BY quantity",
+                )
+                .bind(self.company_id)
+                .fetch_all(&self.pool)
+                .await
+                .unwrap()
+            }
+
+            fn in_the_harvest(&self, kind: TicketStockKind, grams: i64) -> TicketStockRequested {
+                TicketStockRequested {
+                    occurred_at: "2026-01-10T12:00:00Z".parse().unwrap(),
+                    ..self.ticket(kind, grams)
+                }
+            }
+
+            /// João's grain of this ticket's entry, moved by a correction that names the entry.
+            async fn move_entry(
+                &self,
+                entry_id: Uuid,
+                grams: i64,
+                from: Option<Uuid>,
+                to: Option<Uuid>,
+            ) -> Movement {
+                let line = |harvest_id, quantity| {
+                    MovementLine::new(
+                        self.company_id,
+                        self.soybean.id(),
+                        Some(self.joao),
+                        harvest_id,
+                        quantity,
+                        LineCost::Known(0),
+                    )
+                };
+                let correction = Movement::new(MovementDraft {
+                    company_id: self.company_id,
+                    kind: MovementKind::Transfer,
+                    origin: MovementOrigin::Manual,
+                    transfer_purpose: Some(TransferPurpose::Correction),
+                    reason: None,
+                    counterparty_id: None,
+                    used_in_harvest_id: None,
+                    occurred_at: Utc::now(),
+                    lines: vec![line(from, -grams), line(to, grams)],
+                })
+                .unwrap();
+                let registration = PgMovementRepository::with_open_months(self.pool.clone())
+                    .register(std::slice::from_ref(&correction), None, &unrecorded)
+                    .await
+                    .unwrap();
+                assert!(matches!(registration, Registration::Registered(..)));
+                sqlx::query("UPDATE inventory.movements SET moved_entry_id = $1 WHERE id = $2")
+                    .bind(entry_id)
+                    .bind(correction.id())
+                    .execute(&self.pool)
+                    .await
+                    .unwrap();
+                correction
+            }
+
+            pub(super) async fn published<E: shared_kernel::events::Event>(&self) -> Vec<E> {
                 let rows: Vec<serde_json::Value> = sqlx::query_scalar(
                     "SELECT payload FROM outbox.events WHERE event_type = $1 ORDER BY created_at, id",
                 )
@@ -279,7 +433,11 @@ mod tests {
                     .collect()
             }
 
-            async fn balance(&self, product: &Product, owner_id: Option<Uuid>) -> (i64, i64) {
+            pub(super) async fn balance(
+                &self,
+                product: &Product,
+                owner_id: Option<Uuid>,
+            ) -> (i64, i64) {
                 sqlx::query_as(
                     "SELECT quantity, value FROM inventory.stock_balances
                      WHERE company_id = $1 AND product_id = $2
@@ -294,8 +452,8 @@ mod tests {
                 .unwrap_or_default()
             }
 
-            async fn movements(&self) -> Page<Movement> {
-                PgMovementRepository::new(self.pool.clone())
+            pub(super) async fn movements(&self) -> Page<Movement> {
+                PgMovementRepository::with_open_months(self.pool.clone())
                     .list(
                         self.company_id,
                         &MovementFilter::default(),
@@ -305,9 +463,10 @@ mod tests {
                     .unwrap()
             }
 
-            fn ticket(&self, kind: TicketStockKind, grams: i64) -> TicketStockRequested {
+            pub(super) fn ticket(&self, kind: TicketStockKind, grams: i64) -> TicketStockRequested {
                 TicketStockRequested {
                     impurity_grams: None,
+                    without_harvest: false,
                     ticket_id: Uuid::now_v7(),
                     company_id: self.company_id,
                     kind,
@@ -377,13 +536,111 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
+        async fn two_withdrawals_at_once_never_count_the_same_grain_as_covered_twice(pool: PgPool) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 1_000))
+                .await;
+            let [one, other] = [(); 2].map(|()| {
+                EventEnvelope::new(
+                    &Caller::system(None),
+                    &world.ticket(TicketStockKind::Exit, 800),
+                )
+            });
+
+            tokio::join!(world.deliver_envelope(&one), world.deliver_envelope(&other),);
+
+            let mut covered: Vec<_> = world
+                .published::<MovementRegistered>()
+                .await
+                .iter()
+                .map(|event| event.covered_quantity)
+                .collect();
+            covered.sort();
+            assert_eq!(covered, [None, Some(200), Some(800)]);
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (-600, 0)
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn an_own_load_past_the_stock_is_posted_whole_below_zero(pool: PgPool) {
+            let world = world(pool).await;
+            let current = world.with_harvest().await;
+            let own = |kind, grams| TicketStockRequested {
+                owner_id: None,
+                harvest_id: None,
+                ..world.in_the_harvest(kind, grams)
+            };
+            world.deliver(&own(TicketStockKind::Entry, 1_000)).await;
+
+            world.deliver(&own(TicketStockKind::Exit, 1_500)).await;
+
+            assert!(world.published::<TicketStockRejected>().await.is_empty());
+            assert_eq!(world.held().await, [(Some(current), -500)]);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn an_entry_ticket_that_covers_a_hidden_negative_balance_ends_the_hiding(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            world
+                .deliver(&world.ticket(TicketStockKind::Exit, 600))
+                .await;
+            sqlx::query(
+                "INSERT INTO inventory.negative_balance_dismissals
+                   (id, company_id, user_id, product_id, owner_id, quantity, dismissed_at)
+                 VALUES ($1, $2, $1, $3, $4, -600, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(world.company_id)
+            .bind(world.soybean.id())
+            .bind(world.joao)
+            .execute(&world.pool)
+            .await
+            .unwrap();
+            let hidden = || async {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM inventory.negative_balance_dismissals
+                     WHERE company_id = $1 AND covered_at IS NULL",
+                )
+                .bind(world.company_id)
+                .fetch_one(&world.pool)
+                .await
+                .unwrap()
+            };
+
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 599))
+                .await;
+            assert_eq!(hidden().await, 1);
+            world
+                .deliver(&world.ticket(TicketStockKind::Entry, 1))
+                .await;
+
+            assert_eq!(hidden().await, 0);
+            assert_eq!(
+                world.balance(&world.soybean, Some(world.joao)).await,
+                (0, 0)
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
         async fn a_refused_ticket_is_answered_once_and_writes_no_movement(pool: PgPool) {
             let world = world(pool).await;
             world
                 .deliver(&world.ticket(TicketStockKind::Entry, 1_000))
                 .await;
+            let urea = crate::application::usecases::fixtures::urea(world.company_id);
+            PgProductRepository::new(world.pool.clone())
+                .register(&urea, &action(urea.id()))
+                .await
+                .unwrap();
             let too_much = TicketStockRequested {
                 owner_id: None,
+                product_id: urea.id(),
                 ..world.ticket(TicketStockKind::Exit, 1_001)
             };
             let unknown = TicketStockRequested {
@@ -456,10 +713,95 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
+        async fn a_moved_entry_is_undone_where_its_grain_is_and_no_other_balance_changes(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            let harvest = world.with_harvest().await;
+            let entry = world.in_the_harvest(TicketStockKind::Entry, 500);
+            world.deliver(&entry).await;
+            world
+                .deliver(&world.in_the_harvest(TicketStockKind::Entry, 300))
+                .await;
+            let posted = world.published::<TicketStockPosted>().await.remove(0);
+            for (from, to) in [
+                (Some(harvest), None),
+                (None, Some(harvest)),
+                (Some(harvest), None),
+            ] {
+                world.move_entry(posted.movement_id, 500, from, to).await;
+            }
+            assert_eq!(world.held().await, [(Some(harvest), 300), (None, 500)]);
+
+            world
+                .deliver(&TicketStockReversalRequested {
+                    residue_movement_id: None,
+                    ticket_id: entry.ticket_id,
+                    company_id: world.company_id,
+                    movement_id: posted.movement_id,
+                })
+                .await;
+
+            assert_eq!(world.held().await, [(Some(harvest), 300)]);
+            assert!(
+                world
+                    .published::<TicketStockReversalRejected>()
+                    .await
+                    .is_empty()
+            );
+            let movements = world.movements().await;
+            assert_eq!(movements.total, 9);
+            let reversal = movements
+                .items
+                .iter()
+                .find(|movement| movement.origin() == MovementOrigin::Reversal(posted.movement_id))
+                .unwrap();
+            let reversed = world.published::<TicketStockReversed>().await.remove(0);
+            assert_eq!(reversed.movement_id, reversal.id());
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn the_moves_of_an_entry_are_only_its_own_in_force_and_of_its_company(pool: PgPool) {
+            let world = world(pool).await;
+            let harvest = world.with_harvest().await;
+            for _ in 0..2 {
+                world
+                    .deliver(&world.in_the_harvest(TicketStockKind::Entry, 500))
+                    .await;
+            }
+            let posted = world.published::<TicketStockPosted>().await;
+            let [entry, other] = [posted[0].movement_id, posted[1].movement_id];
+            let first = world.move_entry(entry, 500, Some(harvest), None).await;
+            world.move_entry(other, 500, Some(harvest), None).await;
+            let last = world.move_entry(entry, 500, None, Some(harvest)).await;
+            let undone = world.move_entry(entry, 500, Some(harvest), None).await;
+            let repository = PgMovementRepository::with_open_months(world.pool.clone());
+            repository
+                .register(
+                    &[Movement::reversal(&undone, undone.occurred_at()).unwrap()],
+                    None,
+                    &unrecorded,
+                )
+                .await
+                .unwrap();
+            let moves = |company_id, entry_id| repository.find_moves_of(company_id, entry_id);
+
+            let found: Vec<Uuid> = moves(world.company_id, entry)
+                .await
+                .unwrap()
+                .iter()
+                .map(Movement::id)
+                .collect();
+
+            assert_eq!(found, [last.id(), first.id()]);
+            assert!(moves(Uuid::now_v7(), entry).await.unwrap().is_empty());
+        }
+
+        #[sqlx::test(migrations = false)]
         async fn a_ticket_over_three_harvests_makes_one_exit_each_and_its_reversal_undoes_them_all(
             pool: PgPool,
         ) {
-            let mut world = world(pool).await;
+            let world = world(pool).await;
             let harvests = PgHarvestRepository::new(world.pool.clone());
             let [oldest, middle, current] = [
                 ("Soja 2023/24", "2023-09-01", "2024-04-30"),
@@ -484,13 +826,6 @@ mod tests {
             ] {
                 world.deliver(&entry).await;
             }
-            let partners =
-                FakePartnerDirectory::default().with(world.company_id, world.joao, "João da Silva");
-            world.subscribers = subscribers_with(
-                world.pool.clone(),
-                Arc::new(partners),
-                OutboundHarvest::OldestFirst,
-            );
             let left = || async {
                 sqlx::query_as::<_, (Option<Uuid>, i64)>(
                     "SELECT harvest_id, quantity FROM inventory.stock_balances
@@ -508,8 +843,12 @@ mod tests {
             assert_eq!(left().await, [(Some(current.id()), -50)]);
             let posted = world.published::<TicketStockPosted>().await.pop().unwrap();
             assert_eq!(posted.ticket_id, exit.ticket_id);
-            assert_eq!(posted.harvest_id, Some(current.id()));
-            assert_eq!(posted.negative_balance.unwrap().quantity, -50);
+            assert_eq!(posted.harvest_id, None);
+            let negative = posted.negative_balance.unwrap();
+            assert_eq!(
+                (negative.harvest_id, negative.quantity),
+                (Some(current.id()), -50)
+            );
             let changes: Vec<_> = world
                 .published::<MovementRegistered>()
                 .await
@@ -545,6 +884,126 @@ mod tests {
             );
             assert_eq!(world.published::<TicketStockReversed>().await.len(), 1);
             assert_eq!(world.movements().await.total, 9);
+
+            let without_harvest = TicketStockRequested {
+                occurred_at: "2020-01-10T12:00:00Z".parse().unwrap(),
+                ..world.ticket(TicketStockKind::Entry, 30)
+            };
+            world.deliver(&without_harvest).await;
+            world
+                .deliver(&TicketStockRequested {
+                    quantity_grams: 310,
+                    ..exit
+                })
+                .await;
+
+            assert_eq!(
+                left().await,
+                [(None, 30), (Some(current.id()), 40)],
+                "the split ticket keeps its three harvests, without the grain that came later"
+            );
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn an_event_without_the_sem_safra_field_picks_the_harvest_as_before(pool: PgPool) {
+            let world = world(pool).await;
+            let current = world.with_harvest().await;
+            let mut older = EventEnvelope::new(
+                &Caller::system(None),
+                &world.in_the_harvest(TicketStockKind::Entry, 500),
+            );
+            older
+                .payload
+                .as_object_mut()
+                .unwrap()
+                .remove("without_harvest")
+                .unwrap();
+
+            world.deliver_envelope(&older).await;
+            assert_eq!(world.held().await, [(Some(current), 500)]);
+            world
+                .deliver(&TicketStockRequested {
+                    without_harvest: true,
+                    ..world.in_the_harvest(TicketStockKind::Entry, 70)
+                })
+                .await;
+
+            assert_eq!(world.held().await, [(None, 70), (Some(current), 500)]);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_sem_safra_ticket_is_undone_and_relaunched_with_and_without_the_choice(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            let current = world.with_harvest().await;
+            for (without_harvest, grams) in [(true, 100), (false, 300)] {
+                world
+                    .deliver(&TicketStockRequested {
+                        without_harvest,
+                        ..world.in_the_harvest(TicketStockKind::Entry, grams)
+                    })
+                    .await;
+            }
+            let before = [(None, 100), (Some(current), 300)];
+            assert_eq!(world.held().await, before);
+            let exit = world.in_the_harvest(TicketStockKind::Exit, 250);
+
+            for (without_harvest, after) in [
+                (false, vec![(Some(current), 150)]),
+                (true, vec![(None, -150), (Some(current), 300)]),
+                (false, vec![(Some(current), 150)]),
+            ] {
+                world
+                    .deliver(&TicketStockRequested {
+                        without_harvest,
+                        ..exit.clone()
+                    })
+                    .await;
+                assert_eq!(world.held().await, after);
+
+                let posted = world.published::<TicketStockPosted>().await.pop().unwrap();
+                assert_eq!(posted.ticket_id, exit.ticket_id);
+                assert_eq!(posted.negative_balance.is_some(), without_harvest);
+                world
+                    .deliver(&TicketStockReversalRequested {
+                        residue_movement_id: None,
+                        ticket_id: exit.ticket_id,
+                        company_id: world.company_id,
+                        movement_id: posted.movement_id,
+                    })
+                    .await;
+                assert_eq!(world.held().await, before);
+            }
+            assert_eq!(world.published::<TicketStockReversed>().await.len(), 3);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn two_sem_safra_exits_at_once_never_take_the_grain_of_a_harvest(pool: PgPool) {
+            let world = world(pool).await;
+            let current = world.with_harvest().await;
+            let own = |kind, grams, without_harvest| TicketStockRequested {
+                owner_id: None,
+                without_harvest,
+                ..world.in_the_harvest(kind, grams)
+            };
+            world
+                .deliver(&own(TicketStockKind::Entry, 1_000, true))
+                .await;
+            world
+                .deliver(&own(TicketStockKind::Entry, 5_000, false))
+                .await;
+            let [one, other] = [800, 800].map(|grams| {
+                EventEnvelope::new(
+                    &Caller::system(None),
+                    &own(TicketStockKind::Exit, grams, true),
+                )
+            });
+
+            tokio::join!(world.deliver_envelope(&one), world.deliver_envelope(&other),);
+
+            assert!(world.published::<TicketStockRejected>().await.is_empty());
+            assert_eq!(world.held().await, [(None, -600), (Some(current), 5_000)]);
         }
 
         #[sqlx::test(migrations = false)]
@@ -583,6 +1042,7 @@ mod tests {
             let world = world(pool).await;
             let purchase = InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: None,
                 company_id: world.company_id,
                 occurred_at: Utc::now(),
                 items: vec![
@@ -617,6 +1077,79 @@ mod tests {
         }
 
         #[sqlx::test(migrations = false)]
+        async fn a_receipt_enters_once_with_its_id_and_an_older_message_without_one(pool: PgPool) {
+            let world = world(pool).await;
+            let receipt = InputPurchaseRegistered {
+                input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: Some(Uuid::now_v7()),
+                company_id: world.company_id,
+                occurred_at: Utc::now(),
+                items: vec![InputPurchaseItem {
+                    product_id: world.diesel.id(),
+                    quantity: 2_000,
+                    cost: 1_200,
+                }],
+            };
+            let mut older = EventEnvelope::new(&Caller::system(None), &receipt);
+            let payload = older.payload.as_object_mut().unwrap();
+            payload.remove("input_receipt_id").unwrap();
+
+            world.deliver(&receipt).await;
+            world.deliver_envelope(&older).await;
+
+            assert_eq!(world.balance(&world.diesel, None).await, (4_000, 2_400));
+            let mut receipts: Vec<Option<Uuid>> = world
+                .movements()
+                .await
+                .items
+                .iter()
+                .map(Movement::input_receipt_id)
+                .collect();
+            receipts.sort();
+            assert_eq!(receipts, [None, receipt.input_receipt_id]);
+        }
+
+        #[sqlx::test(migrations = false)]
+        async fn a_receipt_with_a_product_deleted_for_good_is_refused_once_and_never_enters(
+            pool: PgPool,
+        ) {
+            let world = world(pool).await;
+            PgProductRepository::new(world.pool.clone())
+                .purge(&world.diesel, &action(world.diesel.id()), &[])
+                .await
+                .unwrap();
+            let (input_purchase_id, input_receipt_id) = (Uuid::now_v7(), Uuid::now_v7());
+            let item = |product: &Product| InputPurchaseItem {
+                product_id: product.id(),
+                quantity: 5,
+                cost: 0,
+            };
+
+            world
+                .deliver(&InputPurchaseRegistered {
+                    input_purchase_id,
+                    input_receipt_id: Some(input_receipt_id),
+                    company_id: world.company_id,
+                    occurred_at: Utc::now(),
+                    items: vec![item(&world.soybean), item(&world.diesel)],
+                })
+                .await;
+
+            assert_eq!(
+                world.published::<InputReceiptRejected>().await,
+                [InputReceiptRejected {
+                    company_id: world.company_id,
+                    input_purchase_id,
+                    input_receipt_id,
+                    code: "product_not_found".to_string(),
+                }]
+            );
+            assert_eq!(world.movements().await.total, 0);
+            assert!(world.published::<MovementRegistered>().await.is_empty());
+            assert_eq!(inbox_entries(&world).await, 1);
+        }
+
+        #[sqlx::test(migrations = false)]
         async fn a_purchase_delivered_twice_moves_the_grain_once_and_a_refused_one_answers_once(
             pool: PgPool,
         ) {
@@ -632,6 +1165,7 @@ mod tests {
                 harvest_id: None,
                 quantity,
                 occurred_at: Utc::now(),
+                fiscal_invoice_id: None,
             };
             let bought = purchase(world.joao, 3_000);
             let too_much = PurchaseRegistered {
@@ -680,6 +1214,7 @@ mod tests {
                 harvest_id: None,
                 quantity,
                 occurred_at: Utc::now(),
+                fiscal_invoice_id: None,
             }
         }
 
@@ -774,7 +1309,7 @@ mod tests {
                     ..world.ticket(TicketStockKind::Entry, 100_000)
                 })
                 .await;
-            let repository = PgMovementRepository::new(world.pool.clone());
+            let repository = PgMovementRepository::with_open_months(world.pool.clone());
             let records = |saved: &[Movement], _: &[_]| {
                 crate::application::repositories::traits::movement_repository::MovementRecords {
                     actions: saved.iter().map(|movement| action(movement.id())).collect(),
@@ -848,6 +1383,26 @@ mod tests {
                 .await
                 .unwrap();
 
+            sqlx::query(
+                "INSERT INTO inventory.negative_balance_dismissals
+                   (id, company_id, user_id, product_id, quantity, dismissed_at)
+                 VALUES ($1, $2, $1, $1, -1, now())",
+            )
+            .bind(Uuid::now_v7())
+            .bind(world.company_id)
+            .execute(&world.pool)
+            .await
+            .unwrap();
+            let accepted = sqlx::query(
+                "INSERT INTO inventory.entry_reversal_acceptances
+                   (movement_id, accepted_by, company_id, balance_after, accepted_at)
+                 SELECT id, id, company_id, -1, now() FROM inventory.movements",
+            )
+            .execute(&world.pool)
+            .await
+            .unwrap();
+            assert_eq!(accepted.rows_affected(), 1);
+
             world
                 .deliver(&shared_kernel::events::CompanyPurged {
                     company_id: world.company_id,
@@ -868,6 +1423,8 @@ mod tests {
             };
             assert_eq!(remaining("products").await, 0);
             assert_eq!(remaining("stock_balances").await, 0);
+            assert_eq!(remaining("negative_balance_dismissals").await, 0);
+            assert_eq!(remaining("entry_reversal_acceptances").await, 0);
             assert_eq!(remaining("movements").await, 0);
             let others: i64 = sqlx::query_scalar("SELECT count(*) FROM inventory.products")
                 .fetch_one(&world.pool)
@@ -905,6 +1462,7 @@ mod tests {
                     harvest_id: None,
                     quantity,
                     occurred_at: Utc::now(),
+                    fiscal_invoice_id: None,
                 })
                 .collect();
 
@@ -966,6 +1524,7 @@ mod tests {
             for (quantity, cost) in [(0, 10), (-3, 10), (i64::MIN, 0), (5, -1)] {
                 let purchase = InputPurchaseRegistered {
                     input_purchase_id: Uuid::now_v7(),
+                    input_receipt_id: None,
                     company_id: world.company_id,
                     occurred_at: Utc::now(),
                     items: vec![
@@ -1028,9 +1587,11 @@ mod tests {
                 harvest_id: None,
                 quantity: 10,
                 occurred_at: Utc::now(),
+                fiscal_invoice_id: None,
             };
             let input = InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: None,
                 company_id: world.company_id,
                 occurred_at: Utc::now(),
                 items: vec![InputPurchaseItem {
@@ -1113,6 +1674,7 @@ mod tests {
                 harvest_id: None,
                 quantity: 10,
                 occurred_at: Utc::now(),
+                fiscal_invoice_id: None,
             };
 
             world.deliver(&purchase).await;
@@ -1183,6 +1745,7 @@ mod tests {
             };
             let purchase = |items: Vec<InputPurchaseItem>| InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: None,
                 company_id: world.company_id,
                 occurred_at: Utc::now(),
                 items,
@@ -1227,6 +1790,7 @@ mod tests {
                 .unwrap();
             let purchase = InputPurchaseRegistered {
                 input_purchase_id: Uuid::now_v7(),
+                input_receipt_id: None,
                 company_id: world.company_id,
                 occurred_at: Utc::now(),
                 items: vec![
@@ -1286,6 +1850,7 @@ mod tests {
             world
                 .deliver(&InputPurchaseRegistered {
                     input_purchase_id: Uuid::now_v7(),
+                    input_receipt_id: None,
                     company_id: world.company_id,
                     occurred_at: Utc::now(),
                     items: vec![InputPurchaseItem {
@@ -1314,7 +1879,7 @@ mod tests {
             assert_eq!(posted.len(), 1);
             assert_eq!(posted[0].items[0].cost, 50_000);
             assert_eq!(world.balance(&world.diesel, None).await, (20_000, 100_000));
-            let repository = PgMovementRepository::new(world.pool.clone());
+            let repository = PgMovementRepository::with_open_months(world.pool.clone());
             let exits = repository
                 .find_by_origin(
                     world.company_id,
@@ -1381,6 +1946,7 @@ mod tests {
             world
                 .deliver(&InputPurchaseRegistered {
                     input_purchase_id: Uuid::now_v7(),
+                    input_receipt_id: None,
                     company_id: world.company_id,
                     occurred_at: Utc::now(),
                     items: vec![

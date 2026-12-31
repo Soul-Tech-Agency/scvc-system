@@ -47,6 +47,34 @@ test.describe("Accessibility of the public screens in every state", () => {
     await expect(page.getByRole("button", { name: /Receber por/ })).toHaveCount(0);
   });
 
+  test("the code step while a slow answer is awaited, and after its refusal", { tag: "@visual" }, async ({ page }) => {
+    const answer = Promise.withResolvers<void>();
+    await page.clock.install();
+    await signUpUntilTheCode(page, {
+      "POST /auth/sessions": async () => {
+        await answer.promise;
+        return { status: 422, body: errorBody("invalid_code", WRONG) };
+      },
+    });
+    const code = page.getByRole("textbox", { name: "Código de 6 dígitos" });
+
+    await code.fill("000000");
+    await expect(page.getByRole("button", { name: "Entrando…" })).toBeDisabled();
+    await page.clock.fastForward(3_000);
+    await expect(
+      page.getByRole("status").filter({ hasText: "Conferindo o código. Isso pode levar até 30 segundos." }),
+    ).toBeVisible();
+    await clean(page);
+    await page.clock.fastForward(27_000);
+    answer.resolve();
+
+    await expect(code).toHaveAccessibleDescription(
+      `${WRONG} A resposta demora quando há muitas tentativas com código errado. Se o seu código está certo, espere 1 hora ou tente por outra internet, como a do celular.`,
+    );
+    await expect(code).toBeFocused();
+    await clean(page);
+  });
+
   test("the sign-up code step asks a new code only at the chosen contact and says it may take a moment, with no WCAG violations", { tag: "@visual" }, async ({ page }) => {
     const asked: unknown[] = [];
     await page.clock.install();

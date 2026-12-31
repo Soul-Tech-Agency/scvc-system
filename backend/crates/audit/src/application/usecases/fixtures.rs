@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use serde_json::json;
+use serde_json::{Value, json};
 use shared_kernel::events::InboxEntry;
 use shared_kernel::{Actor, CallerKind};
 use uuid::Uuid;
@@ -129,6 +129,31 @@ pub fn payment_account_record(company_id: Uuid, read_permission: Option<&str>) -
     .to_vec();
     fields.subject_ids = vec![Uuid::now_v7()];
     fields.read_permission = read_permission.map(String::from);
+    ChangeRecord::new(fields).unwrap()
+}
+
+pub fn movement_line(company_id: Uuid) -> Value {
+    json!({
+        "company_id": company_id,
+        "product_id": Uuid::now_v7(),
+        "owner_id": Uuid::now_v7(),
+        "harvest_id": Uuid::now_v7(),
+        "quantity": 400,
+        "cost": 0,
+    })
+}
+
+pub fn movement_record(company_id: Uuid, lines: Value, occurred_at: DateTime<Utc>) -> ChangeRecord {
+    let mut fields = change_record_fields(
+        Some(company_id),
+        CallerKind::User(Uuid::now_v7()),
+        occurred_at,
+    );
+    fields.action = "inventory.movement.register".to_string();
+    fields.entity = "movement".to_string();
+    fields.before = Some(json!({ "lines": lines }));
+    fields.after = Some(json!({ "company_id": company_id, "kind": "transfer", "lines": lines }));
+    fields.personal_fields = vec!["/reason".to_string()];
     ChangeRecord::new(fields).unwrap()
 }
 

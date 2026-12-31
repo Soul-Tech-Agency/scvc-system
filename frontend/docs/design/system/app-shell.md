@@ -8,7 +8,7 @@ Four layouts exist. Nothing else is allowed.
 |---|---|---|
 | **Public** | `/entrar`, `/cadastro`, `/confirmar` | brand mark, one centered card |
 | **Bare** | `/companhias`, `/companhias/nova`, and `/perfil*` while there is no active company; `/companhias/removidas`, `/companhias/removidas/{id}/apagar`, and `/companhias/exportacoes` always (3.7) | header with brand mark and user menu; no sidebar, no company switcher; the connection banner (3.4) |
-| **App** | everything else, with an active company | sidebar, header with company switcher and user menu, banner slot, content |
+| **App** | everything else, with an active company | sidebar, header with company switcher, the bell of notices and user menu, banner slot, content |
 | **Admin** | `/admin/*`, the platform admin's area (3.8) | its own sidebar and header (no company switcher), the connection banner only, content; nothing of it is drawn until the admin check passes |
 
 The shell decides which one to render from `GET /me` and the active company: no session is a redirect to `/entrar?retorno={path}`; a session without an active company in a company page opens the picker (`/companhias`).
@@ -19,9 +19,9 @@ The shell decides which one to render from `GET /me` and the active company: no 
 
 ```
 +-----------------------------------------------------------------------------+
-| [=] [ Cerealista Boa Safra  Cerealista v ]                     (LT) Lauro v  |  header, h-14
+| [=] [ Cerealista Boa Safra  Cerealista v ]               (bell 3) (LT) Lauro v |  header, h-14
 +------------------+----------------------------------------------------------+
-|[S] SCVC Sistemas | (banner slot: company-wide notices; empty when none)     |
+|[S] SCVC Sistemas | (banner slot: no connection, company to be erased)        |
 |                  |                                                          |
 | Balança          | Parceiros                         [ + Novo parceiro ]    |
 |   (grain only)   | 134 parceiros                                            |
@@ -45,7 +45,8 @@ Below 768 px:
 
 ```
 +--------------------------------+
-| [=] [Cerealista Boa Safra v] (LT)|  header, h-14
+| [=] [Cerealista     v] (bell)(LT)|
+|     [Boa Safra       ]           |  header, h-14
 +--------------------------------+
 | Parceiros        [ + Novo ]    |  PageHeader (primary full width if it does not fit)
 | 134 parceiros                  |
@@ -59,7 +60,7 @@ Below 768 px:
 +--------------------------------+
 ```
 
-When the header is narrower than 18rem (large text on a phone) it takes two lines: the menu button, "Abrir o Claude" and the user on the first, the company and the harvest on the second, so the company's name is still seen. Its real height is in `--header-height`; the fields of a form use `scroll-mt-header`, so the header never hides the one that takes the focus. Below 768 px the page also has the bottom bar of 3.9 (`bottom-bar.md`). The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does this by itself below 768 px). Tapping a link closes it. The sheet's accessible title is "Menu" and its description "Menu de navegação da companhia." (visually hidden, for assistive technology).
+A header narrower than 32rem hides the kind of the company and the first name of the user, so the company's name has the room. When the header is narrower than 18rem (large text on a phone) it takes two lines: the menu button, "Abrir o Claude", the bell and the user on the first, the company and the harvest on the second, so the company's name is still seen. Its real height is in `--header-height`; the fields of a form use `scroll-mt-header`, so the header never hides the one that takes the focus. Below 768 px the page also has the bottom bar of 3.9 (`bottom-bar.md`). The `[=]` opens the sidebar as a `Sheet` from the left (shadcn `Sidebar` does this by itself below 768 px). Tapping a link closes it. The sheet's accessible title is "Menu" and its description "Menu de navegação da companhia." (visually hidden, for assistive technology).
 
 ### 3.2 Sidebar
 
@@ -83,7 +84,7 @@ When the header is narrower than 18rem (large text on a phone) it takes two line
 | `catalog` (optional) | a permission code that must be listed by `GET /permissions` for the row to exist at all, for an owner too: the gate of a module behind a feature flag, whose permissions the API leaves out of the catalog while the flag is off (`Câmeras`, `catalog: 'camera:read'`, `FEATURE_CAMERAS`). The shell reads the catalog once per session (`staleTime` 1 hour; the matrix of 6.10 shares the same query); while it loads, and on an error, the row is not drawn |
 | `alsoActiveFor` (optional) | extra route prefixes for which the item is the active one, for pages that belong to it and have another prefix ("Safras" is also active on `/comercial/fechamentos-de-safra`) |
 
-An item shows only when the active company's `kind` is in the row's `kinds` **and** the member is an owner or holds `requires` (any of them, when it is a list); with `requires: owner`, only an owner; with `requires: employee`, only a linked employee; a row with `catalog` also needs its code in `GET /permissions`. A group with no visible item is not rendered. A page of a row that the company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address.
+An item shows only when the active company's `kind` is in the row's `kinds` **and** the member is an owner or holds `requires` (any of them, when it is a list); with `requires: employee`, only a linked employee; a row with `catalog` also needs its code in `GET /permissions`. A group with no visible item is not rendered. A page of a row that the company's kind does not serve shows the "not available" state (6.7) when someone opens it by its address.
 
 ### 3.3 Header
 
@@ -93,9 +94,10 @@ An item shows only when the active company's `kind` is in the row's `kinds` **an
 2. `CompanySwitcher`, then the "Safra padrão" button (below).
 3. Space.
 4. "Abrir o Claude" (below), when it applies.
-5. `UserMenu`.
+5. The bell, "Avisos" (below).
+6. `UserMenu`.
 
-**CompanySwitcher** (`Popover` + `Command`). The trigger is an outline `Button` showing the company name (truncated at 240 px, full name in `title`) and a `ChevronsUpDown` icon; from 768 px a small neutral `Badge` with the kind ("Fazenda" or "Cerealista") sits between. The popover lists the user's companies (`GET /companies`): name, kind, and the document masked in `text-muted-foreground`; the active one has a `Check`. With more than 5 companies, a search field appears at the top ("Buscar companhia"). At the bottom, after a `Separator`, the item "Criar companhia" (`Plus`) goes to `/companhias/nova`. Under it, "Companhias removidas" (`Archive`) goes to `/companhias/removidas`; it is shown only when the user owns at least one removed company (3.7).
+**CompanySwitcher** (`Popover` + `Command`). The trigger is an outline `Button` showing the company name (truncated at 240 px, full name in `title`; in a header narrower than 32rem, which is every phone and a larger screen with large text, in `text-xs` on up to two lines, so that "Cerealista Boa Safra" and "Cerealista Boa Vista" are told apart at 360 px, in a header as high as before) and a `ChevronsUpDown` icon; from 768 px a small neutral `Badge` with the kind ("Fazenda" or "Cerealista") sits between. The popover lists the user's companies (`GET /companies`): name, kind, and the document masked in `text-muted-foreground`; the active one has a `Check`. With more than 5 companies, a search field appears at the top ("Buscar companhia"). A company the user owns, other than the active one, with partners' payment accounts changed in the last 30 days has a `Badge` `warning` under its document, "{n} mudanças em contas de pagamento" ("1 mudança em conta de pagamento"), and the trigger has one with the sum, read as "{n} mudanças em contas de pagamento em outra companhia". Never a partner's name; choosing the company opens it, where the bell tells the rest. `GET /payment-account-changes/companies`, every 60 seconds and on focus, only for who owns another company; when it fails, nothing shows until the next reading. No sound and no toast. At the bottom, after a `Separator`, the item "Criar companhia" (`Plus`) goes to `/companhias/nova`. Under it, "Companhias removidas" (`Archive`) goes to `/companhias/removidas`; it is shown only when the user owns at least one removed company (3.7).
 
 Choosing another company: make it the company of this tab (the other open tabs keep theirs, and a new tab opens on the one of the tab last used; `frontend/CLAUDE.md`, "Active company"), clear the query cache, go to `/`, and announce "Companhia ativa: {nome}" in a polite live region. No confirmation, no toast. Choosing the active one only closes the popover. With a single company the switcher still opens (to offer "Criar companhia").
 
@@ -118,7 +120,7 @@ The choice is kept in `localStorage` per user and company (`safra_padrao:{user i
 
 The same list is used by the `CompanyPickerDialog` that opens on `400 company_required` (see `screens/party/company-picker.md`).
 
-**Abrir o Claude** (user decision and texts approved, 2026-12-24). `OpenClaudeButton`, a `ghost` button with a `Bot` icon, right before the user menu; the label shows from 1024 px while the header is at least 42rem wide (so not at 1024 px with the text at 200%, where it would make the page scroll sideways), and otherwise only the icon does (44 px on phones), with the label as `title` and accessible name. App layout only, since it depends on the active company. It is not a sidebar row: on the phone the menu is closed, and the shortcut must be one tap away on every screen. No Claude logo.
+**Abrir o Claude** (user decision and texts approved, 2026-12-24). `OpenClaudeButton`, a `ghost` button with a `Bot` icon, right before the bell; the label shows from 1024 px while the header is at least 42rem wide (so not at 1024 px with the text at 200%, where it would make the page scroll sideways), and otherwise only the icon does (44 px on phones), with the label as `title` and accessible name. App layout only, since it depends on the active company. It is not a sidebar row: on the phone the menu is closed, and the shortcut must be one tap away on every screen. No Claude logo.
 
 | Case | What it is |
 |---|---|
@@ -133,6 +135,71 @@ The steps: (1) "No Claude, abra a página Conectores e adicione um conector pers
 `ConnectorAddress`: the address (`connector_url` of `GET /assistant-connections`) in a `font-mono` line and, under it, the `CopyButton` "Copiar endereço" (accessible name "Copiar endereço do conector").
 
 The connection comes from `GET /assistant-connections?view=own`, asked only when the assistant is enabled. While it loads, and on an error, the shortcut is the direct link. When the member comes back connected, the list is read again, the dialog closes, and focus goes to the link.
+
+**Avisos, the bell** (user request 2026-12-26: no full-width bands for these notices, a bell at the top right). `NoticeBell`, a `ghost` icon button with a `Bell`, right before the user menu, on every page of the App layout and at every width (44 px on phones). The Bare and Admin layouts have no company and no bell.
+
+- **The number.** A small `Badge` on the icon with how many notices the list has, one per reason (12 tickets waiting for a link are one notice); nothing when there is none. The accessible name and the `title` are "Avisos" or "Avisos: {n}", and the badge is `aria-hidden`. The bell is **not** a live region: the numbers refresh while the page is open and each change would be announced.
+- **Open.** From 768 px a `Popover` (`w-96`, aligned to the end of the bell, scrolling inside when it does not fit); below it a `Sheet` from the bottom. Both are a dialog named "Avisos". Escape, a click outside, and "Fechar" on the sheet close it and give the focus back to the bell.
+- **A notice is a card** (`NoticeList`; look chosen by the user, 2026-12-27) in the color of its **category**: the category's icon on the left, a short title, one line of detail, the count in a pill, and a `ChevronRight`. The whole card is one link to the screen that solves it, with no button. A second way out, when there is one ("Vincular códigos"), is a separate underlined link over the card, never a link inside a link; it has 44 px on phones. Following either closes the bell.
+- **Categories.** Balança (`Scale`, `success-soft`), Tickets (`Ticket`, `warning-soft`), Estoque (`Warehouse`, `warning-soft`; for owners also "Perda", "Ajuste", "Correção" or "Transferência sem cobrança" "no estoque de {produto}", what someone else registered in the last 7 days, linking to the movement; "Por {nome}", "Por uma integração" or, for who left the company, "Por usuário removido"; the 20 newest and then a card "E mais {n}", linking to the movements), Fazenda (`Tractor`, `info-soft`; only in a farm), Notas fiscais (`FileText`, `info-soft`), Compras (`ShoppingCart`, `secondary`), Fechamento (`CalendarCheck`, `warning-soft`: "Conta {nome} reaberta" or "Mês reaberto", for owners, until 7 days after it closes again), Ponto (`CalendarClock`, `muted`), Tarefas (`ListChecks`, `info-soft`). The color says only the category; the name of the category opens the accessible name of every card.
+- **Urgent.** What already stops the work (today only the expired certificate) is red (`destructive-soft`) in any category, has the word "Urgente" in the pill, and comes first in the list. The sound follows the urgency, not the color.
+- **Filter.** With two or more categories in the list, a row of buttons above it (`role="group"`, "Filtrar por categoria", `aria-pressed`): "Todos {n}", "Balança {n}", "Tickets {n}", "Estoque {n}", "Fazenda {n}", "Notas {n}", "Compras {n}", "Fechamento {n}", "Ponto {n}", "Financeiro {n}", "Tarefas {n}", only for the categories that have something, counting notices. With one category there is no filter. It goes back to "Todos" when the bell closes or the chosen category empties.
+- **Large text.** When the card is narrower than 16rem the icon and the pill go above the text and the arrow is hidden, so no word is cut at 200% on a 360 px phone.
+- **Nothing is marked as read:** a notice goes away when its cause does. Only what happened and blocks nothing, today "Saldos negativos", has **"Estou ciente"** (2026-12-29), an underlined button under the detail, outside the link, 44 px on phones, named "Estou ciente: {título}". It hides the balances counted now for that person only, in that company, on every device; the card comes back when another balance goes below zero, when a hidden one gets at least twice as negative as when it was hidden, or when one that was covered goes below zero again, counting only the ones not hidden. It hides up to 100 balances at a time; the ones beyond stay counted. The records do not change. Toast "Aviso escondido para você." and the focus on the next card, or on the title "Avisos" when none is left. On a failure the card stays, with the count read again, and the toast says "Não foi possível esconder o aviso. Tente de novo."
+
+| State | Inside |
+|---|---|
+| No notice | "Nenhum aviso." |
+| Loading, nothing to show yet | "Carregando…" |
+| A read failed, or waits for the connection with nothing read yet | the notices of the reads that answered, then the button "Não foi possível carregar. Tentar de novo.", which asks again only for what failed. Never "Nenhum aviso." |
+| A read answered 403 or 404 | the same as no notice from it |
+
+**Notices and order.** A new company-wide notice is a row here, not a band.
+
+| Order | Category | Notice | Who sees it | Spec |
+|---|---|---|---|---|
+| 1 | Balança | "Exclusões e alterações para revisar" | owner or `ticket:update`, grain merchant companies | `screens/weighing/scale-review-banner.md` |
+| 2 | Balança | "Excluídos sem motivo" | the same | the same |
+| 3 | Tickets | "Aguardando vínculo", with "Vincular códigos" | owner or `ticket:read`, grain merchant companies | the same |
+| 4 | Tickets | "Recusados pelo estoque" | the same | the same |
+| 5 | Tickets | "Esperando o mês reabrir" | the same | the same |
+| 6 | Tickets | "Conferir duplicado", "Esperam uma pessoa para entrar no estoque" ("Espera uma pessoa para entrar no estoque"): tickets that wait for a check because of another of the same load. The number comes from the summary of the scale | the same as 3 | `screens/weighing/ticket-do-not-post.md` |
+| 6a | Tickets | "Esperando aprovação", "Ticket manual que só entra no estoque se você aprovar" ("Tickets manuais que só entram no estoque se você aprovar"); opens the list on that situation | owner, or `ticket:read` with `manual_ticket:manage`, grain merchant companies | `screens/weighing/ticket-manual.md` |
+| 6b | Tickets | "Tickets com desconto para conferir" ("Ticket com desconto para conferir"; one discount or none), "Confira se não faltou algum" | the same as 3 | `screens/weighing/ticket.md` |
+| 7 | Estoque | "Saldos negativos" ("Saldo negativo"), "Há saldo abaixo de zero", or "O estoque da companhia está abaixo de zero" when the company's own stock is one of them: without the closed harvests nor what the person hid; opens the list of negative balances, the hidden ones included; with "Estou ciente" | owner or `stock_balance:read`, every company | `screens/inventory/negative-balance.md` |
+| 7a | Fazenda | "Saídas de grão na cerealista", "{n} cargas da fazenda nos últimos 7 dias." ("1 carga da fazenda nos últimos 7 dias."): the exits of the farm's own grain registered in the linked cerealistas in the last 7 days and not undone, one card for all of them, with the sound and the toast of each cerealista by itself; leads to `/estoque/saidas-na-cerealista`. The card goes away by itself. A cerealista the person has no access to is not counted | owner or `movement:read`, farms only | `screens/inventory/farm-exits.md` |
+| 8 | Notas fiscais | "Certificado digital vencendo"; in its last 7 days right under the urgent ones, with the date in bold; first of all, and urgent, once expired | the owners of the company | `screens/fiscal/certificate-expiry-notice.md` |
+| 9 | Compras | "Falta lançar a despesa", with "{n} pedidos comprados" ("1 pedido comprado"); leads to `/comercial/compras/pedidos?situacao=falta-lancar&periodo=todos`. It leaves when the expense of every bought order is recorded (at the next reading, at most a minute later), and comes back if one is undone | owner, or `purchase_request:read` with `title:create` or `input_purchase:create`; every kind of company | `screens/procurement/expense-from-request.md` |
+| 10 | Ponto | "Marcações incompletas" ("Marcação incompleta"), "Falta a saída: {nome} em {data}…", one card with the count of employee days; and, for 7 days, one card for each "Ajuste no próprio ponto" (who, before, after, reason), "Fechou o próprio mês de ponto" (who, month), "Mudou o próprio horário previsto" or "Removeu…" (who, from which day) and "Registrou a própria ausência" or "Removeu…" (who, which days; never its kind), the newest first, each with when it was done ("Feito em 17/10/2026 às 09:00."). Every new one has the toast and the sound, another change of the same schedule included. The toast shows only the title, the newest one's. Never told to the person who made the change | owner, or `time_punch:read` with `time_punch:update`; every kind of company | `backend/crates/staff/docs/time-clock.md` (The notices) |
+| 11 | Compras | "Imposto tirado de uma compra", "Percentual de imposto mudou", "Imposto deixou de ser retido" and "Produtor ficou sem o imposto", each with who, when and the reason: the first leads to the purchase, the second and the third to `/financeiro/impostos-retidos/impostos`, the last to the producer's `/parceiros/{id}/impostos-retidos`; without `withholding_tax:read` (the last also `partner:read`), to `/financeiro/contas-a-pagar`. Each stays 7 days | the owners of a grain merchant company, except the one who made the change | `screens/finance/purchase-withholding-form.md` |
+| 12 | Compras | "Retenção mudou de mês", from which month to which: a note moved the tax to its own month by itself. Leads to the purchase, or to `/financeiro/contas-a-pagar` without `purchase:read`. It stays 7 days | owner or `title:read`, grain merchant companies | the same |
+| 13 | Financeiro | "Conta de pagamento alterada: {parceiro}", "{forma}, nova conta (or conta alterada) por {nome} em {data} às {hora}. Confira antes de pagar.", never with the key or the account; right under the urgent ones, one card for each account and author, at most the 20 newest. With more than 20, the first card is "{total} mudanças em contas de pagamento", "Aqui aparecem só as 20 mais novas. Veja todas no registro de alterações.", and leads to `/auditoria/alteracoes` filtered by these accounts and the same 30 days. Each stays 30 days and leads to the partner's accounts, or to `/parceiros` when he was removed. Every new change has the toast and the sound, another one of the same account, one that reaches the audit late and the owner's own ("por você") included. With more than one new since the last reading the toast is "{n} mudanças em contas de pagamento."; one that came late shows the title of the total card, or of the newest when there is none. What changed in another company he owns shows in the `CompanySwitcher` (above) | the owners of the company | `backend/crates/party/docs/payment-accounts.md` (The owners are told) |
+| 14 | Tarefas | "Tarefas novas para você" ("Tarefa nova para você"), "Abra cada uma para ver o que fazer" ("Abra a tarefa para ver o que fazer"): the ones someone else gave him and he has not opened; leads to Minhas tarefas. Each new one has the toast and the sound. Opening the bell marks none as seen: it leaves when he opens the task. What is due today or late stays on that page | every member, every kind of company | `screens/tasks/my-tasks.md` |
+
+In the code, a card is one entry in `notice-sources.ts` and a category one entry in `notice-categories.ts`, whose order is the order of the list.
+
+**How often rows 1 to 7a are read.** When the App layout loads, when the window gets focus, after something saved that changes the list, and:
+
+- **the lists of the scale, every 30 seconds** while the tab is visible (promised to the user, 2026-12-29): `GET /scale-reviews/summary` (rows 1 to 6b);
+- **the balances of row 7, every 5 minutes**: `GET /stock-balances?negative=true&exclude_closed_harvests=true&exclude_dismissed=true&per_page=100`, whose keys and quantities "Estou ciente" sends back;
+- **the loads of row 7a, every 5 minutes**, only in a farm: `GET /movements/at-grain-merchants` with today as the period, which the count of the 7 days ignores.
+
+With every permission in a grain merchant, the shell makes 11.2 requests a minute with the tab visible (10.6 until 2026-12-30), and each one goes to the requests log: a new notice first uses what another query already brings.
+
+**Som dos avisos** (user request 2026-12-26). Two short sounds of ours, made with Web Audio (`lib/notice-tones.ts`; no file, nothing downloaded): a light one (0.7 s) for a new notice in the bell, and a graver one (1 s) for what needs attention now, which is no connection, a company to be erased, and an expired certificate. The sound is never the only sign: whatever sounds is also written, in the bell (number and text) or in a band.
+
+- **When.** Only when something new comes up while the App layout is open: a notice that was not there, or one more ticket, review, task, order, or balance in a notice that was (user, 2026-12-29). Never for what is already there when the page opens, reloads, or changes, when the company changes, when a count goes down, or again for the same notice (a certificate near its expiry sounds once, and once more, graver, when it expires). Several together make one sound, the graver one. The connection sounds at most once a minute.
+- **How one more is told from the ones that were there.** One by one: the tickets of each list of the scale (`ticket_ids` of the summary), the balances (product, owner, and harvest), and the orders of "Falta lançar a despesa". One that enters sounds also when another leaves in the same reading. With more than 200 tickets in a list, or 100 balances or orders, it does not come whole, and only the number going up sounds; the same with an API of the version before, which sends no `ticket_ids`, and always with row 7a: a corrected load sounds nothing. Row 7a compares `standing_count`, the loads of any day, in each cerealista (the ones of the same name together), so one that comes in while another leaves the 7 days sounds, and a cerealista just linked, with only old loads, doesn't. What left a list and came back, such as a ticket relaunched and refused again, is new again. The tab keeps this only in its memory: the last reading of each list and the latest 500 that sounded, forgotten when the session ends or the company changes, and nothing of it goes to `localStorage`.
+- **The switch.** "Som dos avisos" (`Switch`) at the end of the open bell, on by default, kept in this browser (`localStorage`, `som_dos_avisos`), for whoever uses it; the line under it, "Desligado, os avisos continuam aparecendo, sem som. Vale só neste aparelho.", is also its accessible description.
+- **Before the first click or key** the browser blocks sound: the notice appears in silence, with no error or message, and does not sound later. The same when the audio is missing or blocked.
+- **Several tabs:** only one sounds (`navigator.locks`), and it tells the others what it sounded (`BroadcastChannel`), so a tab that reads the same notice later stays silent. A tab that closes, or that the browser freezes with the `freeze` event, gives its turn to the others.
+- **In a hidden tab it sounds too** (user, 2026-12-27), by the same rules. With the switch on, the lists of the scale, the count of the bought orders without an expense, and the person's tasks are still read there, every 60 seconds, and the balances of row 7 and the loads of row 7a every 5 minutes, and they stop when the session ends; with the switch off, they wait for the tab to be seen again. The fiscal profile and the company are not read again in a hidden tab: a new certificate or a company to be erased is heard on a later read (focus or navigation), while the expiry of a certificate already read and the fall of the connection sound at once. The bell's little move is not kept for later.
+- **What cannot be guaranteed.** No sound comes from a tab that the browser froze or discarded to save memory or battery, from a page opened or reloaded and not yet clicked, from a phone with the screen locked or the browser in the background, or from a computer asleep. In a hidden tab the browser may also delay the reading, so the sound can come a minute or two late. Where the browser suspends a tab without the `freeze` event while it is playing, the others wait 3 seconds and then play without their turn, so in rare cases two tabs can sound. A notice that another tab showed in silence (not yet clicked, or with the switch off then) can still sound in a hidden tab at its next reading, because the tabs tell each other only what sounded. When the tab wakes, what is new since its last reading sounds once. Sound with the system closed would need push notifications and their permission: a separate decision, not taken.
+- **A toast too** (2026-12-29). When a review of the scale, "Aguardando vínculo", "Recusado pelo estoque", "Esperando o mês reabrir", "Conferir duplicado", "Esperando aprovação", "Ticket com desconto para conferir", "Saldo negativo" ("Estoque da companhia abaixo de zero." for the company's own), "Saídas de grão na cerealista", "Falta lançar a despesa", "Conta de pagamento alterada", or "Tarefa nova para você" is new, by the same rules as the sound, a warning toast (6.8) says the title of the card ("Exclusão para revisar.") or, with more than one card, "{n} avisos novos.", for 8 seconds, with "Fechar" and the action "Ver avisos", which opens the bell with the focus on the card (the first of them). One toast for what arrives together, in one tab only: `navigator.locks` and a `BroadcastChannel` of its own, because it does not depend on the sound. "Excluído sem motivo" has none (it arrives with the deletion), nor the certificate, nor what has a band (no connection, a company to be erased).
+  - It shows with "Som dos avisos" off and before the first click, in silence. A hidden tab keeps it until it is seen, and drops it when another tab showed it or its cause is gone. Changing company removes it.
+  - It is announced by the polite region of the toasts and never takes the focus; with reduced motion it does not slide. The bell stays without a live region.
+- **The bell moves a little** (0.7 s, once) when a new notice comes into it, sound on or off; not with reduced motion.
+- **No sound anywhere else:** not on "Salvo", not on a form error, not in the Bare and Admin layouts.
 
 **UserMenu** (`DropdownMenu`). The trigger is a ghost button with an `Avatar` (the name's initials, `bg-secondary`) and, from 768 px, the first name and a `ChevronDown`. The content:
 
@@ -149,21 +216,16 @@ There is no theme item: the colors follow the system (see 2.1).
 
 ### 3.4 Banner slot
 
-A region right under the header, above the page, for notices that concern the whole company and every screen (for example, a company scheduled to be erased). Empty in the foundation: nothing renders and it takes no space. A banner is an `Alert` (`role="status"`), full width, with an icon, one sentence, and at most one action. Later specs add banners to this slot; a screen never draws its own company-wide banner.
+A region right under the header, above the page, only for the two notices that cannot wait inside the bell: no connection, and a company scheduled to be erased. With neither, nothing renders and it takes no space. A banner is an `Alert` (`role="status"`), full width, with an icon, one sentence, and at most one action. Every other company-wide notice goes to the bell (3.3; user, 2026-12-26); a screen never draws its own company-wide banner.
 
 The only banner the shell owns is the connection one: when the browser goes offline, `Alert` (`warning`) "Sem conexão com a internet. Você pode ver o que já carregou, mas não pode salvar." It disappears when the connection returns. It shows in the Bare layout too (the company picker, creating a company, the profile with no active company), right under its header, not only in the App layout.
 
-**Catalog and order.** Several banners can show at once. They stack with 8 px between them, in this order, and none of them can be dismissed: each goes away when its cause does. A banner's action is an `outline` `sm` `Button` inside the `Alert` (to the right of the sentence on desktop; under it, full width at 44 px, on phones).
+**Catalog and order.** Both can show at once. They stack with 8 px between them, in this order, and none of them can be dismissed: each goes away when its cause does. A banner's action is an `outline` `sm` `Button` inside the `Alert` (to the right of the sentence on desktop; under it, full width at 44 px, on phones).
 
 | Order | Banner | Who sees it | Variant | Spec |
 |---|---|---|---|---|
 | 1 | Connection | everyone, in both layouts | `warning` | this section |
 | 2 | Company to be erased | every member of the company (App layout); the owners also get the button | `warning` | `screens/party/purge-banner.md` |
-| 3 | Digital certificate expiring or expired | the owners of the company (App layout) | `info`, `warning`, or `destructive` | `screens/fiscal/certificate-expiry-notice.md` |
-| 4 | Balança: exclusões e alterações para revisar (one sentence per nonzero count, one action "Revisar"; hidden on `/balanca/revisao`) | owner or `ticket:update`, grain merchant companies (App layout); not a read-only user | `warning` | `screens/weighing/scale-review-banner.md` |
-| 5 | Tickets excluídos na balança sem motivo (action "Informar motivo"; hidden on `/balanca/revisao`) | the same | `info` | `screens/weighing/scale-review-banner.md` |
-
-A banner whose text is a count (4 and 5) is rendered **without** `role="status"`: it refreshes in place and a live region would announce every change. Banner 4 has one sentence per count, which is the one case of more than one sentence in a banner.
 
 ### 3.5 Page templates
 

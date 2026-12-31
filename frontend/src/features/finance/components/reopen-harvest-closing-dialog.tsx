@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert } from "lucide-react";
 import { useState } from "react";
-import { useForm, useWatch, type Control } from "react-hook-form";
+import { useForm } from "react-hook-form";
 
 import { Form } from "@/components/shared/form";
 import { FormField } from "@/components/shared/form-field";
@@ -28,8 +28,6 @@ import { useReturnFocus } from "@/lib/use-return-focus";
 import { useReopenHarvestClosing, type HarvestClosing } from "../api/harvest-closings";
 import { isNotFound } from "../lib/page-errors";
 import {
-  REOPEN_REASON_MAX,
-  reasonLength,
   reopenSchema,
   type ReopenInput,
   type ReopenValues,
@@ -52,15 +50,6 @@ const REFUSALS = ["harvest_closing_reopened", "harvest_closing_surplus_pending",
 const API_ERRORS: ApiErrorOptions<ReopenInput> = {
   codes: Object.fromEntries([...REFUSALS, NETWORK_ERROR_CODE].map((code) => [code, "none" as const])),
 };
-
-function Counter({ control }: { control: Control<ReopenInput, unknown, ReopenValues> }) {
-  const reason = useWatch({ control, name: "reason" });
-  return (
-    <span aria-hidden="true" className="tabular-nums">
-      {`${reasonLength(reason)}/${REOPEN_REASON_MAX}`}
-    </span>
-  );
-}
 
 export function ReopenHarvestClosingDialog({
   closing,
@@ -152,9 +141,12 @@ export function ReopenHarvestClosingDialog({
           <li>A sobra técnica e as vendas das cargas continuam como estão: o grão já saiu.</li>
           <li>
             Você poderá fechar a safra de novo, com os números de então. A sobra já lançada entra no resultado do novo
-            fechamento; só as cargas recusadas depois formam sobra nova.
+            fechamento; só o que mais tiver saído além do estoque da companhia pode virar sobra nova.
           </li>
-          <li>Compras, vendas, retiradas e tickets continuam sendo aceitos, como antes.</li>
+          <li>
+            Compras, retiradas e tickets digitados à mão, e o estorno de uma compra ou de um movimento digitado à mão,
+            voltam a ser aceitos. Vendas e tickets da balança continuam como antes.
+          </li>
         </ul>
         <Form form={form} onSubmit={onSubmit} apiErrors={API_ERRORS} warnOnLeave={false} className="gap-4">
           {refusal ? (
@@ -179,7 +171,6 @@ export function ReopenHarvestClosingDialog({
             name="reason"
             label={REOPEN_TEXTS.reason}
             description={REOPEN_TEXTS.note}
-            note={<Counter control={form.control} />}
             render={({ field, controlProps }) => <Textarea {...controlProps} {...field} rows={3} />}
           />
           <DialogFooter>

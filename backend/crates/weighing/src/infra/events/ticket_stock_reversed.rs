@@ -51,6 +51,17 @@ impl EventSubscriber for TicketStockReversedSubscriber {
             )
             .await?;
 
+        if let Some(residue_movement_id) = response.residue_movement_id
+            && response.data.is_some()
+            && payload.residue_reversal_id.is_none()
+        {
+            tracing::warn!(
+                ticket_id = %payload.ticket_id,
+                company_id = %payload.company_id,
+                %residue_movement_id,
+                "the stock undid the ticket but not its residue; a relaunch would add it again"
+            );
+        }
         tracing::debug!(
             event_id = %event.id,
             applied = response.data.is_some(),

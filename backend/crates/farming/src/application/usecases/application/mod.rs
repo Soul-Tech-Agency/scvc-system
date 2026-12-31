@@ -22,6 +22,7 @@ use crate::application::ports::product_catalog::{CatalogProduct, ProductCatalog}
 use crate::application::ports::stock_directory::StockDirectory;
 use crate::application::repositories::traits::application_repository::ApplicationRepository;
 use crate::application::repositories::traits::field_repository::FieldRepository;
+use crate::application::repositories::traits::machine_repository::MachineRepository;
 use crate::application::repositories::traits::planting_repository::PlantingRepository;
 use crate::application::repositories::traits::property_repository::PropertyRepository;
 use crate::application::usecases::{Lookups, PlantingDetails, planting_details};
@@ -32,6 +33,7 @@ pub struct ApplicationDeps {
     pub properties: Arc<dyn PropertyRepository>,
     pub fields: Arc<dyn FieldRepository>,
     pub plantings: Arc<dyn PlantingRepository>,
+    pub machines: Arc<dyn MachineRepository>,
     pub applications: Arc<dyn ApplicationRepository>,
     pub harvests: Arc<dyn HarvestCatalog>,
     pub products: Arc<dyn ProductCatalog>,
@@ -42,6 +44,7 @@ pub struct ApplicationDeps {
 pub struct ApplicationDetails {
     pub application: Application,
     pub planting: Option<PlantingDetails>,
+    pub machine_name: Option<String>,
     pub products: HashMap<Uuid, CatalogProduct>,
 }
 
@@ -94,6 +97,23 @@ impl ApplicationDeps {
         .map(|details| (details.planting.id(), details))
         .collect();
 
+        let mut machine_ids: Vec<Uuid> = applications
+            .iter()
+            .filter_map(Application::machine_id)
+            .collect();
+        machine_ids.sort();
+        machine_ids.dedup();
+        let machines: HashMap<Uuid, String> = if machine_ids.is_empty() {
+            HashMap::new()
+        } else {
+            self.machines
+                .find_many(company_id, &machine_ids)
+                .await?
+                .into_iter()
+                .map(|machine| (machine.id(), machine.name().to_string()))
+                .collect()
+        };
+
         let mut product_ids: Vec<Uuid> = applications
             .iter()
             .flat_map(|application| {
@@ -129,6 +149,9 @@ impl ApplicationDeps {
                     .collect();
                 ApplicationDetails {
                     planting: plantings.get(&application.planting_id()).cloned(),
+                    machine_name: application
+                        .machine_id()
+                        .and_then(|id| machines.get(&id).cloned()),
                     products: mine,
                     application,
                 }
@@ -198,6 +221,7 @@ fn application_state(application: &Application) -> Value {
         "applied_area_m2": application.applied_area_m2(),
         "area_per_pump_m2": application.area_per_pump_m2(),
         "operation": application.operation().map(|operation| operation.as_str()),
+        "machine_id": application.machine_id(),
         "notes": application.notes(),
         "items": application.items().iter().map(|item| json!({
             "product_id": item.product_id(),

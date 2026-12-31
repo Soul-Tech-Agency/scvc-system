@@ -12,7 +12,7 @@ import type { components } from "@/lib/api/schema";
 import type { WaitedQuery } from "@/lib/wait-window";
 
 import { SITUATION_PARAMS, type Situation } from "../lib/labels";
-import { manualTicketKeys, ticketKeys, type TicketListParams } from "./keys";
+import { manualTicketKeys, scaleReviewKeys, ticketKeys, type TicketListParams } from "./keys";
 
 export type Ticket = components["schemas"]["TicketData"];
 export type TicketPage = components["schemas"]["TicketListBody"];
@@ -24,6 +24,7 @@ export type StockStatus = components["schemas"]["StockStatusData"];
 export type Direction = components["schemas"]["DirectionData"];
 export type UpdateTicketBody = components["schemas"]["UpdateTicketBody"];
 export type RepostTicketBody = components["schemas"]["RepostTicketBody"];
+export type TicketLinks = components["schemas"]["TicketLinkListBody"] & { undo_refused?: string | null };
 
 export type { TicketListParams };
 
@@ -43,12 +44,26 @@ export async function repostTicket(id: string, body: RepostTicketBody): Promise<
   return dataOf(await api.POST("/tickets/{id}/repost", { params: { path: { id } }, body })).data;
 }
 
-export async function revertTicket(id: string): Promise<Ticket> {
-  return dataOf(await api.POST("/tickets/{id}/revert", { params: { path: { id } } })).data;
+export async function revertTicket(id: string, reason: string): Promise<Ticket> {
+  return dataOf(await api.POST("/tickets/{id}/revert", { params: { path: { id } }, body: { reason } })).data;
 }
 
-export async function removeTicket(id: string): Promise<Ticket> {
-  return dataOf(await api.DELETE("/tickets/{id}", { params: { path: { id } } })).data;
+export async function fetchTicketLinks(id: string, signal?: AbortSignal): Promise<TicketLinks> {
+  return dataOf(await api.GET("/tickets/{id}/links", { params: { path: { id } }, signal }));
+}
+
+export function useTicketLinks(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ticketKeys.links(id),
+    queryFn: ({ signal }) => fetchTicketLinks(id, signal),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export async function removeTicket(id: string, reason: string): Promise<Ticket> {
+  return dataOf(await api.DELETE("/tickets/{id}", { params: { path: { id } }, body: { reason } })).data;
 }
 
 export function ticketListQueryOptions(params: TicketListParams) {
@@ -94,6 +109,7 @@ export function settle(queryClient: QueryClient, ticket: Ticket) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),
     queryClient.invalidateQueries({ queryKey: ticketKeys.counts() }),
+    queryClient.invalidateQueries({ queryKey: scaleReviewKeys.summary() }),
     queryClient.invalidateQueries({ queryKey: manualTicketKeys.all }),
   ]);
 }
@@ -117,7 +133,7 @@ export function useRepostTicket() {
 export function useRevertTicket() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: revertTicket,
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => revertTicket(id, reason),
     onSuccess: (ticket) => settle(queryClient, ticket),
   });
 }
@@ -125,11 +141,12 @@ export function useRevertTicket() {
 export function useRemoveTicket() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: removeTicket,
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => removeTicket(id, reason),
     onSuccess: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: ticketKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: ticketKeys.counts() }),
+        queryClient.invalidateQueries({ queryKey: scaleReviewKeys.summary() }),
       ]),
   });
 }

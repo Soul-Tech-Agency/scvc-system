@@ -99,6 +99,12 @@ pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm test && pn
 
 `.env` and `.env.local` are gitignored. Wrap long runs in `timeout`.
 
+## Going back to an older image
+
+- Once a purchase has `competence_pending_reason = held_period_closed`, an image older than the release that first reads the reason (the one with migration `20270211100000`) can't read that purchase, nor the lists it is in. Count them first: `SELECT count(*) FROM finance.purchases WHERE competence_pending_reason = 'held_period_closed'`.
+- With zero, any earlier image that runs on the current migrations is safe; with one or more, go back only to an image that knows the reason. Never clear the reason by hand to go back: the month would lose the mark.
+- The reading goes out one release before the writing, with the same two migrations: from the release that writes the reason, going back one release is always safe.
+
 ## Real-backend e2e
 
 Start the API (it reads `backend/.env`, applies migrations, `APP_ENV=development` logs auth codes and messages instead of sending them, exports go to `backend/.local-storage/`):

@@ -29,6 +29,14 @@ describe("TicketPage of a manual ticket", () => {
     expect(within(section).getByText("8841")).toBeInTheDocument();
   });
 
+  it("says Não informado for a ticket saved without a reason", async () => {
+    serveTicket(aManualTicket({}, { reason: "other", reason_text: "Não informado" }));
+    renderPage(<TicketPage id={MANUAL_TICKET_ID} />);
+    const section = await screen.findByRole("region", { name: "Lançamento manual" });
+    expect(within(section).getByText("Não informado")).toBeInTheDocument();
+    expect(within(section).queryByText(/Outro/)).not.toBeInTheDocument();
+  });
+
   it("names Ex-membro when the author left, and leaves out every scale block", async () => {
     serveTicket(aManualTicket({}, { created_by_name: null, source_document: null }));
     renderPage(<TicketPage id={MANUAL_TICKET_ID} />);

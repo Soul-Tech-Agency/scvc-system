@@ -60,8 +60,11 @@ export async function updateAccount(id: string, body: UpdateAccountBody): Promis
   return dataOf(await api.PATCH("/accounts/{id}", { params: { path: { id } }, body })).data;
 }
 
-export async function removeAccount(id: string): Promise<Account> {
-  return dataOf(await api.DELETE("/accounts/{id}", { params: { path: { id } } })).data;
+export type RemoveAccountInput = { id: string; confirmClosedMonths?: boolean };
+
+export async function removeAccount({ id, confirmClosedMonths }: RemoveAccountInput): Promise<Account> {
+  const query = confirmClosedMonths ? { confirm_closed_months: true } : {};
+  return dataOf(await api.DELETE("/accounts/{id}", { params: { path: { id }, query } })).data;
 }
 
 export async function fetchRemovedAccounts(
@@ -130,23 +133,6 @@ export function useAccounts(
 
 export function useAccount(id: string | null, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({ ...accountQueryOptions(id ?? ""), enabled: enabled && id !== null });
-}
-
-export type SavedAccountState = "pending" | "live" | "removed";
-
-export function useSavedAccountState(id: string | null, { enabled = true }: { enabled?: boolean } = {}): SavedAccountState {
-  const on = enabled && id !== null;
-  const list = useQuery({ ...accountListQueryOptions(), enabled: on });
-  const rows = list.data?.data ?? [];
-  const listed = rows.some((account) => account.id === id);
-  const complete = list.data !== undefined && list.data.meta.total <= rows.length;
-  const detail = useQuery({ ...accountQueryOptions(id ?? ""), enabled: on && list.data !== undefined && !listed, retry: false });
-  if (!on || listed) return "live";
-  if (list.isPending) return "pending";
-  if (list.isError) return "live";
-  if (detail.data) return detail.data.deleted_at !== null ? "removed" : "live";
-  if (detail.isPending) return "pending";
-  return complete ? "removed" : "live";
 }
 
 export function useRegisterAccount() {

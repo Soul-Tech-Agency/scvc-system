@@ -42,7 +42,7 @@ export function ProfileBadge({ confirmed }: { confirmed: boolean }) {
   return confirmed ? (
     <StatusBadge variant="success" icon={CheckCircle2} label="Confirmado pelo contador" />
   ) : (
-    <StatusBadge variant="warning" icon={TriangleAlert} label="Confirmar com o contador" />
+    <StatusBadge variant="warning" icon={TriangleAlert} label="Confirme com o contador" />
   );
 }
 

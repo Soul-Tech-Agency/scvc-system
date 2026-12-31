@@ -187,6 +187,10 @@ async fn the_owner_previews_registers_and_reverses_over_http(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(preview["data"]["open_after"], 4_000);
+    assert_eq!(
+        preview["data"]["title"]["partner_id"],
+        http.kit.buyer.to_string()
+    );
     assert_eq!(preview["data"]["purpose"], "not_charged");
     assert_eq!(preview["data"]["installments"][0]["closes"], 100_000);
     assert_eq!(preview["data"]["installments"][1]["closes"], 20_000);
@@ -250,7 +254,6 @@ async fn a_body_with_a_channel_a_list_or_an_unknown_field_is_a_400_and_writes_no
         json!({"channel": "session"}),
         json!({"assistant_connection_id": Uuid::now_v7()}),
         json!({"title_ids": [Uuid::now_v7()]}),
-        json!({"reverse_commission": true}),
     ] {
         let mut body = http.body(9_000);
         body["preview_token"] = json!("x");
@@ -268,6 +271,28 @@ async fn a_body_with_a_channel_a_list_or_an_unknown_field_is_a_400_and_writes_no
         .await;
     assert!(status.is_client_error());
     assert_eq!(http.rows().await, (0, 0, 0));
+}
+
+#[sqlx::test(migrations = false)]
+async fn reversing_the_commission_of_a_bill_without_one_is_a_422_on_its_field(pool: PgPool) {
+    let http = Http::new(&pool, &[9_000]).await;
+    let mut body = http.body(9_000);
+    body["reverse_commission"] = json!(true);
+
+    let (status, response) = http
+        .call(http.kit.owner(), &http.preview_uri(), body.to_string())
+        .await;
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+    assert_eq!(response["error"]["field"], "reverse_commission");
+    let (_, preview) = http
+        .call(
+            http.kit.owner(),
+            &http.preview_uri(),
+            http.body(9_000).to_string(),
+        )
+        .await;
+    assert_eq!(preview["data"]["commission"]["present"], false);
 }
 
 #[sqlx::test(migrations = false)]
@@ -836,7 +861,7 @@ fn assert_month_closed((status, body): (StatusCode, Value)) {
     assert_eq!(
         body["error"]["message"],
         format!(
-            "O mês {} está fechado no financeiro. Para lançar ou corrigir nesse mês, o dono precisa reabrir o mês.",
+            "O mês {} está fechado no financeiro. Para fazer esta alteração, o dono precisa reabrir o mês.",
             format_month(today())
         )
     );

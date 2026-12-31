@@ -16,7 +16,8 @@ pub struct EmployeeSalaryLaunchRequested {
     pub category_id: Uuid,
 }
 
-/// `staff` asks `finance` to cancel a launch. `reason`: `terminated` or `removed`.
+/// `staff` asks `finance` to cancel a launch. `reason`: `terminated`, `removed`
+/// or `stopped`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EmployeeSalaryLaunchWithdrawn {
     pub company_id: Uuid,
@@ -32,8 +33,11 @@ pub struct ScheduledSalaryRegistered {
     pub title_id: Uuid,
 }
 
-/// `code`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid` or
-/// `paid_by_hand` (a registered manual Salário of that month exists; staff withdraws the month).
+/// `code`: `partner_not_employee`, `not_found`, `category_kind_mismatch`, `invalid`,
+/// `salary_deductions_exceed`, `period_closed` (the reference month is closed in finance; staff
+/// asks again every day), `another_salary_paid` (another automatic Salário of that month has a
+/// payment), `other_record_salary` (another one is registered, still open) or `paid_by_hand` (a
+/// registered manual Salário of that month exists; staff withdraws the month).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledSalaryRejected {
     pub company_id: Uuid,
@@ -47,7 +51,7 @@ pub struct ScheduledSalaryCanceled {
     pub launch_id: Uuid,
 }
 
-/// `code`: `title_has_settlements`.
+/// `code`: `title_has_settlements` or `period_closed`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledSalaryCancelRefused {
     pub company_id: Uuid,
@@ -95,7 +99,8 @@ pub struct ScheduledSalaryAmountChanged {
     pub amount: i64,
 }
 
-/// `code`: `title_has_settlements`, `payment_canceled` or `not_found`; nothing changed.
+/// `code`: `title_has_settlements`, `payment_canceled`, `period_closed` or `not_found`; nothing
+/// changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScheduledSalaryAmountChangeRefused {
     pub company_id: Uuid,
@@ -114,8 +119,17 @@ pub struct EmployeeTerminated {
     pub terminated_on: NaiveDate,
 }
 
+/// `staff` tells that a manager released an employee's account to punch the clock and linked it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeClockReleased {
+    pub company_id: Uuid,
+    pub employee_id: Uuid,
+    pub user_id: Uuid,
+}
+
 impl_event!(
     EmployeeTerminated,
+    TimeClockReleased,
     EmployeeSalaryLaunchRequested,
     EmployeeSalaryLaunchWithdrawn,
     ScheduledSalaryRegistered,
@@ -200,6 +214,21 @@ mod tests {
             assert_eq!(envelope.payload["user_id"].is_null(), user_id.is_none());
             assert_eq!(envelope.payload.as_object().unwrap().len(), 4);
         }
+    }
+
+    #[test]
+    fn the_time_clock_release_has_the_fields_of_the_catalog() {
+        let event = TimeClockReleased {
+            company_id: Uuid::now_v7(),
+            employee_id: Uuid::now_v7(),
+            user_id: Uuid::now_v7(),
+        };
+        assert_round_trip(event.clone());
+        let envelope = EventEnvelope::new(&Caller::system(None), &event);
+
+        assert_eq!(envelope.event_type, "TimeClockReleased");
+        assert!(!envelope.sensitive);
+        assert_eq!(envelope.payload.as_object().unwrap().len(), 3);
     }
 
     #[test]

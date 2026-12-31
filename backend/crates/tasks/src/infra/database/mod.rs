@@ -2,6 +2,8 @@ pub mod area_repository;
 pub mod attachment_repository;
 pub mod company_data_repository;
 pub mod export;
+#[cfg(test)]
+mod long_text_migration_tests;
 pub mod observation_repository;
 pub mod queries;
 pub mod sector_repository;

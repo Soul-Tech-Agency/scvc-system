@@ -12,6 +12,7 @@ use super::{
 use crate::application::repositories::traits::observation_repository::ObservationRepository;
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored, UnitOfWork};
 use crate::application::usecases::labels::{Labels, Lookups};
+use crate::application::usecases::responsibles;
 use crate::enterprise::entities::observation::Observation;
 use crate::enterprise::value_objects::brasilia::today;
 use crate::enterprise::value_objects::observation_situation::ObservationSituation;
@@ -132,6 +133,13 @@ impl UpdateObservationUseCase {
                     sector: sector.as_ref(),
                     record_task: record_task.as_ref(),
                 },
+            )
+            .await?;
+            changes.without_login = responsibles::without_login(
+                &self.lookups,
+                company_id,
+                opened.task.responsibles(),
+                today(),
             )
             .await?;
             changes.new_tasks.push(opened);
@@ -399,7 +407,7 @@ mod tests {
         })
         .await;
         let long = edit(UpdateObservationRequest {
-            text: Some("t".repeat(2_001)),
+            text: Some("t".repeat(10_001)),
             ..change(observation.id())
         })
         .await;

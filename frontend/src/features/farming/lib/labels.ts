@@ -3,9 +3,11 @@ import { Ban, CircleCheck, CircleX, Hourglass, type LucideIcon } from "lucide-re
 import type { StatusBadgeVariant } from "@/components/shared/status-badge";
 import type { components } from "@/lib/api/schema";
 import { formatCount } from "@/lib/formatters";
+import { formatYearMonth } from "@/lib/month";
 
 export type ApplicationStatus = components["schemas"]["StockStatusData"];
 export type FieldOperation = components["schemas"]["FieldOperationData"];
+export type MachineKind = components["schemas"]["MachineKindData"];
 
 export const APPLICATION_STATUSES = ["requested", "posted", "rejected", "reversal_requested", "canceled"] as const;
 
@@ -52,10 +54,37 @@ export const OPERATION_LABELS: Record<FieldOperation, string> = {
 
 export const OPERATIONS = ["planting", "fertilizing", "spraying", "fueling", "other"] as const satisfies readonly FieldOperation[];
 
+export const MACHINE_KIND_LABELS: Record<MachineKind, string> = {
+  tractor: "Trator",
+  harvester: "Colheitadeira",
+  sprayer: "Pulverizador",
+  planter: "Plantadeira",
+  truck: "Caminhão",
+  other: "Outra",
+};
+
+export const MACHINE_KINDS = [
+  "tractor",
+  "harvester",
+  "sprayer",
+  "planter",
+  "truck",
+  "other",
+] as const satisfies readonly MachineKind[];
+
 export { REMOVED_FIELD_LABEL, REMOVED_HARVEST_LABEL } from "@/lib/records/plantings";
 export const REMOVED_PRODUCT_LABEL = "Produto removido";
 
-export function rejectionText(code: string, productName: string | null): string {
+function closedMonthThenText(startedOn: string): string {
+  return `O mês ${formatYearMonth(startedOn.slice(0, 7))} estava fechado. Se ainda estiver, um dono precisa reabrir o mês antes.`;
+}
+
+export function rejectionText(
+  code: string,
+  productName: string | null,
+  startedOn: string,
+  canResend: boolean,
+): string {
   const product = productName ?? REMOVED_PRODUCT_LABEL;
   switch (code) {
     case "insufficient_stock":
@@ -66,6 +95,8 @@ export function rejectionText(code: string, productName: string | null): string 
       return "Grão não entra em aplicação.";
     case "harvest_not_found":
       return "A safra do plantio foi removida.";
+    case "period_closed":
+      return `${closedMonthThenText(startedOn)} Depois, ${canResend ? "lance" : "quem registra aplicações pode lançar"} de novo.`;
     case "invalid":
       return "O estoque recusou a quantidade.";
     default:
@@ -73,10 +104,12 @@ export function rejectionText(code: string, productName: string | null): string 
   }
 }
 
-export function cancelRejectionText(code: string): string {
+export function cancelRejectionText(code: string, startedOn: string): string {
   switch (code) {
     case "movement_not_found":
       return "O estoque não encontrou as saídas desta aplicação. O cancelamento não foi feito.";
+    case "period_closed":
+      return closedMonthThenText(startedOn);
     case "invalid":
       return "O estoque não conseguiu devolver os produtos desta aplicação. O cancelamento não foi feito.";
     default:

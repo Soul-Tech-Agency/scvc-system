@@ -8,6 +8,7 @@ use crate::application::usecases::ticket::apply_stock_result::{
     ApplyStockResultRequest, ApplyStockResultUseCase, StockResult,
 };
 use crate::enterprise::value_objects::negative_balance::NegativeBalance;
+use crate::enterprise::value_objects::residue::{ResidueAnswer, TicketResidue};
 
 /// The balance the posting left below zero, as `inventory` reported it. A
 /// quantity that is not below zero breaks `inventory`'s contract; the ticket
@@ -20,6 +21,28 @@ fn negative_balance(payload: &TicketStockPosted) -> Option<NegativeBalance> {
             tracing::warn!(
                 ticket_id = %payload.ticket_id,
                 "TicketStockPosted carried a negative balance that is not below zero"
+            );
+            None
+        }
+    }
+}
+
+/// What `inventory` did with the impurity of the load. A residue that is not above zero breaks its
+/// contract; the ticket is posted without it rather than left waiting.
+fn residue(payload: &TicketStockPosted) -> Option<ResidueAnswer> {
+    let Some(reported) = payload.residue else {
+        return payload.residue_skipped.map(ResidueAnswer::Skipped);
+    };
+    match TicketResidue::new(
+        reported.movement_id,
+        reported.product_id,
+        reported.quantity_grams,
+    ) {
+        Ok(residue) => Some(ResidueAnswer::Recorded(residue)),
+        Err(_) => {
+            tracing::warn!(
+                ticket_id = %payload.ticket_id,
+                "TicketStockPosted carried a residue that is not above zero"
             );
             None
         }
@@ -83,6 +106,7 @@ impl EventSubscriber for TicketStockPostedSubscriber {
                             movement_id: payload.movement_id,
                             negative_balance: negative_balance(&payload),
                             harvest: Some(harvest),
+                            residue: residue(&payload),
                         },
                         None => StockResult::Posted {
                             movement_id: payload.movement_id,

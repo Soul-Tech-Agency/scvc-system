@@ -10,12 +10,15 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::brokerage::{
     Book, brokers, price, sale_delivery, settle_books, write_books,
 };
-use crate::application::usecases::commercial::sale_title;
+use crate::application::usecases::commercial::sale_title_due_on;
+use crate::application::usecases::period_lock::closed_months;
 use crate::application::usecases::{Ports, Repositories, invalid, product_name, system_category};
 use crate::enterprise::entities::board_price::BoardPrice;
 use crate::enterprise::entities::contract::Contract;
 use crate::enterprise::entities::sale::Sale;
 use crate::enterprise::value_objects::commercial_status::CommercialStatus;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
+use crate::enterprise::value_objects::pricing::Pricing;
 use crate::enterprise::value_objects::system_category::SystemCategory;
 
 /// The price of a load of a contract at the lousa: the entry's plus the contract's adicional.
@@ -79,7 +82,13 @@ async fn price_loads(
             .ok_or(UseCaseError::NotFound("contract"))?;
         let mut sale = stored.clone();
         price_load(&mut sale, contract, &lousa, actor.user_id())?;
-        let title = sale_title(&sale, Some(contract), name.as_deref(), category.id())?;
+        let title = sale_title_due_on(
+            &sale,
+            Some(contract),
+            contract.due_date(sale.sold_on()),
+            name.as_deref(),
+            category.id(),
+        )?;
         priced.push((stored, sale, title));
     }
     let deliveries: Vec<_> = priced
@@ -117,7 +126,8 @@ async fn price_loads(
 
 /// Prices the loads waiting while a lousa is in effect at their moment: the one just registered, or
 /// an earlier one that couldn't price them. Each load is its own transaction, and one that fails
-/// keeps waiting: what the caller did is already saved.
+/// keeps waiting: what the caller did is already saved. A load of a closed month waits for the
+/// reopen, untouched.
 pub async fn price_left_behind(
     repositories: &Repositories,
     ports: &Ports,
@@ -127,6 +137,34 @@ pub async fn price_left_behind(
     for sale in waiting {
         try_price(repositories, ports, actor, sale).await;
     }
+}
+
+/// The sale as it is after the lousa of its contract had a chance to price it: one registered
+/// while the sale was being saved never saw it.
+pub(super) async fn price_if_left_behind(
+    repositories: &Repositories,
+    ports: &Ports,
+    actor: &Actor,
+    sale: Sale,
+) -> Result<Sale, UseCaseError> {
+    let company_id = actor.company_id();
+    let Some(contract_id) = sale
+        .contract_id()
+        .filter(|_| sale.status() == CommercialStatus::Pending)
+    else {
+        return Ok(sale);
+    };
+    let contract = repositories.contracts.find(company_id, contract_id).await?;
+    if !contract.is_some_and(|contract| contract.pricing() == Pricing::BoardPrice) {
+        return Ok(sale);
+    }
+    let saved = repositories.sales.find(company_id, sale.id()).await?;
+    price_left_behind(repositories, ports, actor, saved.into_iter().collect()).await;
+    Ok(repositories
+        .sales
+        .find(company_id, sale.id())
+        .await?
+        .unwrap_or(sale))
 }
 
 /// Whether the load was priced, in its own transaction; a failure is only logged.
@@ -157,7 +195,15 @@ async fn price_one(
     let Some(lousa) = in_effect(repositories, &sale).await? else {
         return Ok(false);
     };
+    let month = PeriodTouch::month(sale.company_id(), sale.sold_on());
+    if !closed_months(repositories, sale.company_id(), &[month.month])
+        .await?
+        .is_empty()
+    {
+        return Ok(false);
+    }
     let mut changes = Changes::default();
+    changes.periods.push(month);
     price_loads(
         repositories,
         ports,

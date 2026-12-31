@@ -35,6 +35,7 @@ import { OverdueBadge, TitleStatusBadge } from "../../components/finance-badges"
 import { BlocksSkeleton, TitleSkeleton } from "../../components/detail-parts";
 import { historyPath } from "../../lib/paths";
 import { isForbidden, isNotFound } from "../../lib/page-errors";
+import { useSettlementAdvice } from "../../lib/settlement-advice";
 import { refreshContract, useServiceContract, useStatement } from "../api/service-contracts";
 import type { ServiceContract, ServiceStatement } from "../api/types";
 import {
@@ -47,10 +48,11 @@ import {
   serviceContractPath,
   ticketsText,
 } from "../lib/names";
-import { ChangedAfterBillingBadge, StatementStatusBadge } from "./service-badges";
+import { ChangedAfterBillingBadge, StatementStatusBadge, useBillAgainText } from "./service-badges";
 import { ReopenServiceContractDialog } from "./service-contract-dialogs";
 import { StatementItemsTable, billedGrams } from "./statement-items-table";
 import { ReverseStatementDialog, ticketCount } from "./statement-reverse-dialog";
+import { byEncontro } from "../../lib/encontro-texts";
 
 export const STATEMENT_TEXTS = {
   reverse: "Estornar medição",
@@ -67,7 +69,7 @@ export const STATEMENT_TEXTS = {
   closedLine: "O contrato está encerrado: para cobrar de novo, reabra o contrato.",
   settled: "A conta a receber desta medição já tem baixa. Para estornar a medição, estorne antes as baixas.",
   zero: "Não há conta a receber: o total é R$ 0,00.",
-  removed: "Removida com o estorno.",
+  undone: "Desfeita com o estorno.",
   noTitlePermission: "Você não tem permissão para ver a conta a receber.",
 };
 
@@ -82,12 +84,12 @@ export function reversedNotice(statement: ServiceStatement): string {
   return `Esta medição foi estornada em ${formatDateTime(statement.reversed_at)}. ${tickets} para uma nova medição.`;
 }
 
-export function changedNotice(count: number): string {
+export function changedNotice(count: number, billAgain: string): string {
   const head =
     count === 1
       ? "1 ticket desta medição foi alterado depois dela."
       : `${formatCount(count)} tickets desta medição foram alterados depois dela.`;
-  return `${head} Estorne a medição e cobre de novo. Esta medição não muda sozinha.`;
+  return `${head} ${billAgain} Esta medição não muda sozinha.`;
 }
 
 export function hasSettlements(statement: ServiceStatement): boolean {
@@ -100,7 +102,7 @@ export function hasSettlements(statement: ServiceStatement): boolean {
 function TitleBlock({ statement }: { statement: ServiceStatement }) {
   const canTitles = useCan("title:read");
   let body;
-  if (statement.status === "reversed") body = <p>{STATEMENT_TEXTS.removed}</p>;
+  if (statement.status === "reversed") body = <p>{STATEMENT_TEXTS.undone}</p>;
   else if (statement.total === 0 || statement.title_id === null) body = <p>{STATEMENT_TEXTS.zero}</p>;
   else if (!canTitles) body = <p>{STATEMENT_TEXTS.noTitlePermission}</p>;
   else {
@@ -108,13 +110,14 @@ function TitleBlock({ statement }: { statement: ServiceStatement }) {
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <TextLink href={receivablePath(statement.title_id)}>{statement.title_description ?? STATEMENT_TEXTS.seeTitle}</TextLink>
-          {statement.title_status ? <TitleStatusBadge status={statement.title_status} kind="receivable" /> : null}
+          {statement.title_status ? <TitleStatusBadge status={statement.title_status} kind="receivable" offsetOnly={statement.title_offset_only} /> : null}
           {statement.title_overdue ? <OverdueBadge /> : null}
         </div>
         <p className="text-sm tabular-nums">
           {[
             statement.title_next_due_on ? `Vence em ${formatCalendarDate(statement.title_next_due_on)}` : null,
             `Recebido ${formatMoney(statement.received_amount)} de ${formatMoney(statement.total)}`,
+            statement.received_by_encontro_amount ? byEncontro(statement.received_by_encontro_amount) : null,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -141,6 +144,8 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
   const canTitles = useCan("title:read");
   const canTickets = useCan("ticket:read");
   const canHistory = useCan("change_record:read");
+  const advice = useSettlementAdvice();
+  const billAgain = useBillAgainText();
   const category = useCategory(statement.category_id);
   const [dialog, setDialog] = useState<"reverse" | "reopen" | null>(null);
   const reverseButton = useRef<HTMLButtonElement>(null);
@@ -215,7 +220,7 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
                   <DropdownMenuItem disabled aria-describedby="estorno-bloqueado" className="flex-col items-start">
                     {STATEMENT_TEXTS.reverse}
                     <span id="estorno-bloqueado" className="text-xs text-muted-foreground">
-                      {STATEMENT_TEXTS.settled}
+                      {advice(STATEMENT_TEXTS.settled)}
                     </span>
                   </DropdownMenuItem>
                 ) : null}
@@ -229,7 +234,7 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
           {changed.size > 0 ? (
             <Alert variant="warning" role="status">
               <TriangleAlert aria-hidden="true" />
-              <AlertDescription>{changedNotice(changed.size)}</AlertDescription>
+              <AlertDescription>{changedNotice(changed.size, billAgain)}</AlertDescription>
             </Alert>
           ) : null}
           {statement.status === "reversed" ? (
@@ -255,7 +260,7 @@ function StatementView({ statement, contract }: { statement: ServiceStatement; c
             <Alert variant="info" role="status">
               <Info aria-hidden="true" />
               <AlertDescription className="flex flex-col items-start gap-3">
-                <p>{STATEMENT_TEXTS.settled}</p>
+                <p>{advice(STATEMENT_TEXTS.settled)}</p>
                 {canTitles && statement.title_id ? (
                   <Button asChild variant="outline">
                     <Link href={receivablePath(statement.title_id)}>{STATEMENT_TEXTS.seeTitle}</Link>

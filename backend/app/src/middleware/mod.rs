@@ -11,7 +11,7 @@ mod csrf;
 mod dashboard_limit;
 mod media_auth_rate;
 pub mod printable_forms;
-mod rate_limit;
+pub(crate) mod rate_limit;
 mod request_id;
 mod response_headers;
 mod service_auth;
@@ -258,6 +258,7 @@ pub(crate) mod tests {
             awaiting_alert_mode: weighing::AwaitingAlertMode::Hourly,
             messaging: crate::config::Messaging::Log,
             certificate_key: [7; 32],
+            technical_supplier: fiscal::TechnicalSupplier::default(),
             file_storage: crate::config::FileStorageSettings::Local,
             scale_app_download_base_url: None,
             fiscal_retention_purge_enabled: false,

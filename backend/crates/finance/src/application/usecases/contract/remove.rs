@@ -9,9 +9,11 @@ use uuid::Uuid;
 use super::figures::{ContractView, view};
 use super::{contract_json, label_ids};
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::repositories::traits::unit_of_work::{ContractMark, ContractNoticeMark};
 use crate::application::usecases::brokerage::{
-    books_json, brokers, remove_brokerages, write_books,
+    Book, books_json, brokers, linked_refusal, remove_brokerages, write_books,
 };
+use crate::application::usecases::contract_advance::has_live_advance;
 use crate::application::usecases::contract_attachment::{delete_objects, removal_action, remover};
 use crate::application::usecases::{Labels, Ports, Repositories, load_labels, rule};
 use crate::enterprise::entities::contract_attachment::ContractAttachment;
@@ -85,6 +87,12 @@ impl RemoveContractUseCase {
                 "O contrato tem uma cobrança da diferença e não pode ser removido.",
             ));
         }
+        if has_live_advance(&self.repositories, &stored).await? {
+            return Err(rule(
+                "contract_in_use",
+                "O contrato tem adiantamento e não pode ser removido. Estorne o adiantamento antes.",
+            ));
+        }
         let current = view(&self.repositories, actor.company_id(), stored.clone()).await?;
         let links = self
             .repositories
@@ -113,7 +121,17 @@ impl RemoveContractUseCase {
                 .subject_ids(std::iter::once(contract.partner_id()).chain(brokers(&books)));
         let mut changes = Changes::audited(action);
         changes.contracts.push(Stored::Changed(contract.clone()));
+        if let Ok(by) = remover(actor) {
+            changes.contract_marks.push(ContractNoticeMark {
+                company_id: actor.company_id(),
+                contract_id: contract.id(),
+                mark: ContractMark::RemovedBy(by),
+            });
+        }
         write_books(&books, &mut changes);
+        changes
+            .periods
+            .extend(books.iter().flat_map(Book::touched_months));
         changes.deleted_links = links;
         let mut removed = Vec::new();
         let kept: Vec<&ContractAttachment> = attachments
@@ -136,7 +154,11 @@ impl RemoveContractUseCase {
             }
         }
         changes.removed_attachments = removed.clone();
-        self.repositories.unit_of_work.commit(changes).await?;
+        self.repositories
+            .unit_of_work
+            .commit(changes)
+            .await
+            .map_err(linked_refusal)?;
         for attachment in &removed {
             delete_objects(&*self.file_storage, attachment).await;
         }
@@ -221,6 +243,36 @@ mod tests {
 
         assert!(removed.is_removed());
         assert!(kit.store.state().links.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_contract_with_a_commission_of_a_closed_month_is_not_removed() {
+        use crate::enterprise::value_objects::commission_rate::CommissionRate;
+
+        let kit = Kit::new();
+        let sale = kit.contract(
+            ContractKind::Sale,
+            500,
+            Pricing::Fixed(6_500),
+            PaymentModality::OnDelivery,
+            None,
+            None,
+        );
+        kit.brokerage(&sale, CommissionRate::Fixed(5_000), None);
+        let earned_on = kit.commissions()[0].earned_on();
+        kit.store.close_month(kit.company_id, earned_on);
+
+        assert!(matches!(
+            RemoveContractUseCase::new(
+                kit.repositories.clone(),
+                kit.ports.clone(),
+                kit.storage.clone(),
+            )
+            .handle(&kit.owner(), RemoveContractRequest { id: sale.id() })
+            .await,
+            Err(UseCaseError::PeriodClosed { .. })
+        ));
+        assert_eq!(kit.commissions().len(), 1);
     }
 
     #[tokio::test]
@@ -455,6 +507,9 @@ mod tests {
                                 value: Some(RateValueInput::Cents(50_000)),
                             }),
                             due_on: Some(Some(date("2026-06-30"))),
+                            on_net: None,
+                            applies_to: None,
+                            previous_due_on: None,
                         }),
                         quality_items: None,
                         barter_purchase_ids: None,
@@ -535,6 +590,22 @@ mod tests {
                     ..
                 }))
             ));
+            assert_eq!(kit.brokerages().len(), 1);
+            assert!(!kit.store.state().contracts[0].is_removed());
+        }
+
+        #[tokio::test]
+        async fn the_closed_month_answers_before_the_paid_broker_s_bill() {
+            let kit = Kit::new();
+            let contract = fixed_contract(&kit).await;
+            let brokerage = kit.brokerages()[0].clone();
+            kit.pay(&kit.broker_payable(brokerage.id()).unwrap(), 10_000);
+            let earned_on = kit.commissions()[0].earned_on();
+            kit.store.close_month(kit.company_id, earned_on);
+
+            let result = remove(&kit, &contract).await;
+
+            assert!(matches!(result, Err(UseCaseError::PeriodClosed { .. })));
             assert_eq!(kit.brokerages().len(), 1);
             assert!(!kit.store.state().contracts[0].is_removed());
         }

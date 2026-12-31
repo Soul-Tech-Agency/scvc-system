@@ -148,7 +148,7 @@ async fn ac_27_a_receivable_on_a_credit_card_lowers_its_bill_and_is_one_income(p
 
     let entry = api.entry_of(&saved).await;
     assert_eq!(code(api.undone(&entry).await), not_found());
-    api.ok(Method::DELETE, &at("settlements", &saved), None)
+    api.ok(Method::DELETE, &at("settlements", &saved), reversal())
         .await;
     assert_eq!(api.bills(&card).await, due(&[("2026-02-05", 100_000)]));
     assert_eq!(api.january_of("Venda de grão").await, 0);
@@ -162,28 +162,27 @@ async fn ac_27_a_receivable_on_a_debit_card_enters_its_bank_account(pool: PgPool
     let title = api.receivable(30_000).await;
     let banked = api.balance_of(&bank["id"]).await;
 
-    let saved = api
-        .created(
-            "/settlements",
-            json!({
-                "title_id": title["id"], "installment_number": 1, "account_id": bank["id"],
-                "card_id": debit["id"], "amount": 30_000, "settled_on": DAY
-            }),
-        )
-        .await;
+    let received = |amount: i64, on: &str| {
+        json!({
+            "title_id": title["id"], "installment_number": 1, "account_id": bank["id"],
+            "card_id": debit["id"], "amount": amount, "settled_on": on
+        })
+    };
+    let saved = api.created("/settlements", received(30_000, DAY)).await;
 
     assert_eq!(saved["card"]["name"], "Débito");
     assert_eq!(api.balance_of(&bank["id"]).await, banked + 30_000);
 
-    let less = json!({ "amount": 10_000, "settled_on": "2026-01-21" });
-    let edited = api
-        .ok(Method::PATCH, &at("settlements", &saved), Some(less))
+    api.ok(Method::DELETE, &at("settlements", &saved), reversal())
         .await;
-    assert_eq!(edited["data"]["card"]["id"], debit["id"]);
+    let saved = api
+        .created("/settlements", received(10_000, "2026-01-21"))
+        .await;
+    assert_eq!(saved["card"]["id"], debit["id"]);
     assert_eq!(api.balance_of(&bank["id"]).await, banked + 10_000);
     assert_eq!(api.january_of("Venda de grão").await, 10_000);
 
-    api.ok(Method::DELETE, &at("settlements", &saved), None)
+    api.ok(Method::DELETE, &at("settlements", &saved), reversal())
         .await;
     assert_eq!(api.balance_of(&bank["id"]).await, banked);
     let read = api.ok(Method::GET, &at("titles", &title), None).await;
@@ -263,7 +262,7 @@ async fn ac_26_a_lancamento_on_a_credit_card_is_a_purchase_of_its_own(pool: PgPo
 
     let entry = api.entry_of_transaction(&saved).await;
     assert_eq!(
-        api.error(Method::DELETE, &at("transactions", &saved), None)
+        api.error(Method::DELETE, &at("transactions", &saved), reversal())
             .await,
         refused("transaction_on_card")
     );

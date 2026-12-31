@@ -66,6 +66,8 @@ impl ProjectFiscalNoteUseCase {
                 purged,
                 issued_on: event.issued_on,
                 replay: event.replay,
+                number: event.number,
+                homologation: event.homologation,
                 request_id: actor.caller().request_id(),
             })
             .await?)

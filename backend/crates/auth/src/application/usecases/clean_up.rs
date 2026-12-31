@@ -14,6 +14,7 @@ use crate::enterprise::entities::login_code::FAILED_TRY_LIMIT;
 
 const LOGIN_CODE_RETENTION: TimeDelta = TimeDelta::hours(24);
 const SESSION_RETENTION: TimeDelta = TimeDelta::days(30);
+const LOGIN_ACTIVITY_RETENTION: TimeDelta = TimeDelta::hours(24);
 
 pub struct CleanUpRequest;
 
@@ -43,6 +44,7 @@ impl CleanUpUseCase {
             login_codes: now - LOGIN_CODE_RETENTION,
             login_code_attempts: now - FAILED_TRY_LIMIT.window,
             sessions: now - SESSION_RETENTION,
+            login_activity: now - LOGIN_ACTIVITY_RETENTION,
         };
 
         let stale = self.credential_repository.count_stale(&before).await?;
@@ -55,6 +57,8 @@ impl CleanUpUseCase {
                 "sessions": stale.sessions,
                 "login_codes": stale.login_codes,
                 "login_code_attempts": stale.login_code_attempts,
+                "login_activity": stale.login_activity,
+                "login_notices": stale.login_notices,
             }));
         self.credential_repository
             .clean_up(&before, &action)
@@ -71,8 +75,12 @@ mod tests {
 
     use super::*;
     use crate::application::repositories::fakes::credential_repository::FakeCredentialRepository;
+    use crate::application::repositories::fakes::login_activity_repository::{
+        FakeLoginActivityRepository, LoginNotice,
+    };
     use crate::application::repositories::fakes::login_code_repository::FakeLoginCodeRepository;
     use crate::application::repositories::fakes::session_repository::FakeSessionRepository;
+    use crate::application::usecases::fixtures::login_try;
     use crate::enterprise::entities::login_code::{LoginCode, LoginCodeRecord};
     use crate::enterprise::entities::session::{Session, SessionRecord};
     use crate::enterprise::value_objects::secret::SecretHash;
@@ -102,6 +110,7 @@ mod tests {
             id: Uuid::now_v7(),
             user_id: Uuid::now_v7(),
             token_hash: SecretHash::of(&Uuid::now_v7().to_string()),
+            device_hash: None,
             ip: None,
             user_agent: None,
             created_at,
@@ -198,7 +207,60 @@ mod tests {
         assert_eq!(setup.codes.tries().len(), 1);
         assert_eq!(
             setup.credentials.actions()[0].after,
-            Some(json!({ "sessions": 0, "login_codes": 1, "login_code_attempts": 1 }))
+            Some(json!({
+                "sessions": 0,
+                "login_codes": 1,
+                "login_code_attempts": 1,
+                "login_activity": 0,
+                "login_notices": 0,
+            }))
+        );
+    }
+
+    #[tokio::test]
+    async fn deletes_login_tries_and_warnings_older_than_24_hours_and_counts_them() {
+        let user_id = Uuid::now_v7();
+        let hours_ago = |hours: i64| shared_kernel::now() - TimeDelta::hours(hours);
+        let recent = login_try(user_id, hours_ago(23));
+        let recent_notice = LoginNotice {
+            user_id: Uuid::now_v7(),
+            notified_at: hours_ago(23),
+        };
+        let activity = Arc::new(FakeLoginActivityRepository::with(
+            vec![
+                login_try(user_id, hours_ago(25)),
+                login_try(Uuid::now_v7(), hours_ago(25)),
+                recent.clone(),
+            ],
+            vec![
+                LoginNotice {
+                    user_id,
+                    notified_at: hours_ago(25),
+                },
+                recent_notice,
+            ],
+        ));
+        let credentials =
+            Arc::new(FakeCredentialRepository::default().with_activity(activity.clone()));
+
+        let cleaned = CleanUpUseCase::new(credentials.clone())
+            .handle(&Caller::system(None), CleanUpRequest)
+            .await
+            .unwrap()
+            .data;
+
+        assert_eq!((cleaned.login_activity, cleaned.login_notices), (2, 1));
+        assert_eq!(activity.all(), vec![recent]);
+        assert_eq!(activity.notices(), vec![recent_notice]);
+        assert_eq!(
+            credentials.actions()[0].after,
+            Some(json!({
+                "sessions": 0,
+                "login_codes": 0,
+                "login_code_attempts": 0,
+                "login_activity": 2,
+                "login_notices": 1,
+            }))
         );
     }
 
@@ -248,7 +310,13 @@ mod tests {
         assert_eq!(actions[0].action, "auth.clean_up");
         assert_eq!(
             actions[0].after,
-            Some(json!({ "sessions": 1, "login_codes": 1, "login_code_attempts": 0 }))
+            Some(json!({
+                "sessions": 1,
+                "login_codes": 1,
+                "login_code_attempts": 0,
+                "login_activity": 0,
+                "login_notices": 0,
+            }))
         );
     }
 

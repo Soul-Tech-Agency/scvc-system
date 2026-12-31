@@ -35,6 +35,16 @@ function payablesFrom(titles: Handler | undefined): Handlers {
   };
 }
 
+const notFound: Reply = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
+
+const noticeLists: Handlers = {
+  "GET /contracts/notices": () => notFound,
+  "GET /movements/at-grain-merchants": () => notFound,
+  "GET /movements/changes": () => notFound,
+  "GET /payment-account-changes": () => notFound,
+  "GET /time-sheets/notices": () => notFound,
+};
+
 export async function mockApi(page: Page, handlers: Handlers): Promise<string[]> {
   const calls: string[] = [];
   await page.route(`${API_URL}/**`, async (route) => {
@@ -52,8 +62,8 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
     }
     const path = new URL(request.url()).pathname;
     calls.push(`${request.method()} ${path}`);
-    let reply: Reply = { status: 404, body: errorBody("not_found", "Registro não encontrado.") };
-    for (const [key, handler] of Object.entries({ ...payablesFrom(handlers["GET /titles"]), ...handlers })) {
+    let reply = notFound;
+    for (const [key, handler] of Object.entries({ ...noticeLists, ...payablesFrom(handlers["GET /titles"]), ...handlers })) {
       const [method, pattern] = key.split(" ");
       const params = method === request.method() ? matches(pattern, path) : null;
       if (params) {
@@ -69,6 +79,22 @@ export async function mockApi(page: Page, handlers: Handlers): Promise<string[]>
   });
   return calls;
 }
+
+const emptyList: Handler = () => ({
+  status: 200,
+  body: { data: [], meta: { page: 1, per_page: 1, total: 0, totals: { open_amount: 0, overdue_amount: 0 } } },
+});
+
+export const nothingOpen: Handlers = {
+  "GET /stock-balances": emptyList,
+  "GET /purchases": emptyList,
+  "GET /sales": emptyList,
+  "GET /withdrawals": emptyList,
+  "GET /titles": emptyList,
+  "GET /contracts": emptyList,
+  "GET /service-contracts": emptyList,
+  "GET /partner-contracts": emptyList,
+};
 
 export const owner = aCompany({ id: "c1" });
 export const farm = aCompany({
@@ -97,6 +123,7 @@ export function signedIn({
       new URL(request.url()).searchParams.get("removed") === "true"
         ? { status: 200, body: pageOf([]) }
         : { status: 200, body: pageOf(companies) },
+    "GET /open-tickets": () => ({ status: 200, body: { ...pageOf([]), last_reported_at: null } }),
     "GET /company-exports": () => ({ status: 200, body: pageOf([]) }),
     "GET /dashboard": () => ({ status: 200, body: { data: { version: 0, cards: [] } } }),
     "GET /dashboard/catalog": () => ({

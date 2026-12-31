@@ -32,7 +32,7 @@ describe("BottomBar", () => {
     setViewportWidth(360);
     server.use(
       http.get("*/employees/me", () => HttpResponse.json({ error: { code: "not_found", message: "" } }, { status: 404 })),
-      http.get("*/scale-reviews/summary", () => HttpResponse.json({ data: { removals: 0, changes: 0 } })),
+      http.get("*/scale-reviews/summary", () => HttpResponse.json({ data: { removals: 0, changes: 0, months_closed: 0 } })),
     );
   });
 
@@ -157,11 +157,36 @@ describe("BottomBar", () => {
   });
 
   it("tells on Mais how many records wait for review", async () => {
+    server.use(http.get("*/scale-reviews/summary", () => HttpResponse.json({ data: { removals: 1, changes: 2, months_closed: 1 } })));
+    renderWithProviders(shell());
+
+    expect(await screen.findByTestId("bottom-bar-review-dot")).toBeInTheDocument();
+    expect(await more()).toHaveAccessibleName("Mais, 4 para revisar");
+  });
+
+  it("sums the other two counts when the answer has no closed months", async () => {
     server.use(http.get("*/scale-reviews/summary", () => HttpResponse.json({ data: { removals: 1, changes: 2 } })));
     renderWithProviders(shell());
 
     expect(await screen.findByTestId("bottom-bar-review-dot")).toBeInTheDocument();
     expect(await more()).toHaveAccessibleName("Mais, 3 para revisar");
+  });
+
+  it("counts the person's tasks on Minhas tarefas, or on Mais when the bar has no place for it", async () => {
+    server.use(
+      http.get("*/tasks/mine/notice", () =>
+        HttpResponse.json({ data: { new: 2, due_today: 1, overdue: 0, total: 3 } }),
+      ),
+    );
+    const { unmount } = renderWithProviders(shell("farm", { role: "restricted", permissions: [] }));
+
+    const link = await within(await bar()).findByRole("link", { name: "Minhas tarefas, 3 precisam de você" });
+    expect(within(link).getByText("3")).toHaveAttribute("aria-hidden", "true");
+    unmount();
+
+    renderWithProviders(shell());
+    await waitFor(async () => expect(await more()).toHaveAccessibleName("Mais, 3 precisam de você em Minhas tarefas"));
+    expect(screen.getByTestId("bottom-bar-review-dot")).toBeInTheDocument();
   });
 
   it("keeps its place, empty, until it knows whether the person is an employee", async () => {

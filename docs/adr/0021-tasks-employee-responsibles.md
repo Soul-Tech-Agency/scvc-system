@@ -144,7 +144,7 @@ The change applies to `tasks.task_responsibles` (slice 1). It applies to `tasks.
 - **Picker:** the exact key set; an employee with login appears once; the permissions.
 - **Compatibility:** `responsible_ids` still works; sending both fields is refused.
 - **Export:** the new columns; the purge with a second company.
-- **Assistant:** under Q-5 (a), the Delta 2 M1 tests on `privacy.rs`; a `full` scope reads the name.
+- **Assistant:** under Q-5 (a), the Delta 2 M1 tests on `privacy.rs`; a `full` scope reads the name. *Amendment (2026-12-10, #111 AC-8c, user decision P-016):* no scope reads it ([AC-8c](../product/features/mcp-assistant.md)).
 - **Slice 2 [Q-4 (a)]:** caretakers, a finding's default responsibles skipping those who left (AC-14), and routine runs in nobody's Hoje until a login (AC-15).
 
 ## Slices
@@ -243,7 +243,7 @@ Every row decode accepts a NULL `user_id`. No `ON CONFLICT` on the old key exist
 - Each summary line with `kind = "employee"` becomes `{ "kind": "employee", "hidden": true }` plus its counts. Lines are not merged, so the totals still add up.
 - `GET /tasks/people`: `employee` items are removed. A read-only connection does not write, so it does not need the picker.
 - A request whose arguments carry an employee id or name (for example `responsible_kind=employee&responsible_id=<partner>`) is handled by the existing `mentioned_in` rule. Nothing is new there.
-- A `full` scope is unchanged (`apply_full`).
+- A `full` scope is unchanged (`apply_full`). *Amendment (2026-12-10, #111 AC-8c, user decision P-016):* it hides employees as the others do ([AC-8c](../product/features/mcp-assistant.md)).
 
 **Tests (in `backend/mcp`, testable without a database):**
 1. A task get body with responsibles `[member Ana, employee Pedro]`, under a non-`full` scope: Ana is unchanged, Pedro becomes exactly `{kind:"employee", hidden:true}`, and the serialized body does not contain his partner id or his name.

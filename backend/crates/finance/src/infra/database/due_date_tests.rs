@@ -241,7 +241,7 @@ async fn purchase_withholdings_rows_carry_their_month_payable_due_date(pool: PgP
         .find(|row| row.purchase_id == purchase.id())
         .unwrap();
     assert_eq!(row.competence, month("2026-10-01"));
-    assert_eq!(row.due_on, Some(date("2026-11-20")));
+    assert_eq!(row.guide.as_ref().unwrap().due_on, date("2026-11-20"));
     assert_eq!(row.competence_pending_reason, None);
     let held_row = rows
         .iter()
@@ -254,7 +254,7 @@ async fn purchase_withholdings_rows_carry_their_month_payable_due_date(pool: PgP
             .map(|reason| reason.as_str()),
         Some("held_leaving_settled")
     );
-    assert_eq!(held_row.due_on, Some(date("2026-11-20")));
+    assert_eq!(held_row.guide.as_ref().unwrap().due_on, date("2026-11-20"));
 }
 
 #[sqlx::test(migrations = false)]
@@ -268,7 +268,8 @@ async fn purchase_withholdings_due_on_is_the_earliest_open_installment_or_the_la
         rows.into_iter()
             .find(|row| row.purchase_id == purchase.id())
             .unwrap()
-            .due_on
+            .guide
+            .map(|guide| guide.due_on)
     };
 
     case.installments(&november, &[("2026-12-15", FUNRURAL)])

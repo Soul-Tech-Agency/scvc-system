@@ -340,8 +340,8 @@ The partner **never blocks the import** (Decision 3, "enrichment never blocks"),
 
 - **The draft is not in the URL.** Document, address and phone must not reach browser history and logs. The form reads `partner_draft` with `GET /invoice-imports/{id}` when it sees `lote` and `arquivo`. The behaviour is in `partner-form.md`, "What the link can preset".
 - **Pre-filled and editable:** name (the suggested form of Decision 6 and Errata 1), CPF or CNPJ, types, state registration, address, phone. A line on top: "Dados da nota. O nome foi ajustado para maiúsculas e minúsculas: confira." Saved through the normal `POST /partners`; all party rules apply (AC-6, AC-28). The form's own draft in `sessionStorage` is ignored when `lote` is present.
-- **Each CNPJ is its own partner:** no suggestion of the head office for a branch. The form's 409 `partner_document_in_use` shows as today, under the field.
-- **Coming back.** Save adds `parceiro={id}` to `retorno`. The batch page refetches and clears the parameter (`replace`), and says politely "Parceiro cadastrado." The partner is matched at read time, so every row with that document now shows the name, and this never causes a 409 (A4). "Cancelar" returns with nothing created. The queue in memory is empty on return, so the button is **disabled while the queue is running**, with the title "Aguarde o fim do envio."
+- **Each CNPJ is its own partner:** no suggestion of the head office for a branch. The form's 409 `partner_document_in_use` shows as today, under the field, with the way back with that partner chosen.
+- **Coming back.** Save adds `parceiro={id}` to `retorno`. When it comes, the batch page refetches, clears the parameter (`replace`), and says politely "Parceiro cadastrado." The partner is matched at read time, so every row with that document now shows the name, and this never causes a 409 (A4). "Cancelar" returns without it: nothing created, nothing said, the decisions kept. The queue in memory is empty on return, so the button is **disabled while the queue is running**, with the title "Aguarde o fim do envio."
 - **Decisions kept across the hand-off:** decisions live in memory (4.2), so this navigation would lose them. They are written to `sessionStorage` under the 6.20 draft key (user, company, batch) only for this hand-off, and read and erased on return. They hold row ids and booleans, no file content and no typed data.
 
 ### 5.7 Link suggestion in the review
@@ -441,7 +441,7 @@ Sections appear only when non-empty. The batch closes on confirm (`invoice_impor
 | [Todos 40] [Importadas 32] [Já cadastradas 4] [Recusados 2] [Não importadas 2]     |
 | | Arquivo     | Nota | Parceiro      | Total    | Resultado                        | |
 | | nf-4821.xml | 4821 | Agro Insumos  | 21.960,00| [Importada] Ver a nota           | |
-| |   Sugestão: Compra de insumos, 10/10/2026, R$ 21.960,00            [ Vincular ]  | |
+| |   Sugestão: Compra de insumos, 10/10/2026                          [ Vincular ]  | |
 | | nf-4830.xml | 4830 | Transp. Xavier|  3.400,00| [Importada] [Assinatura não ver.]| |
 | | foto.xml    | —    | —             | —        | [Recusado] Este arquivo não é... | |
 +------------------------------------------------------------------------------------+
@@ -464,7 +464,9 @@ A file can change result at confirm (the authoritative re-check): the result is 
 
 ### 8.2 Link from the result
 
-Rows with `invoice_id` and `link_suggestion`, for a member with `invoice:update` or the owner: the line "Sugestão: {rótulo}, {data}, {total}" and an `outline` `sm` **"Vincular"**, named "Vincular a nota {número} a {rótulo}". The press is the confirmation (AC-7, AC-27): `PATCH /invoices/{id}` `{ operation, operation_id }`, "Vinculando…", then "Vinculada a {rótulo}" as a link, with a polite status. Errors as in section 11. **No bulk link:** each one is a person's confirmation. Linking moves no stock (AC-34). Without the permission the line stays with no button.
+Rows with `invoice_id` and `link_suggestion`, for a member with `invoice:update` or the owner: the line "Sugestão: {rótulo}, {data}" and an `outline` `sm` **"Vincular"**, named "Vincular a nota {número} a {rótulo}". The press is the confirmation (AC-7, AC-27): `PATCH /invoices/{id}` `{ operation, operation_id, expected_operation_id: null }`, "Vinculando…", then "Vinculada a {rótulo}" as a link, with a polite status. Errors as in section 11; a 409 shows in the place of the line, and its "Atualizar" reads the batch again and leaves the focus on the row. **No bulk link:** each one is a person's confirmation. Linking moves no stock (AC-34). Without the permission the line stays with no button.
+
+Two equal notes come with the same suggestion, and the API accepts both. So the press takes it from the other rows at once, and the batch is read again when the answer comes, also after "Vincular" on the note's page (11.2). A refused link gives the suggestion back.
 
 ### 8.3 Downloads and exits
 
@@ -603,10 +605,10 @@ Header badge "Assinatura não verificada" when it applies, a word with an icon. 
 An `Alert` (`info`, `Link2`), after the status line, only on a note with `link_suggestion` (the API sends it only with no operation, and for owner or `invoice:update`):
 
 > **Sugestão de vínculo**
-> {rótulo} · {data} · {valor}: mesmo parceiro e mesmo valor.
+> {rótulo} · {data}: mesmo parceiro e mesmo valor.
 > [ Vincular ] [ Escolher outro ]
 
-- **"Vincular"** (`outline`): `PATCH /invoices/{id}` `{ operation, operation_id }`, "Vinculando…". Success: toast "Nota vinculada." and the alert disappears; focus on the "Vínculo" value (the link; plain text gets `tabIndex=-1` and takes the focus), not on the "A nota" heading. The press is the confirmation (AC-27); never applied alone.
+- **"Vincular"** (`outline`): `PATCH /invoices/{id}` `{ operation, operation_id, expected_operation_id: null }`, "Vinculando…". Success: toast "Nota vinculada." and the alert disappears; focus on the "Vínculo" value (the link; plain text gets `tabIndex=-1` and takes the focus), not on the "A nota" heading. The press is the confirmation (AC-27); never applied alone.
 - **"Escolher outro":** `/fiscal/notas/{id}/editar` at the link. `OperationPicker` gains "Conta" for `operation = title` (a conta a pagar on a received note, a receber on an own note).
 - The alert has no dismiss: with no storage for it, a dismissal would be a lie on reload. It goes away when the note is linked.
 - A link to a title goes to `/financeiro/contas-a-pagar/{id}` or `/financeiro/contas-a-receber/{id}` by `company_role`. The label "Conta" is added to `invoices.md`'s Vínculo values.
@@ -614,14 +616,14 @@ An `Alert` (`info`, `Link2`), after the status line, only on a note with `link_s
 | Error | Treatment |
 |---|---|
 | `invoice_has_title` (422) | `Alert` destructive inside: "Esta nota já gerou uma conta. Remova a conta para ligar a nota a outra operação.", with "Ver a conta" |
-| 409 `conflict` | `Alert` with "Atualizar" |
+| 409 `conflict` (somebody else linked the note first) | `Alert` with the API's message and "Atualizar", which reads the note again and puts the focus on the "Vínculo" value |
 | Network, 5xx | toast with the API's message; the alert stays |
 
 Linking moves no stock (AC-34) and changes no amount (AC-18); the alert does not need to say it.
 
 ### 11.3 "Criar conta a pagar a partir das duplicatas" (AC-25)
 
-**Where:** a button in a new section **"Duplicatas"** after "A nota", plus the same item in "Mais ações". The name follows the kind: "Criar conta a receber a partir das duplicatas" on an own note (`kind = receivable`, AC-25).
+**Where:** a button in a new section **"Duplicatas"** after "A nota", plus the same item in "Mais ações". On a free note the button is in "O que fazer com esta nota" instead, and a note with a purchase has no action (`invoice.md`). The name follows the kind: "Criar conta a receber a partir das duplicatas" on an own note (`kind = receivable`, AC-25).
 
 | `duplicatas.state`, `title` (A7) | The section |
 |---|---|
@@ -658,10 +660,14 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 | Descrição (opcional)                                           |
 | [NF-e 4821 – Agro Insumos Ltda                              ]  |
 |                                                                |
-| Cria só a conta, com estas parcelas. O estoque não muda.       |
+| Cria só a conta, com estas parcelas. O estoque não muda. Se o  |
+| item entra no estoque, registre antes em Compras de insumos e  |
+| ligue a nota; não crie a conta aqui.                           |
 |                       [ Cancelar ] [ Criar conta a pagar ]     |
 +----------------------------------------------------------------+
 ```
+
+The sentence of the stock ("Se o item entra no estoque…") shows only on a conta a pagar: the purchase of supplies makes its own conta, and a second one would be paid twice. Without `input_purchase:create` it reads "Se o item entra no estoque, não crie a conta aqui: peça a quem pode registrar em Compras de insumos e ligar a nota."
 
 `sm:max-w-lg`, `grid-cols-[minmax(0,1fr)]`, full screen below 640 px; the table has `caption` "Parcelas das duplicatas" and scrolls inside the form with up to 120 rows, the totals in `tfoot`. The note's marks ("Assinatura não verificada", "Sem XML") sit next to the title (Amendment 1 L6).
 
@@ -674,12 +680,19 @@ Opening: `GET /fiscal-notes/{invoice_id}/title-draft`, `Skeleton`; nothing is cr
 |---|---|
 | `total_differs` | `Alert` `warning`, as drawn: **a warning, not a stop** (AC-25) |
 | `past_due { count }` | `Alert` `warning`: "{n} parcelas têm vencimento no passado." |
-| `partner_missing`, or 422 `partner_missing` | `Alert` `warning`: "Cadastre o parceiro da nota antes de criar a conta." with "Cadastrar parceiro", to `/parceiros/novo?nota={invoice_id}&retorno=/fiscal/notas/{invoice_id}` (`partner-form.md`, A8; with `partner:create` or owner); confirm disabled. On return the note says politely "Parceiro cadastrado.", and the member opens the action again |
+| `registered` | `Alert` `warning`, above the others: "Este parceiro já tem registro com este valor:", one line per item ("Compra de 10/11/2026: R$ 21.960,00"; an account also ", lançada em 12/11/2026"; one the member may not read, of any kind, "Um registro que você não pode ver: R$ 21.000,00, de 12/11/2026"), and "Se for o mesmo negócio, não crie outra conta. Para ligar a nota a uma compra, venda ou frete, use Editar." |
+| `from_producer` | `Alert` `warning`: "Nota de produtor: esta conta sai sem o desconto do Funrural. Compra de grão se registra em Compras." |
+| `file_unread` | `Alert` `warning`: "Não foi possível ler o arquivo guardado desta nota. Confira no DANFE se ela não é uma nota de entrada antes de criar a conta." |
+| `partner_missing`, or 422 `partner_missing` | `Alert` `warning`: "Cadastre o parceiro da nota antes de criar a conta." with "Cadastrar parceiro", to `/parceiros/novo?nota={invoice_id}&retorno=/fiscal/notas/{invoice_id}` (`partner-form.md`, A8; with `partner:create` or owner); confirm disabled. On return with `parceiro` the note clears the parameter (`replace`), reads itself again and says politely "Parceiro cadastrado.", and the member opens the action again; "Cancelar" returns and says nothing |
 | `existing_title` | no form: "Esta nota já gerou a conta {descrição}." and "Ver a conta" |
 | Submit | disabled from the first press, "Criando…"; Esc and `X` blocked |
 | 201 | closes; toast "Conta criada." (no action: `notify` has none, and the focus already lands on the conta's link in "Duplicatas"; accepted deviation, S7 9e7918d3); the section reloads; focus on the conta's link |
 | 200 `created: false` | closes; toast "Esta nota já tinha uma conta." (no action, as above); focus on the conta's link. Never a duplicate |
 | 409 `fiscal_note_draft_changed` | the draft reloads; `Alert`: "A nota mudou. Confira as parcelas e confirme de novo." Category and description stay |
+| 409 `possible_duplicate_title` | the dialog "Esta conta parece repetida" of `finance/title-form.md`, over this one; "Salvar assim mesmo" creates the conta, "Voltar" keeps what was typed |
+| 409 `possible_duplicate_title` without `duplicates`, or `fiscal_note_unread` | the same dialog as "Confira antes de criar a conta", with the API's message |
+| 422 `fiscal_note_is_entry` | the API's message, in place of the preview |
+| 422 `fiscal_note_future_delivery` | the API's message, in place of the preview |
 | 422 `invoice_operation_has_title` | `Alert`: "Esta nota está ligada a uma compra/venda/frete que já gera a conta." |
 | 422 `invoice_linked_to_title` | `Alert` with the API's message and "Ver a conta" |
 | 422 `fiscal_note_without_duplicatas` | `Alert` with the API's message and "Atualizar" |

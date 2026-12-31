@@ -40,12 +40,13 @@ type GrainStockRow = (Uuid, String, Option<Uuid>, Option<String>, i64);
 
 type HarvestRow = (Uuid, String, String, Option<String>, NaiveDate, NaiveDate);
 
-type ProductRow = (Uuid, String, String, Option<String>, String);
+pub(super) type ProductRow = (Uuid, String, String, Option<String>, String, Option<i64>);
 
 macro_rules! company_products {
     ($category:literal) => {
         concat!(
-            "SELECT id, name, category, subcategory, unit FROM inventory.products
+            "SELECT id, name, category, subcategory, unit, package_grams
+             FROM inventory.products
              WHERE company_id = $1 AND deleted_at IS NULL",
             $category,
             " ORDER BY name, id"
@@ -308,7 +309,8 @@ pub async fn find_company_products(
     Ok(rows.into_iter().map(product_summary).collect())
 }
 
-/// Without the balances of `closed_harvest_ids`: a closed harvest raises no warning.
+/// The balances below zero that warn: the partners' and the company's own, as the list the notice
+/// opens, without the partners' of `closed_harvest_ids`.
 pub async fn count_negative_partner_balances(
     conn: &mut PgConnection,
     company_id: Uuid,
@@ -318,8 +320,8 @@ pub async fn count_negative_partner_balances(
         "SELECT count(*)
          FROM inventory.stock_balances b
          JOIN inventory.products p ON p.id = b.product_id AND p.company_id = b.company_id
-         WHERE b.company_id = $1 AND b.quantity < 0 AND b.owner_id IS NOT NULL
-           AND (b.harvest_id IS NULL OR b.harvest_id <> ALL($2::uuid[]))",
+         WHERE b.company_id = $1 AND b.quantity < 0
+           AND (b.harvest_id IS NULL OR b.owner_id IS NULL OR b.harvest_id <> ALL($2::uuid[]))",
     )
     .bind(company_id)
     .bind(closed_harvest_ids)
@@ -400,13 +402,16 @@ pub async fn find_current_harvests(
     Ok(rows.into_iter().map(harvest_summary).collect())
 }
 
-fn product_summary((id, name, category, subcategory, unit): ProductRow) -> ProductSummary {
+pub(super) fn product_summary(
+    (id, name, category, subcategory, unit, package_grams): ProductRow,
+) -> ProductSummary {
     ProductSummary {
         id,
         name,
         category,
         subcategory,
         unit,
+        package_grams,
     }
 }
 
@@ -431,6 +436,7 @@ mod tests {
     use sqlx::{Connection, PgPool};
 
     use super::*;
+    use crate::application::ports::fakes::company_directory::FakeCompanyDirectory;
     use crate::application::ports::fakes::harvest_closing_directory::FakeHarvestClosingDirectory;
     use crate::application::ports::fakes::partner_directory::FakePartnerDirectory;
     use crate::application::repositories::traits::harvest_repository::HarvestRepository;
@@ -621,6 +627,7 @@ mod tests {
             include_zero: false,
             negative: false,
             exclude_closed_harvests: false,
+            exclude_dismissed: false,
         }
     }
 
@@ -883,9 +890,10 @@ mod tests {
     #[sqlx::test(migrations = false)]
     async fn the_negative_count_agrees_with_the_negative_list_and_the_partner_debts(pool: PgPool) {
         let seed = seed(&pool).await;
+        insert_balance(&pool, &seed.corn, None, None, -2_000).await;
         let mut conn = pool.acquire().await.unwrap();
 
-        for company_id in [seed.company_id, seed.foreign.company_id()] {
+        for (company_id, of_the_company) in [(seed.company_id, 1), (seed.foreign.company_id(), 0)] {
             let count = count_negative_partner_balances(&mut conn, company_id, &[])
                 .await
                 .unwrap();
@@ -904,7 +912,7 @@ mod tests {
                 .unwrap();
 
             assert_eq!(count, listed.meta.total);
-            assert_eq!(count, i64::try_from(debts.len()).unwrap());
+            assert_eq!(count, i64::try_from(debts.len()).unwrap() + of_the_company);
         }
 
         let own = count_negative_partner_balances(&mut conn, seed.company_id, &[])
@@ -913,22 +921,58 @@ mod tests {
         let nobody = count_negative_partner_balances(&mut conn, Uuid::now_v7(), &[])
             .await
             .unwrap();
-        assert_eq!(own, 5);
+        assert_eq!(own, 6);
         assert_eq!(nobody, 0);
     }
 
     #[sqlx::test(migrations = false)]
-    async fn a_closed_harvest_leaves_the_count_and_the_list_alike_but_not_the_one_without_harvest(
+    async fn the_companys_stock_below_zero_keeps_its_sign_in_every_sum_and_month(pool: PgPool) {
+        let seed = seed(&pool).await;
+        insert_balance(&pool, &seed.corn, None, None, -2_000).await;
+        let mut conn = pool.acquire().await.unwrap();
+        let corn = seed.corn.id();
+
+        let sum = sum_stock_by_product(
+            &mut conn,
+            seed.company_id,
+            &[corn],
+            None,
+            StockOwner::Company,
+            &[],
+        )
+        .await
+        .unwrap();
+        let stock = find_grain_stock(&mut conn, seed.company_id).await.unwrap();
+
+        assert_eq!(sum[&corn], -2_000);
+        assert!(
+            stock
+                .iter()
+                .any(|entry| entry.product_id == corn && entry.quantity == -2_000)
+        );
+        assert_eq!(
+            own_months(&pool, &seed.corn, None, &autumn()).await,
+            [-2_000; 4]
+        );
+        assert_eq!(
+            third_party_months(&pool, &seed.corn, None, &autumn(), &[]).await,
+            [0; 4]
+        );
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn a_closed_harvest_takes_only_the_partners_out_of_the_count_and_of_the_list(
         pool: PgPool,
     ) {
         let seed = seed(&pool).await;
         let mut conn = pool.acquire().await.unwrap();
         let (current, previous) = (seed.current.id(), seed.previous.id());
+        insert_balance(&pool, &seed.removed, None, Some(previous), -8_000).await;
 
         for (closed, expected) in [
-            (vec![], 5),
-            (vec![current], 4),
-            (vec![current, previous], 3),
+            (vec![], 6),
+            (vec![current], 5),
+            (vec![current, previous], 4),
         ] {
             let count = count_negative_partner_balances(&mut conn, seed.company_id, &closed)
                 .await
@@ -960,11 +1004,10 @@ mod tests {
 
             assert_eq!(count, expected);
             assert_eq!(i64::try_from(listed.len()).unwrap(), expected);
-            assert!(
-                listed
-                    .iter()
-                    .all(|balance| { balance.harvest_id().is_none_or(|id| !closed.contains(&id)) })
-            );
+            assert!(listed.iter().all(|balance| {
+                balance.owner_id().is_none()
+                    || balance.harvest_id().is_none_or(|id| !closed.contains(&id))
+            }));
         }
     }
 
@@ -1621,10 +1664,11 @@ mod tests {
             let start = at(&format!("{month}T03:00:00Z"));
             let end = start.checked_add_months(chrono::Months::new(1)).unwrap();
             let listed = ListMovementsUseCase::new(
-                Arc::new(PgMovementRepository::new(pool.clone())),
+                Arc::new(PgMovementRepository::with_open_months(pool.clone())),
                 Arc::new(PgProductRepository::new(pool.clone())),
                 Arc::new(PgHarvestRepository::new(pool.clone())),
                 Arc::new(FakePartnerDirectory::default()),
+                Arc::new(FakeCompanyDirectory::default()),
             )
             .handle(
                 &member(seed.company_id, &["movement:read"]),

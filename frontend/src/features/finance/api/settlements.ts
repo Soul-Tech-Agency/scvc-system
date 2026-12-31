@@ -9,6 +9,7 @@ import {
   cardKeys,
   commissionKeys,
   contractKeys,
+  employeePaymentKeys,
   financeAccountKeys,
   inputPurchaseKeys,
   settlementKeys,
@@ -16,11 +17,10 @@ import {
 } from "./keys";
 import { refreshPermissionsOnForbidden } from "@/lib/account/refresh-permissions";
 import { refreshTitleQueries } from "./titles";
-import type { UpdateSettlementBody } from "./correction-contract";
-import { documentKeys } from "../documents/api/keys";
 
 export type Settlement = components["schemas"]["SettlementData"];
 export type RegisterSettlementBody = components["schemas"]["RegisterSettlementBody"];
+export type Reversal = components["schemas"]["RemoveSettlementBody"] & { id: string };
 
 export const REGISTER_SETTLEMENT_PATH = "/settlements";
 
@@ -36,27 +36,14 @@ export async function registerSettlement(
   return { settlement: dataOf(result).data, alreadySaved: result.response.status === 200 };
 }
 
-export async function removeSettlement(id: string, companyId?: string): Promise<Settlement> {
+export async function removeSettlement({ id, ...body }: Reversal, companyId?: string): Promise<Settlement> {
   return dataOf(
-    await api.DELETE("/settlements/{id}", { params: { path: { id } }, headers: companyHeaders(companyId) }),
+    await api.DELETE("/settlements/{id}", {
+      params: { path: { id } },
+      body,
+      headers: companyHeaders(companyId),
+    }),
   ).data;
-}
-
-export async function updateSettlement(id: string, body: UpdateSettlementBody): Promise<Settlement> {
-  return dataOf(await api.PATCH("/settlements/{id}", { params: { path: { id } }, body })).data;
-}
-
-export function useUpdateSettlement() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: UpdateSettlementBody }) => updateSettlement(id, body),
-    onSuccess: () =>
-      Promise.all([
-        refreshAfterSettlement(queryClient),
-        queryClient.invalidateQueries({ queryKey: documentKeys.all }),
-      ]),
-    onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
-  });
 }
 
 export function refreshAfterSettlement(queryClient: QueryClient) {
@@ -70,6 +57,7 @@ export function refreshAfterSettlement(queryClient: QueryClient) {
     queryClient.invalidateQueries({ queryKey: commissionKeys.all }),
     queryClient.invalidateQueries({ queryKey: contractKeys.all }),
     queryClient.invalidateQueries({ queryKey: inputPurchaseKeys.all }),
+    queryClient.invalidateQueries({ queryKey: employeePaymentKeys.all }),
   ]);
 }
 
@@ -98,7 +86,7 @@ export function useRegisterSettlement() {
 export function useRemoveSettlement(companyId?: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => removeSettlement(id, companyId),
+    mutationFn: (reversal: Reversal) => removeSettlement(reversal, companyId),
     onError: (error) => refreshPermissionsOnForbidden(queryClient, error),
     onSettled: () => refreshAfterSettlement(queryClient),
   });

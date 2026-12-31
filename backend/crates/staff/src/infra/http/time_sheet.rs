@@ -10,24 +10,31 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::StaffState;
+use super::absence::AbsenceData;
 use super::employee::EmploymentKindData;
+use super::time_punch::AdjustmentKindData;
 use crate::application::usecases::time_sheet::TimeSheetView;
-use crate::application::usecases::time_sheet::close::CloseTimeSheetRequest;
+use crate::application::usecases::time_sheet::close::{
+    CloseTimeSheetRequest, LongNight, ROLES_TO_CHECK_REFUSE,
+};
 use crate::application::usecases::time_sheet::day::{
     DayEmployee, DayToCheck, GetTimeSheetDayRequest, TimeSheetDay,
 };
 use crate::application::usecases::time_sheet::get::GetTimeSheetRequest;
 use crate::application::usecases::time_sheet::get_own::GetOwnTimeSheetRequest;
+use crate::application::usecases::time_sheet::notices::TimeSheetNotices;
 use crate::application::usecases::time_sheet::reopen::ReopenTimeSheetRequest;
 use crate::enterprise::entities::time_sheet_closing::TimeSheetClosing;
 use crate::enterprise::value_objects::pairing::{Pair, PunchMark};
-use crate::enterprise::value_objects::time_sheet::SheetDay;
+use crate::enterprise::value_objects::time_sheet::{DaySituation, SheetDay, SheetTotals};
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PunchMarkData {
     punch_id: Uuid,
     at: DateTime<Utc>,
     adjusted: bool,
+    /// Its role was picked by the employee against the suggestion, and nobody checked it yet
+    to_check: bool,
 }
 
 impl PunchMarkData {
@@ -36,6 +43,7 @@ impl PunchMarkData {
             punch_id: mark.punch_id,
             at: mark.at,
             adjusted: adjusted.contains(&mark.punch_id),
+            to_check: mark.to_check,
         }
     }
 }
@@ -49,6 +57,8 @@ pub struct PairData {
     long: bool,
     in_progress: bool,
     incomplete: bool,
+    /// A Saída the employee picked with no Entrada to close: it is in `entrada`, and counts nothing
+    without_entrada: bool,
 }
 
 impl PairData {
@@ -62,6 +72,7 @@ impl PairData {
             long: pair.long(),
             in_progress: pair.in_progress(),
             incomplete: pair.incomplete(),
+            without_entrada: pair.without_entrada(),
         }
     }
 }
@@ -96,6 +107,91 @@ pub struct SheetDayData {
     disregarded: Vec<DisregardedPunchData>,
     minutes: i64,
     incomplete: bool,
+    /// `null` when nothing is compared: not registered, no schedule in force, or out of his employment
+    #[schema(required = true)]
+    expected_minutes: Option<i64>,
+    /// `minutes` less `expected_minutes`; `null` too while the day isn't over: today, a coming day, or an Entrada in progress
+    #[schema(required = true)]
+    difference_minutes: Option<i64>,
+    /// `missing`: hours expected and no punch, on a day already over; an absence comes before a holiday, but `justified_absence` and `absence` skip a day that expects 0
+    #[schema(required = true)]
+    situation: Option<DaySituationData>,
+    /// The absence that covers the day, one of `absences`
+    #[schema(required = true)]
+    absence_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DaySituationData {
+    Holiday,
+    DayOff,
+    Vacation,
+    JustifiedAbsence,
+    Absence,
+    Missing,
+}
+
+impl From<DaySituation> for DaySituationData {
+    fn from(situation: DaySituation) -> Self {
+        match situation {
+            DaySituation::Holiday => Self::Holiday,
+            DaySituation::DayOff => Self::DayOff,
+            DaySituation::Vacation => Self::Vacation,
+            DaySituation::JustifiedAbsence => Self::JustifiedAbsence,
+            DaySituation::Absence => Self::Absence,
+            DaySituation::Missing => Self::Missing,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SheetHoursData {
+    /// The first day with expected hours
+    from: NaiveDate,
+    expected_minutes: i64,
+    /// Of the days with expected hours only
+    worked_minutes: i64,
+    difference_minutes: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SituationDaysData {
+    situation: DaySituationData,
+    days: usize,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SheetTotalsData {
+    /// The last day counted: the month's last, or the last one already over
+    until: NaiveDate,
+    /// `null` when no day until then has expected hours
+    #[schema(required = true)]
+    hours: Option<SheetHoursData>,
+    /// How many days of each situation until then, without the ones with none
+    situations: Vec<SituationDaysData>,
+}
+
+impl SheetTotalsData {
+    fn new(totals: SheetTotals) -> Self {
+        Self {
+            until: totals.until,
+            hours: totals.hours.map(|hours| SheetHoursData {
+                from: hours.from,
+                expected_minutes: hours.expected_minutes,
+                worked_minutes: hours.worked_minutes,
+                difference_minutes: hours.worked_minutes - hours.expected_minutes,
+            }),
+            situations: totals
+                .situations
+                .into_iter()
+                .map(|(situation, days)| SituationDaysData {
+                    situation: situation.into(),
+                    days,
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -181,8 +277,15 @@ pub struct TimeSheetData {
     days: Vec<SheetDayData>,
     total_minutes: i64,
     days_with_punches: usize,
+    /// Whether a picked role nobody checked refuses the closing; `false`: it only asks for `confirm_roles_to_check`.
+    roles_to_check_refuse: bool,
     #[schema(required = true)]
     closing: Option<ClosingData>,
+    /// Those with a day in the month, by first day
+    absences: Vec<AbsenceData>,
+    /// Up to the last day already over; `null` without expected hours and absences, and before the month's first day is over
+    #[schema(required = true)]
+    totals: Option<SheetTotalsData>,
 }
 
 impl TimeSheetData {
@@ -207,14 +310,21 @@ impl TimeSheetData {
                     disregarded: disregarded(day),
                     minutes: day.minutes(),
                     incomplete: day.incomplete(),
+                    expected_minutes: day.expected_minutes(),
+                    difference_minutes: day.difference_minutes(),
+                    situation: day.situation().map(Into::into),
+                    absence_id: day.absence_id(),
                 })
                 .collect(),
             total_minutes: view.sheet.total_minutes(),
             days_with_punches: view.sheet.days_worked(),
+            roles_to_check_refuse: ROLES_TO_CHECK_REFUSE,
             closing: view
                 .closing
                 .as_ref()
                 .map(|closing| ClosingData::new(closing, &view.names)),
+            absences: view.absences.iter().map(AbsenceData::new).collect(),
+            totals: view.sheet.totals().map(SheetTotalsData::new),
         }
     }
 }
@@ -230,6 +340,7 @@ pub struct TimeSheetBody {
 pub enum CheckReasonData {
     LongPair,
     Incomplete,
+    ChosenRole,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -241,6 +352,9 @@ pub struct DayEmployeeData {
     pairs: Vec<PairData>,
     disregarded: Vec<DisregardedPunchData>,
     minutes: i64,
+    /// As in his sheet
+    #[schema(required = true)]
+    situation: Option<DaySituationData>,
 }
 
 impl DayEmployeeData {
@@ -252,6 +366,7 @@ impl DayEmployeeData {
             pairs: pairs(&listed.day, adjusted),
             disregarded: disregarded(&listed.day),
             minutes: listed.day.minutes(),
+            situation: listed.day.situation().map(Into::into),
         }
     }
 }
@@ -270,6 +385,7 @@ impl DayToCheckData {
         let reasons = [
             check.long_pair.then_some(CheckReasonData::LongPair),
             check.incomplete.then_some(CheckReasonData::Incomplete),
+            check.chosen_role.then_some(CheckReasonData::ChosenRole),
         ];
         Self {
             employee_id: check.employee_id,
@@ -307,6 +423,137 @@ pub struct TimeSheetDayBody {
     meta: ServerMeta,
 }
 
+#[derive(Debug, Serialize, ToSchema)]
+pub struct IncompleteDayData {
+    employee_id: Uuid,
+    #[schema(required = true, example = "José da Silva")]
+    employee_name: Option<String>,
+    date: NaiveDate,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OwnAdjustmentData {
+    id: Uuid,
+    #[schema(required = true, example = "José da Silva")]
+    user_name: Option<String>,
+    kind: AdjustmentKindData,
+    /// The time before; the time disregarded; `null` when the punch was added
+    #[schema(required = true)]
+    before: Option<DateTime<Utc>>,
+    /// The time after; `null` when the punch was disregarded
+    #[schema(required = true)]
+    after: Option<DateTime<Utc>>,
+    reason: String,
+    adjusted_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OwnClosingData {
+    id: Uuid,
+    #[schema(required = true, example = "José da Silva")]
+    user_name: Option<String>,
+    #[schema(example = "2026-10")]
+    month: String,
+    closed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpectedChangeSubjectData {
+    Schedule,
+    Absence,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OwnExpectedChangeData {
+    #[schema(required = true, example = "José da Silva")]
+    user_name: Option<String>,
+    subject: ExpectedChangeSubjectData,
+    /// `false`: registered, or corrected
+    removed: bool,
+    starts_on: NaiveDate,
+    /// `null` for a schedule
+    #[schema(required = true)]
+    ends_on: Option<NaiveDate>,
+    changed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TimeSheetNoticesData {
+    incomplete: Vec<IncompleteDayData>,
+    own_adjustments: Vec<OwnAdjustmentData>,
+    own_closings: Vec<OwnClosingData>,
+    /// Without the kind of an absence
+    own_expected_changes: Vec<OwnExpectedChangeData>,
+}
+
+impl TimeSheetNoticesData {
+    fn new(notices: &TimeSheetNotices) -> Self {
+        let name = |user: Uuid| notices.names.get(&user).cloned();
+        Self {
+            incomplete: notices
+                .incomplete
+                .iter()
+                .map(|day| IncompleteDayData {
+                    employee_id: day.employee_id,
+                    employee_name: day.employee_name.clone(),
+                    date: day.date,
+                })
+                .collect(),
+            own_adjustments: notices
+                .own_adjustments
+                .iter()
+                .map(|own| {
+                    let adjustment = &own.adjustment;
+                    let disregarded = adjustment.after().is_none();
+                    OwnAdjustmentData {
+                        id: adjustment.id(),
+                        user_name: name(adjustment.adjusted_by()),
+                        kind: adjustment.kind().into(),
+                        before: adjustment
+                            .before()
+                            .or_else(|| disregarded.then_some(own.punched_at)),
+                        after: adjustment.after(),
+                        reason: adjustment.reason().to_string(),
+                        adjusted_at: adjustment.created_at(),
+                    }
+                })
+                .collect(),
+            own_closings: notices
+                .own_closings
+                .iter()
+                .map(|closing| OwnClosingData {
+                    id: closing.id(),
+                    user_name: name(closing.closed_by()),
+                    month: closing.month().label(),
+                    closed_at: closing.created_at(),
+                })
+                .collect(),
+            own_expected_changes: notices
+                .own_expected_changes
+                .iter()
+                .map(|change| OwnExpectedChangeData {
+                    user_name: name(change.changed_by),
+                    subject: if change.ends_on.is_some() {
+                        ExpectedChangeSubjectData::Absence
+                    } else {
+                        ExpectedChangeSubjectData::Schedule
+                    },
+                    removed: change.removed,
+                    starts_on: change.starts_on,
+                    ends_on: change.ends_on,
+                    changed_at: change.changed_at,
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TimeSheetNoticesBody {
+    data: TimeSheetNoticesData,
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct TimeSheetDayQuery {
@@ -318,6 +565,20 @@ pub struct TimeSheetDayQuery {
 pub struct CloseTimeSheetBody {
     #[schema(example = "2026-11-03")]
     signed_on: Option<NaiveDate>,
+    /// `true` once the caller checked the pairs over 12 hours that end on their own day
+    confirm_long_days: Option<bool>,
+    /// `true` to close with roles the employee picked still to check
+    confirm_roles_to_check: Option<bool>,
+    /// One reason for each pair over 12 hours that crosses midnight
+    long_nights: Option<Vec<LongNightBody>>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LongNightBody {
+    /// The pair's Entrada
+    punch_id: Uuid,
+    #[schema(example = "Colheita até de manhã")]
+    reason: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -337,7 +598,7 @@ pub struct ReopenTimeSheetBody {
         ("month" = String, Path, description = "The month, `yyyy-mm`", example = "2026-10"),
     ),
     responses(
-        (status = 200, description = "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended", body = TimeSheetBody),
+        (status = 200, description = "The employee's monthly sheet: the header, one line per day with its pairs (each on the Brasília day of its Entrada) and disregarded punches, the totals, and the closing; with a schedule or an absence, also the hours expected of a registered employee, their difference, and the situation of each day (an integration key gets the hours alone: `absences` and `situations` empty, `situation` and `absence_id` `null`); a punch recorded after the closing of its open Entrada's month starts a new pair; `employee_document` and `company_document` are `null` unless the caller is the employee himself, an owner, or a member with `employee:read`; `meta.server_time` tells whether the month has ended", body = TimeSheetBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:read` (`forbidden`)", body = ErrorBody),
@@ -404,7 +665,7 @@ pub async fn get_own(
     security(("session" = []), ("integration_key" = [])),
     params(TimeSheetDayQuery),
     responses(
-        (status = 200, description = "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs and minutes (registered employees always, diaristas only when they punched), and the days of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, newest first; not paginated", body = TimeSheetDayBody),
+        (status = 200, description = "The manager's day (Brasília's today when `date` is absent): each employee current on it, by name, with the day's pairs, minutes and situation (`null` to an integration key; who punched always; without a punch, by `expected_to_punch`, or only registered employees when it is `null`), and the days to check, newest first: of the last 30 days, in months not closed, with a pair over 12 hours or incomplete, and of any date with a picked role not checked; not paginated", body = TimeSheetDayBody),
         (status = 400, description = "Malformed date (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:read` (`forbidden`)", body = ErrorBody),
@@ -429,6 +690,30 @@ pub async fn day(
 }
 
 #[utoipa::path(
+    get,
+    path = "/time-sheets/notices",
+    operation_id = "staff_time_sheet_notices",
+    tag = "staff",
+    security(("session" = []), ("integration_key" = [])),
+    responses(
+        (status = 200, description = "What the bell tells who edits the Ponto: the incomplete days of the last 30 days in months not closed (an Entrada open for more than 24 hours), one per employee and day; and the adjustments, the month closings, and the changes of schedule and absences that someone made for himself in the last 7 days, newest first, at most 100 of each, without the caller's own, and none of schedule or absences to an integration key; not paginated", body = TimeSheetNoticesBody),
+        (status = 400, description = "No active company (`company_required`)", body = ErrorBody),
+        (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
+        (status = 403, description = "Missing `time_punch:update` or `time_punch:read` (`forbidden`)", body = ErrorBody),
+        (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
+    )
+)]
+pub async fn notices(
+    State(usecases): StaffState,
+    actor: Actor,
+) -> Result<Json<TimeSheetNoticesBody>, UseCaseError> {
+    let response = usecases.list_time_sheet_notices.handle(&actor).await?;
+    Ok(Json(TimeSheetNoticesBody {
+        data: TimeSheetNoticesData::new(&response.data),
+    }))
+}
+
+#[utoipa::path(
     post,
     path = "/employees/{id}/time-sheets/{month}/close",
     operation_id = "staff_time_sheet_close",
@@ -445,8 +730,8 @@ pub async fn day(
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or removed (`not_found`)", body = ErrorBody),
-        (status = 409, description = "The month is already closed (`month_already_closed`), or was closed or punched at the same time (`conflict`); close again", body = ErrorBody),
-        (status = 422, description = "The month hasn't ended (`month_not_ended`), or invalid data (`invalid`, with `field`: `month`, `signed_on`)", body = ErrorBody),
+        (status = 409, description = "The month is already closed (`month_already_closed`), or it was closed, or his record, a punch, a schedule or an absence changed, at the same time (`conflict`); close again", body = ErrorBody),
+        (status = 422, description = "The month hasn't ended (`month_not_ended`), an Entrada has no Saída (`month_incomplete`, its message lists the days), a pair over 12 hours is not confirmed (`long_nights_unconfirmed`, `long_days_unconfirmed`), a role the employee picked is still to check, confirmed or not (`roles_to_check_unconfirmed`, its message has the count), or invalid data (`invalid`, with `field`: `month`, `signed_on`, `reason`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -464,6 +749,17 @@ pub async fn close(
                 employee_id,
                 month,
                 signed_on: body.signed_on,
+                confirm_long_days: body.confirm_long_days.unwrap_or(false),
+                confirm_roles_to_check: body.confirm_roles_to_check.unwrap_or(false),
+                long_nights: body
+                    .long_nights
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|night| LongNight {
+                        punch_id: night.punch_id,
+                        reason: night.reason,
+                    })
+                    .collect(),
             },
         )
         .await?;
@@ -487,7 +783,7 @@ pub async fn close(
         (status = 200, description = "The closing, reopened with who, when, and why; the month can be adjusted and closed again", body = ClosingBody),
         (status = 400, description = "Malformed request (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
-        (status = 403, description = "Missing `time_punch:update`, or an integration key (`forbidden`)", body = ErrorBody),
+        (status = 403, description = "Not an owner, or an integration key (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such employee in the company, or the month isn't closed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The month was reopened at the same time (`conflict`)", body = ErrorBody),
         (status = 422, description = "Invalid data (`invalid`, with `field`: `month`, `reason`)", body = ErrorBody),

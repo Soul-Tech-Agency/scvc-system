@@ -13,6 +13,7 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::card::used::with_card;
 pub use crate::application::usecases::commercial::PaidFromInput;
 use crate::application::usecases::commercial::{GeneratedTitle, generated, settle_paid};
+use crate::application::usecases::freight::{freight_json, freight_title};
 use crate::application::usecases::period_lock;
 use crate::application::usecases::purchase_request_expense::{
     has_expense_refusal, input_purchase_changed, refuse_payroll, require_bought,
@@ -21,13 +22,18 @@ use crate::application::usecases::settlement::card_race;
 use crate::application::usecases::title::{InstallmentInput, capped_installments, drafts};
 use crate::application::usecases::{
     Labels, Ports, Repositories, attempt_of, invalid, load_labels, record_removed, require_partner,
-    rule,
+    rule, system_category,
 };
+use crate::enterprise::entities::freight::{Freight, FreightPayment, FreightTermsDraft};
 use crate::enterprise::entities::input_purchase::{
     InputPurchase, InputPurchaseDraft, InputPurchaseItem,
 };
 use crate::enterprise::entities::title::InstallmentDraft;
 use crate::enterprise::value_objects::calendar::{format_date, start_of};
+use crate::enterprise::value_objects::freight_method::FreightMethod;
+use crate::enterprise::value_objects::freight_terms::FreightTerms;
+use crate::enterprise::value_objects::period_touch::PeriodTouch;
+use crate::enterprise::value_objects::system_category::SystemCategory;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::TitleOrigin;
 
@@ -38,6 +44,14 @@ pub struct InputItemInput {
     pub cost: i64,
 }
 
+/// The freight of a purchase: in the supplier's nota, or of a carrier with a payable of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PurchaseFreightInput {
+    pub value: i64,
+    pub carrier_id: Option<Uuid>,
+    pub due_on: Option<NaiveDate>,
+}
+
 pub struct RegisterInputPurchaseRequest {
     pub supplier_id: Uuid,
     pub invoice_number: Option<String>,
@@ -46,6 +60,7 @@ pub struct RegisterInputPurchaseRequest {
     pub items: Vec<InputItemInput>,
     pub installments: Option<Vec<InstallmentInput>>,
     pub paid_from: Option<PaidFromInput>,
+    pub freight: Option<PurchaseFreightInput>,
     pub retry: Option<RequestKey>,
     pub purchase_request_id: Option<Uuid>,
     pub purchase_request_version: Option<i64>,
@@ -76,6 +91,36 @@ fn describe(purchase: &InputPurchase) -> String {
     }
 }
 
+fn carrier_freight(
+    company_id: Uuid,
+    input: PurchaseFreightInput,
+) -> Result<Option<Freight>, UseCaseError> {
+    match (input.carrier_id, input.due_on) {
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err(invalid(
+            "freight.due_on",
+            "O vencimento só vale para o frete de uma transportadora.",
+        )),
+        (Some(_), None) => Err(invalid("freight.due_on", "Informe o vencimento do frete.")),
+        (Some(carrier_id), Some(due_on)) => Ok(Some(Freight::new(
+            company_id,
+            None,
+            FreightTermsDraft {
+                carrier_id,
+                terms: FreightTerms::Fob,
+                company_pays: true,
+                payment: Some(FreightPayment::new(
+                    FreightMethod::Fixed,
+                    input.value,
+                    None,
+                    due_on,
+                )?),
+                informed_value: None,
+            },
+        )?)),
+    }
+}
+
 impl RegisterInputPurchaseUseCase {
     pub fn new(repositories: Repositories, ports: Ports) -> Self {
         Self {
@@ -90,6 +135,12 @@ impl RegisterInputPurchaseUseCase {
         request: RegisterInputPurchaseRequest,
     ) -> Result<RegisterInputPurchaseResponse, UseCaseError> {
         actor.require("input_purchase:create")?;
+        if request
+            .freight
+            .is_some_and(|freight| freight.carrier_id.is_some())
+        {
+            actor.require("freight:create")?;
+        }
         let attempt = attempt_of(actor, request.retry.as_ref())?;
 
         let outcome = once(
@@ -138,6 +189,14 @@ impl RegisterInputPurchaseUseCase {
             items,
         })?;
         purchase.name_purchase_request(request.purchase_request_id);
+        let mut freight = None;
+        if let Some(input) = request.freight {
+            purchase.add_freight(capped_money("freight.value", input.value)?)?;
+            freight = carrier_freight(actor.company_id(), input)?;
+        }
+        if let Some(freight) = &freight {
+            purchase.link_freight(freight.id());
+        }
         let installments = match (&request.installments, request.paid_from) {
             (Some(_), Some(_)) => {
                 return Err(invalid(
@@ -157,10 +216,12 @@ impl RegisterInputPurchaseUseCase {
                     .map(|installment| i128::from(installment.amount))
                     .sum();
                 if total != i128::from(purchase.total()) {
-                    return Err(rule(
-                        "installments_total_mismatch",
-                        "O total das parcelas deve ser igual ao total dos itens.",
-                    ));
+                    let message = if request.freight.is_some() && freight.is_none() {
+                        "O total das parcelas deve ser igual ao total dos itens com o frete."
+                    } else {
+                        "O total das parcelas deve ser igual ao total dos itens."
+                    };
+                    return Err(rule("installments_total_mismatch", message));
                 }
                 drafts(installments)
             }
@@ -170,6 +231,15 @@ impl RegisterInputPurchaseUseCase {
             }],
         };
         require_partner(&self.ports, actor.company_id(), request.supplier_id).await?;
+        if let Some(freight) = &freight {
+            require_partner(&self.ports, actor.company_id(), freight.carrier_id()).await?;
+        }
+        period_lock::check_stock_month(
+            &self.repositories,
+            actor.company_id(),
+            purchase.purchased_on(),
+        )
+        .await?;
         let category = self
             .repositories
             .categories
@@ -251,15 +321,17 @@ impl RegisterInputPurchaseUseCase {
             actor,
             &InputPurchaseRegistered {
                 input_purchase_id: purchase.id(),
+                input_receipt_id: None,
                 company_id: actor.company_id(),
                 occurred_at: start_of(purchase.purchased_on()),
                 items: purchase
                     .items()
                     .iter()
-                    .map(|item| EventItem {
+                    .zip(purchase.stock_costs())
+                    .map(|(item, cost)| EventItem {
                         product_id: item.product_id(),
                         quantity: item.quantity(),
-                        cost: item.cost(),
+                        cost,
                     })
                     .collect(),
             },
@@ -268,7 +340,27 @@ impl RegisterInputPurchaseUseCase {
         changes
             .events
             .extend(input_purchase_changed(actor, &purchase, true));
+        if let Some(freight) = freight {
+            let category =
+                system_category(&self.repositories, actor, SystemCategory::Freight).await?;
+            let payable = freight_title(&freight, category.id())?;
+            changes.actions.push(
+                ActionPerformed::new(actor, "finance.freight.register", "freight", freight.id())
+                    .after(json!({
+                        "freight": freight_json(&freight),
+                        "title_id": payable.as_ref().map(|title| title.id()),
+                        "input_purchase_id": purchase.id(),
+                    }))
+                    .subject_ids([freight.carrier_id()]),
+            );
+            changes.titles.extend(payable.map(Stored::New));
+            changes.freights.push(Stored::New(freight));
+        }
         changes.input_purchases.push(Stored::New(purchase.clone()));
+        changes.periods.extend(PeriodTouch::stock(
+            actor.company_id(),
+            purchase.purchased_on(),
+        ));
         changes.titles.push(Stored::New(title));
         period_lock::commit(&self.repositories, changes)
             .await
@@ -322,6 +414,7 @@ mod tests {
                 amount: 1_200_000,
             }]),
             paid_from: None,
+            freight: None,
             purchase_request_id: None,
             purchase_request_version: None,
         }
@@ -511,6 +604,130 @@ mod tests {
         ));
     }
 
+    fn freight(carrier_id: Option<Uuid>) -> Option<PurchaseFreightInput> {
+        Some(PurchaseFreightInput {
+            value: 100_000,
+            carrier_id,
+            due_on: carrier_id.map(|_| date("2026-04-20")),
+        })
+    }
+
+    #[tokio::test]
+    async fn the_freight_of_the_nota_is_paid_to_the_supplier_and_enters_the_stock() {
+        let kit = Kit::new();
+        let usecase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let clerk = kit.member(&["input_purchase:create"]);
+
+        let refused = usecase
+            .handle(
+                &clerk,
+                RegisterInputPurchaseRequest {
+                    freight: freight(None),
+                    ..request(&kit)
+                },
+            )
+            .await;
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule { code: "installments_total_mismatch", message }))
+                if message.ends_with("com o frete.")
+        ));
+
+        usecase
+            .handle(
+                &clerk,
+                RegisterInputPurchaseRequest {
+                    freight: freight(None),
+                    installments: Some(vec![InstallmentInput {
+                        due_on: date("2026-04-10"),
+                        amount: 1_300_000,
+                    }]),
+                    ..request(&kit)
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(kit.store.titles().len(), 1);
+        assert_eq!(kit.store.titles()[0].amount(), 1_300_000);
+        assert!(kit.store.state().freights.is_empty());
+        let event: InputPurchaseRegistered = decode(&kit.store.events()[0]);
+        assert_eq!(event.items[0].cost, 1_300_000);
+    }
+
+    #[tokio::test]
+    async fn the_freight_of_a_carrier_has_a_payable_of_its_own_and_enters_the_stock() {
+        let kit = Kit::new();
+        let with_carrier = || RegisterInputPurchaseRequest {
+            freight: freight(Some(kit.carrier)),
+            ..request(&kit)
+        };
+        let usecase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+
+        assert!(matches!(
+            usecase
+                .handle(&kit.member(&["input_purchase:create"]), with_carrier())
+                .await,
+            Err(UseCaseError::Forbidden("freight:create"))
+        ));
+        let purchase = usecase
+            .handle(
+                &kit.member(&["input_purchase:create", "freight:create"]),
+                with_carrier(),
+            )
+            .await
+            .unwrap()
+            .data;
+
+        let stored = kit.store.state().freights[0].clone();
+        assert_eq!(purchase.freight_id(), Some(stored.id()));
+        let amount = |origin: TitleOrigin| {
+            kit.store
+                .titles()
+                .iter()
+                .find(|title| title.origin() == origin)
+                .map(|title| (title.partner_id(), title.amount()))
+        };
+        assert_eq!(
+            amount(TitleOrigin::InputPurchase(purchase.id())),
+            Some((Some(kit.supplier), 1_200_000))
+        );
+        assert_eq!(
+            amount(TitleOrigin::Freight(stored.id())),
+            Some((Some(kit.carrier), 100_000))
+        );
+        let event: InputPurchaseRegistered = decode(&kit.store.events()[0]);
+        assert_eq!(event.items[0].cost, 1_300_000);
+    }
+
+    #[tokio::test]
+    async fn the_due_date_goes_with_the_carrier() {
+        let kit = Kit::new();
+        for (carrier_id, due_on) in [(Some(kit.carrier), None), (None, Some(date("2026-04-20")))] {
+            assert!(matches!(
+                RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone())
+                    .handle(
+                        &kit.owner(),
+                        RegisterInputPurchaseRequest {
+                            freight: Some(PurchaseFreightInput {
+                                value: 100_000,
+                                carrier_id,
+                                due_on,
+                            }),
+                            ..request(&kit)
+                        }
+                    )
+                    .await,
+                Err(UseCaseError::Domain(DomainError::Invalid {
+                    field: "freight.due_on",
+                    ..
+                }))
+            ));
+        }
+    }
+
     #[tokio::test]
     async fn requires_input_purchase_create() {
         let kit = Kit::new();
@@ -544,5 +761,33 @@ mod tests {
             "4521"
         );
         assert_eq!(action.subject_ids, [kit.supplier]);
+    }
+
+    #[tokio::test]
+    async fn an_input_purchase_dated_in_a_closed_month_is_refused_and_writes_nothing() {
+        let kit = Kit::new();
+        kit.store.close_month(kit.company_id, date("2026-02-01"));
+        kit.store.close_month(Uuid::now_v7(), date("2026-03-01"));
+        let usecase =
+            RegisterInputPurchaseUseCase::new(kit.repositories.clone(), kit.ports.clone());
+        let on = |day: &str| {
+            let mut request = request(&kit);
+            request.purchased_on = date(day);
+            request
+        };
+
+        let refused = usecase.handle(&kit.owner(), on("2026-02-28")).await;
+
+        assert!(matches!(
+            refused,
+            Err(UseCaseError::PeriodClosed { month, .. }) if month == date("2026-02-01")
+        ));
+        assert_eq!(kit.store.commits(), 0);
+        assert!(kit.store.events().is_empty());
+        usecase
+            .handle(&kit.owner(), on("2026-03-01"))
+            .await
+            .unwrap();
+        assert_eq!(kit.store.commits(), 1);
     }
 }

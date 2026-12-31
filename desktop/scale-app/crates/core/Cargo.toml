@@ -30,7 +30,7 @@ uuid.workspace = true
 [dev-dependencies]
 jsonschema = { version = "0.60.0", default-features = false }
 tempfile = "3.27.0"
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 tracing-subscriber = { version = "0.3.20", features = ["fmt"] }
 uuid = { workspace = true, features = ["v4"] }
 wiremock = "0.6.5"

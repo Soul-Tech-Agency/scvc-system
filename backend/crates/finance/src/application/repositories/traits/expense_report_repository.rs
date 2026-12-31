@@ -15,6 +15,8 @@ pub struct ExpenseLine {
     pub payee_id: Option<Uuid>,
     pub paid: i64,
     pub offset_paid: i64,
+    /// The part of `paid` settled by an encontro de contas; never in `offset_paid`.
+    pub encontro_paid: i64,
     /// ADR 0053 D9: the part of `paid` that went on someone else's card and is not paid back;
     /// never in `offset_paid`.
     pub paid_by_other: i64,

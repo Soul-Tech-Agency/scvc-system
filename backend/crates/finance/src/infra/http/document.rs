@@ -106,6 +106,8 @@ pub struct DocumentLinkData {
     settlement_id: Option<Uuid>,
     /// "baixa estornada": the receipt stays, and no longer counts
     settlement_reversed: bool,
+    /// Of a proof of a refund: the money came back on it, so it is not unlinked, replaced nor edited
+    proves_refund: bool,
     /// The title's description, to name the target
     label: String,
     #[schema(example = "payable")]
@@ -166,6 +168,8 @@ pub struct DocumentData {
     #[serde(rename = "type")]
     #[schema(example = "comprovante")]
     doc_type: String,
+    /// It proves that the money of a payment came back, not the payment ("Comprovante da devolução")
+    refund: bool,
     /// The standardized name used for downloads: `<tipo>-<ref>-<n>.<ext>`
     #[schema(example = "comprovante-2026-11-01-1.pdf")]
     file_name: String,
@@ -307,6 +311,7 @@ impl DocumentData {
                     title_id: link.title_id?,
                     settlement_id: link.link.target.settlement_id(),
                     settlement_reversed: link.settlement_reversed,
+                    proves_refund: link.proves_refund,
                     label: link.title_description.clone(),
                     title_kind: link.title_kind.clone(),
                     linked_by: member(link.link.linked_by, answer),
@@ -330,6 +335,7 @@ impl DocumentData {
         Self {
             id: view.document.id(),
             doc_type: view.document.doc_type().as_str().to_string(),
+            refund: view.document.is_refund(),
             file_name: answer.file_name.clone(),
             original_name: current
                 .original_name
@@ -527,6 +533,8 @@ pub struct CreateDocumentForm {
     confirm_unverified_signature: Option<bool>,
     link_existing: Option<bool>,
     upgrade_existing: Option<bool>,
+    /// `true`: the money of the linked settlements came back; before their reversal. Needs `settlement:delete`
+    refund: Option<bool>,
     /// The typed fields go as parts named after them (`amount`, `paid_on`, `access_key`, ...)
     /// Required without `upload_id`; never both
     #[schema(value_type = Option<String>, format = Binary)]
@@ -759,6 +767,7 @@ fn create_form(head: &Head, key: Uuid) -> Result<CreateForm, Response> {
         "confirm_unverified_signature",
         "link_existing",
         "upgrade_existing",
+        "refund",
     ];
     let field_keys = all_field_keys();
     if head
@@ -773,12 +782,14 @@ fn create_form(head: &Head, key: Uuid) -> Result<CreateForm, Response> {
         flag(head, "confirm_unverified_signature"),
         flag(head, "link_existing"),
         flag(head, "upgrade_existing"),
+        flag(head, "refund"),
     );
     let (
         Ok(confirm_duplicate),
         Ok(confirm_unverified_signature),
         Ok(link_existing),
         Ok(upgrade_existing),
+        Ok(refund),
     ) = flags
     else {
         return Err(bad_request());
@@ -812,6 +823,7 @@ fn create_form(head: &Head, key: Uuid) -> Result<CreateForm, Response> {
         confirm_unverified_signature,
         link_existing,
         upgrade_existing,
+        refund,
     })
 }
 
@@ -964,7 +976,7 @@ async fn replace_staged(
         (status = 404, description = "A target doesn't exist in the company or was removed, or no such upload of the caller (`not_found`)", body = ErrorBody),
         (status = 409, description = "`possible_duplicate` (with `duplicates` and `restricted_count`; resend with `confirm_duplicate=true`), `conflicting_content` (with `existing_document` when the caller may link it: resend with `link_existing=true`; the message follows the caller's link right), `verified_xml_available` (with `existing_document`; resend with `upgrade_existing=true`), `note_already_attached` (the key is held, no proof of the same content and no link right; nothing kept), `restricted_note`, `conflict`, or, for `upload_id`, `upload_incomplete` or `upload_in_use`", body = PossibleDuplicateBody),
         (status = 410, description = "The upload named by `upload_id` ended (`upload_expired`)", body = ErrorBody),
-        (status = 422, description = "`invalid` (the file's type, size or content, both or neither of `file` and `upload_id`, a field, `links`), `upload_corrupt`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused`", body = ErrorBody),
+        (status = 422, description = "`invalid` (the file's type, size or content, both or neither of `file` and `upload_id`, a field, `links`), `upload_corrupt`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, `signature_not_verified` (resend with `confirm_unverified_signature=true`), or `idempotency_key_reused`; with `refund=true`: `refund_proof_not_asked` (not a payment of a purchase, sale, withdrawal or fixation), `refund_proof_is_payment_proof` or `period_closed`; without it: `payment_proof_is_refund_proof`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The file storage failed (`gateway`)", body = ErrorBody),
         (status = 503, description = "The body arrived too slowly (`timeout`)", body = ErrorBody),
@@ -1044,7 +1056,7 @@ pub async fn create(
         (status = 404, description = "No such document the caller may see, or no such upload of the caller (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`), or, for `upload_id`, `upload_incomplete` or `upload_in_use`", body = ErrorBody),
         (status = 410, description = "The upload named by `upload_id` ended (`upload_expired`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, or `idempotency_key_reused`", body = ErrorBody),
+        (status = 422, description = "`invalid` on `file` (both or neither of `file` and `upload_id` included), `upload_corrupt`, `signature_not_verified`, `idempotency_key_reused`, or `refund_proof_kept` (the proof a refund was made on)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
         (status = 502, description = "The file storage failed (`gateway`)", body = ErrorBody),
         (status = 503, description = "The body arrived too slowly (`timeout`)", body = ErrorBody),
@@ -1415,7 +1427,7 @@ fn patch_value(value: &Value) -> Result<Option<String>, ()> {
         (status = 403, description = "Missing `settlement:create`, or the Folha permission (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document the caller may see (`not_found`)", body = ErrorBody),
         (status = 409, description = "Changed at the same time (`conflict`), the key held by another note (`access_key_in_use`) or by a restricted one (`restricted_note`)", body = ErrorBody),
-        (status = 422, description = "`invalid` on a field, or `field_read_from_file`", body = ErrorBody),
+        (status = 422, description = "`invalid` on a field, `field_read_from_file`, or `refund_proof_kept` (the proof a refund was made on)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -1481,6 +1493,9 @@ pub struct LinkTargetBody {
 pub struct LinkDocumentBody {
     /// 1 to 50 targets
     links: Vec<LinkTargetBody>,
+    /// `true`: links in spite of `possible_duplicate`
+    #[serde(default)]
+    confirm_duplicate: bool,
 }
 
 #[utoipa::path(
@@ -1496,7 +1511,8 @@ pub struct LinkDocumentBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create`, or the Folha permission (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document or target (`not_found`), or the document was purged", body = ErrorBody),
-        (status = 422, description = "`invalid` on `links`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`", body = ErrorBody),
+        (status = 409, description = "The proof of a refund already on another payment, and `confirm_duplicate` was not sent (`possible_duplicate`, with `duplicates` and `restricted_count`), or a change at the same time (`conflict`)", body = PossibleDuplicateBody),
+        (status = 422, description = "`invalid` on `links`, `attachment_limit`, `settlement_reversed`, `offset_has_no_payment`, or `refund_proof_not_asked`", body = ErrorBody),
         (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
@@ -1506,19 +1522,16 @@ pub async fn link(
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<LinkDocumentBody>,
-) -> Result<Json<DocumentBody>, UseCaseError> {
+) -> Result<Response, UseCaseError> {
     let targets = body
         .links
         .into_iter()
         .map(|link| Ok(LinkTarget::new(link.target.parse::<TargetKind>()?, link.id)))
         .collect::<Result<Vec<_>, UseCaseError>>()?;
-    let answer = LinkDocumentUseCase::new(finance_documents(&state))
-        .handle(&actor, id, targets)
+    let outcome = LinkDocumentUseCase::new(finance_documents(&state))
+        .handle_unless_repeated(&actor, id, targets, body.confirm_duplicate)
         .await?;
-    Ok(Json(DocumentBody {
-        data: DocumentData::of(&answer),
-        linked_existing: false,
-    }))
+    Ok(outcome_response(outcome))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -1550,6 +1563,7 @@ pub struct UnlinkBody {
         (status = 401, description = "Not logged in (`unauthenticated`)", body = ErrorBody),
         (status = 403, description = "Missing `settlement:create`, or the Folha permission (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such document or visible link (`not_found`)", body = ErrorBody),
+        (status = 422, description = "The proof a refund was made on (`refund_proof_kept`)", body = ErrorBody),
         (status = 400, description = "Malformed id or parameter (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )

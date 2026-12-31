@@ -108,13 +108,13 @@ export const NEGATIVE_BALANCE_TEXTS = {
   hiddenQuantity: "negativo:",
   zeroDisabled: "Não vale com saldos negativos.",
   notice:
-    "Algum parceiro tirou mais do que tinha no estoque. Para cobrir, registre a entrada do produto para ele, a venda da empresa para ele ou uma transferência de outro parceiro.",
+    "Saiu mais do que havia no estoque. Para cobrir o saldo de um parceiro, registre a entrada, a venda da empresa para ele ou uma transferência de outro parceiro. Para cobrir o da companhia, registre a entrada que faltou ou uma transferência de outro saldo.",
   noticeAction: "Ver saldos negativos",
   emptyTitle: "Nenhum saldo negativo",
-  emptyText: "Nenhum parceiro está com saldo negativo agora.",
+  emptyText: "Nenhum saldo está negativo agora.",
   showClosed: "Mostrar safras fechadas",
   closedChip: "Safras fechadas",
-  closedHidden: "Saldos de safras fechadas não aparecem; ligue \"Mostrar safras fechadas\" para vê-los.",
+  closedHidden: "Saldos de parceiros em safras fechadas não aparecem; ligue \"Mostrar safras fechadas\" para vê-los.",
 } as const;
 
 export function negativeBalanceCountText(count: number): string {

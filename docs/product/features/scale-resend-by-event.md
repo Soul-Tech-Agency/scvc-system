@@ -13,7 +13,7 @@ Slice 2 of #45 tells a repeat from a change by the content: a resend equal to th
 | Idempotency | by the scale's `event_id`, not by the content | 2026-10-26 |
 | The event id | the automation sends a unique `event_id` on every send | 2026-10-27 |
 | A repeated event | never writes twice | 2026-10-27 |
-| A new event with changed data | updates the ticket as the resend does today: "Corrigido pela balança", `ticket_in_stock` for stock fields, neutral fields always, the scale wins over a hand correction, `third_party` alike | 2026-10-25, kept 2026-10-27 |
+| A new event with changed data | updates the ticket as the resend does today: "Corrigido pela balança", `ticket_in_stock` for stock fields, neutral fields always, `third_party` alike; on a ticket corrected by hand, a change that moves the stock waits for a person | 2026-10-25, kept 2026-10-27; hand correction 2026-12-29 (BAL-33) |
 | A send without `event_id` (Q1 a) | optional: without it, slice 2's content rule holds | 2026-10-27 |
 | The same id with other data (Q2 a) | 409 `event_id_reused`, nothing changes | 2026-10-27 |
 | A new event compared with (Q3 a) | the scale's last sent version (and the ticket now): repeating it changes nothing | 2026-10-27 |
@@ -36,7 +36,7 @@ Rules: [Import](../../backend/crates/weighing/docs/scales-and-import.md#import).
 - **AC-5** Given `"e-2"` answered 422 `invalid` (a discount above the net weight), then nothing changes and `"e-2"` isn't kept as received; a corrected send with `"e-2"` or a new id is applied.
 - **AC-6** Given two requests with `"e-3"` arrive at the same time, then only one is applied; the other answers 200 as a repeat (AC-1).
 - **AC-7** Given `"e-1"` was received for ticket 250, when a request with `"e-1"` carries other data (another weight or another `external_id`), then 409 `event_id_reused` ("Este evento da balança já foi recebido com outros dados.") and nothing changes.
-- **AC-8** Given a user corrected ticket 250 by hand after the scale's last send `"e-2"`, when the scale sends `"e-4"` with exactly the data of `"e-2"`, then it answers 200 with the corrected ticket, unchanged (the scale only repeated its last version); when `"e-4"` differs from `"e-2"`, the scale's data wins and the hand correction stays in the history (slice 2's AC-22). A send equal to the scale's first version but not its last one is applied (the operator went back at the scale).
+- **AC-8** Given a user corrected ticket 250 by hand after the scale's last send `"e-2"`, when the scale sends `"e-4"` with exactly the data of `"e-2"`, then it answers 200 with the corrected ticket, unchanged (the scale only repeated its last version); when `"e-4"` differs from `"e-2"`, only what differs enters or waits for a person, and the hand correction stays (BAL-33, 2026-12-29; before, the scale's data won, slice 2's AC-22). A send equal to the scale's first version but not its last one is applied (the operator went back at the scale).
 - **AC-9** Given a request without `event_id`, then the import works as slice 2 does today (the content rule); the same `event_id` is unique per scale, and the same id on two scales are two events.
 - **AC-10** Given `event_id` blank, with a control character, or above 200 characters, then 422 `invalid` on `event_id`.
 - **AC-11** Given a removed ticket, then any send, repeated or new, answers 409 `ticket_conflict` as today; purging the ticket frees its `external_id` and its event ids.

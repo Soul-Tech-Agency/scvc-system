@@ -24,7 +24,7 @@ import {
   sacks,
 } from "../test/factories";
 import { STEP_NAMES, continueTo, fillAbout, fillFixedPrice, reachExtras, setupContractForm } from "../test/contract-form";
-import { renderPage, serveContract, serveInputPurchases, serveTitle } from "../test/helpers";
+import { giveReason, renderPage, serveContract, serveInputPurchases, serveTitle } from "../test/helpers";
 import { ContractCreatePage, ContractEditPage } from "./contract-form";
 import { TitlePage } from "./title-page";
 
@@ -101,7 +101,6 @@ describe("QA: troca no contrato de compra", () => {
     await reachExtras("Compra");
     await userEvent.click(screen.getByRole("button", { name: "Cadastrar contrato" }));
     expect(await screen.findByText("A troca só vale para contrato de venda.")).toBeVisible();
-    // The purchase contract never draws the section nor sends a barter.
     expect(screen.queryByRole("heading", { level: 2, name: STEP_NAMES.barter })).not.toBeInTheDocument();
   });
 });
@@ -117,7 +116,6 @@ describe("QA: contrato com entregas, troca travada", () => {
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     expect(list).toHaveTextContent("10/09/2025");
     expect(list).toHaveTextContent("NF 1234");
-    // the floor is the largest of delivered (600) and the troca (1.000)
     expect((screen.getByText(/^Pelo menos/).textContent ?? "").replace(/\u00a0/g, " ")).toBe("Pelo menos 1.000,00 sc.");
 
     await userEvent.type(screen.getByRole("textbox", { name: /Observações/ }), "x");
@@ -198,6 +196,7 @@ describe("QA: estorno da compensação, conflito", () => {
       (await screen.findAllByRole("button", { name: "Estornar a compensação de 12/03/2026" }))[0] as HTMLElement,
     );
     const dialog = await screen.findByRole("alertdialog", { name: "Estornar a compensação de 12/03/2026?" });
+    await giveReason();
     await userEvent.click(within(dialog).getByRole("button", { name: "Estornar compensação" }));
     expect(await within(dialog).findByText("A venda foi alterada. Atualize a página.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Atualizar" })).toBeInTheDocument();

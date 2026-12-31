@@ -1,25 +1,21 @@
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use shared_kernel::events::ActionPerformed;
-use shared_kernel::{Actor, Caller, DomainError, RepositoryError, UseCaseError};
+use shared_kernel::{Actor, DomainError, RepositoryError, UseCaseError};
 use uuid::Uuid;
 
-use super::{AliasReaders, TicketAliasMap, TicketLabels, TicketSources, scale_removal_action};
+use super::{TicketLabels, TicketSources};
 use crate::application::repositories::traits::ticket_repository::{
     Recorded, RedoWrite, TicketRepository,
 };
-use crate::application::usecases::{conflict, require_system_caller};
-use crate::enterprise::entities::scale_redo::{Pairing, ScaleRedo, pair_automatically};
+use crate::application::usecases::conflict;
+use crate::enterprise::entities::scale_redo::ScaleRedo;
 use crate::enterprise::entities::ticket::Ticket;
-use crate::enterprise::value_objects::deletion_reason::{DeletionReason, DeletionReasonCode};
-use crate::enterprise::value_objects::scale_review::EventActor;
+use crate::enterprise::value_objects::deletion_reason::DeletionReasonCode;
 use crate::enterprise::value_objects::weights::moment;
 
-const PAIRING_WINDOW: Duration = Duration::hours(48);
-const BATCH: i64 = 100;
-const PAGES_PER_RUN: usize = 10;
 const IN_USE: &str = "Este ticket já está ligado a outro ticket excluído na balança.";
 const TARGET_EXCLUDED: &str =
     "Este ticket também foi excluído na balança e não pode ser o novo ticket.";
@@ -182,132 +178,6 @@ pub async fn save_removal_with_redos(
         )
         .await
         .map_err(in_use)
-}
-
-pub struct PairScaleRedosRequest;
-
-pub struct PairScaleRedosResponse {
-    pub data: Vec<ScaleRedo>,
-}
-
-/// The automatic pairing of a ticket deleted at the scale with its redo
-/// (ADR 0008 §R4, §R10): for 48 hours after the deletion was detected, one
-/// candidate with the same code or plate is linked by the system (and the
-/// deletion reason, when empty, becomes `redone`); one other candidate is
-/// suggested; several or none link nothing.
-pub struct PairScaleRedosUseCase {
-    ticket_repository: Arc<dyn TicketRepository>,
-    aliases: AliasReaders,
-}
-
-impl PairScaleRedosUseCase {
-    pub fn new(ticket_repository: Arc<dyn TicketRepository>, aliases: AliasReaders) -> Self {
-        Self {
-            ticket_repository,
-            aliases,
-        }
-    }
-
-    pub async fn handle(
-        &self,
-        caller: &Caller,
-        _request: PairScaleRedosRequest,
-    ) -> Result<PairScaleRedosResponse, UseCaseError> {
-        require_system_caller(caller)?;
-        let now = moment(Utc::now());
-        let mut paired = Vec::new();
-        let mut after = None;
-        for _ in 0..PAGES_PER_RUN {
-            let due = self
-                .ticket_repository
-                .redos_due(now - PAIRING_WINDOW, after, BATCH)
-                .await?;
-            let Some(last) = due.last().copied() else {
-                break;
-            };
-            for removal in due {
-                let key = removal.key;
-                let actor = Actor::system(caller.request_id(), key.company_id);
-                match self.pair(&actor, key.id, now).await {
-                    Ok(Some(redo)) => paired.push(redo),
-                    Ok(None) => {}
-                    Err(error) => tracing::warn!(
-                        ticket_id = %key.id,
-                        company_id = %key.company_id,
-                        %error,
-                        "the deleted ticket could not be paired; it is tried again next run"
-                    ),
-                }
-            }
-            after = Some(last);
-        }
-        Ok(PairScaleRedosResponse { data: paired })
-    }
-
-    async fn pair(
-        &self,
-        actor: &Actor,
-        id: Uuid,
-        now: DateTime<Utc>,
-    ) -> Result<Option<ScaleRedo>, UseCaseError> {
-        let Some(mut ticket) = self
-            .ticket_repository
-            .find_by_id(actor.company_id(), id)
-            .await?
-        else {
-            return Ok(None);
-        };
-        let Some(removal) = ticket.pending_scale_removal() else {
-            return Ok(None);
-        };
-        let around = removal
-            .removed_at_scale_at()
-            .unwrap_or(removal.detected_at());
-        let candidates = self
-            .ticket_repository
-            .redo_candidates(&ticket, around)
-            .await?;
-        let Some(pairing) = pair_automatically(ticket.id(), &candidates, now) else {
-            return Ok(None);
-        };
-        let (redo, name) = match pairing {
-            Pairing::Linked(redo) => (redo, "weighing.ticket.scale_redo_linked"),
-            Pairing::Suggested(redo) => (redo, "weighing.ticket.scale_redo_suggested"),
-        };
-        let mut records = vec![Recorded::action(redo_action(actor, name, None, &redo))];
-        let linked = name == "weighing.ticket.scale_redo_linked";
-        let reason_set = if linked {
-            let reason = DeletionReason::restore(DeletionReasonCode::Redone.as_str(), None)?;
-            ticket.fill_scale_removal_reason(reason, EventActor::system(), now)?
-        } else {
-            None
-        };
-        if let Some(change) = &reason_set {
-            let aliases =
-                TicketAliasMap::load(&self.aliases, actor.company_id(), &[&ticket]).await?;
-            records.push(Recorded::action(scale_removal_action(
-                actor,
-                "weighing.ticket.scale_removal_reason_set",
-                &ticket,
-                change,
-                &aliases,
-            )));
-        }
-        let writes = [RedoWrite {
-            redo: redo.clone(),
-            read_as: None,
-        }];
-        let with_ticket = reason_set.as_ref().map(|change| (&ticket, &change.after));
-        match self
-            .ticket_repository
-            .save_redos(actor.company_id(), with_ticket, &writes, &records)
-            .await
-        {
-            Ok(_) => Ok(Some(redo)),
-            Err(RepositoryError::Conflict(_)) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
-    }
 }
 
 pub struct RejectScaleRedoRequest {

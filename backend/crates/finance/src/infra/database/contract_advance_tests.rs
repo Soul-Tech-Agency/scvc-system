@@ -1,0 +1,479 @@
+//! Advances on a contract, against Postgres. The deductions are written here by hand: the release
+//! that writes them comes after the one that reads them.
+use shared_kernel::events::ActionPerformed;
+use shared_kernel::{DomainError, RepositoryError, UseCaseError};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::company_data_repository::PgCompanyDataRepository;
+use super::document_tests::Docs;
+use super::export::export_company;
+use crate::application::repositories::traits::contract_repository::ContractAdvanceLine;
+use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
+use crate::application::usecases::company::purge::{
+    PurgeCompanyFinanceRequest, PurgeCompanyFinanceUseCase,
+};
+use crate::application::usecases::contract::remove::{
+    RemoveContractRequest, RemoveContractUseCase,
+};
+use crate::application::usecases::contract_advance::register::{
+    RegisterAdvanceRequest, RegisterAdvanceUseCase,
+};
+use crate::application::usecases::contract_advance::reverse::{
+    ReverseAdvanceRequest, ReverseAdvanceUseCase,
+};
+use crate::application::usecases::fixtures::{date, inbox};
+use crate::application::usecases::forget_encontro_reasons::ForgetEncontroReasonsUseCase;
+use crate::application::usecases::settlement::remove::{
+    RemoveSettlementRequest, RemoveSettlementUseCase,
+};
+use crate::enterprise::entities::contract::Contract;
+use crate::enterprise::entities::offset::{Offset, OffsetRecord};
+use crate::enterprise::entities::settlement::Settlement;
+use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::calendar::today;
+use crate::enterprise::value_objects::contract_kind::ContractKind;
+use crate::enterprise::value_objects::offset_purpose::OffsetPurpose;
+use crate::enterprise::value_objects::payment_modality::PaymentModality;
+use crate::enterprise::value_objects::pricing::Pricing;
+use crate::enterprise::value_objects::title_kind::TitleKind;
+use crate::enterprise::value_objects::title_origin::TitleOrigin;
+
+const REASON: &str = "Lançado no contrato errado.";
+const NOTES: &str = "Sinal da safra";
+const DOWN: &str =
+    include_str!("../../../migrations/20270225100000_create_contract_advances.down.sql");
+const LIVE_ENTRIES: &str = "SELECT count(*) FROM finance.transactions WHERE deleted_at IS NULL";
+const LIVE_ADVANCES: &str =
+    "SELECT count(*) FROM finance.contract_advances WHERE reversed_at IS NULL";
+
+async fn count(pool: &PgPool, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+}
+
+fn test_changes(docs: &Docs) -> Changes {
+    Changes::audited(ActionPerformed::new(
+        &docs.system(),
+        "finance.test",
+        "test",
+        docs.company_id(),
+    ))
+}
+
+async fn purchase(docs: &Docs) -> Contract {
+    let contract = docs.kit.contract(
+        ContractKind::Purchase,
+        1_000,
+        Pricing::Fixed(12_000),
+        PaymentModality::OnDelivery,
+        None,
+        None,
+    );
+    let mut changes = test_changes(docs);
+    changes.contracts.push(Stored::New(contract.clone()));
+    docs.repositories
+        .unit_of_work
+        .commit(changes)
+        .await
+        .unwrap();
+    contract
+}
+
+async fn advance(
+    docs: &Docs,
+    contract: &Contract,
+    amount: i64,
+) -> Result<ContractAdvanceLine, UseCaseError> {
+    RegisterAdvanceUseCase::new(docs.repositories.clone())
+        .allowing_advances()
+        .handle(
+            &docs.owner(),
+            RegisterAdvanceRequest {
+                contract_id: contract.id(),
+                account_id: docs.account.id(),
+                amount,
+                paid_on: date("2026-02-05"),
+                notes: Some(NOTES.to_string()),
+                above_contract_confirmed: false,
+                retry: None,
+            },
+        )
+        .await
+        .map(|response| response.data)
+}
+
+async fn undo(docs: &Docs, line: &ContractAdvanceLine) -> Result<(), UseCaseError> {
+    ReverseAdvanceUseCase::new(docs.repositories.clone())
+        .handle(
+            &docs.owner(),
+            ReverseAdvanceRequest {
+                id: line.advance.id,
+                reason: REASON.to_string(),
+            },
+        )
+        .await
+        .map(|_| ())
+}
+
+async fn read(docs: &Docs, contract: &Contract) -> Vec<ContractAdvanceLine> {
+    docs.repositories
+        .contracts
+        .advances(docs.company_id(), &[contract.id()])
+        .await
+        .unwrap()
+}
+
+async fn cash(docs: &Docs) -> i64 {
+    docs.repositories
+        .accounts
+        .view(docs.company_id(), docs.account.id())
+        .await
+        .unwrap()
+        .unwrap()
+        .balance
+}
+
+/// Takes `amount` of the advance off a bill of 1.000,00.
+async fn deduct(docs: &Docs, line: &ContractAdvanceLine, amount: i64) -> (Title, Settlement, Uuid) {
+    let mut title = docs
+        .title_with(
+            TitleKind::Payable,
+            &docs.expense,
+            TitleOrigin::Purchase(Uuid::now_v7()),
+        )
+        .await;
+    let offset = Offset::restore(OffsetRecord {
+        id: Uuid::now_v7(),
+        company_id: docs.company_id(),
+        purpose: OffsetPurpose::ContractAdvance,
+        contract_id: None,
+        sale_id: None,
+        amount,
+        settled_on: today(),
+        created_at: shared_kernel::now(),
+        deleted_at: None,
+        reason: Some("Abatido do adiantamento".to_string()),
+        created_by: Some(Uuid::now_v7()),
+        reversed_by: None,
+        reversal_reason: None,
+        intercompany_settlement_id: None,
+        reason_code: None,
+        purchase_id: None,
+    })
+    .unwrap();
+    title.settle(1, amount).unwrap();
+    let settlement = Settlement::offset(
+        docs.company_id(),
+        offset.id(),
+        title.id(),
+        1,
+        amount,
+        today(),
+    )
+    .unwrap();
+    let mut changes = test_changes(docs);
+    changes.titles.push(Stored::Changed(title.clone()));
+    changes.offsets.push(Stored::New(offset.clone()));
+    changes.settlements.push(Stored::New(settlement.clone()));
+    docs.repositories
+        .unit_of_work
+        .commit(changes)
+        .await
+        .unwrap();
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO finance.contract_advance_moves
+           (id, company_id, contract_advance_id, offset_id, amount, moved_on, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now())",
+    )
+    .bind(id)
+    .bind(docs.company_id())
+    .bind(line.advance.id)
+    .bind(offset.id())
+    .bind(amount)
+    .bind(today())
+    .bind(Uuid::now_v7())
+    .execute(&docs.pool)
+    .await
+    .unwrap();
+    (title, settlement, id)
+}
+
+fn is_conflict<T: std::fmt::Debug>(result: Result<T, UseCaseError>) -> bool {
+    matches!(
+        result,
+        Err(UseCaseError::Repository(RepositoryError::Conflict(_)))
+    )
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_advance_is_stored_read_and_reversed_with_its_entry(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let before = cash(&docs).await;
+
+    let saved = advance(&docs, &contract, 2_000_000).await.unwrap();
+
+    assert_eq!(cash(&docs).await, before - 2_000_000);
+    let lines = read(&docs, &contract).await;
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].balance(), 2_000_000);
+    assert_eq!(lines[0].paid_on, date("2026-02-05"));
+    assert_eq!(lines[0].account_id, docs.account.id());
+    assert_eq!(lines[0].advance.notes.as_deref(), Some(NOTES));
+    let entry_of = async |company_id| {
+        docs.repositories
+            .contracts
+            .advance_of_transaction(company_id, saved.advance.transaction_id)
+            .await
+            .unwrap()
+    };
+    assert_eq!(entry_of(docs.company_id()).await, Some(false));
+
+    let other = Uuid::now_v7();
+    assert_eq!(entry_of(other).await, None);
+    let contracts = &docs.repositories.contracts;
+    assert!(
+        contracts
+            .advances(other, &[contract.id()])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        contracts.advance(other, saved.advance.id).await.unwrap(),
+        None
+    );
+
+    undo(&docs, &saved).await.unwrap();
+
+    assert_eq!(cash(&docs).await, before);
+    let lines = read(&docs, &contract).await;
+    assert_eq!(lines[0].balance(), 0);
+    assert_eq!(lines[0].advance.reversed.as_ref().unwrap().reason, REASON);
+    assert_eq!(entry_of(docs.company_id()).await, None);
+}
+
+#[sqlx::test(migrations = false)]
+async fn of_two_people_at_once_one_reverses(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 2_000_000).await.unwrap();
+
+    let (one, other) = tokio::join!(undo(&docs, &saved), undo(&docs, &saved));
+
+    assert_ne!(one.is_ok(), other.is_ok(), "{one:?} {other:?}");
+    let refused = one.and(other);
+    assert!(
+        matches!(
+            refused,
+            Err(UseCaseError::Repository(RepositoryError::Conflict(_))
+                | UseCaseError::Domain(DomainError::Rule {
+                    code: "contract_advance_reversed",
+                    ..
+                }))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(count(&pool, LIVE_ENTRIES).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_contract_is_never_removed_with_an_advance_that_came_at_the_same_time(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let remove = async || {
+        RemoveContractUseCase::new(
+            docs.repositories.clone(),
+            docs.kit.ports.clone(),
+            docs.kit.storage.clone(),
+        )
+        .handle(&docs.owner(), RemoveContractRequest { id: contract.id() })
+        .await
+        .map(|_| ())
+    };
+
+    let (saved, removed) = tokio::join!(advance(&docs, &contract, 1_000), remove());
+
+    assert_ne!(saved.is_ok(), removed.is_ok(), "{saved:?} {removed:?}");
+    assert_eq!(count(&pool, LIVE_ADVANCES).await, i64::from(saved.is_ok()));
+    assert_eq!(count(&pool, LIVE_ENTRIES).await, i64::from(saved.is_ok()));
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_advance_used_meanwhile_is_not_reversed(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 2_000_000).await.unwrap();
+    deduct(&docs, &saved, 40_000).await;
+
+    let mut stale = saved.advance.clone();
+    stale.reverse(Uuid::now_v7(), REASON);
+    let mut changes = test_changes(&docs);
+    changes.contract_advances.push(Stored::Changed(stale));
+    let result = docs.repositories.unit_of_work.commit(changes).await;
+
+    assert!(is_conflict(result.map_err(UseCaseError::from)));
+    assert_eq!(read(&docs, &contract).await[0].balance(), 1_960_000);
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_money_counts_on_its_day_and_never_again_when_deducted(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 2_000_000).await.unwrap();
+    let kept = cash(&docs).await;
+
+    let (title, settlement, _) = deduct(&docs, &saved, 40_000).await;
+
+    assert_eq!(cash(&docs).await, kept);
+    let report = docs
+        .repositories
+        .categories
+        .report(docs.company_id(), date("2026-01-01"), today())
+        .await
+        .unwrap();
+    let done: i64 = report.iter().map(|totals| totals.done).sum();
+    assert_eq!(done, 2_000_000);
+    let stored = docs
+        .repositories
+        .titles
+        .find(docs.company_id(), title.id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.open_amount(), 60_000);
+    let line = read(&docs, &contract).await.remove(0);
+    assert_eq!(line.moved(), (40_000, 0));
+    assert_eq!(line.moves[0].title_id, Some(title.id()));
+
+    let refused = RemoveSettlementUseCase::new(docs.repositories.clone(), docs.kit.ports.clone())
+        .handle(
+            &docs.owner(),
+            RemoveSettlementRequest {
+                id: settlement.id(),
+                reason: REASON.to_string(),
+            },
+        )
+        .await
+        .map(|_| ());
+    assert!(
+        matches!(
+            refused,
+            Err(UseCaseError::Domain(DomainError::Rule {
+                code: "settlement_of_contract_advance",
+                ..
+            }))
+        ),
+        "{refused:?}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_export_has_the_advances_and_their_moves_reversed_ones_too(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let gone = advance(&docs, &contract, 5_000).await.unwrap();
+    undo(&docs, &gone).await.unwrap();
+    let saved = advance(&docs, &contract, 2_000_000).await.unwrap();
+    let (_, _, move_id) = deduct(&docs, &saved, 40_000).await;
+
+    let files = export_company(&pool, docs.company_id()).await.unwrap();
+    let row = |path: &str, id: Uuid| {
+        let file = files.iter().find(|entry| entry.path() == path).unwrap();
+        let text = String::from_utf8(file.bytes().to_vec()).unwrap();
+        text.lines()
+            .find(|line| line.starts_with(&id.to_string()))
+            .unwrap()
+            .to_string()
+    };
+
+    let sheet = "financeiro/adiantamentos_dos_contratos.csv";
+    let live = row(sheet, saved.advance.id);
+    assert!(
+        live.contains(&format!(";Não;20000,00;05/02/2026;{NOTES};")),
+        "{live}"
+    );
+    let reversed = row(sheet, gone.advance.id);
+    assert!(reversed.ends_with(&format!(";{REASON}")), "{reversed}");
+    let used = row("financeiro/movimentos_dos_adiantamentos.csv", move_id);
+    assert!(
+        used.starts_with(&format!(
+            "{move_id};{};Abatimento em uma conta;",
+            saved.advance.id
+        )),
+        "{used}"
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_companys_purge_takes_its_advances_and_what_was_done_with_them(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 2_000_000).await.unwrap();
+    deduct(&docs, &saved, 40_000).await;
+
+    PurgeCompanyFinanceUseCase::new(
+        std::sync::Arc::new(PgCompanyDataRepository::new(pool.clone())),
+        docs.repositories.unit_of_work.clone(),
+        docs.kit.storage.clone(),
+    )
+    .handle(
+        &docs.system(),
+        PurgeCompanyFinanceRequest {
+            inbox: inbox("finance.CompanyPurged"),
+        },
+    )
+    .await
+    .unwrap();
+
+    for table in [
+        "SELECT count(*) FROM finance.contract_advances",
+        "SELECT count(*) FROM finance.contract_advance_moves",
+        "SELECT count(*) FROM finance.contracts",
+    ] {
+        assert_eq!(count(&pool, table).await, 0, "{table}");
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_forgotten_partner_loses_the_texts_of_his_own_advances_only(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    let contract = purchase(&docs).await;
+    let saved = advance(&docs, &contract, 5_000).await.unwrap();
+    undo(&docs, &saved).await.unwrap();
+    let texts_after = async |partner_id| {
+        ForgetEncontroReasonsUseCase::new(docs.repositories.clone())
+            .handle(&docs.system(), partner_id, inbox("finance.PartnerPurged"))
+            .await
+            .unwrap();
+        let line = read(&docs, &contract).await.remove(0);
+        (line.advance.notes, line.advance.reversed.unwrap().reason)
+    };
+
+    assert_eq!(
+        texts_after(Uuid::now_v7()).await,
+        (Some(NOTES.to_string()), REASON.to_string())
+    );
+    assert_eq!(
+        texts_after(contract.partner_id()).await,
+        (None, "Removido a pedido do titular".to_string())
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_migration_is_taken_back_only_while_no_advance_exists(pool: PgPool) {
+    let docs = Docs::new(&pool).await;
+    super::testing::revert_after(&pool, "20270219110000").await;
+    super::testing::reapply_after(&pool, "20270219110000").await;
+    let contract = purchase(&docs).await;
+    advance(&docs, &contract, 5_000).await.unwrap();
+
+    let refused = sqlx::raw_sql(DOWN).execute(&pool).await.unwrap_err();
+
+    assert!(
+        refused.to_string().contains("undoing would lose it"),
+        "{refused}"
+    );
+    assert_eq!(count(&pool, LIVE_ADVANCES).await, 1);
+}

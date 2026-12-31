@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use shared_kernel::RepositoryError;
@@ -7,16 +7,28 @@ use shared_kernel::events::ActionPerformed;
 use uuid::Uuid;
 
 use super::FakeFinance;
+use crate::application::queries::fiscal_note::{MatchQuery, MatchVisibility, OperationMatch};
 use crate::application::repositories::traits::fiscal_note_title_repository::{
     FiscalNoteTitleLock, FiscalNoteTitleRepository, TitleFromNote,
 };
+use crate::application::usecases::period_lock::refusal_of;
 use crate::enterprise::entities::title::Title;
+use crate::enterprise::value_objects::period_touch::{ClosedPeriod, PeriodTouch};
 
 /// Titles made from notes over the fake store; `create` answers `Existing` as the unique index
-/// would. `held` is true while a lock is taken and not yet created or dropped.
+/// would. `held` is true while a lock is taken and not yet created or dropped. `registered` is
+/// what `matching` looks into.
 pub struct FakeFiscalNoteTitles {
     pub store: Arc<FakeFinance>,
     pub held: Arc<AtomicBool>,
+    pub registered: Arc<Mutex<Vec<FakeRegistered>>>,
+}
+
+pub struct FakeRegistered {
+    pub partner_id: Uuid,
+    pub total: i64,
+    pub payroll: bool,
+    pub found: OperationMatch,
 }
 
 impl FakeFiscalNoteTitles {
@@ -24,6 +36,7 @@ impl FakeFiscalNoteTitles {
         Self {
             store,
             held: Arc::new(AtomicBool::new(false)),
+            registered: Arc::default(),
         }
     }
 }
@@ -42,6 +55,31 @@ impl FiscalNoteTitleRepository for FakeFiscalNoteTitles {
         invoice_id: Uuid,
     ) -> Result<Option<Title>, RepositoryError> {
         Ok(live(&self.store, company_id, invoice_id))
+    }
+
+    async fn matching(
+        &self,
+        _company_id: Uuid,
+        queries: &[MatchQuery],
+        visibility: MatchVisibility,
+    ) -> Result<Vec<OperationMatch>, RepositoryError> {
+        let registered = self.registered.lock().unwrap();
+        Ok(queries
+            .iter()
+            .enumerate()
+            .flat_map(|(query, asked)| {
+                registered
+                    .iter()
+                    .filter(move |known| {
+                        (known.partner_id, known.total) == (asked.partner_id, asked.total)
+                            && (visibility.payroll || !known.payroll)
+                    })
+                    .map(move |known| OperationMatch {
+                        query,
+                        ..known.found.clone()
+                    })
+            })
+            .collect())
     }
 
     async fn lock(
@@ -81,12 +119,24 @@ impl FiscalNoteTitleLock for FakeLock {
     async fn create(
         self: Box<Self>,
         title: &Title,
+        periods: &[PeriodTouch],
         action: &ActionPerformed,
     ) -> Result<TitleFromNote, RepositoryError> {
         if let Some(existing) = live(&self.store, self.company_id, self.invoice_id) {
             return Ok(TitleFromNote::Existing(existing.id()));
         }
         let mut state = self.store.state();
+        if let Some(touch) = periods.iter().find(|touch| {
+            state
+                .month_closes
+                .contains(&(touch.company_id, touch.month))
+        }) {
+            return Err(refusal_of(
+                ClosedPeriod::Month { month: touch.month },
+                None,
+                false,
+            ));
+        }
         state.titles.push(title.clone());
         state.actions.push(action.clone());
         state.commits += 1;

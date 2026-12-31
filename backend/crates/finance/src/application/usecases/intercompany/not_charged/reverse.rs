@@ -13,7 +13,9 @@ use crate::application::usecases::not_charged::require_owner_on_screen;
 use crate::application::usecases::sharing::both_companies;
 use crate::application::usecases::title::check_version;
 use crate::application::usecases::{Repositories, rule};
-use crate::enterprise::entities::intercompany_settlement::{IntercompanySettlement, PairReversal};
+use crate::enterprise::entities::intercompany_settlement::{
+    IntercompanySettlement, PairKind, PairReversal,
+};
 use crate::enterprise::entities::offset::Offset;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::Title;
@@ -63,7 +65,7 @@ impl Half {
         let (mut title, mut offset, mut settlements) = (self.title, self.offset, self.settlements);
         for settlement in &mut settlements {
             title.unsettle(settlement.installment_number(), settlement.amount())?;
-            settlement.remove();
+            settlement.remove(reason.as_str());
         }
         offset.reverse(by, reason, at);
         Ok(ReversedHalf {
@@ -98,11 +100,11 @@ impl ReverseIntercompanyNotChargedUseCase {
         let mut pair = self
             .repositories
             .sharing
-            .intercompany_settlement(company_id, request.id)
+            .intercompany_settlement(company_id, request.id, PairKind::NotCharged)
             .await?
             .filter(|pair| !pair.is_reversed())
             .ok_or_else(not_found)?;
-        let own_offset = pair.offset_of(company_id).ok_or_else(not_found)?;
+        let own_offset = pair.record_of(company_id).ok_or_else(not_found)?;
         let there = pair
             .other_side(company_id)
             .cloned()
@@ -111,7 +113,7 @@ impl ReverseIntercompanyNotChargedUseCase {
 
         let own = self.half(company_id, own_offset).await?;
         check_version(&own.title, Some(request.version))?;
-        let other = self.half(there.company_id, there.offset_id).await?;
+        let other = self.half(there.company_id, there.record_id).await?;
 
         let at = Utc::now();
         let own = own.reversed(user_id, reason.clone(), at)?;

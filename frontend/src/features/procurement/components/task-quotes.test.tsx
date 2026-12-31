@@ -156,6 +156,19 @@ describe("TaskQuotes", () => {
     expect(screen.queryByRole("button", { name: "Adicionar cotação" })).not.toBeInTheDocument();
   });
 
+  it("turns a quote below the amount into a purchase, and sends one from it on to approval", async () => {
+    serveSettings(true, 208000);
+    let request = cameras({ mark: aMark({ quote_id: "cam-b" }) });
+    serveTaskRequests(() => [request]);
+    const { unmount } = renderQuotes();
+    expect(await screen.findByRole("button", { name: "Transformar em compra" })).toBeInTheDocument();
+    unmount();
+
+    request = cameras({ mark: aMark({ quote_id: "cam-a" }) });
+    renderQuotes();
+    expect(await screen.findByRole("button", { name: "Enviar para aprovação" })).toBeInTheDocument();
+  });
+
   it("invites to the first quote only while the task is open", async () => {
     serveTaskRequests(() => []);
     const { unmount } = renderQuotes({ responsible: true });

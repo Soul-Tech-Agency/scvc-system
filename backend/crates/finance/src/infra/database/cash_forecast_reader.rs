@@ -1,0 +1,172 @@
+use async_trait::async_trait;
+use chrono::NaiveDate;
+use shared_kernel::RepositoryError;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::corrupt;
+use super::credit_card_repository::company_bills;
+use super::dashboard_queries::find_account_balance_total;
+use super::figure_rules::{
+    is_open, is_payroll_title, left_value, open_amount, open_titles_by_category,
+};
+use crate::application::repositories::traits::cash_forecast_reader::{
+    CashForecastReader, ForecastFigures, ForecastPending,
+};
+use crate::enterprise::value_objects::title_kind::TitleKind;
+
+/// The payable side has the credit cards' bills too, as `find_title_totals` (ADR 0053 D6).
+const OPEN_AMOUNTS: &str = concat!(
+    "WITH undone AS (
+       SELECT p.id FROM finance.purchases p
+       WHERE p.company_id = $1 AND p.status IN ('canceled', 'reverted')
+       UNION ALL
+       SELECT s.id FROM finance.sales s
+       WHERE s.company_id = $1 AND s.status IN ('canceled', 'reverted')
+       UNION ALL
+       SELECT a.id FROM finance.sale_allocations a
+       JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+       WHERE a.company_id = $1 AND s.status IN ('canceled', 'reverted')
+       UNION ALL
+       SELECT w.id FROM finance.withdrawals w
+       WHERE w.company_id = $1 AND w.status IN ('canceled', 'reverted')
+       UNION ALL
+       SELECT n.id FROM finance.input_purchases n
+       WHERE n.company_id = $1 AND n.status IN ('canceled', 'reverted')
+       UNION ALL
+       SELECT n.freight_id FROM finance.input_purchases n
+       WHERE n.company_id = $1 AND n.status IN ('canceled', 'reverted')
+         AND n.freight_id IS NOT NULL
+       UNION ALL
+       SELECT m.id FROM finance.service_statements m
+       WHERE m.company_id = $1 AND m.status = 'reversed'
+       UNION ALL
+       SELECT g.id FROM finance.waiver_shortfall_charges g
+       WHERE g.company_id = $1 AND g.status = 'canceled'
+     ), owed AS (
+       SELECT t.kind, i.due_on, ",
+    open_amount!(),
+    " AS amount, ",
+    is_payroll_title!(),
+    " AS payroll, EXISTS (SELECT 1 FROM undone u WHERE u.id = t.origin_id) AS undone
+       ",
+    open_titles_by_category!(),
+    " AND ",
+    is_open!(),
+    ")",
+    company_bills!(),
+    ", parts AS (
+       SELECT i.kind, i.due_on, i.amount,
+              CASE WHEN i.payroll AND NOT $4 THEN 'hidden' WHEN i.undone THEN 'undone'
+                   WHEN i.due_on < $2 THEN 'overdue' ELSE 'due' END AS part
+       FROM (SELECT kind, due_on, amount, payroll, undone FROM owed
+             UNION ALL
+             SELECT 'payable', due_on, open_amount, false, false FROM bills
+             WHERE open_amount > 0) i
+       WHERE i.due_on <= $3 OR i.undone
+     )
+     SELECT kind, part, CASE WHEN part = 'due' THEN due_on END, SUM(amount)::bigint
+     FROM parts GROUP BY 1, 2, 3"
+);
+
+const PENDING: &str = concat!(
+    "WITH moved AS (
+       SELECT x.contract_id, SUM(x.quantity) AS quantity FROM (
+         SELECT p.contract_id, i.quantity
+         FROM finance.purchases p JOIN finance.purchase_items i ON i.purchase_id = p.id
+         WHERE p.company_id = $1 AND p.status NOT IN ('canceled', 'reverted')
+           AND p.contract_id IS NOT NULL
+         UNION ALL
+         SELECT a.contract_id, a.quantity
+         FROM finance.sale_allocations a
+         JOIN finance.sales s ON s.id = a.sale_id AND s.company_id = a.company_id
+         WHERE a.company_id = $1 AND a.ended_at IS NULL AND s.status <> 'canceled'
+           AND (s.status <> 'reverted' OR a.quantity < s.quantity)
+       ) x GROUP BY x.contract_id
+     ), waiting AS (
+       SELECT c.kind FROM finance.contracts c LEFT JOIN moved m ON m.contract_id = c.id
+       WHERE c.company_id = $1 AND c.closed_at IS NULL AND c.deleted_at IS NULL
+         AND (c.quantity - COALESCE(m.quantity, 0) > COALESCE(c.tolerated_missing, 0) OR ",
+    left_value!("c"),
+    " > COALESCE(c.tolerated_missing, 0))
+     )
+     SELECT (SELECT count(*) FROM finance.purchases p
+             WHERE p.company_id = $1 AND p.status = 'pending'),
+            (SELECT count(*) FROM finance.sales s
+             WHERE s.company_id = $1 AND s.status = 'pending'),
+            (SELECT count(*) FROM waiting WHERE kind = 'sale'),
+            (SELECT count(*) FROM waiting WHERE kind = 'purchase'),
+            (SELECT count(*) FROM finance.partner_credits c
+             WHERE c.company_id = $1 AND c.amount > (
+               SELECT COALESCE(SUM(m.amount), 0) FROM finance.partner_credit_moves m
+               WHERE m.company_id = c.company_id AND m.partner_credit_id = c.id
+                 AND m.reversed_at IS NULL))"
+);
+
+pub struct PgCashForecastReader {
+    pool: PgPool,
+}
+
+impl PgCashForecastReader {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl CashForecastReader for PgCashForecastReader {
+    async fn read(
+        &self,
+        company_id: Uuid,
+        today: NaiveDate,
+        until: NaiveDate,
+        sees_payroll: bool,
+    ) -> Result<ForecastFigures, RepositoryError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let mut figures = ForecastFigures {
+            balance: find_account_balance_total(&mut tx, company_id, None)
+                .await?
+                .unwrap_or_default(),
+            ..ForecastFigures::default()
+        };
+        let rows: Vec<(String, String, Option<NaiveDate>, i64)> = sqlx::query_as(OPEN_AMOUNTS)
+            .bind(company_id)
+            .bind(today)
+            .bind(until)
+            .bind(sees_payroll)
+            .fetch_all(&mut *tx)
+            .await?;
+        for (kind, part, due_on, amount) in rows {
+            let amounts = match (part.as_str(), due_on) {
+                ("hidden", _) => {
+                    figures.payroll_hidden = true;
+                    continue;
+                }
+                (_, Some(due_on)) => figures.due.entry(due_on).or_default(),
+                ("undone", _) => &mut figures.undone,
+                _ => &mut figures.overdue,
+            };
+            match kind.parse::<TitleKind>().map_err(corrupt)? {
+                TitleKind::Receivable => amounts.receivable = amount,
+                TitleKind::Payable => amounts.payable = amount,
+            }
+        }
+        let (purchases, sales, contracts_to_deliver, contracts_to_receive, customer_credits) =
+            sqlx::query_as::<_, (i64, i64, i64, i64, i64)>(PENDING)
+                .bind(company_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        figures.pending = ForecastPending {
+            purchases,
+            sales,
+            contracts_to_deliver,
+            contracts_to_receive,
+            customer_credits,
+        };
+        tx.commit().await?;
+        Ok(figures)
+    }
+}

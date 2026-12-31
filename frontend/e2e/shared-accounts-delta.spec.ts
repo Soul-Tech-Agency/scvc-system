@@ -378,6 +378,7 @@ test.describe("contrast of destructive text (measured, for the Designer)", () =>
 
     await page.goto(PAYABLE_PATH);
     await page.getByRole("button", { name: /Estornar a baixa de/ }).click();
+    await page.getByRole("alertdialog").getByRole("textbox", { name: "Motivo do estorno" }).fill("Lançada em duplicidade.");
     await page.getByRole("alertdialog").getByRole("button", { name: "Estornar baixa" }).click();
     const msg = page.getByRole("alertdialog").getByText("A outra companhia foi excluída; este pagamento não pode mais ser estornado.");
     await expect(msg).toBeVisible();

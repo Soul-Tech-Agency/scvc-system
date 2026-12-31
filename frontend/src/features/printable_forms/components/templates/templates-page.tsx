@@ -58,7 +58,7 @@ export const TEMPLATES_TEXTS = {
   archive: "Arquivar…",
   reactivate: "Reativar",
   discard: "Descartar rascunho…",
-  remove: "Excluir modelo…",
+  remove: "Remover modelo…",
   actions: (name: string) => `Ações do modelo ${name}`,
   issuedCount: (n: number) => (n === 1 ? "1 emitida" : `${n} emitidas`),
   emptyBuilderTitle: "Nenhum modelo ainda",

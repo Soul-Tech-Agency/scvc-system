@@ -16,6 +16,8 @@ use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::application::usecases::Repositories;
 use crate::application::usecases::fixtures::{date, inbox};
 use crate::application::usecases::shareholder::fixtures::Shareholders;
+use crate::enterprise::entities::intercompany_payment::IntercompanyPayment;
+use crate::enterprise::entities::intercompany_refund::IntercompanyRefund;
 use crate::enterprise::entities::settlement::{Settlement, SettlementDraft};
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
@@ -139,7 +141,7 @@ fn reversed_settlement(kit: &Shareholders, title: &Title, amount: i64) -> Settle
         settled_on: date("2026-08-20"),
     })
     .unwrap();
-    settlement.remove();
+    settlement.remove("Lançada em duplicidade.");
     settlement
 }
 
@@ -256,6 +258,149 @@ async fn the_position_reads_the_lines_the_totals_and_the_purchase_breakdown(pool
     assert_eq!(snapshot.prices[0].price_per_sack(), 6_000);
 }
 
+async fn insert_payment(pool: &PgPool, payment: &IntercompanyPayment) {
+    let (expense, account) = (payment.expense(), payment.account());
+    sqlx::query(
+        "INSERT INTO finance.intercompany_payments
+           (id, expense_company_id, settlement_id, payable_title_id, account_company_id,
+            account_id, transaction_id, receivable_title_id, expense_company_name,
+            account_company_name, account_name, description, net_amount, settled_on, created_by,
+            created_at, deleted_at, deleted_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Fazenda Exemplo', 'Cerealista Exemplo',
+                 'Conta Exemplo', 'Peças', $9, $10, $11, now(), $12, $13)",
+    )
+    .bind(payment.id())
+    .bind(expense.map(|side| side.company_id))
+    .bind(expense.map(|side| side.settlement_id))
+    .bind(expense.map(|side| side.payable_title_id))
+    .bind(account.map(|side| side.company_id))
+    .bind(account.map(|side| side.account_id))
+    .bind(account.map(|side| side.transaction_id))
+    .bind(account.map(|side| side.receivable_title_id))
+    .bind(payment.net_amount())
+    .bind(payment.settled_on())
+    .bind(payment.created_by())
+    .bind(payment.reversal().map(|reversal| reversal.deleted_at))
+    .bind(payment.reversal().map(|reversal| reversal.deleted_by))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// The refund of a payment the other company's account made for this one.
+async fn insert_refund(pool: &PgPool, refund: &IntercompanyRefund) {
+    let (expense, account) = (refund.expense.unwrap(), refund.account.unwrap());
+    sqlx::query(
+        "INSERT INTO finance.intercompany_payments
+           (id, expense_company_id, settlement_id, payable_title_id, account_company_id,
+            account_id, transaction_id, receivable_title_id, expense_company_name,
+            account_company_name, account_name, description, net_amount, settled_on, created_by,
+            created_at)
+         VALUES ($1, $2, gen_random_uuid(), gen_random_uuid(), $3, gen_random_uuid(),
+                 gen_random_uuid(), gen_random_uuid(), 'Cerealista Exemplo', 'Fazenda Exemplo',
+                 'Cartão Exemplo', 'Peças', $4, $5, gen_random_uuid(), now())",
+    )
+    .bind(refund.payment_id)
+    .bind(expense.company_id)
+    .bind(account.company_id)
+    .bind(refund.amount)
+    .bind(refund.refunded_on)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO finance.intercompany_refunds
+           (id, payment_id, amount, reduced_amount, payroll, refunded_on, expense_company_id,
+            expense_refund_id, expense_receivable_id, account_company_id, account_transaction_id,
+            account_payable_id, created_by, created_at, reversed_by, reversed_at)
+         VALUES ($1, $2, $3, 0, false, $4, $5, $6, $7, $8, $9, $10, $11, now(), $12, $13)",
+    )
+    .bind(refund.id)
+    .bind(refund.payment_id)
+    .bind(refund.amount)
+    .bind(refund.refunded_on)
+    .bind(expense.company_id)
+    .bind(expense.refund_id)
+    .bind(expense.receivable_id)
+    .bind(account.company_id)
+    .bind(account.transaction_id)
+    .bind(account.payable_id)
+    .bind(refund.created_by)
+    .bind(refund.reversal.map(|reversal| reversal.reversed_by))
+    .bind(refund.reversal.map(|reversal| reversal.reversed_at))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn what_each_company_owes_is_what_is_open_and_not_undone_as_in_the_fakes(pool: PgPool) {
+    migrate(&pool).await;
+    let kit = Shareholders::new();
+    let (farm, other, gone) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let (partly, _) = kit.paid_for(farm, 10_000);
+    kit.settle(&partly, 4_000, 0, 0, "2026-10-01");
+    kit.refund_kept_by(farm, 700);
+    kit.paid_for(other, 300);
+    let (paid, _) = kit.paid_for(other, 900);
+    kit.settle(&paid, 900, 0, 0, "2026-10-01");
+    let (_, reversed) = kit.paid_for(farm, 2_000);
+    let (_, undone) = kit.refund_kept_by(farm, 5_000);
+    let (_, purged) = kit.paid_for(gone, 3_000);
+    kit.kit.store.seed(|state| {
+        for payment in &mut state.intercompany_payments {
+            if payment.id() == reversed.id() {
+                payment.reverse(kit.clerk, chrono::Utc::now());
+            }
+        }
+        for refund in &mut state.intercompany_refunds {
+            if refund.id == undone.id {
+                refund.reverse(kit.clerk);
+            }
+        }
+    });
+    let repositories = mirror(&pool, &kit).await;
+    let (payments, refunds) = {
+        let state = kit.kit.store.state();
+        (
+            state.intercompany_payments.clone(),
+            state.intercompany_refunds.clone(),
+        )
+    };
+    for payment in &payments {
+        insert_payment(&pool, payment).await;
+    }
+    for refund in &refunds {
+        insert_refund(&pool, refund).await;
+    }
+    let company_id = kit.kit.company_id;
+    let owed = async |repositories: &Repositories, company_id: Uuid| {
+        repositories
+            .shareholders
+            .owed_by_companies(company_id)
+            .await
+            .unwrap()
+    };
+
+    let mut expected = vec![(farm, 6_700), (other, 300), (gone, 3_000)];
+    expected.sort();
+    assert_eq!(owed(&repositories, company_id).await, expected);
+    assert_eq!(owed(&kit.kit.repositories, company_id).await, expected);
+    assert!(owed(&repositories, farm).await.is_empty());
+
+    sqlx::query(
+        "UPDATE finance.intercompany_payments
+         SET expense_company_id = NULL, settlement_id = NULL, payable_title_id = NULL
+         WHERE id = $1",
+    )
+    .bind(purged.id())
+    .execute(&pool)
+    .await
+    .unwrap();
+    expected.retain(|(company, _)| *company != gone);
+    assert_eq!(owed(&repositories, company_id).await, expected);
+}
+
 #[sqlx::test(migrations = false)]
 async fn each_list_stops_at_its_limit_and_its_total_covers_every_line(pool: PgPool) {
     migrate(&pool).await;
@@ -299,6 +444,12 @@ async fn the_postgres_answer_matches_the_fakes(pool: PgPool) {
         TitleOrigin::ContractShortfall(Uuid::now_v7()),
         450_000,
     );
+    kit.title(
+        TitleKind::Receivable,
+        Some(kit.clovis),
+        TitleOrigin::BrokerDebit(Uuid::now_v7()),
+        5_000,
+    );
     let bill = kit.paid_bill(2_000);
     kit.mark(&bill, kit.clovis);
     let repositories = mirror(&pool, &kit).await;
@@ -325,7 +476,7 @@ async fn the_postgres_answer_matches_the_fakes(pool: PgPool) {
     }
     assert_eq!(
         postgres.lines_of(kit.clovis).open_receivables.total,
-        450_700
+        455_700
     );
 }
 
@@ -819,4 +970,43 @@ async fn a_mark_that_loses_to_a_committed_purge_is_refused_by_the_foreign_key(po
     );
     assert_eq!(count(&pool, "titles", &title).await, 0);
     assert_eq!(count(&pool, "shareholder_bill_marks", &title).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_mark_and_the_removal_of_a_settled_title_in_one_commit_conflict_and_write_neither(
+    pool: PgPool,
+) {
+    migrate(&pool).await;
+    let kit = Shareholders::new();
+    let bill = kit.paid_bill(1_000);
+    let repositories = mirror(&pool, &kit).await;
+    let mut removed = bill.clone();
+    removed.remove();
+    let mut changes = audited();
+    changes
+        .shareholder
+        .bill_marks
+        .push(Stored::New(ShareholderBillMark::new(
+            kit.kit.company_id,
+            bill.id(),
+            kit.magno,
+            kit.clerk,
+        )));
+    changes.titles.push(Stored::Changed(removed));
+
+    let result = repositories.unit_of_work.commit(changes).await;
+
+    assert!(result.is_err(), "{result:?}");
+    let marks: i64 = sqlx::query_scalar("SELECT count(*) FROM finance.shareholder_bill_marks")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let removed_at: bool =
+        sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM finance.titles WHERE id = $1")
+            .bind(bill.id())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(marks, 0);
+    assert!(!removed_at);
 }

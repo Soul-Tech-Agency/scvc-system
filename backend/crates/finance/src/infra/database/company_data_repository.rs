@@ -46,7 +46,7 @@ const PAYMENT_PAYROLL_KEPT: &str = "UPDATE finance.intercompany_payments pay SET
      WHERE pay.expense_company_id = $1 AND s.company_id = $1 AND s.id = pay.settlement_id
        AND pay.payroll IS FALSE";
 
-const PURGE_ORDER: [&str; 108] = [
+const PURGE_ORDER: [&str; 118] = [
     // ADR 0025 S1-B (Delta 4 D4.3): the company's payment rows locked first, in id order, so the
     // purges of both sides and a reversal take them in one order.
     "SELECT id FROM finance.intercompany_payments
@@ -73,6 +73,8 @@ const PURGE_ORDER: [&str; 108] = [
     "DELETE FROM finance.document_versions WHERE company_id = $1",
     "DELETE FROM finance.documents WHERE company_id = $1",
     "DELETE FROM finance.fiscal_notes WHERE company_id = $1",
+    "DELETE FROM finance.harvest_closing_refused_tickets t USING finance.harvest_closings c
+     WHERE t.closing_id = c.id AND c.company_id = $1",
     "DELETE FROM finance.harvest_closing_tickets t USING finance.harvest_closings c
      WHERE t.closing_id = c.id AND c.company_id = $1",
     "DELETE FROM finance.harvest_closing_owners o USING finance.harvest_closings c
@@ -80,8 +82,15 @@ const PURGE_ORDER: [&str; 108] = [
     "DELETE FROM finance.harvest_closing_products p USING finance.harvest_closings c
      WHERE p.closing_id = c.id AND c.company_id = $1",
     "DELETE FROM finance.harvest_closings WHERE company_id = $1",
+    "DELETE FROM finance.settlement_commissions WHERE company_id = $1",
+    "DELETE FROM finance.partner_credit_moves WHERE company_id = $1",
+    "DELETE FROM finance.partner_credits WHERE company_id = $1",
+    "DELETE FROM finance.contract_advance_moves WHERE company_id = $1",
+    "DELETE FROM finance.contract_advances WHERE company_id = $1",
     "DELETE FROM finance.settlements WHERE company_id = $1",
     "DELETE FROM finance.offset_card_labels WHERE company_id = $1",
+    "DELETE FROM finance.broker_debit_proposals WHERE company_id = $1",
+    "DELETE FROM finance.commission_reversals WHERE company_id = $1",
     "DELETE FROM finance.offsets WHERE company_id = $1",
     "DELETE FROM finance.card_labels WHERE company_id = $1",
     "DELETE FROM finance.barter_purchases WHERE company_id = $1",
@@ -93,6 +102,7 @@ const PURGE_ORDER: [&str; 108] = [
     "DELETE FROM finance.bank_statements WHERE company_id = $1",
     "DELETE FROM finance.bank_statement_files WHERE company_id = $1",
     "DELETE FROM finance.account_close_settings WHERE company_id = $1",
+    "DELETE FROM finance.month_close_marks WHERE company_id = $1",
     "DELETE FROM finance.month_closes WHERE company_id = $1",
     "DELETE FROM finance.account_period_closes WHERE company_id = $1",
     "DELETE FROM finance.transaction_cards WHERE company_id = $1",
@@ -107,8 +117,6 @@ const PURGE_ORDER: [&str; 108] = [
     "DELETE FROM finance.transactions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charge_reductions WHERE company_id = $1",
     "DELETE FROM finance.waiver_shortfall_charges WHERE company_id = $1",
-    "DELETE FROM finance.broker_debit_proposals WHERE company_id = $1",
-    "DELETE FROM finance.commission_reversals WHERE company_id = $1",
     "DELETE FROM finance.sale_allocation_legacy_links WHERE company_id = $1",
     // installments_title_company_fkey (composite, NO ACTION): children before the titles.
     "DELETE FROM finance.installments WHERE company_id = $1",
@@ -132,6 +140,7 @@ const PURGE_ORDER: [&str; 108] = [
      WHERE i.sale_id = s.id AND s.company_id = $1",
     "DELETE FROM finance.sale_allocations WHERE company_id = $1",
     "DELETE FROM finance.sales WHERE company_id = $1",
+    "DELETE FROM finance.withholding_notices WHERE company_id = $1",
     "DELETE FROM finance.purchases WHERE company_id = $1",
     "DELETE FROM finance.monthly_withholdings WHERE company_id = $1",
     "DELETE FROM finance.producer_withholdings WHERE company_id = $1",
@@ -145,6 +154,7 @@ const PURGE_ORDER: [&str; 108] = [
     "DELETE FROM finance.partner_contract_attachments WHERE company_id = $1",
     "DELETE FROM finance.withdrawal_waiver_allocations WHERE company_id = $1",
     "DELETE FROM finance.withdrawals WHERE company_id = $1",
+    "DELETE FROM finance.company_withdrawals WHERE company_id = $1",
     "DELETE FROM finance.service_statement_items WHERE company_id = $1",
     "DELETE FROM finance.service_ticket_links WHERE company_id = $1",
     "DELETE FROM finance.service_statements WHERE company_id = $1",
@@ -154,6 +164,7 @@ const PURGE_ORDER: [&str; 108] = [
     "DELETE FROM finance.partner_contracts WHERE company_id = $1",
     "DELETE FROM finance.input_purchases WHERE company_id = $1",
     "DELETE FROM finance.employee_payments WHERE company_id = $1",
+    "DELETE FROM finance.repeating_salary_lines WHERE company_id = $1",
     "DELETE FROM finance.freights WHERE company_id = $1",
     "DELETE FROM finance.board_prices WHERE company_id = $1",
     "DELETE FROM finance.shareholder_reference_prices WHERE company_id = $1",
@@ -217,6 +228,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             i64,
             i64,
             i64,
+            i64,
         ) = sqlx::query_as(
             "SELECT
                (SELECT count(*) FROM finance.accounts WHERE company_id = $1),
@@ -233,7 +245,8 @@ impl CompanyDataRepository for PgCompanyDataRepository {
                (SELECT count(*) FROM finance.input_purchases WHERE company_id = $1),
                (SELECT count(*) FROM finance.board_prices WHERE company_id = $1),
                (SELECT count(*) FROM finance.freights WHERE company_id = $1),
-               (SELECT count(*) FROM finance.settings WHERE company_id = $1)",
+               (SELECT count(*) FROM finance.settings WHERE company_id = $1),
+               (SELECT count(*) FROM finance.company_withdrawals WHERE company_id = $1)",
         )
         .bind(company_id)
         .fetch_one(&self.pool)
@@ -336,6 +349,12 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .bind(company_id)
         .fetch_one(&self.pool)
         .await?;
+        let repeating_salary_lines: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM finance.repeating_salary_lines WHERE company_id = $1",
+        )
+        .bind(company_id)
+        .fetch_one(&self.pool)
+        .await?;
         let write_idempotency: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM finance.write_idempotency WHERE company_id = $1",
         )
@@ -343,6 +362,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
         .fetch_one(&self.pool)
         .await?;
         Ok(CompanyFinanceCounts {
+            repeating_salary_lines,
             cards: cards.0,
             transaction_cards: cards.1,
             credit_cards: cards.2,
@@ -405,6 +425,7 @@ impl CompanyDataRepository for PgCompanyDataRepository {
             board_prices: row.12,
             freights: row.13,
             settings: row.14,
+            company_withdrawals: row.15,
         })
     }
 

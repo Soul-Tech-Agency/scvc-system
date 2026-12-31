@@ -20,6 +20,7 @@ import {
   serveParticipantAliases,
   serveProductAliases,
   serveScales,
+  serveTickets,
 } from "../test/helpers";
 import { DiscountAliasesPage } from "./discount-aliases-page";
 import { ParticipantAliasesPage } from "./participant-aliases-page";
@@ -336,6 +337,7 @@ describe("ParticipantAliasesPage states", () => {
   });
 
   it("toasts 'Vínculo trocado.' when a linked code is changed, and sends the new partner only", async () => {
+    serveTickets(() => []);
     serveParticipantAliases([own]);
     const success = vi.spyOn(notify, "success");
     const bodies: unknown[] = [];
@@ -847,7 +849,7 @@ describe("DiscountAliasesPage states", () => {
     expect(await screen.findByText("4 descontos")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que os contratos de serviço calculam a secagem cobrada por ponto de umidade.",
+        "Os tipos de desconto que a balança aplica nos tickets. Eles aparecem aqui sozinhos, quando chegam no primeiro ticket que os usa. Marque o que é a umidade: é por ele que os contratos de serviço calculam a secagem cobrada por ponto de umidade. Mudar a marca vale só para os próximos tickets; os já lançados não mudam. Marque também o que é a impureza; por enquanto, essa marca só identifica o desconto e não muda o estoque.",
       ),
     ).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Códigos de descontos da balança" });
@@ -856,6 +858,7 @@ describe("DiscountAliasesPage states", () => {
       "Código",
       "Balança",
       "É umidade",
+      "É impureza",
     ]);
     expect(within(table).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Buscar descontos" })).toHaveAttribute(
@@ -893,7 +896,7 @@ describe("DiscountAliasesPage states", () => {
     const first = renderPage(<DiscountAliasesPage />);
     expect(await screen.findByText("Nenhum desconto ainda")).toBeInTheDocument();
     expect(
-      screen.getByText("Os descontos (umidade, impureza, quebra…) aparecem aqui quando chega o primeiro ticket que os usa. Depois, marque qual deles é a umidade."),
+      screen.getByText("Os descontos (umidade, impureza, quebra…) aparecem aqui quando chega o primeiro ticket que os usa. Depois, marque qual deles é a umidade e qual é a impureza."),
     ).toBeInTheDocument();
     first.unmount();
 

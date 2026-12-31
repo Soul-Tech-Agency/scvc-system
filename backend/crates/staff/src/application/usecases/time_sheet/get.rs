@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use shared_kernel::{Actor, UseCaseError};
 use uuid::Uuid;
 
-use super::{Documents, SheetSources, TimeSheetView, time_sheet};
+use super::{Documents, SheetSources, TimeSheetView, time_sheet, told_of_absences};
 use crate::application::repositories::traits::employee_repository::EmployeeRepository;
 use crate::application::usecases::require_or_hide;
 use crate::enterprise::value_objects::calendar::date_of;
@@ -54,9 +54,13 @@ impl GetTimeSheetUseCase {
             .await?
             .ok_or(UseCaseError::NotFound("employee"))?;
         let documents = Documents::for_actor(actor, &employee);
-        let data = time_sheet(&self.sources, employee, month, documents, now).await?;
+        let view = time_sheet(&self.sources, employee, month, documents, now).await?;
         Ok(GetTimeSheetResponse {
-            data,
+            data: if told_of_absences(actor) {
+                view
+            } else {
+                view.hours_only()
+            },
             server_time: now,
         })
     }
@@ -66,7 +70,7 @@ impl GetTimeSheetUseCase {
 mod tests {
     use super::*;
     use crate::application::usecases::fixtures::{
-        World, at, date, integration, invalid_field, member, owner,
+        FULL_WEEK, World, at, date, integration, invalid_field, member, owner,
     };
     use crate::application::usecases::time_punch::add::{AddPunchRequest, AddPunchUseCase};
     use crate::application::usecases::time_punch::disregard::{
@@ -389,21 +393,20 @@ mod tests {
     async fn the_sheet_shows_the_closing_with_who_closed_it_until_it_is_reopened() {
         let world = World::new();
         world.punches(&world.jose, date("2025-10-16"), &["07:58", "17:32"]);
-        CloseTimeSheetUseCase::new(
-            world.store.clone(),
-            world.store.clone(),
-            Arc::new(world.memberships()),
-        )
-        .handle(
-            &world.manager(&["time_punch:update"]),
-            CloseTimeSheetRequest {
-                employee_id: world.jose.id(),
-                month: "2025-10".to_string(),
-                signed_on: Some(date("2025-11-03")),
-            },
-        )
-        .await
-        .unwrap();
+        CloseTimeSheetUseCase::new(world.store.clone(), world.sources())
+            .handle(
+                &world.manager(&["time_punch:update"]),
+                CloseTimeSheetRequest {
+                    employee_id: world.jose.id(),
+                    month: "2025-10".to_string(),
+                    signed_on: Some(date("2025-11-03")),
+                    confirm_long_days: false,
+                    confirm_roles_to_check: false,
+                    long_nights: Vec::new(),
+                },
+            )
+            .await
+            .unwrap();
 
         let closed = usecase(&world)
             .handle(&owner(world.company_id), request(&world, "2025-10"))
@@ -488,6 +491,28 @@ mod tests {
             writer,
             Err(UseCaseError::Forbidden("time_punch:read"))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_key_reads_the_hours_and_is_told_of_no_absence() {
+        let world = World::new();
+        world.schedule(&world.jose, "2025-10-01", FULL_WEEK);
+        world.absence(&world.jose, "justified_absence", "2025-10-14", "2025-10-14");
+        let read = async |actor: Actor| {
+            usecase(&world)
+                .handle(&actor, request(&world, "2025-10"))
+                .await
+                .unwrap()
+                .data
+        };
+
+        let person = read(member(world.company_id, &["time_punch:read"])).await;
+        let key = read(integration(world.company_id, &["time_punch:read"])).await;
+
+        assert_eq!(person.absences.len(), 1);
+        assert!(line(&person, "2025-10-14").situation().is_some());
+        assert!(key.absences.is_empty());
+        assert_eq!(key.sheet, person.sheet.hours_only());
     }
 
     #[tokio::test]

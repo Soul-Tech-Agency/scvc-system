@@ -3,12 +3,12 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use shared_kernel::http::{ApiPath, ApiQuery, ErrorBody, IdempotentJson};
+use shared_kernel::http::{ApiJson, ApiPath, ApiQuery, ErrorBody, IdempotentJson};
 use shared_kernel::{Actor, PageMeta, UseCaseError};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::common::{FinanceState, fixation_title_status};
+use super::common::{FinanceState, fixation_offset_only, fixation_title_status};
 use crate::application::usecases::Labels;
 use crate::application::usecases::fixation::FixationView;
 use crate::application::usecases::fixation::get::{GetFixationRequest, GetFixationUseCase};
@@ -47,6 +47,12 @@ pub struct FixationData {
     receivable_amount: Option<i64>,
     #[schema(required = true, example = "open")]
     receivable_status: Option<String>,
+    /// The receivable is closed with no money, only by an encontro de contas
+    #[schema(required = false)]
+    receivable_offset_only: bool,
+    /// What an encontro de contas settled of the receivable
+    #[schema(required = false)]
+    receivable_encontro_amount: i64,
     created_at: DateTime<Utc>,
 }
 
@@ -63,9 +69,14 @@ impl FixationData {
             used_quantity: view.used_quantity,
             free_quantity: fixation.quantity() - view.used_quantity,
             receivable_id: receivable.map(|title| title.id()),
-            receivable_amount: receivable.map(|title| title.amount()),
+            receivable_amount: receivable
+                .map(|title| title.amount() - labels.reversed_share(title.id(), None)),
             receivable_status: receivable
                 .map(|title| fixation_title_status(title, labels).to_string()),
+            receivable_encontro_amount: receivable
+                .map_or(0, |title| labels.encontro_share(title.id(), None)),
+            receivable_offset_only: receivable
+                .is_some_and(|title| fixation_offset_only(title, labels)),
             created_at: fixation.created_at(),
         }
     }
@@ -102,6 +113,12 @@ pub struct FixationListQuery {
     contract_id: Option<Uuid>,
 }
 
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveFixationBody {
+    reason: String,
+}
+
 #[utoipa::path(
     post,
     path = "/fixations",
@@ -118,7 +135,7 @@ pub struct FixationListQuery {
         (status = 403, description = "Missing `fixation:create` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such contract in the company, or it was removed (`not_found`)", body = ErrorBody),
         (status = 409, description = "The contract or a sale changed at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than the contract's quantity (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future; the `Idempotency-Key` already saved a fixation with another body (`idempotency_key_reused`), or that fixation was removed since (`idempotency_record_removed`)", body = ErrorBody),
+        (status = 422, description = "A purchase contract or one with a fixed price (`fixation_not_allowed`), a closed contract (`contract_closed`), more than both the contract's quantity and what was delivered on it (`fixation_exceeds_contract`), or invalid data (`invalid`, with `field`), such as a date in the future; the `Idempotency-Key` already saved a fixation with another body (`idempotency_key_reused`), or that fixation was removed since (`idempotency_record_removed`)", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -230,6 +247,7 @@ pub async fn get(
     tag = "finance",
     security(("session" = []), ("integration_key" = [])),
     params(("id" = Uuid, Path, description = "The fixation's id")),
+    request_body(content = Option<RemoveFixationBody>, description = "Optional: why it is removed, 10 to 200 characters, kept in the history"),
     responses(
         (status = 200, description = "The fixation as it was before it was deleted, with its receivable", body = FixationBody),
         (status = 400, description = "Malformed id (`bad_request`) or no active company (`company_required`)", body = ErrorBody),
@@ -237,7 +255,7 @@ pub async fn get(
         (status = 403, description = "Missing `fixation:delete` (`forbidden`)", body = ErrorBody),
         (status = 404, description = "No such fixation in the company (`not_found`)", body = ErrorBody),
         (status = 409, description = "A sale took it at the same time (`conflict`)", body = ErrorBody),
-        (status = 422, description = "A sale item uses it (`fixation_in_use`), its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or its receivable has a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`)", body = ErrorBody),
+        (status = 422, description = "Its receivable has settlements (`title_has_settlements`, with \"Estorne o Não cobrado antes.\" when a live Não cobrado blocks it), or its receivable has a settlement, live or reversed, of a non-barter offset (`title_has_offset_history`, only when no load uses it); a paid percentage commission of a load it priced refuses with `title_has_settlements`", body = ErrorBody),
         (status = 500, description = "Unexpected error (`internal`)", body = ErrorBody),
     )
 )]
@@ -245,9 +263,11 @@ pub async fn remove(
     State(finance): FinanceState,
     actor: Actor,
     ApiPath(id): ApiPath<Uuid>,
+    body: Option<ApiJson<RemoveFixationBody>>,
 ) -> Result<Json<FixationBody>, UseCaseError> {
-    let response = RemoveFixationUseCase::new(finance.repositories.clone())
-        .handle(&actor, RemoveFixationRequest { id })
+    let reason = body.map(|ApiJson(body)| body.reason);
+    let response = RemoveFixationUseCase::new(finance.repositories.clone(), finance.ports.clone())
+        .handle(&actor, RemoveFixationRequest { id, reason })
         .await?;
     Ok(Json(FixationBody {
         data: FixationData::removed(&response.data),

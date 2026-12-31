@@ -22,14 +22,17 @@ import {
   useProcurementSettings,
   useTaskRequests,
   useUnmark,
+  type ProcurementSettings,
   type PurchaseRequest,
   type Quote,
 } from "../api/purchase-requests";
+import { needsApproval, requestNeedsApproval, rulesFor } from "../lib/approval";
 import { compareQuotes, hasSeveralModels, modelKey, modelsOf, type ComparedQuote } from "../lib/compare-quotes";
 import { launchHref, launchKind, type ExpenseRights } from "../lib/expense";
 import { chosenText, quantityText } from "../lib/labels";
 import { requestHref } from "../lib/paths";
 import { statusBlock } from "../lib/status-block";
+import type { RenderCategory } from "./bill-fields";
 import { ChooseBuyDialog, type BuyFace } from "./choose-buy-dialog";
 import { MarkDialog } from "./mark-dialog";
 import { QuoteDialog, RemoveQuoteDialog, type QuoteTask } from "./quote-dialog";
@@ -58,14 +61,14 @@ function markedQuote(request: PurchaseRequest): Quote | null {
   return request.quotes?.find((quote) => quote.id === request.mark?.quote_id) ?? null;
 }
 
-function nextStepOf(request: PurchaseRequest, rights: Rights, approvalRequired: boolean | undefined): NextStep | null {
+function nextStepOf(request: PurchaseRequest, rights: Rights, settings: ProcurementSettings | undefined): NextStep | null {
   const kind = launchKind(request, rights.expense);
   if (kind) return { label: "Lançar despesa", href: launchHref(kind, request.id) };
   if (!rights.buy) return null;
   if (request.status === "approved") return { label: "Marcar compra", face: "approved", quote: null };
   const quote = markedQuote(request);
-  if (!quote || approvalRequired === undefined) return null;
-  return approvalRequired
+  if (!quote || !settings) return null;
+  return needsApproval(rulesFor(settings, request), quote.total)
     ? { label: "Enviar para aprovação", face: "choose", quote }
     : { label: "Transformar em compra", face: "buy", quote };
 }
@@ -223,15 +226,17 @@ function ItemCard({
   request,
   task,
   rights,
-  approvalRequired,
+  settings,
   isPrimary,
+  renderCategory,
   onRefresh,
 }: {
   request: PurchaseRequest;
   task: QuoteTask;
   rights: Rights;
-  approvalRequired: boolean | undefined;
+  settings: ProcurementSettings | undefined;
   isPrimary: boolean;
+  renderCategory: RenderCategory | undefined;
   onRefresh: () => void;
 }) {
   const unmark = useUnmark(request.id);
@@ -246,9 +251,9 @@ function ItemCard({
   const editable = EDITABLE.includes(request.status);
   const marked = markedQuote(request);
   const chosen = marked ? chosenText(request) : null;
-  const step = nextStepOf(request, rights, approvalRequired);
+  const step = nextStepOf(request, rights, settings);
   const decided = DECIDED.includes(request.status)
-    ? statusBlock(request, { approvalRequired, canSeePrices: true, canUndoChoice: false }).title
+    ? statusBlock(request, { approvalRequired: requestNeedsApproval(settings, request), canSeePrices: true, canUndoChoice: false }).title
     : null;
 
   const open = (next: Opened) => {
@@ -364,6 +369,7 @@ function ItemCard({
         quote={opened?.kind === "buy" ? opened.quote : null}
         face={opened?.kind === "buy" ? opened.face : "buy"}
         open={shown("buy")}
+        renderCategory={renderCategory}
         onDone={done}
       />
     </li>
@@ -374,11 +380,13 @@ export function TaskQuotes({
   task,
   isOpen,
   responsible,
+  renderCategory,
   onChange,
 }: {
   task: QuoteTask;
   isOpen: boolean;
   responsible: boolean;
+  renderCategory?: RenderCategory;
   onChange?: (purchases: TaskPurchases) => void;
 }) {
   const canReadRequests = useCan("purchase_request:read");
@@ -404,9 +412,8 @@ export function TaskQuotes({
     openRequest: canReadRequests,
     expense: { title: expense.title && canReadRequests, input_purchase: expense.input_purchase && canReadRequests },
   };
-  const approvalRequired = settings.data?.approval_required;
   const requests = list.requests ?? [];
-  const firstStep = requests.find((request) => nextStepOf(request, rights, approvalRequired) !== null)?.id;
+  const firstStep = requests.find((request) => nextStepOf(request, rights, settings.data) !== null)?.id;
   const nextStep = firstStep !== undefined;
 
   useEffect(() => {
@@ -451,8 +458,9 @@ export function TaskQuotes({
                 request={request}
                 task={task}
                 rights={rights}
-                approvalRequired={approvalRequired}
+                settings={settings.data}
                 isPrimary={request.id === firstStep}
+                renderCategory={renderCategory}
                 onRefresh={refresh}
               />
             ))}

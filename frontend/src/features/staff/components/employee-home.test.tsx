@@ -28,6 +28,7 @@ configure({ asyncUtilTimeout: 5_000 });
 
 const openPair = aPair("2026-10-16T16:00:00Z", null, { in_progress: true });
 const morning = aPair("2026-10-16T10:58:00Z", "2026-10-16T14:30:00Z");
+const NOT_LINKED = "Sua conta não está ligada a um cadastro ativo nesta companhia";
 
 function servePunch(reply: () => Response) {
   let calls = 0;
@@ -107,6 +108,26 @@ describe("EmployeeHome", () => {
 
     expect(await screen.findByText("Ponto registrado às 16:00.")).toBeInTheDocument();
     expect(screen.getByText("Entrada", { selector: "[data-slot='alert-description']" })).toBeInTheDocument();
+  });
+
+  it("sends the role he picked against the suggestion, and says the manager will check it", async () => {
+    serveOwnEmployee(anEmployee());
+    serveSheet(aSheet({ days: [aDay("2026-10-16", [openPair])] }), "2026-10-16T19:00:00Z");
+    const bodies: unknown[] = [];
+    server.use(
+      rawHttp.post(`${API_URL}/time-punches`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ data: { id: "p9", punched_at: "2026-10-16T19:00:00Z", role: "entrada" } }, { status: 201 });
+      }),
+    );
+    renderPage(<EmployeeHome />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Trocar para Entrada" }));
+    expect(screen.getByText("O próximo ponto será uma Entrada, como você escolheu. Seu gestor vai conferir.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Registrar ponto" }));
+
+    expect(await screen.findByText("Ponto registrado às 16:00.")).toBeInTheDocument();
+    expect(bodies).toEqual([expect.objectContaining({ role: "entrada" })]);
   });
 
   it("asks before a second punch within 5 minutes", async () => {
@@ -1131,18 +1152,16 @@ describe("EmployeeHome", () => {
     expect(await seriousAxeViolations(document.body)).toEqual([]);
   });
 
-  it("asks a member without permissions to have his account linked, and opens by itself when it is", async () => {
+  it("sends a member with no active record to his manager, and opens by itself when it is linked", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"], shouldAdvanceTime: true, now: new Date("2026-10-16T19:00:00Z") });
     serveOwnEmployee(null);
     renderPage(<EmployeeHome />, { membership: { member_id: "m1", role: "restricted", permissions: [] } });
-    expect(await screen.findByRole("heading", { name: "Falta ligar sua conta ao ponto" })).toBeInTheDocument();
-    expect(
-      screen.getByText("Você já está na companhia Cerealista Boa Safra. Peça ao seu gestor para ligar sua conta ao seu cadastro de funcionário."),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: NOT_LINKED })).toBeInTheDocument();
+    expect(screen.getByText("Fale com seu gestor.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ver minhas tarefas" })).toHaveAttribute("href", "/tarefas/minhas");
 
     await act(() => vi.advanceTimersByTimeAsync(16_000));
-    expect(screen.getByRole("heading", { name: "Falta ligar sua conta ao ponto" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: NOT_LINKED })).toBeInTheDocument();
     serveOwnEmployee(anEmployee());
     serveSheet(aSheet({ days: [] }), "2026-10-16T19:00:00Z");
     await act(() => vi.advanceTimersByTimeAsync(16_000));
@@ -1150,7 +1169,7 @@ describe("EmployeeHome", () => {
   });
 
   it.each([
-    ["Falta ligar sua conta ao ponto", () => HttpResponse.json(errorBody("not_found", "Registro não encontrado."), { status: 404 })],
+    [NOT_LINKED, () => HttpResponse.json(errorBody("not_found", "Registro não encontrado."), { status: 404 })],
     ["Seu ponto começa em 05/01/2027", () => HttpResponse.json(errorBody("not_admitted_yet", "Seu ponto começa em 05/01/2027."), { status: 422 })],
   ])("keeps the screen and the focus of \"%s\" while it asks again, once per focus", async (title, reply) => {
     let asked = 0;

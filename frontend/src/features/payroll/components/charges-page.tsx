@@ -5,6 +5,7 @@ import Link from "next/link";
 import { parseAsString, useQueryState } from "nuqs";
 import { Fragment, useState } from "react";
 
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ErrorAlert } from "@/components/shared/error-state";
 import { ForbiddenState } from "@/components/shared/forbidden-state";
 import { DateTime, Money } from "@/components/shared/formatted-values";
@@ -17,23 +18,39 @@ import { useCan, useCanAny } from "@/lib/account/active-company-context";
 import { isApiError } from "@/lib/api/api-error";
 import { formatMoney, MINUS_SIGN } from "@/lib/formatters";
 import { addMonths, currentMonthInBrasilia, isYearMonth } from "@/lib/month";
+import { notify } from "@/lib/notify";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import { useCharges } from "../api/charges";
+import { useRemoveGuide } from "../api/guides";
 import { useRuns } from "../api/runs";
-import type { ChargeGroupData, ChargeGuideData, EmployeeFgtsData, GuideKind, SocialSecurityData } from "../api/types";
+import type { ChargeGroupData, ChargeGuideData, EmployeeFgtsData, SocialSecurityData } from "../api/types";
 import { competenceDate, formatCompetence } from "../lib/competence";
-import { RUN_TYPE_LABELS } from "../lib/labels";
+import { GUIDE_KIND_LABELS, RUN_TYPE_LABELS } from "../lib/labels";
 import { PAYROLL_SETTINGS_PATH, newRunPath, payableTitlePath, runPath } from "../lib/paths";
-import { PAYROLL_CREATE, PAYROLL_READ, PAYROLL_SUMMARY_READ } from "../lib/permissions";
+import {
+  PAYROLL_CREATE,
+  PAYROLL_GUIDE_MANAGE,
+  PAYROLL_READ,
+  PAYROLL_SUMMARY_READ,
+  PAYROLL_UPDATE,
+} from "../lib/permissions";
 import { CompetenceSelect } from "./competence-select";
+import { GuideDialog, type GuideTarget } from "./guide-dialog";
 import { DivergenceBadge } from "./payroll-badges";
 import { ScrollTable } from "./scroll-table";
 
 export const CHARGES_TEXTS = {
   title: "Encargos",
-  fixedLine:
-    "As guias (DARF e FGTS) serão registradas aqui numa próxima atualização. Por enquanto os encargos mostram o valor estimado pelo perfil do empregador.",
+  recordGuide: "Registrar guia",
+  editGuide: "Editar",
+  editGuideLabel: (guide: string) => `Editar a guia ${guide}`,
+  removeGuide: "Remover",
+  removeGuideLabel: (guide: string) => `Remover a guia ${guide}`,
+  removeTitle: (guide: string) => `Remover a guia ${guide}?`,
+  removeBody: "Os encargos do mês voltam a usar a estimativa. A conta a pagar continua em Contas a pagar, sem mudar nada.",
+  removeConfirm: "Remover guia",
+  removed: "Guia removida.",
   profileMissing: (month: string) => `Não há perfil do empregador para ${month}. Sem ele os encargos não são estimados.`,
   openProfile: "Abrir perfil do empregador",
   noRun: (month: string) => `Não há folha registrada em ${month}. Registre a folha para estimar os encargos.`,
@@ -60,13 +77,6 @@ export const CHARGES_TEXTS = {
   fgtsCaption: "FGTS por funcionário",
   removedEmployee: "Funcionário removido",
   expand: (group: string) => `Mostrar detalhes de ${group}`,
-};
-
-const GUIDE_KIND_LABELS: Record<GuideKind, string> = {
-  fgts_digital: "FGTS Digital",
-  dctfweb_darf: "DARF DCTFWeb",
-  darf_irrf: "DARF IRRF",
-  other: "Outra guia",
 };
 
 function signed(cents: number): string {
@@ -420,7 +430,17 @@ function Withholdings({
   );
 }
 
-function Guides({ guides, canSeeTitles }: { guides: readonly ChargeGuideData[]; canSeeTitles: boolean }) {
+function Guides({
+  guides,
+  canSeeTitles,
+  onEdit,
+  onRemove,
+}: {
+  guides: readonly ChargeGuideData[];
+  canSeeTitles: boolean;
+  onEdit: ((entry: ChargeGuideData) => void) | null;
+  onRemove: ((entry: ChargeGuideData) => void) | null;
+}) {
   return (
     <section aria-labelledby="charges-guides" className="flex flex-col gap-3">
       <h2 id="charges-guides" className="text-lg font-semibold">
@@ -458,6 +478,28 @@ function Guides({ guides, canSeeTitles }: { guides: readonly ChargeGuideData[]; 
                 )}
               </ul>
               {entry.no_breakdown ? <p className="text-sm text-muted-foreground">{CHARGES_TEXTS.noBreakdown}</p> : null}
+              {onEdit && onRemove ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="max-md:min-h-11"
+                    aria-label={CHARGES_TEXTS.editGuideLabel(name)}
+                    onClick={() => onEdit(entry)}
+                  >
+                    {CHARGES_TEXTS.editGuide}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="max-md:min-h-11"
+                    aria-label={CHARGES_TEXTS.removeGuideLabel(name)}
+                    onClick={() => onRemove(entry)}
+                  >
+                    {CHARGES_TEXTS.removeGuide}
+                  </Button>
+                </div>
+              ) : null}
             </li>
           );
         })}
@@ -542,7 +584,14 @@ function HeaderLine({
 function ChargesContent() {
   const canRead = useCan(PAYROLL_READ);
   const canCreate = useCan(PAYROLL_CREATE);
+  const canUpdate = useCan(PAYROLL_UPDATE);
   const canSeeTitles = useCan("title:read");
+  const managesGuides = useCan(PAYROLL_GUIDE_MANAGE);
+  const canRecordGuide = managesGuides || (canRead && canCreate && canSeeTitles);
+  const canEditGuide = managesGuides || (canRead && canUpdate && canSeeTitles);
+  const [saving, setSaving] = useState<GuideTarget | null>(null);
+  const [removing, setRemoving] = useState<ChargeGuideData | null>(null);
+  const remove = useRemoveGuide();
   const [param, setParam] = useQueryState("competencia", parseAsString);
   const month = isYearMonth(param) ? param : addMonths(currentMonthInBrasilia(), -1);
   const competence = competenceDate(month);
@@ -628,10 +677,6 @@ function ChargesContent() {
           </AlertDescription>
         </Alert>
       ) : null}
-      <Alert variant="info">
-        <Info aria-hidden="true" />
-        <AlertDescription>{CHARGES_TEXTS.fixedLine}</AlertDescription>
-      </Alert>
       {divergent.length > 0 ? (
         <Alert variant="warning" role="status">
           <TriangleAlert aria-hidden="true" />
@@ -653,12 +698,49 @@ function ChargesContent() {
       {data.social_security_thirteenth ? (
         <Withholdings month={label} security={data.social_security_thirteenth} thirteenth wide={wide} />
       ) : null}
-      {data.guides.length > 0 ? <Guides guides={data.guides} canSeeTitles={canSeeTitles} /> : null}
+      {data.guides.length > 0 ? (
+        <Guides
+          guides={data.guides}
+          canSeeTitles={canSeeTitles}
+          onEdit={canEditGuide ? (entry) => setSaving({ competence, entry }) : null}
+          onRemove={canEditGuide ? setRemoving : null}
+        />
+      ) : null}
+      {canRecordGuide ? (
+        <Button type="button" className="self-start max-md:min-h-11" onClick={() => setSaving({ competence, entry: null })}>
+          {CHARGES_TEXTS.recordGuide}
+        </Button>
+      ) : null}
+      <GuideDialog
+        target={saving}
+        name={saving?.entry ? guideName(saving.entry.guide) : ""}
+        onOpenChange={(open) => {
+          if (!open) setSaving(null);
+        }}
+        onRefresh={charges.refetch}
+      />
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoving(null);
+        }}
+        title={CHARGES_TEXTS.removeTitle(removing ? guideName(removing.guide) : "")}
+        description={CHARGES_TEXTS.removeBody}
+        confirmLabel={CHARGES_TEXTS.removeConfirm}
+        pendingLabel="Removendo…"
+        codes={["conflict", "not_found"]}
+        onError={() => void charges.refetch()}
+        onConfirm={async () => {
+          if (!removing) return;
+          await remove.mutateAsync({ id: removing.guide.id, version: removing.guide.version });
+          notify.success(CHARGES_TEXTS.removed);
+        }}
+      />
     </div>
   );
 }
 
 export function ChargesPage() {
-  const canOpen = useCanAny([PAYROLL_READ, PAYROLL_SUMMARY_READ]);
+  const canOpen = useCanAny([PAYROLL_READ, PAYROLL_SUMMARY_READ, PAYROLL_GUIDE_MANAGE]);
   return canOpen ? <ChargesContent /> : <ForbiddenState />;
 }
