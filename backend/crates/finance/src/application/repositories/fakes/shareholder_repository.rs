@@ -6,13 +6,14 @@ use uuid::Uuid;
 
 use super::{FakeFinance, State};
 use crate::application::repositories::traits::shareholder_repository::{
-    Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown, ShareholderRepository,
-    TitleLine,
+    AdvanceLine, Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown,
+    ShareholderRepository, TitleLine,
 };
 use crate::enterprise::entities::settlement::SettlementKind;
 use crate::enterprise::entities::shareholder_bill_mark::ShareholderBillMark;
 use crate::enterprise::entities::shareholder_reference_price::ShareholderReferencePrice;
 use crate::enterprise::entities::title::{Installment, Title};
+use crate::enterprise::value_objects::contract_kind::ContractKind;
 use crate::enterprise::value_objects::title_kind::TitleKind;
 use crate::enterprise::value_objects::title_origin::{TitleOrigin, TitleOriginKind};
 use crate::enterprise::value_objects::withholding_status::WithholdingStatus;
@@ -184,6 +185,45 @@ fn paid_bill(state: &State, mark: &ShareholderBillMark) -> Option<PaidBillLine> 
     })
 }
 
+fn advances(state: &State, company_id: Uuid, partner_id: Uuid) -> Vec<AdvanceLine> {
+    let mut contracts: Vec<_> = state
+        .contracts
+        .iter()
+        .filter(|contract| {
+            contract.company_id() == company_id
+                && contract.partner_id() == partner_id
+                && contract.kind() == ContractKind::Purchase
+        })
+        .collect();
+    contracts.sort_by_key(|contract| (contract.created_at(), contract.id()));
+    contracts
+        .into_iter()
+        .map(|contract| {
+            let live: Vec<_> = state
+                .contract_advances
+                .iter()
+                .filter(|advance| advance.contract_id == contract.id() && advance.is_live())
+                .collect();
+            let moved: i128 = state
+                .contract_advance_moves
+                .iter()
+                .filter(|entry| {
+                    entry.is_live() && live.iter().any(|advance| advance.id == entry.advance_id)
+                })
+                .map(|entry| i128::from(entry.amount))
+                .sum();
+            let advanced: i128 = live.iter().map(|advance| i128::from(advance.amount)).sum();
+            AdvanceLine {
+                contract_id: Some(contract.id()),
+                contract_number: contract.number().map(|number| number.as_str().to_string()),
+                closed: contract.closed_at().is_some(),
+                balance: advanced - moved,
+            }
+        })
+        .filter(|line| line.balance > 0)
+        .collect()
+}
+
 fn partner_lines(state: &State, company_id: Uuid, partner_id: Uuid, limit: usize) -> PartnerLines {
     let mut titles: Vec<&Title> = state
         .titles
@@ -226,6 +266,9 @@ fn partner_lines(state: &State, company_id: Uuid, partner_id: Uuid, limit: usize
             line.open_amount
         }),
         paid_bills: lines(bills, limit, |bill| bill.paid_amount),
+        advances: lines(advances(state, company_id, partner_id), limit, |line| {
+            line.balance
+        }),
     }
 }
 

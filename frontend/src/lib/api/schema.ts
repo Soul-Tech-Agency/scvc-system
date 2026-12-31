@@ -24806,6 +24806,34 @@ export interface components {
              */
             share: number;
         };
+        ShareholderAdvanceLine: {
+            /**
+             * Format: int64
+             * @example 2000000
+             */
+            balance: number;
+            /**
+             * Format: uuid
+             * @description `null` without `contract:read`
+             */
+            contract_id: string | null;
+            /**
+             * @description `null` without `contract:read`, or for a contract without a number
+             * @example 012/2027
+             */
+            contract_number: string | null;
+            /**
+             * @description The contract's: `open` or `closed`
+             * @example open
+             */
+            status: string;
+        };
+        ShareholderAdvances: {
+            items: components["schemas"]["ShareholderAdvanceLine"][];
+            /** Format: int64 */
+            total: number;
+            truncated: boolean;
+        };
         ShareholderData: {
             /** Format: uuid */
             partner_id: string;
@@ -24813,6 +24841,7 @@ export interface components {
             partner_name: string | null;
         };
         ShareholderOwesData: {
+            advances?: components["schemas"]["ShareholderAdvances"];
             grain_debts: components["schemas"]["GrainDebtsData"];
             open_receivables: components["schemas"]["OpenReceivablesData"];
             paid_bills: components["schemas"]["PaidBillsData"];

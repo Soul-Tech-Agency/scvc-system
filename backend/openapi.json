@@ -133390,6 +133390,67 @@
           }
         }
       },
+      "ShareholderAdvanceLine": {
+        "type": "object",
+        "required": [
+          "contract_id",
+          "contract_number",
+          "status",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "example": 2000000
+          },
+          "contract_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` without `contract:read`"
+          },
+          "contract_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` without `contract:read`, or for a contract without a number",
+            "example": "012/2027"
+          },
+          "status": {
+            "type": "string",
+            "description": "The contract's: `open` or `closed`",
+            "example": "open"
+          }
+        }
+      },
+      "ShareholderAdvances": {
+        "type": "object",
+        "required": [
+          "total",
+          "truncated",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareholderAdvanceLine"
+            },
+            "maxItems": 500
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
       "ShareholderData": {
         "type": "object",
         "required": [
@@ -133419,6 +133480,9 @@
           "grain_debts"
         ],
         "properties": {
+          "advances": {
+            "$ref": "#/components/schemas/ShareholderAdvances"
+          },
           "grain_debts": {
             "$ref": "#/components/schemas/GrainDebtsData"
           },

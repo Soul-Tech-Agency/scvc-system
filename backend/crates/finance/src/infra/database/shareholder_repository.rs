@@ -10,8 +10,8 @@ use uuid::Uuid;
 use super::figure_rules::{encontro_shares, reversed_shares};
 use super::{conflict, corrupt, write_error};
 use crate::application::repositories::traits::shareholder_repository::{
-    Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown, ShareholderChanges,
-    ShareholderRepository, TITLE_HAS_SHAREHOLDER_MARK, TitleLine,
+    AdvanceLine, Lines, PaidBillLine, PartnerLines, PositionSnapshot, PurchaseBreakdown,
+    ShareholderChanges, ShareholderRepository, TITLE_HAS_SHAREHOLDER_MARK, TitleLine,
 };
 use crate::application::repositories::traits::unit_of_work::Stored;
 use crate::enterprise::entities::shareholder_bill_mark::{
@@ -77,6 +77,32 @@ const PAID_BILLS: &str = "WITH bills AS (
    WHERE m.company_id = $1 AND m.partner_id = ANY($2) AND m.unmarked_at IS NULL
    GROUP BY m.id, t.id
  )";
+
+/// The first line of a partner always comes: it carries his count and his total.
+const ADVANCES: &str = "WITH advances AS (
+   SELECT c.id, c.partner_id, c.number, c.closed_at IS NOT NULL AS closed, c.created_at,
+          SUM(v.amount::numeric - COALESCE(m.amount, 0)) AS balance
+   FROM finance.contracts c
+   JOIN finance.contract_advances v
+     ON v.company_id = c.company_id AND v.contract_id = c.id AND v.reversed_at IS NULL
+   LEFT JOIN (SELECT contract_advance_id, SUM(amount::numeric) AS amount
+              FROM finance.contract_advance_moves
+              WHERE company_id = $1 AND reversed_at IS NULL
+              GROUP BY contract_advance_id) m ON m.contract_advance_id = v.id
+   WHERE c.company_id = $1 AND c.kind = 'purchase' AND c.partner_id = ANY($2)
+   GROUP BY c.id
+   HAVING SUM(v.amount::numeric - COALESCE(m.amount, 0)) > 0
+ ), ranked AS (
+   SELECT advances.*,
+          ROW_NUMBER() OVER (PARTITION BY partner_id ORDER BY created_at, id) AS position,
+          COUNT(*) OVER (PARTITION BY partner_id) AS lines,
+          SUM(balance) OVER (PARTITION BY partner_id) AS total
+   FROM advances
+ )
+ SELECT partner_id, id, number, closed, balance, lines, total
+ FROM ranked
+ WHERE position <= GREATEST($3, 1)
+ ORDER BY partner_id, position";
 
 const OWED_BY_COMPANIES: &str = "SELECT o.company_id,
         SUM(i.amount::numeric - i.settled::numeric) AS open_amount
@@ -150,6 +176,8 @@ type MarkRow = (
     Option<DateTime<Utc>>,
     Option<String>,
 );
+
+type AdvanceRow = (Uuid, Uuid, Option<String>, bool, Decimal, i64, Decimal);
 
 type PriceRow = (Uuid, Uuid, Uuid, Uuid, i64, Uuid, DateTime<Utc>);
 
@@ -421,6 +449,25 @@ impl ShareholderRepository for PgShareholderRepository {
                     .paid_bills
                     .items
                     .push(line);
+            }
+        }
+        let advances = sqlx::query_as::<_, AdvanceRow>(ADVANCES)
+            .bind(company_id)
+            .bind(&shareholder_ids)
+            .bind(limit)
+            .fetch_all(&mut *tx)
+            .await?;
+        for (partner, contract_id, contract_number, closed, balance, count, total) in advances {
+            let advances = &mut lines.entry(partner).or_default().advances;
+            advances.count = count;
+            advances.total = wide(total)?;
+            if limit > 0 {
+                advances.items.push(AdvanceLine {
+                    contract_id: Some(contract_id),
+                    contract_number,
+                    closed,
+                    balance: wide(balance)?,
+                });
             }
         }
         let prices = sqlx::query_as::<_, PriceRow>(
