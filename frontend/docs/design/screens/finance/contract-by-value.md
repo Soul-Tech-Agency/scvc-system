@@ -108,7 +108,7 @@ Table: "Quantidade" shows the value "R$ 100.000,00" with "por valor" under it; "
 
 ## 7. Printing (slice 3)
 
-In the issue of a contract by value, when the template uses a quantity: `Alert` `warning` above "Emitir": "Este contrato é por valor. A quantidade de sacas vai sair como «—»." Issuing stays allowed; "Cancelar" has the initial focus.
+In the issue of a contract by value, when the template uses a quantity: `Alert` `warning` above "Emitir": "Este contrato é por valor. A quantidade de sacas vai sair como «—»." Issuing stays allowed. It is a page, not a dialog, so the focus starts as in `../printable_forms/document-issue.md`, which has the details.
 
 ## States and accessibility
 
