@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, CircleCheck, Clock, Info, TriangleAlert, Undo2 } from "lucide-react";
+import { Ban, CircleCheck, Clock, TriangleAlert, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
@@ -15,7 +15,7 @@ import { OperationInvoices } from "@/components/shared/operation-invoices";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageHeader } from "@/components/shared/page-header";
 import { StillWaitingNotice } from "@/components/shared/still-waiting-notice";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -71,7 +71,6 @@ import {
   WITHHOLDING_TEXTS,
   monthText,
   monthWithholdingsPath,
-  taxMonthNotice,
   withholdingLabel,
 } from "../lib/withholdings";
 import { TitleSkeleton } from "./detail-parts";
@@ -88,6 +87,7 @@ import {
 } from "./operation-parts";
 import { OperationReverse, reverseTargetOf, type ReverseTarget } from "./operation-reverse";
 import { PurchasePriceDialog } from "./purchase-price-dialog";
+import { PurchaseTaxMonth } from "./purchase-tax-month";
 import { RowActions, type RowAction } from "./row-actions";
 import { StatusBlock } from "./status-block";
 import { TextLink } from "@/components/shared/text-link";
@@ -447,10 +447,10 @@ function ChangeTaxesButton({ purchase }: { purchase: Purchase }) {
 function WithholdingsSection({ purchase }: { purchase: Purchase }) {
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   if (purchase.withholdings.length === 0) return null;
   const pending = purchase.status === "pending";
   const reverted = purchase.withholdings.some((withholding) => withholding.status === "reverted");
-  const notice = taxMonthNotice(purchase);
   const statusTitle = (status: string) =>
     status === "reverted"
       ? WITHHOLDING_TEXTS.revertedExplained
@@ -460,7 +460,7 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 id={headingId} className="text-lg font-semibold">
+        <h2 id={headingId} ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
           {PURCHASE_TEXTS.taxes}
         </h2>
         <ChangeTaxesButton purchase={purchase} />
@@ -520,13 +520,7 @@ function WithholdingsSection({ purchase }: { purchase: Purchase }) {
           ))}
         </ul>
       )}
-      {notice ? (
-        <Alert variant="info" role="status">
-          <Info aria-hidden="true" />
-          <AlertTitle>{notice.mark}</AlertTitle>
-          <AlertDescription>{notice.sentence}</AlertDescription>
-        </Alert>
-      ) : null}
+      <PurchaseTaxMonth purchase={purchase} heading={heading} />
       <div className="flex max-w-prose flex-col items-start gap-1 text-sm text-muted-foreground">
         {pending ? <p>{WITHHOLDING_TEXTS.laterAmounts}</p> : null}
         {reverted ? <p>{WITHHOLDING_TEXTS.revertedExplained}</p> : null}
