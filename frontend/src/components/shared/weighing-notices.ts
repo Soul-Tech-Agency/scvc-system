@@ -18,6 +18,7 @@ const REJECTED_NOTICE = "tickets-rejected";
 const MONTH_NOTICE = "tickets-awaiting-month";
 const DUPLICATES_NOTICE = "tickets-possible-duplicates";
 const APPROVAL_NOTICE = "tickets-awaiting-approval";
+const DISCOUNT_NOTICE = "tickets-single-discount";
 
 type TicketList = keyof NonNullable<ScaleReviewSummary["ticket_ids"]>;
 
@@ -74,7 +75,13 @@ function codesPath(membership: Membership): string | null {
 }
 
 function ticketNotices(summary: ScaleReviewSummary, membership: Membership): AppNotice[] {
-  const { awaiting_links: awaiting, rejected, months_closed: waitingMonth, possible_duplicates: duplicates } = summary;
+  const {
+    awaiting_links: awaiting,
+    rejected,
+    months_closed: waitingMonth,
+    possible_duplicates: duplicates,
+    single_discounts: discounts = 0,
+  } = summary;
   const codes = codesPath(membership);
   const notices: AppNotice[] = [];
   if (awaiting > 0) {
@@ -132,6 +139,16 @@ function ticketNotices(summary: ScaleReviewSummary, membership: Membership): App
       href: `${TICKETS_PATH}?situacao=esperando_aprovacao&periodo=todos`,
     });
   }
+  if (discounts > 0) {
+    notices.push({
+      id: DISCOUNT_NOTICE,
+      category: "tickets",
+      title: discounts === 1 ? "Ticket com desconto para conferir" : "Tickets com desconto para conferir",
+      detail: "Confira se não faltou algum",
+      count: discounts,
+      href: `${TICKETS_PATH}?desconto=conferir&periodo=todos`,
+    });
+  }
   return notices;
 }
 
@@ -147,6 +164,7 @@ function weighingSignals(summary: ScaleReviewSummary, readAt: number, membership
     signal("scale-reasons", "reasons_pending"),
   ];
   const approvals = signal(APPROVAL_NOTICE, "awaiting_approval", APPROVAL_NOTICE);
+  const discounts = signal(DISCOUNT_NOTICE, "single_discounts", DISCOUNT_NOTICE);
   return [
     ...(summary.can_decide ? reviews : []),
     signal(LINKS_NOTICE, "awaiting_links", LINKS_NOTICE),
@@ -154,6 +172,7 @@ function weighingSignals(summary: ScaleReviewSummary, readAt: number, membership
     signal(MONTH_NOTICE, "months_closed", MONTH_NOTICE),
     signal(DUPLICATES_NOTICE, "possible_duplicates", DUPLICATES_NOTICE),
     ...(hasPermission(membership, MANUAL_TICKET_APPROVE) ? [approvals] : []),
+    ...(summary.single_discounts === undefined ? [] : [discounts]),
   ];
 }
 

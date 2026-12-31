@@ -36,6 +36,7 @@ const LISTS = [
   "rejected",
   "possible_duplicates",
   "awaiting_approval",
+  "single_discounts",
 ] as const;
 
 type Counts = {
@@ -243,6 +244,22 @@ describe("the sound of the notices", () => {
 
     pass(60_000);
     bell.scale(cut(0, 202));
+    await settle();
+    expect(tones).toEqual(["notice"]);
+  });
+
+  it("is silent for the discounts already there when the API starts to count them, then sounds for the next", async () => {
+    const { tones } = installAudio();
+    const bell = await openBellWith({});
+    fireEvent.click(document.body);
+
+    pass(60_000);
+    bell.scale(aScaleReviewSummary({ single_discounts: ["first", "second"] }));
+    await settle();
+    expect(tones).toEqual([]);
+
+    pass(60_000);
+    bell.scale(aScaleReviewSummary({ single_discounts: ["third", "first", "second"] }));
     await settle();
     expect(tones).toEqual(["notice"]);
   });
