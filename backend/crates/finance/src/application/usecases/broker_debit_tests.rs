@@ -11,6 +11,7 @@ use super::not_charged::origin_guard::testing::not_charge;
 use super::reversal_tests::{cancel, delivered};
 use super::settlement::remove::CORRECTION_OF_BROKER_DEBIT;
 use crate::enterprise::entities::broker_debit::BrokerDebitEvent;
+use crate::enterprise::entities::commission::Commission;
 use crate::enterprise::entities::settlement::Settlement;
 use crate::enterprise::entities::title::{Installment, InstallmentDraft, Title, TitleDraft};
 use crate::enterprise::value_objects::broker_debit::BrokerDebitEventKind;
@@ -170,6 +171,144 @@ async fn what_he_forgave_is_not_asked_back_after_an_older_debit() {
     sold.reverse(&payment).await.unwrap();
 
     assert_eq!(sold.debits().await, [0]);
+}
+
+/// R$ 40,00 paid for a load undone and R$ 30,00 forgiven of another one undone: without the
+/// payment, nobody got money for nothing, and the load that stands is owed whole.
+#[tokio::test]
+async fn what_he_forgave_of_a_load_undone_keeps_no_debit_of_another() {
+    let sold = brokered();
+    let paid = delivered(&sold.kit, &sold.contract, 400).await;
+    let payment = sold.pay(4_000).await;
+    cancel(&sold.kit, &paid).await.unwrap();
+    let forgiven = delivered(&sold.kit, &sold.contract, 300).await;
+    not_charge(&sold.kit, &sold.payable(), 3_000).await;
+    cancel(&sold.kit, &forgiven).await.unwrap();
+    delivered(&sold.kit, &sold.contract, 500).await;
+    assert_eq!(sold.debits().await, [4_000]);
+    assert_eq!(sold.bill(), Some((12_000, 5_000)));
+
+    sold.reverse(&payment).await.unwrap();
+
+    assert_eq!(sold.debits().await, [0]);
+    assert_eq!(sold.bill(), Some((8_000, 5_000)));
+}
+
+/// R$ 30,00 forgiven of a load that stands and R$ 50,00 paid for one undone: he gives back the
+/// R$ 50,00, then what is left of them.
+#[tokio::test]
+async fn what_he_forgave_of_a_load_that_stands_lowers_no_debit() {
+    let sold = brokered();
+    delivered(&sold.kit, &sold.contract, 300).await;
+    not_charge(&sold.kit, &sold.payable(), 3_000).await;
+    let undone = delivered(&sold.kit, &sold.contract, 500).await;
+    let first = sold.pay(1_000).await;
+    sold.pay(4_000).await;
+
+    cancel(&sold.kit, &undone).await.unwrap();
+    assert_eq!(sold.debits().await, [5_000]);
+    assert_eq!(sold.bill(), Some((8_000, 0)));
+    sold.reverse(&first).await.unwrap();
+
+    assert_eq!(sold.debits().await, [4_000]);
+    assert_eq!(sold.bill(), Some((7_000, 0)));
+}
+
+/// The same R$ 35,00 paid and R$ 35,00 forgiven of loads of R$ 30,00 and R$ 40,00: whichever came
+/// first closed the load undone.
+#[tokio::test]
+async fn what_came_first_closed_the_oldest_load() {
+    for (forgiven_first, asked) in [(false, vec![3_000]), (true, vec![])] {
+        let sold = brokered();
+        let undone = delivered(&sold.kit, &sold.contract, 300).await;
+        delivered(&sold.kit, &sold.contract, 400).await;
+        if forgiven_first {
+            not_charge(&sold.kit, &sold.payable(), 3_500).await;
+            sold.pay(3_500).await;
+        } else {
+            sold.pay(3_500).await;
+            not_charge(&sold.kit, &sold.payable(), 3_500).await;
+        }
+
+        cancel(&sold.kit, &undone).await.unwrap();
+
+        assert_eq!(sold.debits().await, asked);
+        assert_eq!(sold.bill(), Some((7_000, 0)));
+    }
+}
+
+/// R$ 40,00 and R$ 50,00 paid for loads undone, and R$ 30,00 forgiven of one that stands: the debits
+/// follow the money alone.
+#[tokio::test]
+async fn two_debits_beside_a_forgiven_load_follow_the_money() {
+    let sold = brokered();
+    let first = delivered(&sold.kit, &sold.contract, 400).await;
+    let payment = sold.pay(4_000).await;
+    delivered(&sold.kit, &sold.contract, 300).await;
+    not_charge(&sold.kit, &sold.payable(), 3_000).await;
+    cancel(&sold.kit, &first).await.unwrap();
+    let second = delivered(&sold.kit, &sold.contract, 500).await;
+    let half = sold.pay(2_500).await;
+    sold.pay(2_500).await;
+    cancel(&sold.kit, &second).await.unwrap();
+    assert_eq!(sold.debits().await, [4_000, 5_000]);
+
+    sold.reverse(&payment).await.unwrap();
+    assert_eq!(sold.debits().await, [4_000, 1_000]);
+    sold.reverse(&half).await.unwrap();
+
+    assert_eq!(sold.debits().await, [2_500, 0]);
+    assert_eq!(sold.bill(), Some((5_500, 0)));
+}
+
+/// R$ 60,00 paid for loads of R$ 30,00, R$ 40,00 and R$ 50,00. Without the first one they pay the
+/// second and R$ 20,00 of the third, of which he then forgives R$ 15,00. Without the second one too,
+/// the third costs R$ 35,00 and he gives back R$ 25,00.
+#[tokio::test]
+async fn what_he_forgives_is_of_the_loads_open_then() {
+    let sold = brokered();
+    let first = delivered(&sold.kit, &sold.contract, 300).await;
+    let second = delivered(&sold.kit, &sold.contract, 400).await;
+    delivered(&sold.kit, &sold.contract, 500).await;
+    sold.pay(6_000).await;
+    cancel(&sold.kit, &first).await.unwrap();
+    assert!(sold.debits().await.is_empty());
+    not_charge(&sold.kit, &sold.payable(), 1_500).await;
+
+    cancel(&sold.kit, &second).await.unwrap();
+
+    assert_eq!(sold.debits().await, [2_500]);
+    assert_eq!(sold.bill(), Some((7_500, 0)));
+}
+
+#[tokio::test]
+async fn what_he_forgives_is_written_load_by_load() {
+    let sold = brokered();
+    delivered(&sold.kit, &sold.contract, 300).await;
+    delivered(&sold.kit, &sold.contract, 400).await;
+    sold.pay(1_000).await;
+
+    not_charge(&sold.kit, &sold.payable(), 5_000).await;
+
+    let ids: Vec<Uuid> = sold.kit.commissions().iter().map(Commission::id).collect();
+    let marks: Vec<(Uuid, i64)> = sold
+        .kit
+        .store
+        .state()
+        .commission_marks
+        .iter()
+        .map(|mark| (mark.commission_id, mark.amount))
+        .collect();
+    assert_eq!(marks, [(ids[0], 2_000), (ids[1], 3_000)]);
+    let action = sold.kit.store.actions().pop().unwrap();
+    assert_eq!(action.action, "finance.title.not_charged");
+    assert_eq!(
+        action.after.unwrap()["settlements"][0]["commissions"],
+        json!([
+            { "commission_id": ids[0], "amount": 2_000 },
+            { "commission_id": ids[1], "amount": 3_000 },
+        ])
+    );
 }
 
 #[tokio::test]

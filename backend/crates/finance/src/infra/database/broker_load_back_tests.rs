@@ -26,6 +26,29 @@ async fn a_load_launched_again_after_the_choice_costs_what_it_did(pool: PgPool) 
     }
 }
 
+/// What he forgave of the second load goes with it when it comes back: the first one, undone, asks
+/// back the R$ 40,00 he got for it.
+#[sqlx::test(migrations = false)]
+async fn what_he_forgave_goes_with_the_load_that_comes_back(pool: PgPool) {
+    migrate(&pool).await;
+    let marked = async || -> Vec<i64> {
+        sqlx::query_scalar("SELECT amount FROM finance.settlement_commissions ORDER BY amount")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+    };
+    let scene = Scene::forgiven(Some(pg_repositories(&pool))).await;
+    assert_eq!(marked().await, [1_000, 4_000]);
+    scene.undo(scene.loads[1]).await;
+    assert!(scene.debits().await.is_empty());
+
+    scene.launch(scene.loads[1].ticket, DAYS[1], 500).await;
+    assert_eq!(marked().await, [1_000, 4_000, 4_000]);
+    scene.undo(scene.loads[0]).await;
+
+    assert_eq!(scene.debits().await, [4_000]);
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_load_undone_before_its_broker_left_comes_back_as_a_late_one(pool: PgPool) {
     migrate(&pool).await;

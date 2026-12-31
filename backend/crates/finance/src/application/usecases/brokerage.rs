@@ -13,7 +13,7 @@ use super::{Ports, Repositories, invalid, product_name, require_partner, rule, s
 use crate::application::repositories::traits::unit_of_work::{Changes, Stored};
 use crate::enterprise::entities::brokerage::{Brokerage, BrokerageTerms, describe, earner, heirs};
 use crate::enterprise::entities::commission::{
-    Commission, CommissionLoad, Delivery, carried, paid_shares,
+    Commission, CommissionLoad, CommissionMark, Delivery, carried, paid_shares,
 };
 use crate::enterprise::entities::commission_reversal::{BrokerDebitProposal, CommissionReversal};
 use crate::enterprise::entities::contract::Contract;
@@ -342,6 +342,8 @@ pub struct Book {
     proposals: Vec<BrokerDebitProposal>,
     /// What was proposed before to take back from the broker.
     debits: Debits,
+    /// What the broker had forgiven of loads that came back, on their new commissions.
+    marks: Vec<CommissionMark>,
     /// When what a load adds to a bill of a closed month is due.
     raises_on: Option<NaiveDate>,
     /// The highest installment a payment of the bill undone since names.
@@ -357,12 +359,38 @@ pub struct UndonePayments {
     /// The commissions they were marked on.
     marked: HashSet<Uuid>,
     /// What the broker still forgives of the bill without them.
-    forgiven: i64,
+    forgiven: Forgiven,
 }
 
 impl UndonePayments {
     pub fn is_none(&self) -> bool {
         self.amount == 0
+    }
+}
+
+/// What a broker forgives of his bill, and what of it each commission had.
+#[derive(Debug, Default)]
+struct Forgiven {
+    amount: i64,
+    marks: Vec<CommissionMark>,
+}
+
+impl Forgiven {
+    /// What he forgave of loads undone: no money of his to give back. One saved before the marks
+    /// were counts whole.
+    fn of_undone(&self, commissions: &[Commission]) -> i64 {
+        let of_standing: i64 = commissions
+            .iter()
+            .map(|commission| {
+                self.marks
+                    .iter()
+                    .filter(|mark| mark.commission_id == commission.id())
+                    .map(|mark| mark.amount)
+                    .sum::<i64>()
+                    .min(commission.counted())
+            })
+            .sum();
+        (self.amount - of_standing).max(0)
     }
 }
 
@@ -389,6 +417,7 @@ impl Book {
             reversals: Vec::new(),
             proposals: Vec::new(),
             debits: Debits::default(),
+            marks: Vec::new(),
             raises_on: None,
             named: 0,
             raises_in: None,
@@ -448,6 +477,7 @@ impl Book {
             reversals: Vec::new(),
             proposals: Vec::new(),
             debits,
+            marks: Vec::new(),
             raises_on: None,
             named: 0,
             raises_in: None,
@@ -517,10 +547,7 @@ impl Book {
                 .sum()
         };
         let mut undone = UndonePayments {
-            forgiven: repositories
-                .settlements
-                .live_not_charged_amount(company_id, bill.id())
-                .await?,
+            forgiven: self.forgiven(repositories, &changes.settlements).await?,
             ..UndonePayments::default()
         };
         for settlement in changes
@@ -529,11 +556,6 @@ impl Book {
             .map(Stored::entity)
             .filter(|settlement| settlement.title_id() == bill.id() && settlement.is_removed())
         {
-            if changes.offsets.iter().map(Stored::entity).any(|offset| {
-                offset.is_not_charged() && Some(offset.id()) == settlement.offset_id()
-            }) {
-                undone.forgiven -= settlement.amount();
-            }
             if in_time(settlement.created_at()) {
                 undone.amount += settlement.amount() - of_standing(settlement);
                 undone.marked.extend(
@@ -564,6 +586,51 @@ impl Book {
         Ok(undone)
     }
 
+    /// What the broker forgives of the bill, without what `undone` takes back.
+    async fn forgiven(
+        &self,
+        repositories: &Repositories,
+        undone: &[Stored<Settlement>],
+    ) -> Result<Forgiven, UseCaseError> {
+        let Some(bill) = self.payable.as_ref().filter(|bill| bill.settled() > 0) else {
+            return Ok(Forgiven::default());
+        };
+        let taken_back = |id: Uuid| {
+            undone
+                .iter()
+                .map(Stored::entity)
+                .any(|settlement| settlement.id() == id && settlement.is_removed())
+        };
+        let settlements: Vec<Settlement> = repositories
+            .settlements
+            .not_charged_of_titles(bill.company_id(), &[bill.id()])
+            .await?
+            .into_iter()
+            .flat_map(|not_charged| not_charged.settlements)
+            .filter(|settlement| !settlement.is_removed() && !taken_back(settlement.id()))
+            .collect();
+        if settlements.is_empty() {
+            return Ok(Forgiven::default());
+        }
+        let marks = repositories
+            .commissions
+            .paid_marks(bill.company_id(), &[self.brokerage.id()])
+            .await?;
+        Ok(Forgiven {
+            amount: settlements.iter().map(Settlement::amount).sum(),
+            marks: marks
+                .iter()
+                .chain(&self.marks)
+                .filter(|mark| {
+                    settlements
+                        .iter()
+                        .any(|settlement| settlement.id() == mark.settlement_id)
+                })
+                .copied()
+                .collect(),
+        })
+    }
+
     /// Whether `changes` undid what was settled on the bill of a debit that waits to be checked.
     pub fn debit_is_freed_by(&self, changes: &Changes) -> bool {
         self.debits.is_freed_by(changes)
@@ -572,7 +639,7 @@ impl Book {
     /// Takes the bill a payment undone in `changes` left, and off it what was kept only because of
     /// that payment: `undone`, of loads undone before. The commission of an undone purchase stays
     /// only as far as what is still settled needs it. The debits come down to what the bill still
-    /// keeps, less what the broker forgave beyond the loads that stand.
+    /// keeps, less what the broker forgave of loads undone.
     pub fn unpay(
         &mut self,
         undone: &UndonePayments,
@@ -596,9 +663,8 @@ impl Book {
             open -= less;
             self.changed.insert(commission.id());
         }
-        let forgiven = (undone.forgiven - self.total()).max(0);
         self.debits.level(
-            self.carried - forgiven,
+            self.carried - undone.forgiven.of_undone(&self.commissions),
             BrokerDebitCause::PaymentUndone,
             &undone.marked,
         )
@@ -811,8 +877,14 @@ impl Book {
     }
 
     /// Gives `left` of a commission back to its broker, on the load that came back: what he was paid
-    /// for the one undone pays it.
-    fn give_back(&mut self, id: Uuid, left: i64, delivery: &Delivery) -> Result<(), DomainError> {
+    /// for the one undone, and what he forgave of it, pays it.
+    fn give_back(
+        &mut self,
+        id: Uuid,
+        left: i64,
+        delivery: &Delivery,
+        forgiven: &Forgiven,
+    ) -> Result<(), DomainError> {
         let Some(commission) = self
             .commissions
             .iter_mut()
@@ -823,10 +895,25 @@ impl Book {
         if commission.status() == CommissionStatus::Reversed {
             let again = commission.again(left, delivery);
             self.carried -= left.min(self.carried);
+            let of_undone = forgiven.of_undone(&self.commissions);
+            let mut back = 0;
+            for mark in &forgiven.marks {
+                let amount = mark.amount.min(of_undone.min(left) - back);
+                if mark.commission_id == id && amount > 0 {
+                    back += amount;
+                    self.marks.push(CommissionMark {
+                        commission_id: again.id(),
+                        amount,
+                        ..*mark
+                    });
+                }
+            }
             self.add(again);
-            let marked = HashSet::from([id]);
-            self.debits
-                .level(self.carried, BrokerDebitCause::LoadBack, &marked)?;
+            self.debits.level(
+                self.carried - (of_undone - back),
+                BrokerDebitCause::LoadBack,
+                &HashSet::from([id]),
+            )?;
         } else {
             commission.follow(delivery);
             self.changed.insert(id);
@@ -868,13 +955,13 @@ impl Book {
     }
 
     /// Takes back a delivery's commission (ADR 0037 R2 12.2, 12.3). The payable loses its value
-    /// down to what is settled on it; of the rest, what was paid (never the part the broker
-    /// forgave, nor what other debits already ask back) becomes a proposal of his debit.
+    /// down to what is settled on it; of the rest, what was paid (never what the broker forgave of
+    /// loads undone, nor what other debits already ask back) becomes a proposal of his debit.
     fn reverse(
         &mut self,
         origin: CommissionOrigin,
         cause: ReversalCause,
-        forgiven: i64,
+        forgiven: &Forgiven,
     ) -> Result<(), UseCaseError> {
         let Some(index) = self.live_index(origin) else {
             return Ok(());
@@ -892,7 +979,8 @@ impl Book {
             self.overpaid.push(origin);
             reversal.mark_paid();
             let asked = self.debits.worth() + self.proposed_debit();
-            let paid = over.min(held - forgiven - total - asked);
+            let forgiven = forgiven.of_undone(&self.commissions);
+            let paid = over.min(held - total - forgiven - asked);
             if paid > 0 {
                 self.proposals
                     .push(BrokerDebitProposal::new(&self.brokerage, &reversal, paid));
@@ -1396,6 +1484,7 @@ impl Book {
             });
         }
         self.debits.write(changes);
+        changes.commission_marks.extend(&self.marks);
         let contract_id = self.contract.id();
         let present = changes
             .contracts
@@ -1744,7 +1833,8 @@ async fn assign(
             found = found.max(here.map(|(closeness, id, amount)| (closeness, id, amount, index)));
         }
         if let Some((_, id, amount, index)) = found {
-            books[index].give_back(id, amount, delivery)?;
+            let forgiven = books[index].forgiven(repositories, &[]).await?;
+            books[index].give_back(id, amount, delivery, &forgiven)?;
             return Ok(());
         }
     }
@@ -1889,24 +1979,18 @@ pub async fn refuse_closed_bills(
 /// Takes the commissions of the deliveries `ended` back in their books.
 pub async fn take_back(
     repositories: &Repositories,
-    company_id: Uuid,
     books: &mut [Book],
     ended: &[CommissionOrigin],
     cause: Option<ReversalCause>,
 ) -> Result<(), UseCaseError> {
     for book in books {
-        let forgiven = match book.payable() {
-            Some(payable) if cause.is_some() && payable.settled() > 0 => {
-                repositories
-                    .settlements
-                    .live_not_charged_amount(company_id, payable.id())
-                    .await?
-            }
-            _ => 0,
+        let forgiven = match cause {
+            Some(_) => book.forgiven(repositories, &[]).await?,
+            None => Forgiven::default(),
         };
         for origin in ended {
             match cause {
-                Some(cause) => book.reverse(*origin, cause, forgiven)?,
+                Some(cause) => book.reverse(*origin, cause, &forgiven)?,
                 None => book.undo(*origin),
             }
         }
@@ -1928,7 +2012,7 @@ pub async fn move_deliveries(
         .filter(|origin| origin.id().is_some())
         .collect();
     let mut books = books_of_deliveries(repositories, company_id, &ended).await?;
-    take_back(repositories, company_id, &mut books, &ended, cause).await?;
+    take_back(repositories, &mut books, &ended, cause).await?;
     for (contract, delivery) in earned {
         assign(repositories, contract, delivery, &ended, &mut books).await?;
     }

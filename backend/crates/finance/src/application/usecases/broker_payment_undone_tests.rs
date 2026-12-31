@@ -616,16 +616,14 @@ async fn a_load_undone_without_a_new_debit_keeps_its_moment() {
     let old = delivered(&sold.kit, &sold.contract, 100).await;
     sold.pay(1_000).await;
     cancel(&sold.kit, &old).await.unwrap();
-    delivered(&sold.kit, &sold.contract, 500).await;
+    let sale = delivered(&sold.kit, &sold.contract, 500).await;
     not_charge(&sold.kit, &sold.payable(), 5_000).await;
-    let sale = delivered(&sold.kit, &sold.contract, 300).await;
-    let payment = sold.pay(3_000).await;
     cancel(&sold.kit, &sale).await.unwrap();
-    assert_eq!(sold.kit.store.state().broker_debit_proposals.len(), 1);
-    assert_eq!(sold.bill(), Some((9_000, 0)));
-
-    sold.reverse(&payment).await.unwrap();
-
+    assert_eq!(sold.debits().await, [1_000]);
     assert_eq!(sold.bill(), Some((6_000, 0)));
+
+    sold.undo_offset(None).await;
+
+    assert_eq!(sold.bill(), Some((1_000, 0)));
     assert_eq!(sold.debits().await, [1_000]);
 }
